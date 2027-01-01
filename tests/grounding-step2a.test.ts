@@ -1,15 +1,30 @@
 import assert from "node:assert/strict";
+import { z } from "zod";
+import type { OperationContext, Operations } from "../packages/contracts/operations/src/index.ts";
+import {
+  agentGroundingScope as agentScope,
+  groundingBinding,
+  groundingTransaction as memTx,
+} from "../test-support/grounding-fixtures.ts";
+import { fixtureComponent, fixtureProps, fixtureUiContext } from "../test-support/ui-fixture-component.ts";
 import { test } from "bun:test";
-import { createElement, type ReactElement } from "react";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Audit } from "../packages/contracts/audit/src/index.ts";
-import type { GraphTransaction, Justification, Scope } from "../packages/contracts/graph/src/index.ts";
-import type { UiComponentContext, UiObjectBinding, UiObjectModel } from "../packages/contracts/ui/src/index.ts";
+import { graphRow, type GraphRow, type Justification, type Scope } from "../packages/contracts/graph/src/index.ts";
+import type { UiInlineContentProps, UiObjectModel } from "../packages/contracts/ui/src/index.ts";
 import {
   checkGroundingPolicy,
   isEntityPublished,
   resolveGroundingPolicy,
 } from "../packages/entity-runtime/src/grounding.ts";
+import type { EntitySchema } from "../packages/entity-runtime/src/schema.ts";
+import {
+  entityWriteReply,
+  entityDetailReply,
+  entityPageWithTotalReply,
+  defineEntityTestOperation,
+} from "../test-support/entity-test-operations.ts";
 import { entityId } from "../packages/entity-runtime/src/identity.ts";
 import { operationsFor } from "../packages/entity-runtime/src/operations.ts";
 import { graph } from "../packages/contracts/graph/src/index.ts";
@@ -25,7 +40,6 @@ import {
 } from "../plugins/data/graph/src/evidence.ts";
 import { fragmentTextDigest, sha256Hex } from "../plugins/data/graph/src/grounding.ts";
 import { BodyRegion } from "../plugins/page/object/src/regions.tsx";
-import type { UiButtonProps, UiDisclosureProps } from "../packages/contracts/ui/src/index.ts";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
 import { schema as boundedContextSchema } from "../plugins/entity/bounded-context/src/schema.ts";
@@ -45,7 +59,7 @@ import { schema as userJourneySchema } from "../plugins/entity/user-journey/src/
 import { schema as userStorySchema } from "../plugins/entity/user-story/src/schema.ts";
 
 const EPOCH = "2026-01-01T00:00:00.000Z";
-const SCHEMAS: Readonly<Record<string, Record<string, unknown>>> = {
+const SCHEMAS: Readonly<Record<string, EntitySchema>> = {
   module: moduleSchema,
   "bounded-context": boundedContextSchema,
   service: serviceSchema,
@@ -84,18 +98,13 @@ const KNOWN_TYPES = new Set([
   "statement",
 ]);
 
-const nodeRow = (id: string, entityType: string, value: Record<string, unknown> = {}): Justification => ({
+const nodeRow = (id: string, entityType: string, value: GraphRow = {}): Justification => ({
   id: `node:${id}`,
   validFrom: EPOCH,
   fact: { kind: "node", value: { id, entityType, ...value } },
 });
 
-const edgeRow = (
-  fromId: string,
-  relationType: string,
-  toId: string,
-  extra: Record<string, unknown> = {},
-): Justification => ({
+const edgeRow = (fromId: string, relationType: string, toId: string, extra: GraphRow = {}): Justification => ({
   id: `edge:${fromId}:${relationType}:${toId}`,
   validFrom: EPOCH,
   fact: {
@@ -103,32 +112,6 @@ const edgeRow = (
     value: { id: `${fromId}:${relationType}:${toId}`, fromId, toId, relationType, active: true, ...extra },
   },
 });
-
-const memTx = (rows: readonly Justification[]): GraphTransaction => {
-  const map = new Map(rows.map((r) => [r.id, r]));
-  return {
-    getByIds: (ids: readonly string[]) => Promise.resolve(ids.flatMap((id) => (map.has(id) ? [map.get(id)!] : []))),
-    liveEdges: (endpoint: string) =>
-      Promise.resolve(
-        rows.filter((r) => {
-          const v = (r.fact as { kind?: string; value?: { fromId?: string; toId?: string } }).value;
-          return (
-            !r.revokedAt &&
-            (r.fact as { kind?: string }).kind === "edge" &&
-            (v?.fromId === endpoint || v?.toId === endpoint)
-          );
-        }),
-      ),
-    put: () => Promise.resolve(),
-  } as unknown as GraphTransaction;
-};
-
-const agentAudit: Audit = {
-  actor: { id: "agent-1", kind: "agent" },
-  effectivePrincipal: { id: "agent-1", kind: "agent", scope: { permissions: [] } },
-  via: "automation:fill",
-} as unknown as Audit;
-const agentScope: Scope = { graphId: "g1", subject: "agent-1", revision: "1", audit: agentAudit };
 
 const ADR_PUB = {
   fields: {
@@ -145,10 +128,10 @@ const policy: NodeWritePolicy = (node) => {
       registeredTarget: (kind) => KNOWN_TYPES.has(kind),
     };
   }
-  const schema = SCHEMAS[t] as Parameters<typeof resolveGroundingPolicy>[0];
+  const schema = SCHEMAS[t];
   if (!schema) return undefined;
   const g = resolveGroundingPolicy(schema, node);
-  const keyEdge = (schema as { keyEdge?: { relationType: string; target: string; side: string } }).keyEdge;
+  const keyEdge = schema.keyEdge;
   const parentRules =
     g.published && keyEdge
       ? [
@@ -190,8 +173,8 @@ async function groundedRowsFor(entityId: string, field: string, text: string) {
 test("all 14 Step 2A schemas pass checkGroundingPolicy and declare has-statement", () => {
   for (const [name, schema] of Object.entries(SCHEMAS)) {
     if (name === "transition") continue;
-    checkGroundingPolicy(schema as Parameters<typeof checkGroundingPolicy>[0]);
-    const rels = schema["relations"] as { out: readonly string[] };
+    checkGroundingPolicy(schema);
+    const rels = schema.relations;
     if (name !== "hypothesis") {
       assert.ok(rels.out.includes("has-statement"), `${name} must declare has-statement in relations.out`);
     }
@@ -231,7 +214,7 @@ test("Step 2A publication relation rules enforce minCount, incoming parent chain
     id: string;
     type: string;
     field: string;
-    nodeVal: Record<string, unknown>;
+    nodeVal: GraphRow;
     extraMissing: Justification[];
     extraValid: Justification[];
     expectedMissingField: string;
@@ -424,33 +407,30 @@ test("Step 2A publication relation rules enforce minCount, incoming parent chain
 });
 
 test("BodyRegion renders clickable groundable blocks purely from schema.grounding for non-pilot types (rule, service)", () => {
-  const comps: Record<string, (props: Record<string, unknown>) => ReactElement | null> = {
-    "ui.button": (props) => ButtonPlugin({ context: ctx as never, props: props as unknown as UiButtonProps }),
-    "ui.disclosure": (props) =>
-      DisclosurePlugin({ context: ctx as never, props: props as unknown as UiDisclosureProps }),
-    "ui.inline-content": (props) => createElement("p", null, String(props["source"] ?? "")),
-  };
-  const ctx = {
-    instanceId: "test",
-    componentId: "page.object",
-    hasReactComponent: (name: string) => Object.hasOwn(comps, name),
-    component: (name: string) => comps[name] ?? (() => null),
-    operations: [],
-    signal: new AbortController().signal,
-  } as unknown as UiComponentContext;
+  const ctx = fixtureUiContext(
+    {
+      "ui.button": fixtureComponent(ButtonPlugin),
+      "ui.disclosure": fixtureComponent(DisclosurePlugin),
+      "ui.inline-content": fixtureProps<UiInlineContentProps>((props) => createElement("p", null, props.source ?? "")),
+    },
+    { instanceId: "test", componentId: "page.object" },
+    () => null,
+  );
 
   for (const [owner, kind, field, value, grounding] of [
     ["rule", "arch.rule", "rationale", "Because invariants matter", ruleSchema.grounding],
     ["service", "code.service", "purpose", "Serves billing API", serviceSchema.grounding],
   ] as const) {
-    const model = {
+    const model: UiObjectModel = {
       ref: { entityKind: kind, id: `${owner}-1` },
+      owner,
       revision: 1,
+      relations: [],
       schema: {
         entityType: owner,
         kind,
         titleField: "name",
-        fieldRules: [],
+        fieldRules: {},
         bodyFields: [],
         acceptsBlocks: false,
         grounding,
@@ -458,12 +438,12 @@ test("BodyRegion renders clickable groundable blocks purely from schema.groundin
       title: owner,
       properties: {},
       body: [{ kind: "value", id: field, format: "markdown", value }],
-    } as unknown as UiObjectModel;
+    };
     const html = renderToStaticMarkup(
       createElement(BodyRegion, {
         context: ctx,
         model,
-        binding: { owner, collection: { locales: {} } } as unknown as UiObjectBinding,
+        binding: groundingBinding(owner, kind),
         onFragment: () => {},
       }),
     );
@@ -723,6 +703,24 @@ test("write path gates publication and protects required relations", async () =>
   });
 });
 
+const reconcileReply = entityWriteReply.and(
+  z.object({
+    outcome: z.string(),
+    value: z.object({ unchanged: z.boolean().optional() }),
+  }),
+);
+const moduleDetailReply = z.object({
+  outgoing: z.array(z.object({ relationType: z.string(), toId: z.string() })),
+});
+const moduleCalls = {
+  create: defineEntityTestOperation("module.create", graphRow),
+  upsert: defineEntityTestOperation("module.upsert", entityWriteReply),
+  reconcile: defineEntityTestOperation("module.reconcile", reconcileReply),
+  list: defineEntityTestOperation("module.list", entityPageWithTotalReply),
+  get: defineEntityTestOperation("module.get", moduleDetailReply),
+  resolve: defineEntityTestOperation("module.resolve", entityDetailReply),
+};
+
 test("legacyUnscopedId blocks duplicates on create/upsert/fill and reconcile preserves identity and links", async () => {
   await withMemoryGraph(undefined, async (backend) => {
     const sig = new AbortController().signal;
@@ -734,9 +732,11 @@ test("legacyUnscopedId blocks duplicates on create/upsert/fill and reconcile pre
     const scope: Scope = { graphId: "ws-legacy", subject: "owner", revision: "1", audit };
     const rt = { graph: backend, now: () => EPOCH, signal: sig, scope: () => scope };
     const ops = new Map(operationsFor(rt, moduleSchema, {}, true, false).map((o) => [o.name, o]));
-    const ctx = {
+    const principal = { id: "owner", types: ["*"], permissions: ["workspace.owner", "module.read", "module.write"] };
+    const ctx: OperationContext = {
       workspaceId: "ws-legacy",
-      principal: { id: "owner", types: ["*"], permissions: ["workspace.owner", "module.read", "module.write"] },
+      principal,
+      opaque: undefined,
       revision: "1",
       signal: sig,
       audit,
@@ -764,74 +764,77 @@ test("legacyUnscopedId blocks duplicates on create/upsert/fill and reconcile pre
       ],
       ctx.signal,
     );
-    const invoke = (name: string, input: Record<string, unknown>) => ops.get(name)!.handler(input, ctx as never);
+    const api: Pick<Operations, "invoke"> = {
+      invoke(name, input) {
+        const operation = ops.get(name);
+        assert.ok(operation, name);
+        return operation.handler(input, ctx);
+      },
+    };
 
     // Unreconciled legacy node blocks create, upsert, and fill-mode upsert without creating duplicates
     await assert.rejects(
-      () => invoke("module.create", { requestId: "c1", name: "core", ownerId: "repo-1" }),
+      () => moduleCalls.create.call(api, { requestId: "c1", name: "core", ownerId: "repo-1" }),
       /reconciliation/,
     );
     await assert.rejects(
-      () => invoke("module.upsert", { requestId: "u1", name: "core", ownerId: "repo-1" }),
+      () => moduleCalls.upsert.call(api, { requestId: "u1", name: "core", ownerId: "repo-1" }),
       /reconciliation/,
     );
     await assert.rejects(
-      () => invoke("module.upsert", { requestId: "f1", name: "core", ownerId: "repo-1", fillMode: "agent" }),
+      () => moduleCalls.upsert.call(api, { requestId: "f1", name: "core", ownerId: "repo-1", fillMode: "agent" }),
       /reconciliation/,
     );
-    assert.equal(((await invoke("module.list", {})) as { total: number }).total, 1);
+    assert.equal((await moduleCalls.list.call(api, {})).total, 1);
 
     // Explicit reconcile attaches owner edge and preserves legacy ID and code.module-folder link
-    const rec = (await invoke("module.reconcile", {
+    const rec = await moduleCalls.reconcile.call(api, {
       requestId: "rec-1",
       id: legacyId,
       ownerId: "repo-1",
       expectedVersion: 1,
-    })) as { outcome: string; value: { entity: { id: string } } };
+    });
     assert.equal(rec.outcome, "committed");
     assert.equal(rec.value.entity.id, legacyId);
-    const detail = (await invoke("module.get", { id: legacyId })) as {
-      outgoing: { relationType: string; toId: string }[];
-    };
+    const detail = await moduleCalls.get.call(api, { id: legacyId });
     assert.ok(detail.outgoing.some((e) => e.relationType === "code.module-folder" && e.toId === "dir-1"));
     assert.ok(detail.outgoing.some((e) => e.relationType === "code.module-repository" && e.toId === "repo-1"));
 
     // Reconciling with a different owner fails; repeating with same owner is idempotent
     await assert.rejects(
-      () => invoke("module.reconcile", { requestId: "rec-bad", id: legacyId, ownerId: "repo-2", expectedVersion: 2 }),
+      () =>
+        moduleCalls.reconcile.call(api, { requestId: "rec-bad", id: legacyId, ownerId: "repo-2", expectedVersion: 2 }),
       /already linked/,
     );
-    const idem = (await invoke("module.reconcile", {
+    const idem = await moduleCalls.reconcile.call(api, {
       requestId: "rec-idem",
       id: legacyId,
       ownerId: "repo-1",
       expectedVersion: 2,
-    })) as { value: { entity: { id: string }; unchanged?: boolean } };
+    });
     assert.equal(idem.value.entity.id, legacyId);
     assert.equal(idem.value.unchanged, true);
 
     // Subsequent upsert and resolve reuse legacyId with zero duplicates
-    const up = (await invoke("module.upsert", {
+    const up = await moduleCalls.upsert.call(api, {
       requestId: "u2",
       name: "core",
       ownerId: "repo-1",
       responsibility: "Updated",
-    })) as { value: { entity: { id: string } } };
+    });
     assert.equal(up.value.entity.id, legacyId);
-    assert.equal(((await invoke("module.list", {})) as { total: number }).total, 1);
-    const resolved = (await invoke("module.resolve", { name: "core", ownerId: "repo-1" })) as {
-      entity: { id: string };
-    };
+    assert.equal((await moduleCalls.list.call(api, {})).total, 1);
+    const resolved = await moduleCalls.resolve.call(api, { name: "core", ownerId: "repo-1" });
     assert.equal(resolved.entity.id, legacyId);
 
     // Different owner creates a distinct scoped module without touching legacyId
-    const other = (await invoke("module.upsert", {
+    const other = await moduleCalls.upsert.call(api, {
       requestId: "u3",
       name: "core",
       ownerId: "repo-2",
-    })) as { value: { entity: { id: string } } };
+    });
     assert.notEqual(other.value.entity.id, legacyId);
-    assert.equal(((await invoke("module.list", {})) as { total: number }).total, 2);
+    assert.equal((await moduleCalls.list.call(api, {})).total, 2);
   });
 });
 
