@@ -275,6 +275,26 @@ describe("profile-based bodyFields and acceptsBlocks", () => {
     expect([view.presentation.acceptsBlocks, view.presentation.bodyFields]).toEqual([false, []]);
   });
 
+  it("publishes declared navigation metadata even when body fields are omitted", () => {
+    const presentation = schemaView(
+      baseSchema({
+        presentation: {
+          version: "1.0.0",
+          acceptsBlocks: true,
+          selfEmbed: true,
+          navigationSourceField: "summary",
+        },
+      }),
+    ).presentation;
+    expect(presentation).toEqual({
+      version: "1.0.0",
+      acceptsBlocks: true,
+      bodyFields: [],
+      selfEmbed: true,
+      navigationSourceField: "summary",
+    });
+  });
+
   it("handles real technical and explicit-body schemas", checkRealTechnicalSchemas);
 
   it(

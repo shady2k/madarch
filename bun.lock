@@ -454,6 +454,7 @@
       "dependencies": {
         "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-object": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },

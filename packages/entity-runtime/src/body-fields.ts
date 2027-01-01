@@ -1,9 +1,5 @@
+import type { ObjectBodyField, ObjectPresentation } from "@madarch/contract-object";
 import type { EntitySchema } from "./schema.ts";
-
-export interface BodyFieldEntry {
-  readonly field: string;
-  readonly format: "markdown" | "plain";
-}
 
 /**
  * Derive default bodyFields only from explicit schema metadata.
@@ -12,15 +8,17 @@ export interface BodyFieldEntry {
  * `url`, `outcome`). Schemas that want prose fields in the reading body declare
  * `presentation.bodyFields` explicitly.
  */
-export function deriveBodyFields(s: EntitySchema): readonly BodyFieldEntry[] {
+export function deriveBodyFields(s: EntitySchema): readonly ObjectBodyField[] {
   void s;
   return Object.freeze([]);
 }
 
-export function resolvePresentation(s: EntitySchema): Readonly<Record<string, unknown>> {
+export function resolvePresentation(s: EntitySchema): ObjectPresentation {
   const existing = s.presentation;
-  const declared = existing?.["bodyFields"];
-  if (existing && Array.isArray(declared) && declared.length > 0) return structuredClone(existing);
+  const declared = existing?.bodyFields;
+  if (existing && declared && Array.isArray(declared) && declared.length > 0) {
+    return structuredClone({ ...existing, bodyFields: declared });
+  }
   const bodyFields = deriveBodyFields(s);
   return Object.freeze({
     ...(existing ? structuredClone(existing) : {}),
