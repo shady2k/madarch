@@ -16,7 +16,13 @@ const STATE_STATUS_LATERAL = `
       (e.topic = 'operation.receipt' AND COALESCE(e.payload->>'mode', '') = 'read') AS reading,
       (e.topic = 'operation.receipt' AND COALESCE(NULLIF(e.payload->>'operation', ''),
         substring(e.summary FROM '^([a-zA-Z][a-zA-Z0-9_.-]*)[[:space:]]*[(][a-zA-Z_]+[)]$'), '') = 'graph.write')
-        AS graph_write
+        AS graph_write,
+      (e.topic = 'operation.receipt' AND COALESCE(NULLIF(e.payload->>'operation', ''),
+        substring(e.summary FROM '^([a-zA-Z][a-zA-Z0-9_.-]*)[[:space:]]*[(][a-zA-Z_]+[)]$'), '')
+        IN ('data-query.ensure-defaults', 'automation.rule.ensure-defaults'))
+        AS system_default_op,
+      (e.entity_type IN ('data-query', 'saved-view') AND e.audit->>'via' = 'system')
+        AS system_ui_state
   ) state
   CROSS JOIN LATERAL (
     SELECT CASE
@@ -55,6 +61,32 @@ const PROGRESS_LATERAL = `
     ) latest
     HAVING count(*) > 0
   ) progress ON TRUE`;
+const categoryFilter = (withProgress: boolean) => `
+    AND CASE $14::text
+      WHEN 'runs' THEN COALESCE(e.audit->>'runId', e.payload->>'runId'${withProgress ? ", progress.value->>'runId'" : ""}) IS NOT NULL
+      WHEN 'errors' THEN status.result = 'error'
+      WHEN 'technical' THEN state.reading OR state.graph_write OR e.topic = 'fill.chunk.completed'
+        OR (e.topic = 'operation.receipt' AND e.audit->>'via' = 'system')
+        OR state.system_default_op OR state.system_ui_state
+      WHEN 'changes' THEN
+        NOT state.reading AND NOT state.graph_write
+        AND (NOT state.system_ui_state OR status.result = 'error')
+        AND ((e.topic <> 'operation.receipt'
+          OR (e.audit->>'via' IS DISTINCT FROM 'system' AND NOT state.system_default_op))
+          OR status.result = 'error')
+        AND (e.topic <> 'fill.chunk.completed' OR (NOT EXISTS (
+          SELECT 1 FROM madarch_events receipt
+          WHERE receipt.workspace_id = e.workspace_id AND receipt.id = e.audit#>>'{causedBy,eventId}'
+            AND receipt.topic = 'operation.receipt' AND receipt.payload->>'operation' = 'fill.run'
+            AND ($10::timestamptz IS NULL OR receipt.occurred_at <= $10)
+        ) AND NOT EXISTS (
+          SELECT 1 FROM madarch_events newer
+          WHERE newer.workspace_id = e.workspace_id AND newer.topic = 'fill.chunk.completed'
+            AND newer.entity_id = e.entity_id AND newer.seq > e.seq
+            AND ($10::timestamptz IS NULL OR newer.occurred_at <= $10)
+        )))
+      ELSE TRUE
+    END`;
 const selWhere = (withProgress: boolean) => `
   WHERE e.workspace_id = $1
     AND ($2::text IS NULL OR e.topic = $2)
@@ -72,28 +104,7 @@ const selWhere = (withProgress: boolean) => `
     AND ($15::text IS NULL OR $15 IN (e.entity_id, e.audit->>'runId', e.payload->>'runId'${withProgress ? ", progress.value->>'runId'" : ""}))
     AND ($16::text IS NULL OR (e.created_xid IS NOT NULL
       AND e.created_xid >= pg_snapshot_xmin($16::text::pg_snapshot)
-      AND NOT pg_visible_in_snapshot(e.created_xid, $16::text::pg_snapshot)))
-    AND CASE $14::text
-      WHEN 'runs' THEN COALESCE(e.audit->>'runId', e.payload->>'runId'${withProgress ? ", progress.value->>'runId'" : ""}) IS NOT NULL
-      WHEN 'errors' THEN status.result = 'error'
-      WHEN 'technical' THEN state.reading OR state.graph_write OR e.topic = 'fill.chunk.completed'
-        OR (e.topic = 'operation.receipt' AND e.audit->>'via' = 'system')
-      WHEN 'changes' THEN
-        NOT state.reading AND NOT state.graph_write
-        AND (e.topic <> 'operation.receipt' OR e.audit->>'via' IS DISTINCT FROM 'system' OR status.result = 'error')
-        AND (e.topic <> 'fill.chunk.completed' OR (NOT EXISTS (
-          SELECT 1 FROM madarch_events receipt
-          WHERE receipt.workspace_id = e.workspace_id AND receipt.id = e.audit#>>'{causedBy,eventId}'
-            AND receipt.topic = 'operation.receipt' AND receipt.payload->>'operation' = 'fill.run'
-            AND ($10::timestamptz IS NULL OR receipt.occurred_at <= $10)
-        ) AND NOT EXISTS (
-          SELECT 1 FROM madarch_events newer
-          WHERE newer.workspace_id = e.workspace_id AND newer.topic = 'fill.chunk.completed'
-            AND newer.entity_id = e.entity_id AND newer.seq > e.seq
-            AND ($10::timestamptz IS NULL OR newer.occurred_at <= $10)
-        )))
-      ELSE TRUE
-    END`;
+      AND NOT pg_visible_in_snapshot(e.created_xid, $16::text::pg_snapshot)))${categoryFilter(withProgress)}`;
 const SEL = `${SEL_HEAD}
   FROM madarch_events e${STATE_STATUS_LATERAL}${PROGRESS_LATERAL}${selWhere(true)}
   ORDER BY e.seq DESC LIMIT $9`;

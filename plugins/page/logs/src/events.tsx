@@ -152,25 +152,14 @@ function relationSubtitle(ctx: UiComponentContext, endpoints: NonNullable<FeedIt
     </span>
   );
 }
-function eventSubtitle(ctx: UiComponentContext, item: FeedItem, detail: string) {
+function eventSubtitle(ctx: UiComponentContext, item: FeedItem) {
   if (item.endpoints) return relationSubtitle(ctx, item.endpoints);
-  const Button = ctx.component<UiButtonProps>("ui.button");
   const subtitle = eventCaption(item);
-  const showDetails = item.href && !item.runHref;
-  if (!subtitle && !showDetails) return undefined;
+  if (!subtitle) return undefined;
   return (
-    <>
-      {subtitle ? (
-        <span className="line-clamp-2" title={subtitle}>
-          {subtitle}
-        </span>
-      ) : null}
-      {showDetails ? (
-        <Button href={detail} variant="ghost" size="content" aria-label={t("open-event-details")} className="underline">
-          {t("details")}
-        </Button>
-      ) : null}
-    </>
+    <span className="line-clamp-2" title={subtitle}>
+      {subtitle}
+    </span>
   );
 }
 
@@ -179,8 +168,8 @@ function eventControls(ctx: UiComponentContext, item?: FeedItem): UiCollectionRo
   const detail = hashHref("events", item.eventId);
   return {
     testId: "event-row",
-    href: item.href ?? detail,
-    subtitle: eventSubtitle(ctx, item, detail),
+    href: detail,
+    subtitle: eventSubtitle(ctx, item),
   };
 }
 const sortValue = (row: Record<string, string>, field: string): string => {

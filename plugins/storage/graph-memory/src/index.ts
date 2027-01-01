@@ -37,14 +37,25 @@ const isRead = (e: EventRecord) => isReceipt(e) && eventPayload(e)?.mode === "re
 const isSystemReceipt = (e: Parameters<typeof isRead>[0]) =>
   e.topic === "operation.receipt" && e.audit?.via === "system";
 const isRunEvent = (e: EventRecord) => Boolean(e.audit?.runId ?? eventPayload(e)?.runId);
-const isGraphWriteReceipt = (e: EventRecord) =>
-  isReceipt(e) &&
-  (eventPayload(e)?.operation || e.summary?.match(/^([a-z][a-z0-9_.-]*)\s*\([a-z_]+\)$/i)?.[1]) === "graph.write";
-const isTechnical = (e: EventRecord) => isRead(e) || isGraphWriteReceipt(e) || isSystemReceipt(e);
+const SYSTEM_DEFAULT_OPS = new Set(["data-query.ensure-defaults", "automation.rule.ensure-defaults"]);
+const SYSTEM_INIT_ENTITY_TYPES = new Set(["data-query", "saved-view"]);
+const receiptOperation = (e: EventRecord) =>
+  isReceipt(e)
+    ? eventPayload(e)?.operation || e.summary?.match(/^([a-z][a-z0-9_.-]*)\s*\([a-z_]+\)$/i)?.[1]
+    : undefined;
+const isGraphWriteReceipt = (e: EventRecord) => receiptOperation(e) === "graph.write";
+const isSystemDefaultReceipt = (e: EventRecord) => {
+  const op = receiptOperation(e);
+  return op !== undefined && SYSTEM_DEFAULT_OPS.has(op);
+};
+const isSystemUiStateEvent = (e: EventRecord) =>
+  e.audit?.via === "system" && e.entityType !== undefined && SYSTEM_INIT_ENTITY_TYPES.has(e.entityType);
+const isTechnical = (e: EventRecord) =>
+  isRead(e) || isGraphWriteReceipt(e) || isSystemReceipt(e) || isSystemDefaultReceipt(e) || isSystemUiStateEvent(e);
 const matchesChanges = (e: EventRecord, latest: ReadonlySet<number>) =>
   !isRead(e) &&
   !isGraphWriteReceipt(e) &&
-  (!isSystemReceipt(e) || outcome(e) === "error") &&
+  ((!isSystemReceipt(e) && !isSystemDefaultReceipt(e) && !isSystemUiStateEvent(e)) || outcome(e) === "error") &&
   latestOrRegular(e, latest);
 function matchesCategory(e: EventRecord, category: EventQuery["category"], latest: ReadonlySet<number>) {
   if (category === "errors") return outcome(e) === "error";

@@ -771,6 +771,83 @@ void test("changes feed excludes rejected read receipts but keeps rejected syste
   }
 });
 
+const INIT_SYS_AUDIT = {
+  actor: { kind: "system" as const, id: "local", name: "System" },
+  via: "system" as const,
+  effectivePrincipal: { id: "local", revision: "1", scope: { permissions: [] } },
+};
+const INIT_USER_AUDIT = {
+  actor: { kind: "user" as const, id: "u1", name: "Alice" },
+  via: "web" as const,
+  effectivePrincipal: { id: "u1", revision: "1", scope: { permissions: [] } },
+};
+function systemInitFilterEntries(workspaceId: string): EventLogEntry[] {
+  const mk = (
+    id: string,
+    topic: string,
+    occurredAt: string,
+    audit: typeof INIT_SYS_AUDIT | typeof INIT_USER_AUDIT,
+    extra: Partial<EventLogEntry>,
+  ): EventLogEntry => ({ id, workspaceId, topic, payload: {}, occurredAt, audit, ...extra });
+  return [
+    mk("dq-sys", "entity.updated", "2027-01-01T10:00:00Z", INIT_SYS_AUDIT, {
+      entityType: "data-query",
+      entityId: "qdef-1",
+      summary: "Tables",
+    }),
+    mk("sv-sys", "entity.created", "2027-01-01T10:00:01Z", INIT_SYS_AUDIT, {
+      entityType: "saved-view",
+      entityId: "sv-1",
+      summary: "Tables",
+    }),
+    mk("op-dq-web", "operation.receipt", "2027-01-01T10:00:02Z", INIT_USER_AUDIT, {
+      summary: "data-query.ensure-defaults (committed)",
+      payload: { operation: "data-query.ensure-defaults", mode: "write", outcome: "committed" },
+    }),
+    mk("op-dq-err", "operation.receipt", "2027-01-01T10:00:03Z", INIT_SYS_AUDIT, {
+      summary: "data-query.ensure-defaults (failed)",
+      payload: { operation: "data-query.ensure-defaults", mode: "write", outcome: "failed" },
+    }),
+    mk("sv-user", "entity.updated", "2027-01-01T10:00:04Z", INIT_USER_AUDIT, {
+      entityType: "saved-view",
+      entityId: "sv-u1",
+      summary: "My view",
+    }),
+    mk("table-user", "entity.updated", "2027-01-01T10:00:05Z", INIT_USER_AUDIT, {
+      entityType: "table",
+      entityId: "tbl-1",
+      summary: "users",
+    }),
+  ];
+}
+
+void test("changes feed classifies system init data-query, saved-view, and ensure-defaults receipts as technical", async () => {
+  const workspaceId = `event-system-init-${crypto.randomUUID()}`;
+  const { kernel } = createPgEventsKernel(workspaceId);
+  await kernel.start();
+  try {
+    await kernel.use(storage, (svc) => svc.eventLog?.append(undefined, systemInitFilterEntries(workspaceId)));
+    const list: ListEvents = (input) => kernel.use(operations, (ops) => eventsListOperation.call(ops, input));
+    const changes = await list({ category: "changes", limit: 20 });
+    assert.deepEqual(
+      changes.items.map(({ id }) => id),
+      ["table-user", "sv-user", "op-dq-err"],
+    );
+    const technical = await list({ category: "technical", limit: 20 });
+    assert.deepEqual(
+      technical.items.map(({ id }) => id),
+      ["op-dq-err", "op-dq-web", "sv-sys", "dq-sys"],
+    );
+    const errors = await list({ category: "errors", limit: 20 });
+    assert.deepEqual(
+      errors.items.map(({ id }) => id),
+      ["op-dq-err"],
+    );
+  } finally {
+    await kernel.stop();
+  }
+});
+
 async function seedPerfEvents(kernel: ReturnType<typeof createPgEventsKernel>["kernel"], workspaceId: string) {
   await kernel.use(storage, async (svc) => {
     const res = await svc.transaction(new AbortController().signal, (tx) =>
