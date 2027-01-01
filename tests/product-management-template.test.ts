@@ -151,6 +151,11 @@ export function createProductManagementRuntime(
     );
   return { kernel, call, invoke, list, describeAll };
 }
+const retiredCollections = [
+  { readPermission: "document.read", list: entityTestOperations("document").list },
+  { readPermission: "architecture-description.read", list: entityTestOperations("architecture-description").list },
+];
+
 void test("product-management template creates clean workspace with all 43 product entities and excludes retired types", async () => {
   const rt = createProductManagementRuntime(createMemoryGraphStorage(), readHost({}, true).current().permissions);
   await rt.kernel.start();
@@ -163,9 +168,10 @@ void test("product-management template creates clean workspace with all 43 produ
       preset.sections.map(({ id }) => id),
       [...ALL_PREFIXES],
     );
-    for (const kind of ["document", "architecture-description"]) {
-      assert.ok(!PRODUCT_MANAGEMENT_PRESET.permissions.includes(`${kind}.read`));
-      await assert.rejects(() => rt.call(entityTestOperations(kind).list, {}), /Operation not found/);
+    const permissions = new Set(PRODUCT_MANAGEMENT_PRESET.permissions);
+    for (const { readPermission, list } of retiredCollections) {
+      assert.ok(!permissions.has(readPermission));
+      await assert.rejects(() => rt.call(list, {}), /Operation not found/);
     }
     const applied = await rt.call(templateOps.apply, { requestId: "apply-1" });
     assert.deepEqual([applied.outcome, applied.applied], ["committed", true]);
