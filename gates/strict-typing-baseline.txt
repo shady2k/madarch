@@ -376,8 +376,6 @@ plugins/nav/sidebar/src/spaces.ts	strict-typing/string-invoke	db9e101786453efd0d
 plugins/nav/sidebar/src/spaces.ts	strict-typing/string-operation-filter	22ef30cc0c8cbde1b811f2d0
 plugins/nav/sidebar/src/spaces.ts	strict-typing/string-operation-filter	8d3c69a4872ea2f5641385bc
 plugins/page/automations/src/model.ts	strict-typing/string-invoke	6af890887c913da9fb63f1b9
-plugins/page/automations/src/model.ts	strict-typing/string-invoke	e080ee6d2ff56c2350db1909
-plugins/page/automations/src/model.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/automations/src/run-details.tsx	strict-typing/string-invoke	18fbdd5808f0b3c0d37c4a41
 plugins/page/automations/src/run-progress.tsx	strict-typing/string-operation-filter	6335e2ae478bf042e4991629
 plugins/page/catalog/src/dependency-diagram.ts	strict-typing/unknown	32fbc7f25d568668970a3c79

@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@madarch/contract-fill": "workspace:*",
+    "@madarch/contract-graph": "workspace:*",
     "@madarch/contract-i18n": "workspace:*",
     "@madarch/contract-ui": "workspace:*",
     "@madarch/plugin-api": "workspace:*",
