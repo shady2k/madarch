@@ -18,7 +18,8 @@ function normalizeLocales(slot: string, locales: ExtensionDeclaration["locales"]
     Object.fromEntries(Object.entries(locales).map(([lang, entry]) => [lang, normalizeLocaleEntry(slot, lang, entry)])),
   );
 }
-function checkMetadata(slot: string, description: unknown, triggerable: unknown): void {
+type EventMetaValue = string | number | boolean | null | undefined | readonly EventMetaValue[] | { readonly [key: string]: EventMetaValue };
+function checkMetadata(slot: string, description: EventMetaValue, triggerable: EventMetaValue): void {
   if (description !== undefined && typeof description !== "string")
     throw new Error(`Invalid extension description for slot: ${slot}`);
   if (triggerable !== undefined && typeof triggerable !== "boolean")

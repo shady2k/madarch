@@ -1,3 +1,5 @@
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -97,7 +99,7 @@ void test("marketplace external index inherits network SSRF protection", async (
   try {
     await assert.rejects(
       kernel.use(marketplaceCatalog, (catalog) => catalog.catalog(new AbortController().signal)),
-      (err: unknown) => err instanceof NetworkError && err.code === "SSRF_BLOCKED",
+      (err) => err instanceof NetworkError && err.code === "SSRF_BLOCKED",
     );
   } finally {
     await kernel.stop();
@@ -152,9 +154,11 @@ function memoryMarketplaceKernel(provider: Plugin) {
   });
 }
 
-function invokeAddSource(kernel: ReturnType<typeof createKernel>, input: unknown) {
+const addSource = defineEntityTestOperation("marketplace.add-source", graphRow);
+
+function invokeAddSource(kernel: ReturnType<typeof createKernel>, input: GraphRow) {
   return kernel.use(marketplaceOperations, async (providerOps) => {
-    const spec = providerOps.operations.find((op) => op.name === "marketplace.add-source");
+    const spec = providerOps.operations.find((op) => op.name === addSource.name);
     assert.ok(spec);
     const ctx: OperationContext = {
       principal: { id: "owner" },

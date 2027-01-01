@@ -1,3 +1,4 @@
+import { type GraphValue } from "../packages/contracts/graph/src/index.ts";
 import { withAppServer } from "../test-support/app-server.ts";
 import fs from "node:fs";
 import path from "node:path";
@@ -35,7 +36,12 @@ serveTest("compiled app reports release and contract versions separately", async
     async ({ origin }) => {
       const response = await fetch(`${origin}/api/plugins`);
       assert.equal(response.status, 200);
-      const plugins = (await response.json()) as { id: string; version: string; provides: unknown[]; status: string }[];
+      const plugins = (await response.json()) as {
+        id: string;
+        version: string;
+        provides: GraphValue[];
+        status: string;
+      }[];
       const workspace = plugins.find(({ id }) => id === "workspace-storage");
       assert.deepEqual(workspace, {
         id: "workspace-storage",

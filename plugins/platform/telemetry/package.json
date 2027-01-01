@@ -9,6 +9,16 @@
     "@madarch/plugin-api": "workspace:*"
   },
   "madarch": {
-    "id": "telemetry"
+    "id": "telemetry",
+    "locales": {
+      "ru": {
+        "title": "Телеметрия",
+        "description": "Модуль приложения «Телеметрия»."
+      },
+      "en": {
+        "title": "Telemetry",
+        "description": "Application plugin for telemetry."
+      }
+    }
   }
 }

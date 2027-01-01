@@ -15,6 +15,8 @@
   "graph.supported.description": "A supporting graph fact was recorded",
   "graph.revoked.title": "Fact retracted",
   "graph.revoked.description": "A supporting graph fact was retracted",
+  "graph.batch.committed.title": "Graph batch committed",
+  "graph.batch.committed.description": "A batch of graph changes was committed",
   "fill.chunk.completed.title": "Fill batch completed",
   "fill.chunk.completed.description": "A fill batch was committed"
 }

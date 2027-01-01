@@ -10,7 +10,7 @@ export async function resolvePolicyAndDriver({ store, providers }: Deps, ws: str
   if (!driver) throw new AiError("provider_unavailable", "AI provider not installed");
   return { store, policy, profileId: policy.profileId, driver };
 }
-const DEFAULT_CAP: A.AiBudget = Object.freeze({ maxTokens: 24_000, timeoutMs: 120_000 });
+const DEFAULT_CAP: A.AiBudget = Object.freeze({ maxTokens: 24_000, timeoutMs: 900_000 });
 const posInt = (v: number | undefined, fb: number, lbl: string): number => {
   if (v === undefined) return fb;
   if (!Number.isSafeInteger(v) || v < 1) throw new AiError("invalid_budget", `Invalid AI budget ${lbl}`);
@@ -24,7 +24,7 @@ export const resolveBudget = (req: Partial<A.AiBudget> | undefined, policy: A.Ai
   const maxTurns = req?.maxTurns ?? policy.maxTurns;
   return Object.freeze({
     maxTokens: bound(req?.maxTokens, DEFAULT_CAP.maxTokens, policy.maxTokens),
-    timeoutMs: bound(req?.timeoutMs, DEFAULT_CAP.timeoutMs, policy.timeoutMs),
+    timeoutMs: bound(req?.timeoutMs, posInt(policy.timeoutMs, DEFAULT_CAP.timeoutMs, "timeoutMs")),
     ...(maxTurns !== undefined ? { maxTurns: posInt(maxTurns, 1, "maxTurns") } : {}),
   });
 };

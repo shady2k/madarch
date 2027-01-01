@@ -1,3 +1,5 @@
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
 import "./dom.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -24,9 +26,11 @@ import { SharedReact, startWebServer } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const entities = defineEntityTestOperation("fixture.entities", graphRow);
+
 const OPS: OperationDescriptor[] = [
   {
-    name: "fixture.entities",
+    name: entities.name,
     owner: "fixture",
     description: "Entities",
     collection: { space: "Core", label: "Entities", columns: ["title"] },
@@ -41,7 +45,7 @@ const OPS: OperationDescriptor[] = [
 
 const invoke = (op: string) =>
   Promise.resolve(
-    op === "fixture.entities"
+    op === entities.name
       ? { items: [{ id: "e1", title: "Alpha Service", summary: "Core service" }] }
       : { items: [{ id: "d1", title: "Getting Started", summary: "Guide" }] },
   );
@@ -143,7 +147,7 @@ void test("theme-default serves local woff2 fonts via existing /ui/theme/ route 
     assert.doesNotMatch(css, /url\("\/ui\/theme\/GeistVariable/);
     assert.doesNotMatch(css, /SF[\s-]?Pro/i);
     assert.match(css, /url\("\/ui\/theme\/GeistMonoVariable\.woff2"\)/);
-    assert.match(css, /url\("\/ui\/theme\/SourceSerif4Variable-Roman\.woff2"\)/);
+    assert.doesNotMatch(css, /--font-serif|Source\s*Serif/i);
     assert.doesNotMatch(css, /\bmain h2\s*\{/);
     assert.match(css, /\.shell-search \.shell-field\s*\{\s*display:\s*none;/);
     assert.doesNotMatch(css, /\.shell-search \.shell-search-input\s*\{\s*display:\s*none;/);
@@ -152,9 +156,8 @@ void test("theme-default serves local woff2 fonts via existing /ui/theme/ route 
     const monoRes = await fetch(`${base}/ui/theme/GeistMonoVariable.woff2`);
     assert.equal(monoRes.status, 200);
     assert.match(monoRes.headers.get("content-type") ?? "", /font\/woff2/);
-    const serifRes = await fetch(`${base}/ui/theme/SourceSerif4Variable-Roman.woff2`);
-    assert.equal(serifRes.status, 200);
-    assert.match(serifRes.headers.get("content-type") ?? "", /font\/woff2/);
+    assert.equal((await fetch(`${base}/ui/theme/SourceSerif4Variable-Roman.woff2`)).status, 404);
+    assert.equal((await fetch(`${base}/ui/theme/SourceSerif4Variable-Italic.woff2`)).status, 404);
     assert.equal((await fetch(`${base}/ui/theme/../index.ts`)).status, 404);
   } finally {
     await server.stop().catch(() => {});

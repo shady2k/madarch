@@ -1,3 +1,4 @@
+import { type GraphRow } from "../../packages/contracts/graph/src/index.ts";
 import { eventLog } from "../../packages/contracts/event-log/src/index.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { access, withApp } from "./app-server.ts";
@@ -20,7 +21,7 @@ import { chunkedBehavior } from "../ai-acp-accept-fx.ts";
 import { createMockAcpSpawner } from "../ai-acp-fixture.ts";
 import { PG_URL, withStorage } from "./pg-helpers.ts";
 
-const PREFIXES = ["service", "symbol", "repository", "file"] as const;
+const PREFIXES = ["service", "symbol", "repository", "file", "statement", "software-system"] as const;
 const ALLOW = [
   "fill.run",
   "graph.schema",
@@ -41,7 +42,7 @@ const WRITES = [
   ...PREFIXES.flatMap((p) => [`${p}.upsert`, `${p}.upsert-batch`, `${p}.relation.link`, `${p}.relation.link-batch`]),
 ];
 export const SECRET = "sk-pgsecret1234567890abcdef";
-const hostFor = (ws: string, actor = "pg-auto-actor") =>
+const hostFor = (ws: string, actor = "pg-auto-actor", extraPermissions: readonly string[] = []) =>
   readHost({
     MADARCH_HOST_ACCESS: JSON.stringify({
       workspaceId: ws,
@@ -55,6 +56,7 @@ const hostFor = (ws: string, actor = "pg-auto-actor") =>
         "fill.write",
         "graph.read",
         ...PREFIXES.flatMap((p) => [`${p}.read`, `${p}.write`]),
+        ...extraPermissions,
       ],
     }),
   });
@@ -88,8 +90,13 @@ function wireAi(ws: string, host: ReturnType<typeof hostFor>, docRef: () => stri
   );
   return { plugins: aiPlugins, grants: ai.grants };
 }
-export function prodKernel(ws: string, docRef: () => string, omitAdapter = false) {
-  const host = hostFor(ws);
+export function prodKernel(
+  ws: string,
+  docRef: () => string,
+  omitAdapter = false,
+  extraPermissions: readonly string[] = [],
+) {
+  const host = hostFor(ws, "pg-auto-actor", extraPermissions);
   const registry: { kernel?: ReturnType<typeof createKernel> } = {};
   const { g, start, ops } = buildRuntimeWiring(host, "postgres", false, {
     worker: true,
@@ -107,10 +114,7 @@ export function prodKernel(ws: string, docRef: () => string, omitAdapter = false
     ],
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
     grants: {
-      postgres: {
-        read: [],
-        provide: [storage, eventLog],
-      },
+      postgres: { read: [], provide: [storage, eventLog] },
       ...ai.grants,
       ...g.grants,
       ...start.grants,
@@ -140,7 +144,7 @@ export const runBin = (ws: string) =>
       assert.equal(res.status, 200);
       return (
         (await res.json()) as {
-          value: { items: Array<{ actor: string; topic: string; payload: Record<string, unknown> }> };
+          value: { items: Array<{ actor: string; topic: string; payload: GraphRow }> };
         }
       ).value;
     },

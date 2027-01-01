@@ -1,8 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { operations, operationRegistry, type OperationProvider } from "../packages/contracts/operations/src/index.ts";
-import { gitSource } from "../packages/contracts/source/src/index.ts";
+import { graphRow, type GraphRow, type GraphValue } from "../packages/contracts/graph/src/index.ts";
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
+import {
+  defineOperation,
+  operations,
+  operationRegistry,
+  type OperationProvider,
+} from "../packages/contracts/operations/src/index.ts";
+import type { RecheckInput } from "../plugins/platform/source-excerpt/src/recheck-input.ts";
+import { gitSource, type SourceSnapshot } from "../packages/contracts/source/src/index.ts";
 import { createSourceExcerpt } from "../plugins/platform/source-excerpt/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createTestHost } from "./dev-workspace-graph.ts";
@@ -10,13 +18,14 @@ import { createTestHost } from "./dev-workspace-graph.ts";
 const path = "packages/kernel/src/composition.ts";
 const request = { path, commitSha: "ccc39c917", statementId: "statement-fixture", sourceId: "file-fixture" };
 const anyObject = { type: "object", additionalProperties: false, properties: {} } as const;
-const describe = (prefix: string, value: unknown): OperationProvider => ({
+const describe = (prefix: string, value: GraphValue): OperationProvider => ({
   owner: prefix,
   prefix,
   operations: [
     {
       name: `${prefix}.get`,
       description: "Fixture",
+      locales: { en: { title: `Read ${prefix}` }, ru: { title: `Чтение ${prefix}` } },
       permission: `${prefix}.read`,
       mode: "read",
       inputSchema: anyObject,
@@ -31,7 +40,7 @@ const sha = async (text: string) =>
     .join("");
 const oldSha = "a".repeat(40);
 const currentSha = "b".repeat(40);
-const snapshot = (commitSha: string, lines: string[]) => {
+const snapshot = (commitSha: string, lines: string[]): SourceSnapshot => {
   const content = `${lines.join("\n")}\n`;
   return {
     kind: "git",
@@ -42,26 +51,30 @@ const snapshot = (commitSha: string, lines: string[]) => {
 };
 const oldFragment = "const a = 1;\nconst b = 2;\n";
 const defaultLines = ["const a = 1;", "const b = 2;", "const now = true;"];
-type Capture = {
-  commitSha: string;
-  checks: Array<{ edgeId: string; outcome: string; digest?: string; reason?: string }>;
-};
+const sourceRecheck = defineOperation<RecheckInput, GraphRow>("source.recheck", (raw) => graphRow.parse(raw));
 type Snapshot = ReturnType<typeof snapshot>;
 
 function snapshotsFor(currentLines: string[], empty: boolean) {
   const current = snapshot(currentSha, currentLines);
-  if (empty) current.files = [];
   return {
     [oldSha]: snapshot(oldSha, ["const a = 1;", "const b = 2;", "const old = true;"]),
-    [currentSha]: current,
+    [currentSha]: empty ? { ...current, files: [] } : current,
   } as Record<string, Snapshot>;
 }
-function fakeGit(snapshots: Record<string, Snapshot>) {
+function fakeGit(snapshots: Record<string, Snapshot>): Plugin {
   return {
     manifest: { version: "0.1.0", id: gitSource.name, requires: [], provides: [gitSource] },
-    setup(ctx: { provide: (token: typeof gitSource, value: unknown) => void }) {
+    setup(ctx) {
       ctx.provide(gitSource, {
-        snapshot: (selection: { revision?: string }) => Promise.resolve(snapshots[selection.revision ?? currentSha]),
+        type: { title: {}, field: {} },
+        inspect: () => Promise.reject(new Error("Unexpected inspection")),
+        snapshotAt: () => Promise.reject(new Error("Unexpected cache access")),
+        remove: () => Promise.reject(new Error("Unexpected cache removal")),
+        snapshot: (selection) => {
+          const result = snapshots[selection.revision ?? currentSha];
+          assert.ok(result);
+          return Promise.resolve(result);
+        },
       });
     },
   };
@@ -83,6 +96,7 @@ function dependentsProvider(digest: string): OperationProvider {
       {
         name: "statement.dependents",
         description: "Fixture",
+        locales: { en: { title: "Statement dependents" }, ru: { title: "Зависимые утверждения" } },
         permission: "statement.read",
         mode: "read",
         inputSchema: anyObject,
@@ -91,7 +105,7 @@ function dependentsProvider(digest: string): OperationProvider {
     ],
   };
 }
-function recheckProvider(onInput: (input: unknown) => void): OperationProvider {
+function recheckProvider(onInput: (input: GraphRow) => void): OperationProvider {
   return {
     owner: "statement",
     prefix: "statement",
@@ -99,18 +113,23 @@ function recheckProvider(onInput: (input: unknown) => void): OperationProvider {
       {
         name: "statement.recheck-source",
         description: "Fixture",
+        locales: { en: { title: "Recheck source" }, ru: { title: "Перепроверка источника" } },
         permission: "statement.write",
         mode: "write",
         inputSchema: anyObject,
-        handler: (input: unknown) => {
-          onInput(input);
+        handler: (input) => {
+          onInput(graphRow.parse(input));
           return Promise.resolve({ outcome: "committed", invalidatedIds: [], refreshedEdgeIds: ["edge-1"] });
         },
       },
     ],
   };
 }
-async function registerFixtures(k: ReturnType<typeof createKernel>, digest: string, onInput: (input: unknown) => void) {
+async function registerFixtures(
+  k: ReturnType<typeof createKernel>,
+  digest: string,
+  onInput: (input: GraphRow) => void,
+) {
   await k.use(operationRegistry, (reg) => {
     reg.register(describe("file", { entity: { path } }), { owner: "file", prefix: "file" });
     reg.register(dependentsProvider(digest), { owner: "statement", prefix: "statement" });
@@ -119,11 +138,11 @@ async function registerFixtures(k: ReturnType<typeof createKernel>, digest: stri
 }
 async function startRecheck(currentLines = defaultLines, empty = false) {
   const host = createTestHost("fixture", "recheck", ["file.read", "statement.read", "statement.write"]);
-  let captured: unknown;
+  let captured: GraphRow | undefined;
   const validator = { compile: () => () => {}, assertInput: () => {} };
   const k = createKernel({
     plugins: [
-      fakeGit(snapshotsFor(currentLines, empty)) as never,
+      fakeGit(snapshotsFor(currentLines, empty)),
       createSourceExcerpt(),
       createOperations({
         host,
@@ -147,17 +166,17 @@ async function startRecheck(currentLines = defaultLines, empty = false) {
   return {
     k,
     digest,
-    captured: () => captured as Capture,
-    recheck: (input: unknown) => k.use(operations, (ops) => ops.invoke("source.recheck", input)),
+    captured: () => {
+      assert.ok(captured);
+      return captured;
+    },
+    recheck: (input: RecheckInput) => k.use(operations, (ops) => sourceRecheck.call(ops, input)),
   };
 }
 void test("recheck compares cited fragments across commits and reports missing files", async () => {
   const { k, digest, captured, recheck } = await startRecheck();
   try {
-    const result = (await recheck({ sourceId: request.sourceId, requestId: "same-fragment" })) as Record<
-      string,
-      unknown
-    >;
+    const result = await recheck({ sourceId: request.sourceId, requestId: "same-fragment" });
     assert.equal(result.commitSha, currentSha);
     assert.equal(result.checked, 1);
     assert.equal(captured().commitSha, currentSha);

@@ -13,6 +13,7 @@ interface OpenTab {
   readonly scope: string;
   readonly href: string;
   readonly fallbackTitle: string;
+  readonly pageId?: string;
 }
 
 function tabScope(key: string): string {
@@ -29,6 +30,9 @@ function titleOverride(
   return titles[key]?.trim() || undefined;
 }
 
+const TECHNICAL_ID_RE =
+  /^(?:[a-z][a-z0-9._-]*-[0-9a-f]{6,}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[0-9a-f]{16,})$/i;
+
 function pageFallback(activePage: UiShellProps["activePage"] | undefined): string {
   return activePage?.page.title ?? activePage?.page.id ?? "";
 }
@@ -36,10 +40,21 @@ function pageFallback(activePage: UiShellProps["activePage"] | undefined): strin
 function routeFallbackTitle(activePage: NonNullable<UiShellProps["activePage"]>): string {
   const base = pageFallback(activePage);
   const id = activePage.route[2];
-  return id ? `${base} · ${id}` : base;
+  return id && !TECHNICAL_ID_RE.test(id) ? `${base} · ${id}` : base;
+}
+
+function objectFallbackTitle(
+  context: UiComponentContext,
+  ref: { readonly entityKind: string; readonly id: string },
+): string {
+  const collectionLabel = context.operations.find((op) => op.entityKind === ref.entityKind && op.collection?.label)
+    ?.collection?.label;
+  if (collectionLabel) return collectionLabel;
+  return TECHNICAL_ID_RE.test(ref.id) ? t("loading") : ref.id;
 }
 
 function resolveOpenTab(
+  context: UiComponentContext,
   activeTab: UiActiveTab | undefined,
   routeKey: string,
   activePage: UiShellProps["activePage"] | undefined,
@@ -47,16 +62,26 @@ function resolveOpenTab(
   if (activeTab) {
     const fallbackTitle =
       activeTab.target.kind === "object"
-        ? activeTab.target.ref.id
+        ? objectFallbackTitle(context, activeTab.target.ref)
         : pageFallback(activePage) || activeTab.target.pageId;
     return { key: activeTab.key, scope: tabScope(activeTab.key), href: activeTab.href, fallbackTitle };
   }
   if (!activePage || hashHref(...activePage.route) !== routeKey) return undefined;
-  return { key: routeKey, scope: "", href: routeKey, fallbackTitle: routeFallbackTitle(activePage) };
+  return {
+    key: routeKey,
+    scope: "",
+    href: routeKey,
+    fallbackTitle: routeFallbackTitle(activePage),
+    pageId: activePage.pageId,
+  };
 }
 
 function upsertTab(previous: readonly OpenTab[], next: OpenTab): readonly OpenTab[] {
-  const scoped = previous.filter((item) => item.scope === next.scope);
+  const scoped = previous.filter(
+    (item) =>
+      item.scope === next.scope &&
+      !(next.key !== hashHref() && item.key === hashHref() && next.pageId && item.pageId === next.pageId),
+  );
   const existing = scoped.find((item) => item.key === next.key);
   if (!existing) return [...scoped, next];
   return existing.fallbackTitle === next.fallbackTitle && existing.href === next.href
@@ -102,8 +127,8 @@ export function OpenPageTabs(p: OpenPageTabsProps): ReactElement {
   const { context, route, activeTab, activePage, pageTitles, onSelectTab, onCloseTab } = p;
   const Tabs = context.component<UiTabsProps>("ui.tabs");
   const routeKey = hashHref(...route);
-  const activeKey = activeTab?.key ?? routeKey;
-  const active = resolveOpenTab(activeTab, routeKey, activePage);
+  const active = resolveOpenTab(context, activeTab, routeKey, activePage);
+  const activeKey = active?.key ?? routeKey;
   const { visibleTabs, setTabs } = useScopedTabs(active, context.discoveryCurrent !== false);
   const handleSelect = (id: string) => {
     const found = visibleTabs.find((item) => item.key === id);

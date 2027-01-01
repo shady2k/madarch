@@ -1,3 +1,5 @@
+import { fixtureFillRun as fill } from "../test-support/fill-test-operations.ts";
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
 import assert from "node:assert/strict";
 import type { AiUsageSample } from "../packages/contracts/ai/src/index.ts";
 import { test } from "node:test";
@@ -13,16 +15,6 @@ import { makeKWithHost, makeMdFixture } from "./fill-agent-fixture.ts";
 import { wrapScopedOps } from "./fill-agent-harness.ts";
 
 type Inv = { kinds: { kind: string; schema: { prefix?: string } }[] };
-type FillRes = {
-  outcome: string;
-  value?: {
-    status: string;
-    nodesWritten: number;
-    problems: { message: string }[];
-    producers: { status: string; nodes: number }[];
-  };
-};
-
 const waitAbort = (sig: AbortSignal): Promise<void> =>
   sig.aborted
     ? Promise.resolve()
@@ -49,11 +41,11 @@ const wrapServiceAfterCommit = (
         if (tok !== entityService) return ctx.provide(tok, val);
         const prov = val as OperationProvider;
         const ops = prov.operations.map((op) =>
-          op.name !== "service.upsert"
+          op.name !== fill.upsertService.name
             ? op
             : {
                 ...op,
-                handler: async (input: unknown, c: OperationContext) => {
+                handler: async (input: Parameters<typeof op.handler>[0], c: OperationContext) => {
                   const res = await op.handler(input, c);
                   await afterCommit(c.signal);
                   return mode === "unknown" ? { outcome: "unknown", value: { unchanged: false } } : res;
@@ -66,15 +58,16 @@ const wrapServiceAfterCommit = (
 });
 
 async function runLastWriteBoundary(ops: Operations, dir: string, setDocId: (id: string) => void): Promise<void> {
-  await ops.invoke("fill.run", { source: { kind: "git-repo", path: dir } });
-  const search = (await ops.invoke("graph.search", { type: "document" })) as { items: { id: string }[] };
-  assert.ok(search.items[0]?.id);
-  setDocId(search.items[0].id);
-  const res = (await ops.invoke("fill.run", {
+  await fill.dispatch.call(ops, { source: { kind: "git-repo", path: dir } });
+  const search = await graphOperation.search.call(ops, { type: "document" });
+  const id = search.items[0]?.id;
+  assert.ok(typeof id === "string" && id);
+  setDocId(id);
+  const res = await fill.outcome.call(ops, {
     source: { kind: "git-repo", path: dir },
     producers: ["agent"],
     budget: { timeoutMs: 300 },
-  })) as FillRes;
+  });
   assert.ok(res.value && res.value.producers[0]);
   const p0 = res.value.producers[0];
   assert.deepEqual(
@@ -82,12 +75,12 @@ async function runLastWriteBoundary(ops: Operations, dir: string, setDocId: (id:
     ["committed", "partial", 1, "partial", 1],
   );
   assert.ok(res.value.problems.some((p) => p.message.includes("Cancelled after partial writes")));
-  assert.equal(((await ops.invoke("service.list", {})) as { items: unknown[] }).items.length, 1);
-  const repeat = (await ops.invoke("fill.run", {
+  assert.equal((await fill.services.call(ops, {})).items.length, 1);
+  const repeat = await fill.outcome.call(ops, {
     source: { kind: "git-repo", path: dir },
     producers: ["agent"],
     budget: { timeoutMs: 300 },
-  })) as FillRes;
+  });
   assert.equal(repeat.value?.nodesWritten, 0);
   assert.equal(repeat.outcome, "rolled_back");
   assert.doesNotMatch(JSON.stringify(repeat), /private close detail/);
@@ -194,7 +187,7 @@ for (const mode of ["caller", "repeat", "permissions", "workspace", "provider", 
     try {
       const { pending } = await kernel.use(operations, async (ops) => {
         const write = (req: string, signal?: AbortSignal) =>
-          ops.invoke("service.upsert", { name: "Receipt service", requestId: req }, signal);
+          fill.upsertService.call(ops, { name: "Receipt service", requestId: req }, signal);
         if (mode === "repeat") await write("initial");
         armed = true;
         return { pending: write("second", ac.signal) };

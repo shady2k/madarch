@@ -31,6 +31,11 @@ export interface InboundWebhookRequest {
   readonly workspaceId?: string;
 }
 
+export type WebhookJson = null | boolean | number | string | WebhookJson[] | WebhookPayload;
+export interface WebhookPayload {
+  readonly [key: string]: WebhookJson;
+}
+
 export interface VerifiedWebhookEvent {
   readonly audit: Audit;
   readonly sourceId: string;
@@ -38,7 +43,7 @@ export interface VerifiedWebhookEvent {
   readonly deliveryId: string;
   readonly eventType: string;
   readonly timestamp: number;
-  readonly payload: Readonly<Record<string, unknown>>;
+  readonly payload: WebhookPayload;
   readonly receivedAt: string;
 }
 

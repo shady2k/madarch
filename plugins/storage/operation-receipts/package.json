@@ -3,7 +3,17 @@
   "private": true,
   "type": "module",
   "madarch": {
-    "id": "operation-receipts-postgres"
+    "id": "operation-receipts-postgres",
+    "locales": {
+      "ru": {
+        "title": "Хранилище результатов операций",
+        "description": "Хранилище «Хранилище результатов операций»."
+      },
+      "en": {
+        "title": "Operation receipts",
+        "description": "Storage plugin for operation receipts."
+      }
+    }
   },
   "exports": {
     ".": "./src/index.ts"

@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
-import { record, type UiComponentContext } from "@madarch/contract-ui";
+import { type UiComponentContext, jsonObject, type JsonObject, type JsonValue } from "@madarch/contract-ui";
+
+type Json = JsonValue | undefined;
 
 export interface WorkspaceSummary {
   readonly id: string;
@@ -32,20 +34,18 @@ export interface OnboardingData {
   readonly current: WorkspaceSummary | null;
 }
 
-const records = (value: unknown, key: string) => {
-  const list = record(value)?.[key];
-  return Array.isArray(list)
-    ? list.map(record).filter((item): item is Record<string, unknown> => item !== undefined)
-    : [];
+const records = (value: Json, key: string) => {
+  const list = jsonObject(value)?.[key];
+  return Array.isArray(list) ? list.map(jsonObject).filter((item): item is JsonObject => item !== undefined) : [];
 };
-const text = (value: unknown) => (typeof value === "string" ? value : "");
-const strings = (value: unknown) =>
+const text = (value: Json) => (typeof value === "string" ? value : "");
+const strings = (value: Json) =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 
-type WorkspaceRaw = Partial<Record<"id" | "name" | "template", unknown>>;
-type TemplateRaw = Partial<Record<"id" | "title" | "description" | "locales" | "plugins", unknown>>;
-type TemplateLocaleRaw = Partial<Record<"title" | "description", unknown>>;
-type PluginRaw = Partial<Record<"id" | "category", unknown>>;
+type WorkspaceRaw = Partial<Record<"id" | "name" | "template", Json>>;
+type TemplateRaw = Partial<Record<"id" | "title" | "description" | "locales" | "plugins", Json>>;
+type TemplateLocaleRaw = Partial<Record<"title" | "description", Json>>;
+type PluginRaw = Partial<Record<"id" | "category", Json>>;
 
 function toWorkspace(raw: WorkspaceRaw): WorkspaceSummary | undefined {
   const id = text(raw.id);
@@ -55,17 +55,17 @@ function toWorkspace(raw: WorkspaceRaw): WorkspaceSummary | undefined {
   return { id, name, ...(template ? { template } : {}) };
 }
 
-function toWorkspaces(value: unknown): readonly WorkspaceSummary[] {
+function toWorkspaces(value: Json): readonly WorkspaceSummary[] {
   return records(value, "workspaces").flatMap((item) => toWorkspace(item) ?? []);
 }
 
-function toCurrent(value: unknown): WorkspaceSummary | null {
-  const workspace = record(record(value)?.workspace);
+function toCurrent(value: Json): WorkspaceSummary | null {
+  const workspace = jsonObject(jsonObject(value)?.workspace);
   return workspace ? (toWorkspace(workspace) ?? null) : null;
 }
 
-function parseLocaleEntry(lang: string, raw: unknown): readonly [string, TemplateLocale] | undefined {
-  const item = record(raw) as TemplateLocaleRaw | undefined;
+function parseLocaleEntry(lang: string, raw: Json): readonly [string, TemplateLocale] | undefined {
+  const item = jsonObject(raw) as TemplateLocaleRaw | undefined;
   if (!item) return undefined;
   const title = text(item.title).trim();
   const description = text(item.description).trim();
@@ -73,8 +73,8 @@ function parseLocaleEntry(lang: string, raw: unknown): readonly [string, Templat
   return [lang, { ...(title ? { title } : {}), ...(description ? { description } : {}) }];
 }
 
-function parseLocales(value: unknown): Readonly<Record<string, TemplateLocale>> | undefined {
-  const root = record(value);
+function parseLocales(value: Json): Readonly<Record<string, TemplateLocale>> | undefined {
+  const root = jsonObject(value);
   if (!root) return undefined;
   const entries = Object.entries(root).flatMap(([lang, raw]) => {
     const entry = parseLocaleEntry(lang, raw);
@@ -107,7 +107,7 @@ export function templateDescription(template: TemplateSummary, language: string)
   return localized || template.description;
 }
 
-function toTemplates(value: unknown): readonly TemplateSummary[] {
+function toTemplates(value: Json): readonly TemplateSummary[] {
   return records(value, "templates").flatMap((item) => toTemplate(item) ?? []);
 }
 
@@ -116,16 +116,16 @@ function toPlugin(raw: PluginRaw): CatalogPlugin | undefined {
   return id ? { id, category: text(raw.category) } : undefined;
 }
 
-function toPlugins(value: unknown): readonly CatalogPlugin[] {
+function toPlugins(value: Json): readonly CatalogPlugin[] {
   return records(value, "plugins").flatMap((item) => toPlugin(item) ?? []);
 }
 
 function parseData(current: unknown, list: unknown, catalog: unknown): OnboardingData {
   return {
-    workspaces: toWorkspaces(list),
-    templates: toTemplates(catalog),
-    plugins: toPlugins(catalog),
-    current: toCurrent(current),
+    workspaces: toWorkspaces(list as Json),
+    templates: toTemplates(catalog as Json),
+    plugins: toPlugins(catalog as Json),
+    current: toCurrent(current as Json),
   };
 }
 

@@ -1,3 +1,7 @@
+import { z } from "zod";
+import type { GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { defineOperation } from "../packages/contracts/operations/src/index.ts";
+import { fillRun } from "../test-support/fill-test-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Ai, AiOpenInput } from "../packages/contracts/ai/src/index.ts";
@@ -6,6 +10,7 @@ import {
   operations,
   scopedOperations,
   type OperationContext,
+  type OperationSpec,
   type OperationProvider,
   type Operations,
   type RuleAuthority,
@@ -99,14 +104,18 @@ const makeFillOps = (onAi: (i: AiOpenInput) => void) =>
       readTools: [{ name: "graph.search", description: "s", mode: "read" }],
     }),
   );
-const mkRead = (onRead: (c: OperationContext) => void) => ({
-  name: "fixture.read",
+const fixtureRead = defineOperation<GraphRow, { ok: boolean }>("fixture.read", (raw) =>
+  z.object({ ok: z.boolean() }).parse(raw),
+);
+const mkRead = (onRead: (c: OperationContext) => void): OperationSpec => ({
+  name: fixtureRead.name,
   description: "Inspect",
+  locales: { en: { title: "Inspect fixture" }, ru: { title: "Проверка фикстуры" } },
   permission: "fixture.read",
   mode: "read" as const,
   inputSchema: emptySchema,
   optionalInput: true as const,
-  handler: (_i: unknown, c: OperationContext) => (onRead(c), Promise.resolve({ ok: true })),
+  handler: (_i, c) => (onRead(c), Promise.resolve({ ok: true })),
 });
 function harness(
   onRead: (c: OperationContext) => void,
@@ -142,8 +151,16 @@ function harness(
     },
   });
 }
-const invokeScoped = (k: ReturnType<typeof harness>, auth: RuleAuthority, perm: string, name: string, input: unknown) =>
-  k.use(scopedOperations, (api) => api.invoke(auth, [perm], name, input, new AbortController().signal, () => {}));
+const invokeScoped = (
+  k: ReturnType<typeof harness>,
+  auth: RuleAuthority,
+  perm: string,
+  operation: { readonly name: string },
+  input: GraphRow,
+) =>
+  k.use(scopedOperations, (api) =>
+    api.invoke(auth, [perm], operation.name, input, new AbortController().signal, () => {}),
+  );
 void test("scoped invoke forwards a deeply frozen RunPrincipal copy to ruleHost and handler", async () => {
   const [allowed, writes] = [["fill.run", "graph.search", "fixture.read"], ["fill.run"]];
   const rp = makePrincipal({ allowedOperations: allowed, writeOperations: writes });
@@ -157,7 +174,7 @@ void test("scoped invoke forwards a deeply frozen RunPrincipal copy to ruleHost 
   );
   await kernel.start();
   try {
-    await invokeScoped(kernel, makeAuthority(rp), "fixture.read", "fixture.read", {});
+    await invokeScoped(kernel, makeAuthority(rp), "fixture.read", fixtureRead, {});
     assert.ok(seen && ruleBinding);
     assert.equal(seen, ruleBinding.runPrincipal);
     assert.notEqual(seen, rp);
@@ -185,7 +202,7 @@ void test("scoped fill.run forwards OperationContext.runPrincipal into ai.open()
   await kernel.start();
   try {
     const input = { source: { kind: "git-repo", path: "." }, producers: ["agent"] };
-    const out = (await invokeScoped(kernel, makeAuthority(rp), "fill.write", "fill.run", input)) as {
+    const out = (await invokeScoped(kernel, makeAuthority(rp), "fill.write", fillRun, input)) as {
       value: { runId: string };
     };
     assert.equal(out.value.runId, rp.runId);
@@ -199,7 +216,7 @@ void test("scoped fill.run forwards OperationContext.runPrincipal into ai.open()
   }
 });
 void test("scoped invoke fails closed without calling ruleHost or handler when authority disagrees with runPrincipal", async () => {
-  const cases: RuleAuthority[] = [
+  const cases = [
     makeAuthority(makePrincipal({ runId: "other-run" })),
     makeAuthority(makePrincipal({ workspaceId: "other-ws" })),
     makeAuthority(makePrincipal({ principalId: "other-worker" })),
@@ -208,8 +225,8 @@ void test("scoped invoke fails closed without calling ruleHost or handler when a
     makeAuthority(makePrincipal({ expiresAt: "not-a-date" })),
     makeAuthority(makePrincipal({ allowedOperations: ["*"] })),
     makeAuthority(makePrincipal(), { runId: "" }),
-    { ...makeAuthority(), runPrincipal: undefined as unknown as RunPrincipal },
-    makeAuthority({ ...makePrincipal(), allowedOperations: "bad" as unknown as readonly string[] }),
+    { ...makeAuthority(), runPrincipal: undefined },
+    { ...makeAuthority(), runPrincipal: { ...makePrincipal(), allowedOperations: "bad" } },
   ];
   let [ruleHostCalls, handlerCalls] = [0, 0];
   const kernel = harness(
@@ -220,7 +237,7 @@ void test("scoped invoke fails closed without calling ruleHost or handler when a
   await kernel.start();
   try {
     for (const auth of cases) {
-      await assert.rejects(() => invokeScoped(kernel, auth, "fixture.read", "fixture.read", {}), {
+      await assert.rejects(() => invokeScoped(kernel, auth as RuleAuthority, "fixture.read", fixtureRead, {}), {
         message: "Operation not found",
       });
     }
@@ -239,7 +256,7 @@ void test("plain operations.invoke leaves OperationContext.runPrincipal undefine
   );
   await kernel.start();
   try {
-    await kernel.use(operations, (api) => api.invoke("fixture.read", {}));
+    await kernel.use(operations, (api) => fixtureRead.call(api, {}));
     assert.deepEqual([called, seen], [true, undefined]);
   } finally {
     await kernel.stop();

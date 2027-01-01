@@ -7,10 +7,24 @@
   },
   "dependencies": {
     "@madarch/contract-fill": "workspace:*",
+    "@madarch/contract-object": "workspace:*",
     "@madarch/plugin-api": "workspace:*",
-    "@madarch/contract-source": "workspace:*"
+    "@madarch/contract-source": "workspace:*",
+    "node-sql-parser": "5.4.0",
+    "pg-query-emscripten": "5.1.0",
+    "typescript": "5.9.3"
   },
   "madarch": {
-    "id": "db-schema"
+    "id": "db-schema",
+    "locales": {
+      "ru": {
+        "title": "Импорт схемы базы данных",
+        "description": "Модуль заполнения «Импорт схемы базы данных»."
+      },
+      "en": {
+        "title": "Db schema",
+        "description": "Import plugin for db schema."
+      }
+    }
   }
 }
