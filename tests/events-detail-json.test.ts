@@ -19,7 +19,7 @@ void test("formatEventJson expands valid JSON object and array strings inside sa
       plain: "hello world",
     },
   };
-  const formatted = formatEventJson(input);
+  const formatted = formatEventJson(JSON.stringify(input, null, 2));
   assert.equal(formatted.hasExpanded, true);
   assert.match(formatted.formatted, /"schema_version": 1/);
   assert.doesNotMatch(formatted.formatted, /\\"schema_version\\"/);
@@ -46,7 +46,7 @@ void test("formatEventJson handles deeply nested, padded, malformed, and primiti
       primStr: JSON.stringify("hello"),
     },
   };
-  const formatted = formatEventJson(input);
+  const formatted = formatEventJson(JSON.stringify(input, null, 2));
   assert.equal(formatted.hasExpanded, true);
   assert.equal(formatted.raw, JSON.stringify(input, null, 2));
   assert.match(formatted.formatted, /"level": 3/);
@@ -64,7 +64,7 @@ void test("formatEventJson preserves prototype-named keys as data without pollut
     string,
     JsonValue
   >;
-  const protoOut = formatEventJson(protoPayload);
+  const protoOut = formatEventJson(JSON.stringify(protoPayload, null, 2));
   assert.equal(protoOut.formatted, JSON.stringify(protoPayload, null, 2));
   assert.equal(protoOut.raw, JSON.stringify(protoPayload, null, 2));
   assert.equal(protoOut.hasExpanded, false);
@@ -74,7 +74,7 @@ void test("formatEventJson preserves prototype-named keys as data without pollut
     list: [JSON.parse('{"constructor":"item","__proto__":{"polluted":true}}')],
     nested: '{"constructor":"demo","prototype":true,"__proto__":null}',
   };
-  const expanded = formatEventJson(nestedWithProto);
+  const expanded = formatEventJson(JSON.stringify(nestedWithProto, null, 2));
   assert.equal(expanded.hasExpanded, true);
   assert.equal(expanded.raw, JSON.stringify(nestedWithProto, null, 2));
   const reparsed = JSON.parse(expanded.formatted) as {
@@ -94,20 +94,20 @@ void test("formatEventJson preserves prototype-named keys as data without pollut
 });
 
 void test("formatEventJson caps nested string and container depth without stack overflow or quadratic growth", () => {
-  const plainOut = formatEventJson({ operation: "op.get", args: { id: "abc", count: 2 } });
+  const plainOut = formatEventJson(JSON.stringify({ operation: "op.get", args: { id: "abc", count: 2 } }, null, 2));
   assert.equal(plainOut.hasExpanded, false);
   assert.equal(plainOut.formatted, plainOut.raw);
 
   let deepStrings = JSON.stringify({ leaf: true });
   for (let i = 0; i < 20; i++) deepStrings = JSON.stringify({ wrap: deepStrings });
-  const deepStringOut = formatEventJson({ args: { deepStrings } });
+  const deepStringOut = formatEventJson(JSON.stringify({ args: { deepStrings } }, null, 2));
   assert.equal(deepStringOut.hasExpanded, true);
   assert.equal(deepStringOut.raw, JSON.stringify({ args: { deepStrings } }, null, 2));
 
   const deepArrays = "[".repeat(5000) + "]".repeat(5000);
   const deepObjects = '{"a":'.repeat(5000) + "1" + "}".repeat(5000);
   const containerInput = { args: { deepArrays, deepObjects } };
-  const containerOut = formatEventJson(containerInput);
+  const containerOut = formatEventJson(JSON.stringify(containerInput, null, 2));
   assert.equal(containerOut.hasExpanded, false);
   assert.equal(containerOut.formatted, containerOut.raw);
   assert.equal(containerOut.raw, JSON.stringify(containerInput, null, 2));
@@ -119,7 +119,7 @@ void test("receipt write through redactAuditValue to formatEventJson preserves l
       '{"meta":{"record_id":9007199254740993,"neg":-9007199254740993,"big":123456789012345678901234567890,"dec":1.50},"api_key":"sk-12345678901234567890","note":"Bearer abcdef1234567890"}',
   };
   const redacted = redactAuditValue(input);
-  const ui = formatEventJson(redacted);
+  const ui = formatEventJson(JSON.stringify(redacted, null, 2));
   assert.equal(ui.hasExpanded, true);
   assert.match(ui.formatted, /"record_id": 9007199254740993/);
   assert.doesNotMatch(ui.formatted, /9007199254740992/);
@@ -213,7 +213,7 @@ void test("formatEventJson preserves out-of-range numeric literals and raw sourc
       deep: JSON.stringify({ inner: '{"exact":9007199254740993}' }),
     },
   };
-  const out = formatEventJson(input);
+  const out = formatEventJson(JSON.stringify(input, null, 2));
   assert.equal(out.hasExpanded, true);
   assert.equal(out.raw, JSON.stringify(input, null, 2));
   assert.match(out.formatted, /"id": 9007199254740993/);
@@ -236,7 +236,7 @@ void test("formatEventJson skips expanding nested JSON strings when JSON.rawJSON
   const rawJsonDesc = Object.getOwnPropertyDescriptor(JSON, "rawJSON");
   Object.defineProperty(JSON, "rawJSON", { value: undefined, configurable: true, writable: true });
   try {
-    const out = formatEventJson(input);
+    const out = formatEventJson(JSON.stringify(input, null, 2));
     assert.equal(out.hasExpanded, false);
     assert.equal(out.raw, JSON.stringify(input, null, 2));
     assert.equal(out.formatted, out.raw);
@@ -245,4 +245,13 @@ void test("formatEventJson skips expanding nested JSON strings when JSON.rawJSON
   } finally {
     if (rawJsonDesc) Object.defineProperty(JSON, "rawJSON", rawJsonDesc);
   }
+});
+
+void test("formatEventJson preserves numbers in the outer JSON source while expanding nested strings", () => {
+  const raw = String.raw`{"exact":9007199254740993,"nested":"{\"a\":1}"}`;
+  const result = formatEventJson(raw);
+  assert.equal(result.raw, raw);
+  assert.match(result.formatted, /"exact": 9007199254740993/);
+  assert.match(result.formatted, /"nested": \{/);
+  assert.deepEqual(formatEventJson("not JSON"), { formatted: "not JSON", raw: "not JSON", hasExpanded: false });
 });

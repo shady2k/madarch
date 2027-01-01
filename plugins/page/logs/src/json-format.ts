@@ -151,13 +151,18 @@ function expandJsonIterative(root: JsonNode): JsonNode {
 }
 
 /** Expands nested JSON object/array strings via native JSON.parse/rawJSON/stringify while bounding depth iteratively. */
-export function formatEventJson(value: unknown): {
+export function formatEventJson(raw: string): {
   readonly formatted: string;
   readonly raw: string;
   readonly hasExpanded: boolean;
 } {
-  const raw = JSON.stringify(value, null, 2);
-  const expanded = expandJsonIterative(value as JsonNode);
-  const formatted = JSON.stringify(expanded, null, 2);
-  return { formatted, raw, hasExpanded: formatted !== raw };
+  const unchanged = { formatted: raw, raw, hasExpanded: false };
+  if (!canPreserveRawNumbers() || exceedsContainerDepth(raw, MAX_CONTAINER_DEPTH)) return unchanged;
+  try {
+    const value = parseJsonPreservingNumbers(raw);
+    const formatted = JSON.stringify(expandJsonIterative(value), null, 2);
+    return { formatted, raw, hasExpanded: formatted !== raw };
+  } catch {
+    return unchanged;
+  }
 }

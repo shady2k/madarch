@@ -279,7 +279,7 @@ export function ResponseCard({
 }
 
 function EventPayload({ context, event }: { context: UiComponentContext; event: EventItem }): ReactElement {
-  const { formatted, raw } = formatEventJson(event);
+  const { formatted, raw } = formatEventJson(JSON.stringify(event, null, 2));
   if (context.hasReactComponent?.("ui.code-frame")) {
     const CodeFrame = context.component<UiCodeFrameProps>("ui.code-frame");
     return <CodeFrame code={formatted} language="json" copy={raw} wrap />;
@@ -858,7 +858,7 @@ function ReceiptSections({ context, event, item }: { context: UiComponentContext
   if (event.topic !== "operation.receipt") return null;
   const payload = record(event.payload);
   if (!payload) return null;
-  const args = formatEventJson(payload.args ?? null);
+  const args = formatEventJson(JSON.stringify(payload.args ?? null, null, 2));
   const outcome = parseReceipt(event)?.outcome;
   const kind = stringField(record(payload.response) ?? {}, "kind") || undefined;
   const resultDigest = stringField(payload, "resultDigest") || undefined;
