@@ -95,7 +95,10 @@ const localizedDiagnosticMessage = (message: string | undefined): string | undef
   return key ? t(key) : message;
 };
 
-function buildResponseDetail(response: Record<string, unknown>): ReceiptResponseDetail | undefined {
+export function receiptResponseDetail(event: { topic: string; payload?: unknown }): ReceiptResponseDetail | undefined {
+  if (event.topic !== "operation.receipt") return undefined;
+  const response = record(record(event.payload)?.response);
+  if (!response) return undefined;
   const label = responseKindLabel(response.kind);
   const code = trimmedField(response.code);
   const message = localizedDiagnosticMessage(trimmedField(response.message));
@@ -105,12 +108,6 @@ function buildResponseDetail(response: Record<string, unknown>): ReceiptResponse
     ...(message ? { message } : {}),
   };
   return Object.keys(detail).length ? detail : undefined;
-}
-
-export function receiptResponseDetail(event: { topic: string; payload?: unknown }): ReceiptResponseDetail | undefined {
-  if (event.topic !== "operation.receipt") return undefined;
-  const response = record(record(event.payload)?.response);
-  return response ? buildResponseDetail(response) : undefined;
 }
 
 export function receiptResponseLabel(event: { topic: string; payload?: unknown }): string | undefined {
