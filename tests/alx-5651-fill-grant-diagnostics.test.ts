@@ -1,3 +1,8 @@
+import { z } from "zod";
+import { graphValue, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { fillRun } from "../test-support/fill-test-operations.ts";
 import { graphStorage, type GraphStorage } from "../packages/contracts/graph/src/index.ts";
 import { entityId } from "../packages/entity-runtime/src/index.ts";
 import assert from "node:assert/strict";
@@ -34,8 +39,8 @@ const makeAiHost = () => ({
   subscribe: () => () => {},
 });
 
-const assertForbidden = async (fn: () => Promise<unknown>, expected: string) => {
-  await assert.rejects(fn, (err: unknown) => {
+const assertForbidden = async <T>(fn: () => Promise<T>, expected: string) => {
+  await assert.rejects(fn, (err) => {
     assert.ok(err instanceof AiError && err.code === "forbidden");
     assert.equal(err.message, expected);
     return true;
@@ -64,7 +69,7 @@ void test("validatePrincipal names mismatched fields without leaking identifier 
         { runId: "run-expected", automationId: "auto-1", goal: "g", context: {}, tools: [], principal },
         snap,
       ),
-    (err: unknown) => {
+    (err) => {
       assert.ok(err instanceof AiError && err.code === "forbidden");
       assert.equal(err.message, "RunPrincipal mismatch (automationId, workspaceId, principalId, runId)");
       assert.ok(!err.message.includes("secret") && !err.message.includes("run-actual"));
@@ -130,7 +135,7 @@ const makeFillOp = (ai: Ai, ops: Operations) => {
     lifecycle: new AbortController().signal,
     resolveSource: () => Promise.resolve({ kind: "git", repository: ".", commitSha: "deadbeef", files: [] }),
   });
-  const runOp = buildFillProvider(svc).operations.find((o) => o.name === "fill.run");
+  const runOp = buildFillProvider(svc).operations.find((o) => o.name === fillRun.name);
   assert.ok(runOp);
   return runOp;
 };
@@ -156,7 +161,9 @@ const makeDiagCtx = (ops: Operations, allowedOperations: readonly string[]): Ope
 const makeDiagOps = (invoke: Operations["invoke"]): Operations => ({
   list: () => ["graph.search", "graph.neighbors"],
   describe: (name) =>
-    name === "graph.search" || name === "graph.neighbors" ? { name, owner: "g", description: name } : undefined,
+    name === graphOperation.search.name || name === graphOperation.neighbors.name
+      ? { name, owner: "g", description: name }
+      : undefined,
   invoke,
 });
 
@@ -257,7 +264,7 @@ void test("real ACP/MCP -> grant -> fill.run preserves terminal reason and repor
       {},
       async (ai) => {
         const ops = makeDiagOps((name) =>
-          name === "graph.neighbors"
+          name === graphOperation.neighbors.name
             ? Promise.reject(new AiError("forbidden", "Tool not permitted (graph.neighbors)"))
             : Promise.resolve({ items: [] }),
         );
@@ -281,7 +288,7 @@ void test("real ACP/MCP -> grant -> fill.run preserves terminal reason and repor
   assert.equal(cancelled.problems[1]?.message, "Last denied tool: Tool not permitted (graph.neighbors)");
 });
 
-const emitComplete = async (observer: AiRunObserver, runId: string, proposals: readonly unknown[]) => {
+const emitComplete = async (observer: AiRunObserver, runId: string, proposals: readonly GraphRow[]) => {
   const sample = { scope: "run" as const, sequence: 1, source: "mock", mode: "delta" as const, totalTokens: 1 };
   const ts = new Date().toISOString();
   await observer.onEvent({ runId, sequence: 1, kind: "usage", timestamp: ts, usage: sample });
@@ -327,7 +334,9 @@ const makeProdAuthority = (workspaceId: string, principalId: string, permissions
   return buildRunAuthority(rule, run, [...AGENT_PREFIXES, "statement"]);
 };
 
-const firstDocId = (obs: unknown) => (obs as { items?: { id: string }[] } | undefined)?.items?.[0]?.id ?? "";
+const documentPage = z.object({ items: z.array(z.object({ id: z.string() })) });
+const firstDocId = (raw: Awaited<ReturnType<Operations["invoke"]>>) =>
+  documentPage.safeParse(raw).data?.items[0]?.id ?? "";
 
 const serviceProposals = (docId: string) => {
   const citation = { id: docId, lineStart: 1, lineEnd: 1 };
@@ -373,7 +382,7 @@ const makeProdMock = (expectedReads: readonly string[], state: { neighborsOk: bo
     assert.ok(grant);
     const seen = grant.tools.map((t) => t.name).sort();
     assert.deepEqual(seen, expectedReads);
-    assert.ok(!seen.includes("graph.read"));
+    assert.ok(!seen.includes(graphOperation.read.name));
     state.neighborsOk = typeof (await grant.call("graph.neighbors", { id: "missing" }, signal)).output === "object";
     state.batchGetOk = typeof (await grant.call("graph.batch_get", { ids: ["missing"] }, signal)).output === "object";
     await assertForbidden(() => grant.call("service.upsert", {}, signal), "Tool not registered in grant (unknown)");
@@ -385,17 +394,17 @@ const makeProdMock = (expectedReads: readonly string[], state: { neighborsOk: bo
 };
 
 const verifyPersistedService = async (ops: Operations) => {
-  const found = (await ops.invoke(
-    "graph.search",
-    { type: "service", query: "api-service" },
-    new AbortController().signal,
-  )) as { items?: { id: string }[] };
-  const apiId = found.items?.[0]?.id;
+  const found = await graphOperation.search.call(ops, { type: "service", query: "api-service" });
+  const apiId = found.items[0]?.id;
   assert.ok(apiId, "api-service must be persisted in graph");
-  const nbrs = (await ops.invoke("graph.neighbors", { id: apiId }, new AbortController().signal)) as {
-    edges?: { type: string }[];
-    items?: unknown[];
-  };
+  const serviceNeighbors = defineEntityTestOperation(
+    graphOperation.neighbors.name,
+    z.object({
+      edges: z.array(z.object({ type: z.string() })).optional(),
+      items: graphValue.array().optional(),
+    }),
+  );
+  const nbrs = await serviceNeighbors.call(ops, { id: apiId });
   assert.ok(
     (nbrs.edges?.some((e) => e.type === "dependsOn") ?? false) || (nbrs.items?.length ?? 0) > 0,
     `expected dependsOn neighbor for api-service, got ${JSON.stringify(nbrs)}`,
@@ -434,9 +443,9 @@ void test("automation buildRunAuthority exposes all 7 read tools, rejects direct
     const access = host.current();
     const authority = makeProdAuthority(access.workspaceId, access.principal.id, access.permissions);
     await kernel.use(operations, async (ops) => {
-      const invokeFill = (input: unknown) =>
+      const invokeFill = (input: GraphRow) =>
         kernel.use(scopedOperations, (sc) =>
-          sc.invoke(authority, access.permissions, "fill.run", input, new AbortController().signal, () => undefined),
+          sc.invoke(authority, access.permissions, fillRun.name, input, new AbortController().signal, () => undefined),
         ) as Promise<FillOut>;
       const seed = await invokeFill({ source: { kind: "git-repo", path: fx.dir }, producers: ["markdown"] });
       assert.equal(seed.value.status, "completed", JSON.stringify(seed.value.problems));
