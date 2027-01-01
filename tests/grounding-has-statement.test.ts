@@ -12,12 +12,7 @@ import {
 } from "../packages/contracts/operations/src/index.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import {
-  allowsEntityRelation,
-  allowsWorkspaceEntityRelation,
-  entityReferencePolicy,
-  wireEntityPlugins,
-} from "../apps/madarch/src/entities.ts";
+import { allowsWorkspaceEntityRelation, compileEntityModel, wireEntityPlugins } from "../apps/madarch/src/entities.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
@@ -117,6 +112,18 @@ function presetExtras(withPreset: boolean) {
   };
 }
 
+function workspaceGraph(enabled: ReadonlySet<string>) {
+  const model = compileEntityModel();
+  return createGraph(
+    Object.assign(
+      (type: string | undefined, from: string | undefined, to: string | undefined) =>
+        model.allowsWorkspaceEntityRelation(type, from, to, (id) => enabled.has(id)),
+      { acyclicGroup: model.entityAcyclicGroup },
+    ),
+    model.entityReferencePolicy,
+  );
+}
+
 function buildKernel(
   workspaceId: string,
   opts?: { readonly filterPrefixes?: ReadonlySet<string>; readonly withPreset?: true },
@@ -131,7 +138,7 @@ function buildKernel(
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
     plugins: [
       createMemoryGraphStorage(),
-      createGraph(allowsEntityRelation, entityReferencePolicy),
+      workspaceGraph(new Set(wiring.providers.map((p) => p.prefix))),
       graphOps,
       ...preset.plugins,
       ...wiring.plugins,
@@ -209,7 +216,11 @@ async function verifyAllGroundedSchemas(kernel: ReturnType<typeof buildKernel>, 
     groundedTypes.push(type);
     assertGroundedType(api, validator, type, described);
   }
-  assert.ok(groundedTypes.length >= 40, `expected >= 40 grounded types, got ${String(groundedTypes.length)}`);
+  const expectedGrounded = compileEntityModel()
+    .definitions.filter((def) => Boolean(def.grounding))
+    .map((def) => def.prefix)
+    .sort();
+  assert.deepEqual([...groundedTypes].sort(), expectedGrounded);
   assert.ok(groundedTypes.includes("software-system"), "software-system must be covered");
   assert.ok(groundedTypes.includes("product"), "product must be covered");
   const stmtSchema = (await api.invoke("statement.schema", {})) as SchemaView;
@@ -283,7 +294,10 @@ void test(
   { timeout: 15_000 },
   async () => {
     const pmEntities = new Set(PRODUCT_MANAGEMENT_PRESET.pluginIds);
-    assert.ok(pmEntities.has("software-system") && pmEntities.has("statement") && pmEntities.has("quote"));
+    assert.ok(
+      pmEntities.has("software-system") && pmEntities.has("statement") && pmEntities.has("quote"),
+      "product-management preset pluginIds must include software-system, statement, and quote",
+    );
     const kernel = buildKernel("pm-clean-grounding-ws", { filterPrefixes: pmEntities, withPreset: true });
     await kernel.start();
     try {
@@ -367,9 +381,10 @@ async function seedLegacyEntities(kernel: ReturnType<typeof buildKernel>, ws: st
 
 async function verifyLegacyHasStatementWrites(kernel: ReturnType<typeof buildKernel>, api: Operations): Promise<void> {
   const ws = "pm-legacy-has-statement-ws";
-  const allOn = () => true;
-  assert.equal(allowsWorkspaceEntityRelation("has-statement", "task", "statement", allOn), true);
-  assert.equal(allowsWorkspaceEntityRelation("has-statement", "adr", "statement", allOn), true);
+  const pmIds = new Set(PRODUCT_MANAGEMENT_PRESET.pluginIds);
+  const pmEnabled = (id: string) => pmIds.has(id);
+  assert.equal(allowsWorkspaceEntityRelation("has-statement", "task", "statement", pmEnabled), true);
+  assert.equal(allowsWorkspaceEntityRelation("has-statement", "adr", "statement", pmEnabled), true);
   const src = await seedSourceDocument(kernel, ws, "doc-legacy-1", "Legacy rule grounding.", "docs/legacy.md");
   await seedLegacyEntities(kernel, ws, src);
   for (const type of ["task", "adr"] as const) {
