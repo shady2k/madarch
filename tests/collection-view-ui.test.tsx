@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { act } from "react";
+import { act, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type {
   RowsResult,
@@ -9,10 +9,12 @@ import type {
   UiComponentContext,
   UiIntent,
 } from "../packages/contracts/ui/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { fixtureComponent, inspectFixtureUi } from "../test-support/ui-fixture-component.ts";
 import BadgeComponent from "../plugins/ui/badge/src/browser.tsx";
 import ButtonComponent from "../plugins/ui/button/src/browser.tsx";
 import CollectionViewComponent from "../plugins/ui/collection-view/src/browser.tsx";
-import { createCollectionView } from "../plugins/ui/collection-view/src/index.ts";
+import { collectionViewUi, createCollectionView } from "../plugins/ui/collection-view/src/index.ts";
 import IconComponent from "../plugins/ui/icon/src/browser.tsx";
 import InputComponent from "../plugins/ui/input/src/browser.tsx";
 import TableComponent from "../plugins/ui/table/src/browser.tsx";
@@ -25,7 +27,7 @@ import ViewSelectorComponent from "../plugins/ui/view-selector/src/browser.tsx";
 import ViewToolsComponent from "../plugins/ui/view-tools/src/browser.tsx";
 
 if (typeof document === "undefined") GlobalRegistrator.register();
-(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const roots: Root[] = [];
 
 afterEach(() => {
@@ -37,22 +39,19 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-const REGISTRY: Record<string, (args: { context: UiComponentContext; props?: unknown }) => unknown> = {
-  "ui.badge": BadgeComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
-  "ui.button": ButtonComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
-  "ui.input": InputComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
-  "ui.icon": IconComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
-  "ui.table": TableComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
-  "ui.tabs": TabsComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
-  "ui.view-description": ViewDescriptionComponent as (args: {
-    context: UiComponentContext;
-    props?: unknown;
-  }) => unknown,
-  "ui.view-selector": ViewSelectorComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
-  "ui.view-tools": ViewToolsComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
-  "ui.view-options": ViewOptionsComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
-  "ui.view-inspector": ViewInspectorComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
-  "ui.collection-view": CollectionViewComponent as (args: { context: UiComponentContext; props?: unknown }) => unknown,
+const REGISTRY: Readonly<Record<string, (props: object, context: UiComponentContext) => ReactElement | null>> = {
+  "ui.badge": fixtureComponent(BadgeComponent),
+  "ui.button": fixtureComponent(ButtonComponent),
+  "ui.input": fixtureComponent(InputComponent),
+  "ui.icon": fixtureComponent(IconComponent),
+  "ui.table": fixtureComponent(TableComponent),
+  "ui.tabs": fixtureComponent(TabsComponent),
+  "ui.view-description": fixtureComponent(ViewDescriptionComponent),
+  "ui.view-selector": fixtureComponent(ViewSelectorComponent),
+  "ui.view-tools": fixtureComponent(ViewToolsComponent),
+  "ui.view-options": fixtureComponent(ViewOptionsComponent),
+  "ui.view-inspector": fixtureComponent(ViewInspectorComponent),
+  "ui.collection-view": fixtureComponent(CollectionViewComponent),
 };
 
 function makeContext(): UiComponentContext {
@@ -64,11 +63,8 @@ function makeContext(): UiComponentContext {
     signal: new AbortController().signal,
     renderBlock: () => document.createElement("div"),
     renderComponent: () => Promise.resolve(document.createElement("div")),
-    component: (id) => {
-      const fn = REGISTRY[id];
-      return ((p: Record<string, unknown>) =>
-        fn ? fn({ context: { ...ctx, componentId: id, props: p }, props: p }) : null) as never;
-    },
+    component: (id) => (props: object) =>
+      REGISTRY[id]?.(props, { ...ctx, componentId: id, props: { ...props } }) ?? null,
     dataRenderer: (format, version) =>
       format === "row-set" && version === "1.0.0" ? ctx.component("ui.collection-view") : undefined,
   };
@@ -99,18 +95,25 @@ const SAMPLE_FIELDS = [
   { key: "status", label: "Status", format: "text", sortable: true },
 ] as const;
 
-test("collection-view plugin publishes only component slot with row-set renders metadata", () => {
-  const plugin = createCollectionView();
-  let provided: unknown;
-  void plugin.setup({
-    provide: (_tok: unknown, val: unknown) => {
-      provided = val;
+test("collection-view plugin publishes only component slot with row-set renders metadata", async () => {
+  const kernel = createKernel({
+    plugins: [createCollectionView()],
+    inspectExtensions: inspectFixtureUi,
+    grants: {
+      [collectionViewUi.name]: {
+        provide: [{ ...collectionViewUi, extensions: [{ slot: "component", id: collectionViewUi.name }] }],
+      },
     },
-  } as never);
-  const mod = provided as { slot: string; componentId: string; renders: { format: string; version: string } };
-  assert.equal(mod.slot, "component");
-  assert.equal(mod.componentId, "ui.collection-view");
-  assert.deepEqual(mod.renders, { format: "row-set", version: "1.0.0" });
+  });
+  await kernel.start();
+  try {
+    const module = await kernel.use(collectionViewUi, (value) => value);
+    assert.ok("slot" in module && module.slot === "component");
+    assert.equal(module.componentId, "ui.collection-view");
+    assert.deepEqual(module.renders, { format: "row-set", version: "1.0.0" });
+  } finally {
+    await kernel.stop();
+  }
 });
 
 const BASE_PROPS: Omit<UiCollectionViewProps, "onIntent" | "allowed"> = {
@@ -512,6 +515,7 @@ test("table formats label-list JSON only for declared labelListFields", () => {
       {
         name: "demo.list",
         owner: "demo",
+        description: "List demo records",
         collection: {
           space: "Demo",
           label: "Demo",
@@ -520,7 +524,7 @@ test("table formats label-list JSON only for declared labelListFields", () => {
         },
       },
     ],
-  } as unknown as Pick<UiComponentContext, "operations">;
+  } satisfies Pick<UiComponentContext, "operations">;
   assert.equal(isLabelListColumn(ctx, "demo.list", "participants"), true);
   assert.equal(isLabelListColumn(ctx, "demo.list", "notes"), false);
   assert.equal(isLabelListColumn(ctx, undefined, "participants"), false);
@@ -649,18 +653,13 @@ test("collection-view keeps a single create action when empty and preserves tool
 });
 
 function localizedBoardContext(): UiComponentContext {
-  const op = {
+  const op: UiComponentContext["operations"][number] = {
     name: "task.list",
     owner: "task",
-    version: "1.0.0",
     description: "List tasks",
-    kind: "read",
-    exposure: ["public"],
-    inputSchema: { type: "object" },
-    outputSchema: { type: "object" },
-    handler: () => ({}),
     collection: {
-      title: "Tasks",
+      space: "tasks",
+      label: "Tasks",
       columns: ["title", "status"],
       enumFields: ["status"],
       locales: {
@@ -673,7 +672,7 @@ function localizedBoardContext(): UiComponentContext {
         },
       },
     },
-  } as unknown as UiComponentContext["operations"][number];
+  };
   return { ...makeContext(), operations: [op] };
 }
 

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createElement, type ReactNode } from "react";
+import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type {
   UiButtonProps,
@@ -7,20 +7,22 @@ import type {
   UiInputProps,
   UiReactComponentProps,
 } from "../packages/contracts/ui/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { fixtureComponent, inspectFixtureUi } from "../test-support/ui-fixture-component.ts";
 import CollectionActions from "../plugins/ui/collection-actions/src/browser.tsx";
 import CollectionEntry from "../plugins/ui/collection-entry/src/browser.tsx";
 import CollectionMessage from "../plugins/ui/collection-message/src/browser.tsx";
 import CollectionTools from "../plugins/ui/collection-tools/src/browser.tsx";
 import EntityRow from "../plugins/ui/entity-row/src/browser.tsx";
 import RecordPicker from "../plugins/ui/record-picker/src/browser.tsx";
-import { createCollectionActions } from "../plugins/ui/collection-actions/src/index.ts";
-import { createCollectionEntry } from "../plugins/ui/collection-entry/src/index.ts";
-import { createCollectionMessage } from "../plugins/ui/collection-message/src/index.ts";
-import { createCollectionTools } from "../plugins/ui/collection-tools/src/index.ts";
-import { createEntityRow } from "../plugins/ui/entity-row/src/index.ts";
-import { createRecordPicker } from "../plugins/ui/record-picker/src/index.ts";
+import { createCollectionActions, collectionActionsUi } from "../plugins/ui/collection-actions/src/index.ts";
+import { createCollectionEntry, collectionEntryUi } from "../plugins/ui/collection-entry/src/index.ts";
+import { createCollectionMessage, collectionMessageUi } from "../plugins/ui/collection-message/src/index.ts";
+import { createCollectionTools, collectionToolsUi } from "../plugins/ui/collection-tools/src/index.ts";
+import { createEntityRow, entityRowUi } from "../plugins/ui/entity-row/src/index.ts";
+import { createRecordPicker, recordPickerUi } from "../plugins/ui/record-picker/src/index.ts";
 
-(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function Button(p: UiButtonProps) {
   const Tag = p.href ? "a" : "button";
@@ -38,7 +40,7 @@ function Input(p: UiInputProps) {
     value: p.value ?? "",
     ...(p["data-testid"] ? { "data-testid": p["data-testid"] } : {}),
     ...(p["aria-label"] ? { "aria-label": p["aria-label"] } : {}),
-    onChange: (event: { target: { value: string } }) => p.onChange?.(event as never),
+    onChange: p.onChange,
   });
 }
 
@@ -46,27 +48,26 @@ function Badge(p: { children?: ReactNode }) {
   return createElement("span", { className: "ui-badge" }, p.children);
 }
 
-type Renderer = (p: Record<string, unknown>, context: UiComponentContext) => ReactNode;
+type Renderer = (props: object, context: UiComponentContext) => ReactElement | null;
 
-const renderers: Record<string, Renderer> = {
-  "ui.button": (p) => Button(p as unknown as UiButtonProps),
-  "ui.input": (p) => Input(p as unknown as UiInputProps),
-  "ui.badge": (p) => Badge(p as { children?: ReactNode }),
-  "ui.icon": (p) => createElement("span", { "data-icon": p.name as string }),
-  "ui.collection-actions": (p, context) => CollectionActions({ context, props: p } as never),
-  "ui.collection-message": (p, context) => CollectionMessage({ context, props: p } as never),
-  "ui.collection-entry": (p, context) => CollectionEntry({ context, props: p } as never),
-  "ui.entity-row": (p, context) => EntityRow({ context, props: p } as never),
-  "ui.collection-tools": (p, context) => CollectionTools({ context, props: p } as never),
+const renderers: Readonly<Record<string, Renderer>> = {
+  "ui.button": (props) => Button(props as UiButtonProps),
+  "ui.input": (props) => Input(props as UiInputProps),
+  "ui.badge": Badge,
+  "ui.icon": (props) => createElement("span", { "data-icon": (props as { name: string }).name }),
+  "ui.collection-actions": fixtureComponent(CollectionActions),
+  "ui.collection-message": fixtureComponent(CollectionMessage),
+  "ui.collection-entry": fixtureComponent(CollectionEntry),
+  "ui.entity-row": fixtureComponent(EntityRow),
+  "ui.collection-tools": fixtureComponent(CollectionTools),
 };
 
-function renderChild(id: string, child: unknown, context: UiComponentContext): ReactNode {
-  const render = renderers[id];
-  return render ? render(child as Record<string, unknown>, context) : null;
-}
-
-function renderWith(Component: (p: UiReactComponentProps<never>) => ReactNode, props: unknown, ids: string[]) {
-  const context = {
+function renderWith<P extends object>(
+  Component: (args: UiReactComponentProps<P>) => ReactElement | null,
+  props: NoInfer<P>,
+  ids: string[],
+) {
+  const context: UiComponentContext = {
     instanceId: "primitives",
     componentId: "ui.test",
     operations: [],
@@ -74,10 +75,10 @@ function renderWith(Component: (p: UiReactComponentProps<never>) => ReactNode, p
     signal: new AbortController().signal,
     renderBlock: () => document.createElement("div"),
     renderComponent: () => Promise.resolve(document.createElement("div")),
-    hasReactComponent: (id: string) => ids.includes(id),
-    component: (id: string) => (child: unknown) => renderChild(id, child, context),
-  } as unknown as UiComponentContext;
-  return renderToStaticMarkup(createElement(Component as never, { context, props } as never));
+    hasReactComponent: (id) => ids.includes(id),
+    component: (id) => (child: object) => renderers[id]?.(child, context) ?? null,
+  };
+  return renderToStaticMarkup(createElement(Component, { context, props }));
 }
 
 function pickerProps() {
@@ -106,33 +107,44 @@ function pickerProps() {
   };
 }
 
-test("new collection plugins publish component slots", () => {
+test("new collection plugins publish component slots", async () => {
   const cases = [
-    [createCollectionTools, "ui.collection-tools"],
-    [createCollectionActions, "ui.collection-actions"],
-    [createCollectionMessage, "ui.collection-message"],
-    [createEntityRow, "ui.entity-row"],
-    [createCollectionEntry, "ui.collection-entry"],
-    [createRecordPicker, "ui.record-picker"],
+    [createCollectionTools, collectionToolsUi],
+    [createCollectionActions, collectionActionsUi],
+    [createCollectionMessage, collectionMessageUi],
+    [createEntityRow, entityRowUi],
+    [createCollectionEntry, collectionEntryUi],
+    [createRecordPicker, recordPickerUi],
   ] as const;
-  for (const [create, id] of cases) {
-    let provided: unknown;
-    void create().setup({
-      provide: (_tok: unknown, val: unknown) => {
-        provided = val;
-      },
-    } as never);
-    expect(provided).toMatchObject({ slot: "component", componentId: id, framework: "react" });
+  const grants = Object.fromEntries(
+    cases.map(([, token]) => [
+      token.name,
+      { provide: [{ ...token, extensions: [{ slot: "component" as const, id: token.name }] }] },
+    ]),
+  );
+  const kernel = createKernel({
+    plugins: cases.map(([create]) => create()),
+    grants,
+    inspectExtensions: inspectFixtureUi,
+  });
+  await kernel.start();
+  try {
+    for (const [, token] of cases) {
+      const module = await kernel.use(token, (value) => value);
+      expect(module).toMatchObject({ slot: "component", componentId: token.name, framework: "react" });
+    }
+  } finally {
+    await kernel.stop();
   }
 });
 
 test("CollectionMessage renders count, filter/empty, and structured states", () => {
-  const count = renderWith(CollectionMessage as never, { kind: "count", count: 3 }, []);
+  const count = renderWith(CollectionMessage, { kind: "count", count: 3 }, []);
   expect(count).toContain("3");
-  const filter = renderWith(CollectionMessage as never, { kind: "filter", text: "Nothing matches" }, []);
+  const filter = renderWith(CollectionMessage, { kind: "filter", text: "Nothing matches" }, []);
   expect(filter).toContain("Nothing matches");
   const structured = renderWith(
-    CollectionMessage as never,
+    CollectionMessage,
     { kind: "empty", title: "No fields", description: "Add one", testId: "fields-empty" },
     [],
   );
@@ -143,7 +155,7 @@ test("CollectionMessage renders count, filter/empty, and structured states", () 
 
 test("CollectionTools and Actions compose UI Kit primitives", () => {
   const html = renderWith(
-    CollectionTools as never,
+    CollectionTools,
     {
       search: "abc",
       onSearch: () => undefined,
@@ -162,7 +174,7 @@ test("CollectionTools and Actions compose UI Kit primitives", () => {
   expect(html).toContain("status");
   expect(html).toContain("3 items");
   const actions = renderWith(
-    CollectionActions as never,
+    CollectionActions,
     {
       actions: [
         { id: "one", label: "One", icon: "plus", onClick: () => undefined },
@@ -182,7 +194,7 @@ test("CollectionTools and Actions compose UI Kit primitives", () => {
 
 test("EntityRow and CollectionEntry render row metadata and stage", () => {
   const row = renderWith(
-    EntityRow as never,
+    EntityRow,
     { label: "Alpha", description: "Desc", context: "Catalog", source: "core", meta: "3", selected: true },
     ["ui.button"],
   );
@@ -192,7 +204,7 @@ test("EntityRow and CollectionEntry render row metadata and stage", () => {
   expect(row).toContain("core");
   expect(row).toContain('data-selected="true"');
   const entry = renderWith(
-    CollectionEntry as never,
+    CollectionEntry,
     { label: "Beta", stage: "draft", stageLabel: "Draft", selected: true, role: "option", onSelect: () => undefined },
     ["ui.entity-row", "ui.badge"],
   );
@@ -214,7 +226,7 @@ test("RecordPicker renders views, search, list, pagination and current link", ()
     "ui.entity-row",
     "ui.badge",
   ];
-  const html = renderWith(RecordPicker as never, pickerProps(), ids);
+  const html = renderWith(RecordPicker, pickerProps(), ids);
   expect(html).toContain('data-testid="picker"');
   expect(html).toContain('data-testid="picker-search"');
   expect(html).toContain('data-testid="picker-list"');
@@ -227,12 +239,8 @@ test("RecordPicker renders views, search, list, pagination and current link", ()
 });
 
 test("RecordPicker renders loading and empty messages", () => {
-  const loading = renderWith(RecordPicker as never, { items: [], loading: true, testId: "rp" }, [
-    "ui.collection-message",
-  ]);
+  const loading = renderWith(RecordPicker, { items: [], loading: true, testId: "rp" }, ["ui.collection-message"]);
   expect(loading).toContain('data-testid="rp-loading"');
-  const empty = renderWith(RecordPicker as never, { items: [], query: "none", testId: "rp" }, [
-    "ui.collection-message",
-  ]);
+  const empty = renderWith(RecordPicker, { items: [], query: "none", testId: "rp" }, ["ui.collection-message"]);
   expect(empty).toContain('data-testid="rp-empty"');
 });
