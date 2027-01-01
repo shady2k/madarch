@@ -7,22 +7,25 @@ export function browserWorkspaceCalls(server: { invoke(name: string, input: Grap
     operation.call({ invoke: (name, raw) => server.invoke(name, graphRow.parse(raw)) }, input);
 }
 
+const navigation = z.object({
+  pages: z.array(z.string()),
+  views: z.array(z.object({ operation: z.string(), view: z.string() })),
+});
+
 export const browserWorkspaceOps = {
   create: defineEntityTestOperation("workspace.create", graphRow),
-  navigation: defineEntityTestOperation(
+  navigation: defineEntityTestOperation("workspace.navigation", z.object({ navigation })),
+  nullableNavigation: defineEntityTestOperation(
     "workspace.navigation",
-    z.object({
-      navigation: z.object({
-        pages: z.array(z.string()),
-        views: z.array(
-          z.object({
-            operation: z.string(),
-            view: z.string(),
-          }),
-        ),
-      }),
-    }),
+    z.object({ navigation: navigation.nullable() }),
   ),
+  navigationIdentity: defineEntityTestOperation(
+    "workspace.navigation",
+    z.object({ workspaceId: z.string(), principalId: z.string() }),
+  ),
+  createGlossaryTerm: defineEntityTestOperation("glossary-term.create", graphRow),
+  createRule: defineEntityTestOperation("rule.create", graphRow),
+  createDirectory: defineEntityTestOperation("directory.create", graphRow),
   updateNavigation: defineEntityTestOperation("workspace.update-navigation", graphRow),
   person: entityTestOperations("person"),
   repository: entityTestOperations("repository"),
