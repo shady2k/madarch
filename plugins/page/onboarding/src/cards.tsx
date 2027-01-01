@@ -1,3 +1,8 @@
+import {
+  workspaceCreateOperation,
+  workspaceOpenOperation,
+  type WorkspaceCreateRequest,
+} from "@madarch/contract-workspace-state";
 import { t } from "./messages.ts";
 import { localization } from "@madarch/contract-i18n";
 import { useState, useSyncExternalStore, type ReactElement } from "react";
@@ -13,9 +18,7 @@ import {
   type UiFormActionsProps,
   type UiFormProps,
   type UiInputProps,
-  jsonObject,
   type JsonObject,
-  type JsonValue,
 } from "@madarch/contract-ui";
 import { templateDescription, templateTitle, type TemplateSummary, type WorkspaceSummary } from "./data.ts";
 
@@ -30,15 +33,19 @@ interface CardBase {
 function useCreateSubmit(
   c: UiComponentContext,
   base: Pick<CardBase, "onRun" | "onCreated">,
-  payload: () => JsonObject,
+  payload: () => WorkspaceCreateRequest,
 ) {
   return (event: { preventDefault: () => void }) => {
     event.preventDefault();
     base.onRun(async () => {
       // Creating a workspace invalidates the old page before the operation returns.
       const input = payload();
-      const result = await c.invoke("workspace.create", input, AbortSignal.timeout(120_000));
-      if (jsonObject(result as JsonValue | undefined)?.outcome !== "committed") throw new Error(t("action-failed"));
+      const signal = AbortSignal.timeout(120_000);
+      const committed = await workspaceCreateOperation.call(
+        { invoke: (name, params) => c.invoke(name, params, signal) },
+        input,
+      );
+      if (!committed) throw new Error(t("action-failed"));
       if (base.onCreated) base.onCreated(input);
       else c.reload?.();
     });
@@ -279,7 +286,11 @@ export function ExistingWorkspacesCard(
             disabled: busy,
             onClick: () => {
               onRun(async () => {
-                await context.invoke("workspace.open", { workspaceId: row.id }, context.signal);
+                if (typeof row.id !== "string") return;
+                await workspaceOpenOperation.call(
+                  { invoke: (name, input) => context.invoke(name, input, context.signal) },
+                  { workspaceId: row.id },
+                );
                 context.reload?.();
               });
             },

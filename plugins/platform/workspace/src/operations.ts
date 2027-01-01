@@ -1,4 +1,9 @@
-import { workspaceCurrentOperation, workspaceListOperation } from "@madarch/contract-workspace-state";
+import {
+  workspaceCreateOperation,
+  workspaceCurrentOperation,
+  workspaceListOperation,
+  workspaceOpenOperation,
+} from "@madarch/contract-workspace-state";
 import { parseCreate, parseDelete, parseOpen, parseRename, parseUpdatePlugins, parseUpdateSettings } from "./input.ts";
 import {
   createSchema,
@@ -143,7 +148,7 @@ function createWorkspace(
 function createOp(options: WorkspaceOptions, catalog: CatalogLookup): OperationSpec {
   const { store, available, policy, onActiveChange, navigationDefaults } = options;
   return {
-    name: "workspace.create",
+    name: workspaceCreateOperation.name,
     description: "Create a workspace, remember it on disk, and open it",
     locales: { en: { title: "Create workspace" }, ru: { title: "Создание пространства" } },
     permission: "workspace.write",
@@ -175,7 +180,7 @@ function createOp(options: WorkspaceOptions, catalog: CatalogLookup): OperationS
 
 function openOp({ store, onActiveChange }: WorkspaceOptions, catalog: CatalogLookup): OperationSpec {
   return {
-    name: "workspace.open",
+    name: workspaceOpenOperation.name,
     description: "Open an existing workspace and remember it as last opened",
     locales: { en: { title: "Open workspace" }, ru: { title: "Открытие пространства" } },
     permission: "workspace.write",
