@@ -13,6 +13,8 @@ export interface CliRuntime {
   readonly observability?: CliObservability;
   readonly operations?: Operations;
   readonly client?: (url?: string) => Remote;
+  readonly status?: (url?: string) => Promise<CliHealth>;
+  readonly version?: string;
   readonly connect?: (url?: string, adapter?: "cli" | "mcp", name?: string) => Promise<unknown>;
   readonly mcp?: (url?: string) => Promise<void>;
 }
@@ -21,6 +23,5 @@ export type Remote = {
   list(): Promise<readonly string[]>;
   describe(name: string): Promise<OperationDescriptor | undefined>;
   invoke: Operations["invoke"];
-  health(): Promise<CliHealth>;
 };
 export type ParseSink = { result?: CliResult; out: string; err: string };

@@ -204,11 +204,17 @@ void test("help works before touching kernel or operations in ready and unready 
   assert.match(String(sub.output), /json/i);
 });
 
-cliTest("entrypoint explains how to connect without starting a second kernel", () => {
+function runClientProcess(args: string[]) {
   const env = { ...process.env, MADARCH_PG_URL: "not-used-by-client", MADARCH_GRAPH: "memory" };
-  const run = (args: string[]) =>
-    spawnSync("bun", ["apps/madarch/src/main.ts", ...args], { encoding: "utf8", env, timeout: CLI_PROCESS_TIMEOUT_MS });
-  const help = run(["--help"]);
+  return spawnSync("bun", ["apps/madarch/src/main.ts", ...args], {
+    encoding: "utf8",
+    env,
+    timeout: CLI_PROCESS_TIMEOUT_MS,
+  });
+}
+
+cliTest("entrypoint explains how to connect without starting a second kernel", () => {
+  const help = runClientProcess(["--help"]);
   assert.equal(help.status, 0, help.stderr);
   const commands = help.stdout.split("Commands:\n")[1]?.split("\n\n")[0];
   assert.deepEqual(
@@ -234,9 +240,23 @@ cliTest("entrypoint explains how to connect without starting a second kernel", (
   assert.match(help.stdout, /search\|grep/);
   assert.match(help.stdout, /text\|cat/);
   assert.doesNotMatch(help.stdout, /graph\.|apply-evidence/);
-  const status = run(["status", "--api-url", "http://127.0.0.1:1"]);
+});
+
+cliTest("offline status reports the local build and selected server without starting a kernel", () => {
+  const status = runClientProcess(["status", "--api-url", "http://127.0.0.1:1"]);
   assert.equal(status.status, 1);
-  assert.deepEqual(JSON.parse(status.stdout), { error: "Cannot reach the madarch server" });
+  const version = runClientProcess(["--version"]);
+  assert.equal(version.status, 0, version.stderr);
+  assert.deepEqual(JSON.parse(status.stdout), {
+    origin: "http://127.0.0.1:1",
+    version: version.stdout.trim(),
+    serverBuildSha: null,
+    live: false,
+    ready: false,
+    workspaceId: null,
+    authorization: "not_connected",
+    nextAction: "Check the server URL or start a local server with madarch serve.",
+  });
 });
 
 void test("CLI returns structured validation issues and fixes", async () => {
