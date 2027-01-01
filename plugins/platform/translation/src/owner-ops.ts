@@ -47,8 +47,7 @@ function writeFields(
     ]),
   );
 }
-async function write(raw: unknown, context: Ctx, prefix: string, backend: OwnerBackend) {
-  const input = parseWrite(graphRow.parse(raw));
+async function write(input: WriteInput, context: Ctx, prefix: string, backend: OwnerBackend) {
   const schema = await schemaFields(prefix, context);
   checkedFields(schema, input);
   const scope = scopeOf(context);
@@ -113,7 +112,7 @@ function writeSpec(prefix: string, backend: OwnerBackend): OwnerOpSpec {
       expectedOverlayRevision: 0,
       fields: {},
     },
-    handler: (raw, context) => write(raw, context, prefix, backend),
+    handler: (raw, context) => write(parseWrite(graphRow.parse(raw)), context, prefix, backend),
   };
 }
 export function createOwnerTranslationOps(prefix: string, backend: OwnerBackend): readonly OwnerOpSpec[] {
