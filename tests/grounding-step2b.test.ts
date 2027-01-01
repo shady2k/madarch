@@ -147,6 +147,35 @@ test("missing fragment evidence names each stored step ID", async () => {
   }
 });
 
+test("graph counts only published relation targets in the declared context", async () => {
+  const owner = nodeRow("owner-1", "item");
+  const target = nodeRow("target-1", "role", { status: "active" });
+  const group = nodeRow("group-1", "group");
+  const link = edgeRow("owner-1", "assigned", "target-1");
+  const context = edgeRow("target-1", "member-of", "group-1");
+  const policy: NodeWritePolicy = () => ({
+    referenceFields: [],
+    registeredTarget: () => true,
+    requiredRelations: [
+      {
+        relation: "assigned",
+        targets: ["role"],
+        count: 1,
+        requirePublished: true,
+        targetContext: { role: [{ relation: "member-of", target: "group" }] },
+      },
+    ],
+  });
+  const check = (rows: readonly Justification[]) => validateReferences(memTx([link, group, ...rows]), [owner], policy);
+  assert.deepEqual(await check([target, context]), []);
+  for (const rows of [[target], [nodeRow("target-1", "role", { status: "draft" }), context]]) {
+    assert.deepEqual(
+      (await check(rows)).map(({ code, field }) => ({ code, field })),
+      [{ code: "missing_relation", field: "assigned" }],
+    );
+  }
+});
+
 const agentAudit = {
   actor: { id: "agent-1", kind: "agent" },
   effectivePrincipal: { id: "agent-1", kind: "agent", scope: { permissions: [] } },
