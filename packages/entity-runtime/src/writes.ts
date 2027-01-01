@@ -87,17 +87,19 @@ const checkCur = (s: S.EntitySchema, cur: Node | undefined, id: string, upsert: 
   if (cur && !upsert) throw new Error(`Entity already exists: ${id}`);
   if (cur && cur.entityType !== s.prefix) throw new Error(`Entity type conflict: ${id}`);
 };
-const mkNode = (s: S.EntitySchema, p: PW, id: string, cand: RecordData, meta: Meta, cur?: Node): Node => ({
-  ...cur,
-  ...cand,
-  ...meta,
-  id,
-  entityType: s.prefix,
-  title: S.string(p.fields[s.titleField]),
-  createdAt: cur?.["createdAt"] ?? meta.updatedAt,
-  createdBy: cur ? (cur["createdBy"] ?? null) : meta.updatedBy,
-  version: cur ? Number(cur["version"] ?? 0) + 1 : 1,
-});
+const mkNode = (s: S.EntitySchema, p: PW, id: string, cand: RecordData, meta: Meta, cur?: Node): Node => {
+  const merged: RecordData = { ...cur, ...cand };
+  return {
+    ...merged,
+    ...meta,
+    id,
+    entityType: s.prefix,
+    title: S.nextStoredTitle(s, merged, p.fields, cur),
+    createdAt: cur?.["createdAt"] ?? meta.updatedAt,
+    createdBy: cur ? (cur["createdBy"] ?? null) : meta.updatedBy,
+    version: cur ? Number(cur["version"] ?? 0) + 1 : 1,
+  };
+};
 const idsOf = ({ id, ro, keyEdgeId, legacyKeyEdgeIds, legacyId, legacyOwnerEdgeId }: PW) => [
   `node:${id}`,
   ...(legacyId ? [`node:${legacyId}`] : []),

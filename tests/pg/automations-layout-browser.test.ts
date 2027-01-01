@@ -1,8 +1,12 @@
+import { graphRow } from "../../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation } from "../../test-support/entity-test-operations.ts";
+import { browserWorkspaceCalls, browserWorkspaceOps } from "../../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startBrowserServer, type CdpPage } from "../ui-browser-cdp.test.ts";
 import { PG_URL } from "./pg-helpers.ts";
 
+const createRule = defineEntityTestOperation("automation.rule.create", graphRow);
 const RULE_TITLE = "Проверка источников";
 const RULE_ROW = `[...document.querySelectorAll("[data-testid='mobile-record-row']")]
   .find(row => row.textContent.includes(${JSON.stringify(RULE_TITLE)}))`;
@@ -120,12 +124,12 @@ void test(
   async () => {
     const server = await startBrowserServer(PG_URL);
     try {
-      await server.invoke("workspace.create", {
+      await browserWorkspaceCalls(server)(browserWorkspaceOps.create, {
         name: "Automations Test",
         id: `automations-layout-${crypto.randomUUID()}`,
         template: "product-management",
       });
-      await server.invoke("automation.rule.create", {
+      await browserWorkspaceCalls(server)(createRule, {
         name: RULE_TITLE,
         enabled: false,
         trigger: { manual: true },

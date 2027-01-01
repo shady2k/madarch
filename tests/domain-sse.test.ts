@@ -1,9 +1,10 @@
+import { z } from "zod";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Operations } from "../packages/contracts/operations/src/index.ts";
 import type { PlatformEvents } from "../packages/contracts/queue/src/index.ts";
-import { subscribeDomain } from "../plugins/interface/web/src/domain-events.ts";
+import { subscribeDomain, type DomainFrame } from "../plugins/interface/web/src/domain-events.ts";
 import { createSseResponse } from "../plugins/interface/web/src/ui-sse.ts";
 
 const domainHost = (topic: string, version: string) => ({
@@ -117,7 +118,7 @@ void test("managed count projection sends zero and the updated revision", async 
   const declared = base.eventSubscriptions[0];
   assert.ok(declared);
   const extension = { ...declared.extension, countProjection: "graph.counts.live" };
-  const frames: unknown[] = [];
+  const frames: DomainFrame[] = [];
   let count = 0;
   const domain = subscribeDomain(
     {
@@ -130,7 +131,7 @@ void test("managed count projection sends zero and the updated revision", async 
       list: () => [],
       describe: (name) => ({ name, owner: "test", description: "Count records" }),
       describeAll: collectionDescriptors,
-      invoke: (_, input) => Promise.resolve(batchResult(input, count)),
+      invoke: (_, input) => Promise.resolve(batchResult(batchInput.parse(input), count)),
     },
   );
   assert.ok(domain);
@@ -156,8 +157,9 @@ function countFrame(n: number) {
   };
 }
 
-function batchResult(input: unknown, count: number) {
-  const { collections } = input as { collections: string[] };
+const batchInput = z.object({ collections: z.string().array() });
+
+function batchResult({ collections }: z.infer<typeof batchInput>, count: number) {
   assert.ok(collections.length <= 256);
   return { revision: String(count), counts: collections.includes("item-256.list") ? { "item.list": count } : {} };
 }
@@ -200,14 +202,14 @@ function fanoutFixture(topic: string, version: string) {
 
 void test("concurrent SSE clients share one ephemeral subscription and detach when the last closes", async () => {
   const fx = fanoutFixture("fill.changed", "1.0.0");
-  const seenA: unknown[] = [];
-  const seenB: unknown[] = [];
+  const seenA: string[] = [];
+  const seenB: string[] = [];
   const stopA = fx.domain(
-    (frame) => seenA.push(frame.payload),
+    (frame) => seenA.push(z.string().parse(frame.payload)),
     () => assert.fail("A closed"),
   );
   const stopB = fx.domain(
-    (frame) => seenB.push(frame.payload),
+    (frame) => seenB.push(z.string().parse(frame.payload)),
     () => assert.fail("B closed"),
   );
   assert.equal(fx.subscribeCalls(), 1);
@@ -250,7 +252,11 @@ function wrappedBusHost() {
     }),
     eventSubscriptions: [FILL_SUB],
   };
-  const ops = { describe: () => ({ name: "op" }) } as unknown as Operations;
+  const ops: Operations = {
+    list: () => [],
+    invoke: () => Promise.reject(new Error("Unexpected operation")),
+    describe: () => ({ name: "op", owner: "fill", description: "Read fill" }),
+  };
   return {
     host,
     ops,
@@ -268,14 +274,14 @@ void test("concurrent SSE clients share one subscription even when eventSource r
   const domainA = subscribeDomain(fx.host, fx.ops);
   const domainB = subscribeDomain(fx.host, fx.ops);
   assert.ok(domainA && domainB);
-  const seenA: unknown[] = [];
-  const seenB: unknown[] = [];
+  const seenA: DomainFrame[] = [];
+  const seenB: DomainFrame[] = [];
   const stopA = domainA(
-    (frame) => seenA.push(frame.payload),
+    (frame) => seenA.push(frame),
     () => assert.fail("A closed"),
   );
   const stopB = domainB(
-    (frame) => seenB.push(frame.payload),
+    (frame) => seenB.push(frame),
     () => assert.fail("B closed"),
   );
   assert.equal(fx.subscribeCalls(), 1);

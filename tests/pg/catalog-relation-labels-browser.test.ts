@@ -1,3 +1,4 @@
+import { browserWorkspaceCalls, browserWorkspaceOps } from "../../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startBrowserServer, type CdpPage } from "../ui-browser-cdp.test.ts";
@@ -57,7 +58,7 @@ for (const language of ["en", "ru"] as const) {
       const server = await startBrowserServer(PG_URL, undefined, process.env.MADARCH_BROWSER_BINARY);
       const page = await launchCdpPage();
       try {
-        await server.invoke("workspace.create", {
+        await browserWorkspaceCalls(server)(browserWorkspaceOps.create, {
           name: "Relation labels",
           template: "product-management",
           contentLanguage: language,

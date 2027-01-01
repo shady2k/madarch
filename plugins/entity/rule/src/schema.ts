@@ -11,10 +11,14 @@ export const schema = {
   menu: t("menu"),
   idPrefix: "RULE",
   summaryField: "rationale",
-  titleField: "statement",
+  titleField: "title",
   fields: {
     identifier: {
       type: "text",
+    },
+    title: {
+      type: "text",
+      nullable: true,
     },
     statement: {
       type: "text",
@@ -32,6 +36,7 @@ export const schema = {
     locales: {
       en: {
         hints: {
+          title: "Provide a short title separately from the full rule statement.",
           statement: "State what is allowed or forbidden, under what condition, and in which scope.",
           rationale: "Explain why the constraint exists, separately from how it is enforced.",
         },
@@ -43,6 +48,7 @@ export const schema = {
       },
       ru: {
         hints: {
+          title: "Укажите короткое название отдельно от полной формулировки правила.",
           statement: "Укажите, что допустимо или запрещено, при каком условии и где действует правило.",
           rationale: "Объясните причину ограничения отдельно от способа его проверки.",
         },

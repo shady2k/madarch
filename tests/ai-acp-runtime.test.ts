@@ -1,3 +1,4 @@
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AiError, type Ai, type AiRunEvent } from "../packages/contracts/ai/src/index.ts";
@@ -124,7 +125,7 @@ const fallbackBehavior: MockAgentBehavior = async ({ client, mcpServerId, sessio
 void test("ACP fallback carries JSON arguments for a tool without parameters", async () => {
   const runId = "acp-fallback";
   await withAcp(fallbackBehavior, {}, async (ai) => {
-    const seen: unknown[] = [];
+    const seen: GraphRow[] = [];
     const session = await ai.open(
       {
         runId,
@@ -132,7 +133,7 @@ void test("ACP fallback carries JSON arguments for a tool without parameters", a
         tools: [{ name: "graph.read", description: "read", mode: "read" }],
         principal: mkPrincipal(runId),
         executeTool: (call) => {
-          seen.push(call.args);
+          seen.push(graphRow.parse(call.args));
           return Promise.resolve({ ok: true });
         },
       },
@@ -153,7 +154,7 @@ void test("open rejects missing RunPrincipal fail-closed", async () => {
     async (ai) => {
       await assert.rejects(
         () => ai.open({ runId: "no-rp", goal: "g", tools: TOOLS }, sig()),
-        (e: unknown) => e instanceof AiError && e.code === "forbidden",
+        (e) => e instanceof AiError && e.code === "forbidden",
       );
     },
   );
@@ -165,7 +166,7 @@ void test("open rejects RunPrincipal runId mismatch and expired principal", asyn
     async (ai) => {
       await assert.rejects(
         () => ai.open({ runId: "mismatch", goal: "g", tools: TOOLS, principal: mkPrincipal("other") }, sig()),
-        (e: unknown) => e instanceof AiError && e.code === "forbidden",
+        (e) => e instanceof AiError && e.code === "forbidden",
       );
       await assert.rejects(
         () =>
@@ -178,7 +179,7 @@ void test("open rejects RunPrincipal runId mismatch and expired principal", asyn
             },
             sig(),
           ),
-        (e: unknown) => e instanceof AiError && e.code === "access_revoked",
+        (e) => e instanceof AiError && e.code === "access_revoked",
       );
     },
   );

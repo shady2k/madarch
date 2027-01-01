@@ -1,18 +1,22 @@
+import { z } from "zod";
+import { fixtureComponent, fixtureProps, fixtureUiContext } from "../test-support/ui-fixture-component.ts";
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import assert from "node:assert/strict";
 import { schema as userJourneySchema } from "../plugins/entity/user-journey/src/schema.ts";
 import { installLocalization } from "../packages/contracts/i18n/src/index.ts";
 import { test } from "bun:test";
-import { createElement, type ReactElement, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Audit } from "../packages/contracts/audit/src/index.ts";
 import type { GraphTransaction, Justification, Scope } from "../packages/contracts/graph/src/index.ts";
 import type {
-  UiButtonProps,
+  UiAlertProps,
+  UiBadgeProps,
+  UiInlineContentProps,
   UiComponentContext,
-  UiDisclosureProps,
   UiObjectBinding,
   UiObjectModel,
-  UiPageHeaderProps,
 } from "../packages/contracts/ui/src/index.ts";
 import { resolveGroundingPolicy } from "../packages/entity-runtime/src/grounding.ts";
 import {
@@ -48,17 +52,12 @@ import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 
 const EPOCH = "2026-01-01T00:00:00.000Z";
-const nodeRow = (id: string, value: Record<string, unknown>, extra: Record<string, unknown> = {}): Justification => ({
+const nodeRow = (id: string, value: GraphRow, extra: GraphRow = {}): Justification => ({
   id: `node:${id}`,
   validFrom: EPOCH,
   fact: { kind: "node", ...extra, value: { id, ...value } },
 });
-const edgeRow = (
-  fromId: string,
-  relationType: string,
-  toId: string,
-  extra: Record<string, unknown> = {},
-): Justification => ({
+const edgeRow = (fromId: string, relationType: string, toId: string, extra: GraphRow = {}): Justification => ({
   id: `edge:${fromId}:${relationType}:${toId}`,
   validFrom: EPOCH,
   fact: {
@@ -731,9 +730,7 @@ test("human owner can approve saved agent-authored proposed statement without ov
       assert.equal(approved.outcome, "committed");
 
       const page = await g.read(makeScope(ownerAudit), { ids: ["node:st-agent"], includeJustifications: true }, sig);
-      const fact = (
-        page.items[0] as { fact: { value: Record<string, unknown>; ownerApproval: Record<string, unknown> } }
-      ).fact;
+      const { fact } = z.object({ fact: z.object({ value: graphRow, ownerApproval: graphRow }) }).parse(page.items[0]);
       assert.equal(fact.value.authorKind, "agent");
       assert.equal(fact.value.fillMode, "agent");
       assert.equal(fact.value.acceptance, "accepted");
@@ -788,7 +785,7 @@ test("revoking source or unlinking edge moves dependent statements and cards to 
     "needs-review",
   );
   assert.equal((nextStmt?.fact as { value?: { freshness?: string } })?.value?.freshness, "stale");
-  assert.equal((nextStmt?.fact as Record<string, unknown>)?.ownerApproval, undefined);
+  assert.equal(graphRow.optional().parse(nextStmt?.fact)?.ownerApproval, undefined);
   assert.equal((nextCard?.fact as { value?: { status?: string } })?.value?.status, "needs-review");
 
   // Unlinking has-statement moves active card to needs-review
@@ -806,29 +803,70 @@ test("revoking source or unlinking edge moves dependent statements and cards to 
   );
 });
 
-const str = (value: unknown): string => (typeof value === "string" ? value : "");
-const components: Record<string, (props: Record<string, unknown>) => ReactElement | null> = {
-  "ui.page-header": (props) => PageHeaderPlugin({ context: {} as never, props: props as unknown as UiPageHeaderProps }),
-  "ui.disclosure": (props) => DisclosurePlugin({ context: {} as never, props: props as unknown as UiDisclosureProps }),
-  "ui.button": (props) => ButtonPlugin({ context: uiCtx() as never, props: props as unknown as UiButtonProps }),
-  "ui.badge": (props) => createElement("span", { "data-badge": str(props.variant) }, props.children as ReactNode),
-  "ui.inline-content": (props) => createElement("p", null, str(props.source)),
-  "ui.alert": (props) => createElement("div", { "data-alert": str(props.variant) }, props.children as ReactNode),
-  "ui.file-card": (props) => createElement("pre", { "data-file-card": str(props.path) }, str(props.content)),
-  "ui.stack": (props) => createElement("div", null, props.children as ReactNode),
+const components = {
+  "ui.page-header": fixtureComponent(PageHeaderPlugin),
+  "ui.disclosure": fixtureComponent(DisclosurePlugin),
+  "ui.button": fixtureComponent(ButtonPlugin),
+  "ui.badge": fixtureProps<UiBadgeProps>((props) =>
+    createElement("span", { "data-badge": props.variant ?? "" }, props.children),
+  ),
+  "ui.inline-content": fixtureProps<UiInlineContentProps>((props) => createElement("p", null, props.source)),
+  "ui.alert": fixtureProps<UiAlertProps>((props) =>
+    createElement("div", { "data-alert": props.variant ?? "" }, props.children),
+  ),
+  "ui.file-card": fixtureProps<{ path?: string; content?: string }>((props) =>
+    createElement("pre", { "data-file-card": props.path ?? "" }, props.content ?? ""),
+  ),
+  "ui.stack": fixtureProps<{ children?: ReactNode }>((props) => createElement("div", null, props.children)),
 };
 
 function uiCtx(canApprove = true): UiComponentContext {
-  return {
-    instanceId: "test",
-    componentId: "page.object",
-    operations: canApprove ? [{ name: "graph.write", owner: "graph-operations" }] : [],
-    signal: new AbortController().signal,
-    hasReactComponent: (id: string) => Object.hasOwn(components, id),
-    component: (id: string) => components[id] ?? (() => null),
-    invoke: () => Promise.resolve({}),
-  } as unknown as UiComponentContext;
+  return fixtureUiContext(
+    components,
+    {
+      instanceId: "test",
+      componentId: "page.object",
+      operations: canApprove
+        ? [{ name: graphOperation.write.name, owner: "graph-operations", description: "Write graph" }]
+        : [],
+    },
+    () => null,
+  );
 }
+
+const roleDetail = { operation: "role.get", inputField: "id", idField: "id" };
+const roleBinding: UiObjectBinding = {
+  owner: "role",
+  entityKind: "org.role",
+  entityType: "role",
+  listOperation: "role.list",
+  detail: roleDetail,
+  canUpdate: false,
+  collection: {
+    label: "Роли",
+    space: "Organization",
+    columns: ["name"],
+    detail: roleDetail,
+    locales: { ru: { "field-summary": "Краткое описание", "field-responsibilities": "Обязанности" } },
+  },
+};
+const roleModel: UiObjectModel = {
+  ref: { entityKind: "org.role", id: "role-1" },
+  owner: "role",
+  revision: 1,
+  title: "Владелец пространства",
+  schema: {
+    entityType: "role",
+    kind: "org.role",
+    titleField: "name",
+    fieldRules: {},
+    bodyFields: [],
+    acceptsBlocks: true,
+  },
+  properties: {},
+  body: [],
+  relations: [],
+};
 
 test("FragmentInspector renders all 4 RU states and hides Confirm when ungrounded", () => {
   installLocalization({
@@ -842,20 +880,14 @@ test("FragmentInspector renders all 4 RU states and hides Confirm when ungrounde
     },
   });
   try {
-    const base = {
-      ref: { entityKind: "org.role", id: "role-1" },
-      title: "Владелец пространства",
-      properties: {},
-      body: [],
-    };
     const render = (
-      fragmentStatements: readonly unknown[],
+      fragmentStatements: readonly GraphRow[],
       address = { field: "summary", fragmentId: "summary", text: "Управляет пространством" },
     ) =>
       renderToStaticMarkup(
         createElement(FragmentInspector, {
           context: uiCtx(true),
-          model: { ...base, fragmentStatements } as unknown as UiObjectModel,
+          model: { ...roleModel, fragmentStatements },
           address,
           onBack: () => {},
         }),
@@ -1068,10 +1100,10 @@ test("FragmentInspector renders all 4 RU states and hides Confirm when ungrounde
     assert.ok(unverifiedAccepted.includes("Требует проверки"));
 
     // 6. header Confirmation hides Confirm button on ungrounded role card
-    const headerCtx = {
+    const headerCtx: UiComponentContext = {
       ...uiCtx(true),
-      operations: [{ name: "role.confirm", owner: "role" }],
-    } as unknown as UiComponentContext;
+      operations: [{ name: "role.confirm", owner: "role", description: "Confirm role" }],
+    };
     const headerUngrounded = renderToStaticMarkup(
       createElement(Confirmation, {
         context: headerCtx,
@@ -1079,15 +1111,33 @@ test("FragmentInspector renders all 4 RU states and hides Confirm when ungrounde
           loaded: {
             prefix: "role",
             rawEntity: {},
+            rawSchema: {},
+            binding: roleBinding,
+            incoming: [],
+            outgoing: [],
+            translation: {
+              status: "none",
+              contentLanguage: "",
+              overlayRevision: 0,
+              translatableFields: [],
+              rawEntries: {},
+              freshFields: [],
+              staleFields: [],
+            },
             model: {
-              ref: { entityKind: "org.role", id: "role-1" },
-              revision: 1,
-              schema: { grounding: { blocks: [{ field: "summary", kind: "field" }] } },
+              ...roleModel,
+              schema: { ...roleModel.schema, grounding: { blocks: [{ field: "summary", kind: "field" }] } },
               fragmentStatements: [],
             },
           },
+          canEdit: false,
+          canEditObject: false,
+          canWriteTranslation: false,
+          editing: false,
+          onToggleEdit: () => {},
+          onCloseEdit: () => {},
           onChanged: () => {},
-        } as never,
+        },
       }),
     );
     assert.equal(headerUngrounded, "");
@@ -1097,18 +1147,10 @@ test("FragmentInspector renders all 4 RU states and hides Confirm when ungrounde
 });
 
 test("BodyRegion renders clickable blocks for role summary and responsibilities without header info icons", () => {
-  const binding = {
-    owner: "role",
-    collection: {
-      label: "Роли",
-      locales: { ru: { "field-summary": "Краткое описание", "field-responsibilities": "Обязанности" } },
-    },
-  } as unknown as UiObjectBinding;
-  const model = {
-    ref: { entityKind: "org.role", id: "role-1" },
-    title: "Владелец пространства",
-    properties: {},
+  const model: UiObjectModel = {
+    ...roleModel,
     schema: {
+      ...roleModel.schema,
       grounding: {
         blocks: [
           { field: "summary", kind: "field" },
@@ -1120,9 +1162,9 @@ test("BodyRegion renders clickable blocks for role summary and responsibilities 
       { kind: "value", id: "summary", format: "markdown", value: "Отвечает за состав пространства" },
       { kind: "value", id: "responsibilities", format: "plain", value: ["Утверждать решения", "Проверять карточки"] },
     ],
-  } as unknown as UiObjectModel;
+  };
   const html = renderToStaticMarkup(
-    createElement(BodyRegion, { context: uiCtx(), model, binding, onFragment: () => {} }),
+    createElement(BodyRegion, { context: uiCtx(), model, binding: roleBinding, onFragment: () => {} }),
   );
   assert.ok(html.includes('data-groundable-field="summary"'));
   assert.ok(html.includes('data-groundable-list="responsibilities"'));
@@ -1215,7 +1257,8 @@ test("approving standalone statement before has-statement does NOT verify card a
 
       // Standalone approval MUST NOT carry entityId/fragment fields
       const read = await g.read(makeScope(ownerAudit), { ids: ["node:st-solo"], includeJustifications: true }, sig);
-      const approval = (read.items[0] as { fact: { ownerApproval: Record<string, unknown> } }).fact.ownerApproval;
+      const approval = z.object({ fact: z.object({ ownerApproval: graphRow }) }).parse(read.items[0])
+        .fact.ownerApproval;
       assert.equal(approval.entityId, undefined);
       assert.equal(approval.fragmentField, undefined);
       assert.equal(approval.fragmentId, undefined);
@@ -1393,7 +1436,7 @@ test("two sources and two cards: only exact expectedApproval pair is accepted; s
       });
       assert.equal(exact.outcome, "committed");
       const after = await g.read(makeScope(ownerAudit), { ids: ["node:st-2"], includeJustifications: true }, sig);
-      const oa = (after.items[0] as { fact: { ownerApproval: Record<string, unknown> } }).fact.ownerApproval;
+      const oa = z.object({ fact: z.object({ ownerApproval: graphRow }) }).parse(after.items[0]).fact.ownerApproval;
       assert.equal(oa.entityId, "role-2");
       assert.equal(oa.sourceId, "doc-2");
       assert.equal(oa.sourceLocator, loc2);
@@ -1722,36 +1765,24 @@ test("rejects mixed file+external evidence in verifier, statement details, and F
         ],
       },
     ] as never);
-    const mixEdge = mixDetail?.outgoing[0] as Record<string, unknown>;
-    const okEdge = okDetail?.outgoing[0] as Record<string, unknown>;
+    const mixEdge = graphRow.parse(mixDetail?.outgoing[0]);
+    const okEdge = graphRow.parse(okDetail?.outgoing[0]);
     assert.equal(mixEdge["approvalBinding"], undefined);
     assert.equal(mixEdge["resolvedKind"], undefined);
     assert.equal(okEdge["resolvedKind"], "file");
-    assert.equal((okEdge["resolvedEvidence"] as Record<string, unknown>)["url"], undefined);
-    assert.equal((okEdge["resolvedEvidence"] as Record<string, unknown>)["quote"], undefined);
+    assert.equal(graphRow.parse(okEdge.resolvedEvidence)["url"], undefined);
+    assert.equal(graphRow.parse(okEdge.resolvedEvidence)["quote"], undefined);
     assert.ok(okEdge["approvalBinding"]);
   });
 
   // FragmentInspector renders strictly from resolvedKind/resolvedEvidence, ignoring spoofed raw evidence fields
   const dFrag = "a".repeat(64);
-  const baseModel = {
-    ref: { entityKind: "org.role", id: "role-1" },
-    revision: 1,
-    schema: {
-      entityKind: "org.role",
-      label: "Роль",
-      fields: [],
-      layout: { primary: "summary" },
-    },
-    properties: {},
-    body: [],
-  };
-  const renderInspector = (ground: Record<string, unknown>) =>
+  const renderInspector = (ground: GraphRow) =>
     renderToStaticMarkup(
       createElement(FragmentInspector, {
         context: uiCtx(true),
         model: {
-          ...baseModel,
+          ...roleModel,
           fragmentStatements: [
             {
               statement: {
@@ -1767,7 +1798,7 @@ test("rejects mixed file+external evidence in verifier, statement details, and F
               references: [],
             },
           ],
-        } as unknown as UiObjectModel,
+        },
         address: { field: "summary", fragmentId: "summary", text: "Управляет пространством" },
         onBack: () => {},
       }),
@@ -1916,7 +1947,7 @@ test("rejects untrusted agent document/note as file-like source while allowing h
         ],
       },
     ] as never);
-    assert.equal((humanDetail?.outgoing[0] as Record<string, unknown>)["resolvedKind"], "file");
+    assert.equal(graphRow.parse(humanDetail?.outgoing[0])["resolvedKind"], "file");
 
     // Agent cannot create an ungrounded note and ground a statement on it in the same batch
     const agentSelfGround = await g.apply(
@@ -2033,7 +2064,7 @@ test("rejects untrusted agent document/note as file-like source while allowing h
         ],
       },
     ] as never);
-    assert.equal((noteDetail?.outgoing[0] as Record<string, unknown>)["approvalBinding"], undefined);
-    assert.equal((noteDetail?.outgoing[0] as Record<string, unknown>)["resolvedKind"], undefined);
+    assert.equal(graphRow.parse(noteDetail?.outgoing[0])["approvalBinding"], undefined);
+    assert.equal(graphRow.parse(noteDetail?.outgoing[0])["resolvedKind"], undefined);
   });
 });

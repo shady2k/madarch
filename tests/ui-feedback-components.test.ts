@@ -1,3 +1,4 @@
+import type { UiReactComponent } from "../packages/contracts/ui/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -20,7 +21,10 @@ const lookup = createComponentLookup(
   new Map([["ui.tooltip", { render: TooltipStub as never, framework: "react" as const }]]),
 );
 
-function contextFor(props: Record<string, unknown>, extra?: Partial<UiComponentContext>): UiComponentContext {
+function contextFor(
+  props: NonNullable<UiComponentContext["props"]>,
+  extra?: Partial<UiComponentContext>,
+): UiComponentContext {
   return {
     instanceId: "feedback-test",
     componentId: "ui.confirmation-panel",
@@ -35,11 +39,11 @@ function contextFor(props: Record<string, unknown>, extra?: Partial<UiComponentC
   };
 }
 
-async function render(component: unknown, context: UiComponentContext): Promise<HTMLElement> {
+async function render(component: UiReactComponent, context: UiComponentContext): Promise<HTMLElement> {
   const host = document.createElement("div");
   document.body.append(host);
   await SharedReact.act(async () => {
-    host.append(mountReactComponent(component as never, context));
+    host.append(mountReactComponent(component, context));
     await Promise.resolve();
   });
   return host;

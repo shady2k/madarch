@@ -1,3 +1,4 @@
+import { entityRegressionCalls, entityRegressionOps } from "../test-support/entity-regression-operations.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { allowsEntityRelation, allowsWorkspaceEntityRelation } from "../apps/madarch/src/entities.ts";
@@ -174,11 +175,10 @@ void test("known-issue can be created without status, linked to scope, published
   assert.equal(isEntityPublished(knownIssue, {}), false);
   assert.equal(resolveGroundingPolicy(knownIssue, {}).requiredRelations.length, 0);
   const kernel = await bootKnownIssueKernel();
-  type EntityRes = { outcome: string; value?: { entity: Record<string, unknown> & { id: string } } };
-  const call = <T>(name: string, input: unknown) =>
-    kernel.use(operations, (ops) => ops.invoke(name, input)) as Promise<T>;
+
+  const call = entityRegressionCalls(kernel);
   try {
-    const created = await call<EntityRes>("known-issue.create", {
+    const created = await call(entityRegressionOps.writeEntity("known-issue.create"), {
       requestId: "ki-c1",
       name: "Cold start",
       symptom: "Slow startup",
@@ -186,10 +186,10 @@ void test("known-issue can be created without status, linked to scope, published
     assert.ok(created.value);
     const kiId = created.value.entity.id;
     assert.equal(isEntityPublished(knownIssue, created.value.entity), false);
-    const prod = await call<EntityRes>("product.create", { requestId: "p-c1", name: "Core" });
+    const prod = await call(entityRegressionOps.writeEntity("product.create"), { requestId: "p-c1", name: "Core" });
     assert.ok(prod.value);
     assert.equal(resolveGroundingPolicy(knownIssue, { status: "active" }).requiredRelations.length, 1);
-    const linked = await call<EntityRes>("known-issue.relation.link", {
+    const linked = await call(entityRegressionOps.outcome("known-issue.relation.link"), {
       requestId: "ki-l1",
       relationType: "known-issue-scope",
       fromId: kiId,
@@ -197,7 +197,7 @@ void test("known-issue can be created without status, linked to scope, published
       evidence: "test",
     });
     assert.equal(linked.outcome, "committed");
-    const published = await call<EntityRes>("known-issue.update", {
+    const published = await call(entityRegressionOps.writeEntity("known-issue.update"), {
       requestId: "ki-u-ok",
       id: kiId,
       patch: { status: "active" },

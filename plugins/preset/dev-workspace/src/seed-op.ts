@@ -1,5 +1,5 @@
 import { t } from "./messages.ts";
-import type { Graph, Scope } from "@madarch/contract-graph";
+import { graphRow, type Graph, type Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationSpec, Operations } from "@madarch/contract-operations";
 import { seedSchema } from "./dev-workspace.operation-schemas.ts";
 import { buildSeedDataset } from "./seed.ts";
@@ -12,17 +12,17 @@ export interface PresetRuntime {
   readonly maxPages: number;
   readonly pageSize: number;
 }
-function parseRequestId(input: unknown): string {
+function parseRequestId(input: Parameters<OperationSpec["handler"]>[0]): string {
   const data = record(input);
   const id = data["requestId"];
   if (Object.keys(data).length !== 1 || typeof id !== "string" || !id.trim()) throw new Error("Expected requestId");
   return id;
 }
-function record(value: unknown): Record<string, unknown> {
-  return value !== null && typeof value === "object" ? (value as Record<string, unknown>) : {};
+function record(value: Awaited<ReturnType<Operations["invoke"]>>) {
+  return graphRow.safeParse(value).data ?? {};
 }
 type Existing = Record<"node" | "edge", Set<string>>;
-function addId(ids: Existing, item: unknown) {
+function addId(ids: Existing, item: Awaited<ReturnType<Graph["read"]>>["items"][number]) {
   const { kind, value } = record(item);
   const id = record(value)["id"];
   if ((kind === "node" || kind === "edge") && typeof id === "string") ids[kind].add(id);
@@ -52,11 +52,7 @@ type Seed = {
 const ownerName = "madarch kernel-v2";
 const rolledBack = new Error("Seed write rolled back");
 const unknown = new Error("Seed write outcome unknown");
-const outcomes = new Map<unknown, string>([
-  [rolledBack, "rolled_back"],
-  [unknown, "unknown"],
-]);
-async function write(seed: Seed, name: string, key: string, input: Record<string, unknown>) {
+async function write(seed: Seed, name: string, key: string, input: object) {
   const r = record(
     await seed.invoke(name, { ...input, requestId: JSON.stringify(["dev.seed", seed.requestId, name, key]) }),
   );
@@ -64,7 +60,7 @@ async function write(seed: Seed, name: string, key: string, input: Record<string
   seed.writes++;
   return r["value"];
 }
-function readCreatedId(result: unknown): string {
+function readCreatedId(result: Awaited<ReturnType<Operations["invoke"]>>): string {
   const id = record(record(result)["entity"])["id"];
   if (typeof id !== "string") throw unknown;
   return id;
@@ -157,8 +153,8 @@ async function seedWorkspace(rt: PresetRuntime, requestId: string, ctx: Operatio
     return { outcome: "committed", value: await seedDataset(seed) };
   } catch (error) {
     if (seed.writes > 0) return { outcome: "unknown" };
-    const outcome = outcomes.get(error);
-    if (outcome) return { outcome };
+    if (error === rolledBack) return { outcome: "rolled_back" };
+    if (error === unknown) return { outcome: "unknown" };
     throw error;
   }
 }

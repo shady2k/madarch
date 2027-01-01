@@ -1146,6 +1146,7 @@
       "name": "@madarch/plugin-fill-db-schema",
       "dependencies": {
         "@madarch/contract-fill": "workspace:*",
+        "@madarch/contract-object": "workspace:*",
         "@madarch/contract-source": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "node-sql-parser": "5.4.0",
@@ -1470,6 +1471,7 @@
     "plugins/renderer/archify": {
       "name": "@madarch/plugin-archify",
       "dependencies": {
+        "@madarch/contract-object": "workspace:*",
         "@madarch/contract-renderer": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
@@ -1481,6 +1483,7 @@
         "@madarch/contract-ui": "workspace:*",
         "d3-hierarchy": "3.1.3",
         "d3-shape": "3.2.1",
+        "zod": "4.6.7",
       },
     },
     "plugins/renderer/likec4": {
