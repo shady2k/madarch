@@ -9,6 +9,7 @@ import { defineOperation, operations } from "../packages/contracts/operations/sr
 import { isRecord } from "../packages/entity-runtime/src/graph.ts";
 import {
   compileDomainPack,
+  decodeDomainPackSpec,
   DOMAIN_PACK_FORMAT,
   entityExtensions,
   parseDomainPackArtifactJson,
@@ -130,9 +131,9 @@ it("preserves validation order for pack roots and artifacts", () => {
   const yaml = fs.readFileSync(PILOT_YAML, "utf8");
   const spec = parseDomainPackYaml(yaml);
   const artifact = compileDomainPack(spec);
-  expect(() => parseDomainPackYaml(yaml, () => [])).toThrow("Invalid domain pack: expected object");
-  expect(() => parseDomainPackYaml(yaml, () => ({ format: false, extra: true }))).toThrow('unexpected key "extra"');
-  expect(() => parseDomainPackYaml(yaml, () => ({ ...spec, description: 42, requiresPacks: false }))).toThrow(
+  expect(() => decodeDomainPackSpec([])).toThrow("Invalid domain pack: expected object");
+  expect(() => decodeDomainPackSpec({ format: false, extra: true })).toThrow('unexpected key "extra"');
+  expect(() => decodeDomainPackSpec({ ...spec, description: 42, requiresPacks: false })).toThrow(
     "Invalid domain pack description: expected string",
   );
   expect(() => verifyDomainPackArtifact([])).toThrow("Invalid domain pack artifact: expected object");
@@ -143,8 +144,7 @@ it("preserves validation order for pack roots and artifacts", () => {
 it("normalizes dependency IDs and rejects missing or repeated entries", () => {
   const yaml = fs.readFileSync(PILOT_YAML, "utf8");
   const input = parseDomainPackYaml(yaml);
-  const parseDependencies = (requiresPacks: readonly string[]) =>
-    parseDomainPackYaml(yaml, () => ({ ...input, requiresPacks }));
+  const parseDependencies = (requiresPacks: readonly string[]) => decodeDomainPackSpec({ ...input, requiresPacks });
   expect(parseDependencies(["zeta", "alpha"]).requiresPacks).toEqual(["alpha", "zeta"]);
   expect(() => parseDependencies(["alpha", "alpha"])).toThrow(/duplicate id/);
   expect(() => parseDependencies(["Not-an-id"])).toThrow(/requiresPacks item/);
@@ -156,10 +156,10 @@ it("reports the index of missing or invalid entity entries", () => {
   const spec = parseDomainPackYaml(yaml);
   const entities = [...spec.entities];
   entities.length += 1;
-  expect(() => parseDomainPackYaml(yaml, () => ({ ...spec, entities }))).toThrow(
+  expect(() => decodeDomainPackSpec({ ...spec, entities })).toThrow(
     "Invalid domain pack entity at index 1: expected object",
   );
-  expect(() => parseDomainPackYaml(yaml, () => ({ ...spec, entities: [{ id: 42, legacyId: false }] }))).toThrow(
+  expect(() => decodeDomainPackSpec({ ...spec, entities: [{ id: 42, legacyId: false }] })).toThrow(
     "Invalid domain pack entity[0].id",
   );
 });
@@ -170,7 +170,7 @@ it("validates domain pack schema flags without coercion", () => {
   const entity = spec.entities[0];
   if (!entity) throw new Error("Missing pilot entity");
   const parseFlags = (flags: object) =>
-    parseDomainPackYaml(yaml, () => ({ ...spec, entities: [{ ...entity, schema: { ...entity.schema, ...flags } }] }));
+    decodeDomainPackSpec({ ...spec, entities: [{ ...entity, schema: { ...entity.schema, ...flags } }] });
   const flags = { dag: "root", deletable: true, batching: false };
   expect(parseFlags(flags).entities[0]?.schema).toMatchObject(flags);
   expect(() => parseFlags({ dag: true })).toThrow(/schema\.dag/);
@@ -186,10 +186,10 @@ it("validates field flags without coercion and reports the first invalid flag", 
   const field = entity.schema.fields[entity.schema.titleField];
   const parseFlags = (flags: object) => {
     const fields = { ...entity.schema.fields, [entity.schema.titleField]: { ...field, ...flags } };
-    return parseDomainPackYaml(yaml, () => ({
+    return decodeDomainPackSpec({
       ...spec,
       entities: [{ ...entity, schema: { ...entity.schema, fields } }],
-    }));
+    });
   };
   const flags = { nullable: false, technical: true };
   expect(parseFlags(flags).entities[0]?.schema.fields[entity.schema.titleField]).toMatchObject(flags);
@@ -204,7 +204,7 @@ it("reports schema identity issues before optional settings and fields", () => {
   const entity = spec.entities[0];
   if (!entity) throw new Error("Missing pilot entity");
   const check = (patch: object) =>
-    parseDomainPackYaml(yaml, () => ({ ...spec, entities: [{ ...entity, schema: { ...entity.schema, ...patch } }] }));
+    decodeDomainPackSpec({ ...spec, entities: [{ ...entity, schema: { ...entity.schema, ...patch } }] });
   expect(() => check({ prefix: "other", catalogId: null })).toThrow(/schema\.prefix "other" must match id/);
   expect(() => check({ kind: "two words", title: null })).toThrow(/schema\.kind must not contain whitespace/);
   expect(() => check({ summaryField: " ", dag: false })).toThrow(/schema\.summaryField: must be a non-empty string/);
@@ -217,7 +217,7 @@ it("validates field declarations and both relation direction lists", () => {
   const entity = spec.entities[0];
   if (!entity) throw new Error("Missing pilot entity");
   const check = (patch: object) =>
-    parseDomainPackYaml(yaml, () => ({ ...spec, entities: [{ ...entity, schema: { ...entity.schema, ...patch } }] }));
+    decodeDomainPackSpec({ ...spec, entities: [{ ...entity, schema: { ...entity.schema, ...patch } }] });
   expect(() => check({ fields: {} })).toThrow(/schema\.fields must be a non-empty object/);
   expect(() => check({ fields: { title: [] } })).toThrow(/schema\.fields\.title: must be an object/);
   expect(() => check({ fields: { title: { type: " ", nullable: "true" } } })).toThrow(
