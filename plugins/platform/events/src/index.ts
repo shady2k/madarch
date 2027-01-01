@@ -29,8 +29,9 @@ type Listener = {
   handler: Parameters<PlatformEvents["subscribe"]>[1];
 };
 type Listeners = Map<string, Set<Listener>>;
-type Validate = (entry: NonNullable<ReturnType<ServiceConsumer["event"]>>, event: PlatformEvent) => void;
-type Compile = (schema: unknown) => (payload: unknown) => void;
+type EventContract = NonNullable<ReturnType<ServiceConsumer["event"]>>;
+type Validate = (entry: EventContract, event: PlatformEvent) => void;
+type Compile = (schema: NonNullable<EventContract["payloadSchema"]>) => (payload: PlatformEvent["payload"]) => void;
 function validator(compile?: Compile): Validate {
   const compiled = new WeakMap<object, ReturnType<Compile>>();
   return ({ eventVersion, payloadSchema }, event) => {

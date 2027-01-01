@@ -7,21 +7,27 @@ import {
   type AiSettleInput,
   type AiStore,
 } from "@madarch/contract-ai";
-import { MigrationChecksumMismatchError, storage, type Storage } from "@madarch/contract-storage";
+import {
+  MigrationChecksumMismatchError,
+  storage,
+  type Storage,
+  type StorageTransaction,
+} from "@madarch/contract-storage";
 import type { Plugin } from "@madarch/plugin-api";
 import * as SQL from "./statements.ts";
 
 export { createMemoryAiStorage } from "./memory.ts";
 
 const LOCK_NS = "madarch_ai";
-type Row = Readonly<Record<string, unknown>>;
+type Row = Awaited<ReturnType<StorageTransaction["query"]>>["rows"][number];
+type SqlParameter = string | number | boolean | null;
 
-const optStr = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
-const optPos = (v: unknown): number | undefined =>
+const optStr = (v: Row[string]): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+const optPos = (v: Row[string]): number | undefined =>
   typeof v === "number" && Number.isSafeInteger(v) && v > 0 ? v : undefined;
 const nullable = <T>(v: T | undefined): T | null => (v === undefined ? null : v);
 
-function policyParams(p: AiPolicy): readonly unknown[] {
+function policyParams(p: AiPolicy): readonly SqlParameter[] {
   const ws = optStr(p.workspaceId);
   if (!ws || typeof p.enabled !== "boolean") throw new Error("Invalid AI policy");
   return [
@@ -38,7 +44,7 @@ function policyParams(p: AiPolicy): readonly unknown[] {
   ];
 }
 
-function presetParams(p: AiPreset): readonly unknown[] {
+function presetParams(p: AiPreset): readonly SqlParameter[] {
   const id = optStr(p.id);
   const ws = optStr(p.workspaceId);
   const name = optStr(p.name);

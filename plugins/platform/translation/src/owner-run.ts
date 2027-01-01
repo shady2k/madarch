@@ -58,7 +58,7 @@ function parseRun(raw: GraphRow): RunInput {
   };
 }
 async function settingsFor(call: Call): Promise<Settings> {
-  const parsed = parseTranslationSettings(await call("workspace.translation-settings", {}));
+  const parsed = parseTranslationSettings(graphRow.safeParse(await call("workspace.translation-settings", {})).data);
   return {
     contentLanguage: sourceLanguage(parsed.contentLanguage),
     translationLanguages: parsed.translationLanguages.map(canonicalLocale),
