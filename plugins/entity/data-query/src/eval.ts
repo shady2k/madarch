@@ -10,6 +10,7 @@ import {
   type ViewSpec,
 } from "@madarch/contract-object";
 import type { OperationDescriptor } from "@madarch/contract-operations";
+import { z } from "zod";
 
 type Data = Readonly<Record<string, unknown>>;
 type Row = Readonly<Record<string, JsonValue>>;
@@ -17,7 +18,7 @@ type Row = Readonly<Record<string, JsonValue>>;
 export const isRec = (v: unknown): v is Data => typeof v === "object" && v !== null && !Array.isArray(v);
 export const nonEmpty = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 
-const toStr = (v: unknown): string =>
+const toStr = (v: JsonValue | undefined): string =>
   typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : "";
 
 const isEmptyVal = (v: JsonValue | undefined): boolean =>
@@ -57,13 +58,33 @@ export function compareRows(a: Row, b: Row, sort: QuerySort): number {
   return sort.direction === "desc" ? -cmp : cmp;
 }
 
-export function toJsonRows(raw: unknown): Row[] {
-  const list = isRec(raw) && Array.isArray(raw["items"]) ? raw["items"] : Array.isArray(raw) ? raw : [];
-  return list.filter(isRec).map((item) => {
-    const row: Record<string, JsonValue> = {};
-    for (const [k, v] of Object.entries(item)) if (v !== undefined && isJsonValue(v)) row[k] = v;
-    return row;
-  });
+const rowCell = z
+  .custom<JsonValue>((value) => isJsonValue(value))
+  .optional()
+  .catch(undefined);
+const sourceRow = z.record(z.string(), rowCell).nullable().catch(null);
+const sourceRows = z.array(sourceRow);
+const sourcePage = z.object({
+  items: sourceRows.optional().catch(undefined),
+  total: z
+    .custom<number>((value) => typeof value === "number")
+    .optional()
+    .catch(undefined),
+});
+
+export function decodeSourcePage(raw: Parameters<typeof sourcePage.safeParse>[0]): { rows: Row[]; total: number } {
+  const page = sourcePage.safeParse(raw).data;
+  const items = page?.items ?? sourceRows.safeParse(raw).data ?? [];
+  const rows = items.flatMap((item) =>
+    item === null
+      ? []
+      : [
+          Object.fromEntries(
+            Object.entries(item).filter((entry): entry is [string, JsonValue] => entry[1] !== undefined),
+          ),
+        ],
+  );
+  return { rows, total: page?.total ?? rows.length };
 }
 
 const localeLabels = (col: OperationDescriptor["collection"]): Readonly<Record<string, string>> =>
@@ -94,7 +115,7 @@ export function buildFields(desc: OperationDescriptor): RowFieldMeta[] {
     }));
 }
 
-const parseIntBound = (raw: unknown, fb: number, min: number, max: number): number =>
+const parseIntBound = (raw: number | undefined, fb: number, min: number, max: number): number =>
   typeof raw === "number" && Number.isInteger(raw) && raw >= min ? Math.min(raw, max) : fb;
 
 export interface QueryRowsInput {

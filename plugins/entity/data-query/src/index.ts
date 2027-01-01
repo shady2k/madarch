@@ -31,22 +31,10 @@ function withDefaultTitle(op: OperationSpec): OperationSpec {
 }
 
 export function createEntityQuery(options: Options): Plugin {
-  const plugin = base.create(options);
   const now = options.now ?? (() => new Date().toISOString());
-  return {
-    ...plugin,
-    setup: (ctx) =>
-      plugin.setup({
-        ...ctx,
-        provide: (_token, value) => {
-          const provider = value as NonNullable<typeof entityQuery.type>;
-          const operations = Object.freeze([
-            ...provider.operations.map((op) => (op.name === "data-query.get" ? withDefaultTitle(op) : op)),
-            createQueryRowsOp(ctx, options.resolveScope),
-            createEnsureDefaultsOp(ctx, options.resolveScope, now),
-          ]);
-          return ctx.provide(entityQuery, Object.freeze({ ...provider, operations }));
-        },
-      }),
-  };
+  return base.create(options, (ctx, operations) => [
+    ...operations.map((op) => (op.recordAction === "get" ? withDefaultTitle(op) : op)),
+    createQueryRowsOp(ctx, options.resolveScope),
+    createEnsureDefaultsOp(ctx, options.resolveScope, now),
+  ]);
 }

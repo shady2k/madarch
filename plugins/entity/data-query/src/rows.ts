@@ -12,11 +12,10 @@ import type { PluginContext } from "@madarch/plugin-api";
 import { readCollectionRows, readSnapshot, rowSetHints, verifyParentAccess, type Node } from "@madarch/entity-runtime";
 import {
   buildFields,
-  isRec,
+  decodeSourcePage,
   nonEmpty,
   parseJsonField,
   normalizeRowsInput,
-  toJsonRows,
   type QueryRowsInput,
 } from "./eval.ts";
 import { rowsInput } from "./rows.operation-schemas.ts";
@@ -47,26 +46,21 @@ function buildView(
   return { ...(columns ? { columns } : {}), ...(sort ? { sort } : {}), ...settings };
 }
 
-function pageTotal(raw: unknown, rowCount: number): number {
-  return isRec(raw) && typeof raw["total"] === "number" ? raw["total"] : rowCount;
-}
-
 function assembleResult(
   node: Node,
   desc: OperationDescriptor,
-  rawPage: unknown,
+  { rows, total }: ReturnType<typeof decodeSourcePage>,
   system: boolean,
   sort: ViewSpec["sort"],
   input: QueryRowsInput,
 ): RowsResult {
   const col = desc.collection;
   const idField = col?.detail?.idField ?? "id";
-  const rows = toJsonRows(rawPage);
   return {
     format: "row-set",
     version: "1.0.0",
     rows,
-    total: pageTotal(rawPage, rows.length),
+    total,
     offset: input.offset,
     limit: input.limit,
     source: { entityKind: schema.kind, id: input.id },
@@ -144,7 +138,7 @@ async function runQueryRows(
   const system = await isDefaultQuery(nonEmpty(node["slug"]), node.id, desc);
   const { pageInput, sort } = queryPageInput(node, input, relations);
   const rawPage = await readCollectionRows(desc, reads, invoke, pageInput, signal);
-  return assembleResult(node, desc, rawPage, system, sort, input);
+  return assembleResult(node, desc, decodeSourcePage(rawPage), system, sort, input);
 }
 
 export function createQueryRowsOp(ctx: PluginContext, resolveScope: ResolveScope): OperationSpec {
