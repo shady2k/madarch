@@ -26,12 +26,13 @@ import { actorKindLabel, outcomeLabel, viaLabel, t } from "./messages.ts";
 import { edgeOf, isRelation } from "./names.ts";
 
 type Seq = number | string;
+type EventPayload = object | string | number | boolean | null;
 export type EventItem = {
   seq: Seq;
   id: string;
   topic: string;
   occurredAt: string;
-  payload?: unknown;
+  payload?: EventPayload | undefined;
   labels?: object | undefined;
   records?: object | undefined;
   progress?: object | undefined;
@@ -39,7 +40,9 @@ export type EventItem = {
   purpose?: EventPurpose;
   workspaceId?: string;
 } & Partial<Record<"entityType" | "entityId" | "actor" | "summary", string>>;
-function hasEventIdentity(raw: object | undefined): raw is Omit<EventItem, "labels" | "records" | "progress"> {
+function hasEventIdentity(
+  raw: object | undefined,
+): raw is Omit<EventItem, "labels" | "records" | "progress" | "payload"> {
   const row = record(raw);
   return (
     row !== undefined &&
@@ -50,11 +53,25 @@ function hasEventIdentity(raw: object | undefined): raw is Omit<EventItem, "labe
     )
   );
 }
+function decodePayload(fields: object | undefined): EventPayload | undefined {
+  if (!fields || !("payload" in fields)) return undefined;
+  const { payload } = fields;
+  switch (typeof payload) {
+    case "object":
+    case "string":
+    case "number":
+    case "boolean":
+      return payload;
+    default:
+      return undefined;
+  }
+}
 export function decodeEventItem(raw: object | undefined): EventItem | undefined {
   if (!hasEventIdentity(raw)) return undefined;
   const fields = record(raw);
   return {
     ...raw,
+    payload: decodePayload(fields),
     labels: record(fields?.labels),
     records: record(fields?.records),
     progress: record(fields?.progress),
