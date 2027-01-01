@@ -1,10 +1,11 @@
 import { countSnapshotSchema } from "./domain-events.operation-schemas.ts";
 import type { Operations } from "@madarch/contract-operations";
-import type { PlatformEvents } from "@madarch/contract-queue";
+import type { PlatformEvent, PlatformEvents } from "@madarch/contract-queue";
 import type { ExtensionDeclaration } from "@madarch/plugin-api";
 
 type Declaration = { readonly owner: string; readonly extension: ExtensionDeclaration };
-type Compile = (schema: unknown) => (payload: unknown) => void;
+type EventSchema = NonNullable<ReturnType<PlatformEvents["listEvents"]>[number]["payloadSchema"]>;
+type Compile = (schema: EventSchema) => (payload: Awaited<ReturnType<Operations["invoke"]>>) => void;
 export type DomainHost = {
   readonly compileEventPayload?: Compile;
   readonly eventWorkspace?: () => string | undefined;
@@ -16,7 +17,7 @@ export type DomainHost = {
 export type DomainFrame = {
   readonly topic: string;
   readonly version: string;
-  readonly payload: unknown;
+  readonly payload: PlatformEvent["payload"] | Snapshot;
   readonly snapshot?: true;
 };
 export type DomainSubscribe = (send: (event: DomainFrame) => void, close: () => void) => () => void;
@@ -56,7 +57,7 @@ async function countCollections(ops: Operations, signal: AbortSignal): Promise<s
   });
   return [...new Set([...described, ...discovered])];
 }
-async function readCounts(ops: Operations, operation: string, signal: AbortSignal, check: (value: unknown) => void) {
+async function readCounts(ops: Operations, operation: string, signal: AbortSignal, check: ReturnType<Compile>) {
   const names = await countCollections(ops, signal);
   if (!names) return undefined;
   const batches = Array.from({ length: Math.max(1, Math.ceil(names.length / 256)) }, (_, i) =>
@@ -81,15 +82,15 @@ const MAX_DISCOVERY_RETRIES = 3;
 function projectCounts(
   ops: Operations,
   operation: string,
-  check: (payload: unknown) => void,
-  publish: (payload: unknown) => void,
+  check: ReturnType<Compile>,
+  publish: (payload: Snapshot) => void,
   close: () => void,
   authorize: () => Promise<boolean>,
 ) {
   const abort = new AbortController();
   const state = { pending: false };
   let running = false;
-  let revision: unknown;
+  let revision: Snapshot["revision"] | undefined;
   let retries = 0;
   let retryTimer: ReturnType<typeof setTimeout> | undefined;
   const clearRetry = () => {
@@ -107,7 +108,7 @@ function projectCounts(
       retryTimer = undefined;
       if (!abort.signal.aborted) void refresh();
     }, delay);
-    retryTimer.unref?.();
+    retryTimer.unref();
   };
   async function read() {
     if (!(await authorize()) || isAborted(abort.signal)) return;
