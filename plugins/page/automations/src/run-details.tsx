@@ -1,4 +1,4 @@
-import { fillProducersOperation } from "@madarch/contract-fill";
+import { fillProducersOperation, fillStatusOperation } from "@madarch/contract-fill";
 import { useEffect, useState, type ReactElement } from "react";
 import {
   hashHref,
@@ -30,8 +30,8 @@ type ReadyState = Extract<RunState, { readonly phase: "ready" }>;
 const isAborted = (signal: AbortSignal) => signal.aborted;
 async function fetchFillReport(invoke: UiComponentContext["invoke"], runId: string, signal: AbortSignal) {
   try {
-    const status = await invoke("fill.status", { runId }, signal);
-    return jsonObject(jsonObject(status as Json)?.report);
+    const report = await fillStatusOperation.call({ invoke: (name, input) => invoke(name, input, signal) }, { runId });
+    return jsonObject(report);
   } catch {
     return undefined;
   }
@@ -62,7 +62,7 @@ function useRunDetails(ctx: UiComponentContext, runGet: string | undefined, runI
   };
   const { invoke, signal: scope, subscribeEvent } = ctx;
   const op = available(ctx, runGet) ? runGet : undefined;
-  const fillStatus = available(ctx, "fill.status");
+  const fillStatus = available(ctx, fillStatusOperation.name);
   useRunEvents(op ? subscribeEvent : undefined, scope, reload, runId);
   useEffect(() => {
     if (!runId || !op) {

@@ -9,6 +9,15 @@ export const fillProducersOperation = defineOperation<Record<string, never>, { r
   },
 );
 
+/** Read the report projection used by run details. */
+export const fillStatusOperation = defineOperation<{ readonly runId?: string }, JsonValue | undefined>(
+  "fill.status",
+  (raw) => {
+    const report = raw && typeof raw === "object" && "report" in raw ? raw.report : undefined;
+    return isJsonValue(report) ? report : undefined;
+  },
+);
+
 import type { SourceSnapshot } from "@madarch/contract-source";
 import type { ServiceToken } from "@madarch/plugin-api";
 export type FillCoverage = "full" | "gaps";

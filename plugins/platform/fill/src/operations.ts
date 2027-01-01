@@ -280,7 +280,7 @@ export function buildFillProvider(
     buildPlanOp(svc, sourceRoot),
     buildRunOp(svc, sourceRoot, connected),
     rd(
-      "fill.status",
+      F.fillStatusOperation.name,
       "Read fill status for current graph",
       FILL_LOC.status,
       statusSchema,
