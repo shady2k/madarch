@@ -177,8 +177,8 @@ export function TitleActions({
   const catalog = actions ? catalogTypeLocation(context.pages, actions.loaded.binding.listOperation) : undefined;
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {actions?.canEdit ? <EditDialog context={context} actions={actions} /> : null}
       {actions && catalog ? <AboutTypeAction context={context} href={catalog.typeHref} /> : null}
+      {actions?.canEdit ? <EditDialog context={context} actions={actions} /> : null}
       {actions ? <MoreActions context={context} actions={actions} /> : null}
     </div>
   );

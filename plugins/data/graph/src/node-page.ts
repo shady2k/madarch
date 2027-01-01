@@ -1,5 +1,7 @@
 import {
   GRAPH_MAX_LIMIT,
+  compareNodeSortTieBreaker,
+  compareNodeSortValue,
   nodeListFilter,
   nodeListRelations,
   type GraphStorage,
@@ -114,13 +116,10 @@ export function matchNodeSearch(row: Row, search?: string): boolean {
 
 export function compareNodeSort(a: Row, b: Row, sort?: NodeListSort): number {
   if (sort) {
-    const cmp = toStr(a[sort.field]).localeCompare(toStr(b[sort.field]), undefined, {
-      numeric: true,
-      sensitivity: "base",
-    });
+    const cmp = compareNodeSortValue(a[sort.field], b[sort.field]);
     if (cmp !== 0) return sort.direction === "desc" ? -cmp : cmp;
   }
-  return toStr(a["id"]).localeCompare(toStr(b["id"]));
+  return compareNodeSortTieBreaker(a["id"], b["id"]);
 }
 
 function relationTargets(edges: readonly Row[], relation: NodeListRelation): Set<string> {
@@ -188,7 +187,13 @@ function fallbackQueryNodes(rows: readonly J[], q: NodeListQuery, at: number): N
     const row = bodyOf(item);
     if (selectedRow(row, q, relIds)) matched.push({ item, row });
   }
-  matched.sort((a, b) => compareNodeSort(a.row, b.row, q.sort));
+  matched.sort((a, b) => {
+    if (q.sort) {
+      const cmp = compareNodeSortValue(a.row[q.sort.field], b.row[q.sort.field]);
+      if (cmp !== 0) return q.sort.direction === "desc" ? -cmp : cmp;
+    }
+    return compareNodeSortTieBreaker(a.item.id, b.item.id);
+  });
   const page = matched.slice(q.offset, q.offset + q.limit);
   return { items: structuredClone(page.map(({ item }) => unwrap(item))), total: matched.length };
 }

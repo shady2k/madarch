@@ -40,6 +40,27 @@ function assertOperationLocales(name: string, locales: CompiledOperation["descri
     throw new Error(`Invalid operation locales for ${name}: invalid locale dictionary shape`);
   for (const lang of REQUIRED_LOCALES) assertLocaleTitle(name, lang, readLocaleTitle(locales, lang));
 }
+function providerEntityType(provider: Prov): string | undefined {
+  return "entityType" in provider && typeof provider.entityType === "string" ? provider.entityType : undefined;
+}
+function hasProviderEntitySchema(provider: Prov): boolean {
+  return "entitySchema" in provider && typeof provider.entitySchema === "function";
+}
+function assertProviderEntitySchemas(provider: Prov, added: readonly CompiledOperation[]): void {
+  const declaredType = providerEntityType(provider);
+  if (declaredType && !hasProviderEntitySchema(provider))
+    throw new Error(`Entity provider ${provider.owner} declares entityType "${declaredType}" without entitySchema`);
+  const schemaTypes = new Set(
+    added.flatMap((entry) => (entry.entitySchema && entry.descriptor.entityType ? [entry.descriptor.entityType] : [])),
+  );
+  if (declaredType && !schemaTypes.has(declaredType))
+    throw new Error(`Entity provider ${provider.owner} declares entityType "${declaredType}" without entitySchema`);
+  const missing = added.find((entry) => entry.descriptor.entityType && !schemaTypes.has(entry.descriptor.entityType));
+  if (missing?.descriptor.entityType)
+    throw new Error(
+      `Operation ${missing.descriptor.name} declares entityType "${missing.descriptor.entityType}" without entitySchema`,
+    );
+}
 function addProvider(table: OperationTable, b: OperationBase, p: Prov, compile: Compile): CompiledOperation[] {
   if (p.owner !== b.owner || p.prefix !== b.prefix) throw new Error(`Provider binding mismatch: ${p.owner}`);
   const [added, seen] = [p.operations.map((s) => compileSpec(b, s, compile)), new Set(table.keys())];
@@ -48,6 +69,7 @@ function addProvider(table: OperationTable, b: OperationBase, p: Prov, compile: 
     if (seen.has(c.descriptor.name)) throw new Error(`Duplicate operation: ${c.descriptor.name}`);
     seen.add(c.descriptor.name);
   }
+  assertProviderEntitySchemas(p, added);
   for (const c of added) table.set(c.descriptor.name, c);
   return added;
 }

@@ -1,3 +1,4 @@
+import { graphRow, type GraphRow } from "../../packages/contracts/graph/src/index.ts";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -10,7 +11,7 @@ import { compose, ensureWorkspaceDefaults } from "../../apps/madarch/src/main.ts
 
 export interface InProcessRunServer {
   readonly url: string;
-  invoke(operation: string, input: Record<string, unknown>): Promise<Record<string, unknown>>;
+  invoke(operation: string, input: GraphRow): Promise<GraphRow>;
   withStore<T>(fn: (store: AutomationStore) => Promise<T>): Promise<T>;
   stop(): Promise<void>;
 }
@@ -77,7 +78,7 @@ async function createHttpInvoker(url: string): Promise<InProcessRunServer["invok
       body: JSON.stringify(input),
     });
     if (!res.ok) throw new Error(`invoke ${operation} failed: ${String(res.status)}`);
-    return ((await res.json()) as { value?: Record<string, unknown> }).value ?? {};
+    return graphRow.optional().parse(graphRow.parse(await res.json()).value) ?? {};
   };
 }
 

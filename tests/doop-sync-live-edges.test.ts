@@ -45,7 +45,7 @@ async function runAsync(argv: string[]): Promise<{ code: number; out: string; er
   return { code, out: out.join("\n"), err: err.join("\n") };
 }
 
-async function expectRejects(promise: Promise<unknown>, pattern: RegExp): Promise<void> {
+async function expectRejects<T>(promise: Promise<T>, pattern: RegExp): Promise<void> {
   try {
     await promise;
   } catch (error) {
@@ -85,10 +85,10 @@ test("stops streaming oversized body without Content-Length", async () => {
     },
     { highWaterMark: 0 },
   );
-  const fakeFetch = (() =>
-    Promise.resolve(
-      new Response(stream, { status: 200, headers: { "content-type": "text/css" } }),
-    )) as unknown as typeof fetch;
+  const fakeFetch = Object.assign(
+    () => Promise.resolve(new Response(stream, { status: 200, headers: { "content-type": "text/css" } })),
+    { preconnect: globalThis.fetch.preconnect.bind(globalThis.fetch) },
+  );
 
   await expectRejects(
     fetchLiveTokensCss({ baseUrl: "http://127.0.0.1:1", canvasId: CANVAS, fetchImpl: fakeFetch }),

@@ -30,7 +30,7 @@ function makeTabsCtx(discoveryCurrent: boolean): UiComponentContext {
     discoveryCurrent,
     renderBlock: () => document.createElement("div"),
     renderComponent: () => Promise.resolve(document.createElement("div")),
-    component: <P extends object>() => Tabs as unknown as UiComponentType<P>,
+    component: () => (props) => Tabs(props as Parameters<typeof Tabs>[0]),
     invoke: () => Promise.reject(new Error("unused")),
   };
 }

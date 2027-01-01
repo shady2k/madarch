@@ -31,9 +31,12 @@ export function isTechnicalSlugTitle(value: string, idPrefix?: string): boolean 
 export function assertHumanTitle(s: TitleSchema, value: unknown): void {
   if (!isHumanTitleValidated(s) || typeof value !== "string") return;
   if (isTechnicalSlugTitle(value, s.idPrefix)) {
+    const reason = "Technical slug or ID is not allowed.";
+    const fix = "Provide a short human-readable title.";
     throw new PublicOperationError(
       "validation",
-      `Invalid ${s.titleField}: technical slug or ID is not allowed. Provide a short human-readable title.`,
+      `Invalid ${s.titleField}: technical slug or ID is not allowed. ${fix}`,
+      [{ path: `/${s.titleField}`, code: "validation", message: reason, fix }],
     );
   }
 }

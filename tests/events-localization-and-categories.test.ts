@@ -1,3 +1,4 @@
+import { eventsCatalogOperation } from "../packages/contracts/graph/src/operations.ts";
 import PageLoadingPlugin from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
 import assert from "node:assert/strict";
@@ -181,7 +182,7 @@ const CATALOG = [
 const flush = () => new Promise((r) => setTimeout(r, 20));
 async function mount(): Promise<HTMLElement> {
   const invoke: UiComponentContext["invoke"] = (name, input) => {
-    if (name === "events.catalog") return Promise.resolve({ items: CATALOG });
+    if (name === eventsCatalogOperation.name) return Promise.resolve({ items: CATALOG });
     const { category } = input as { category: string };
     return Promise.resolve({
       items:

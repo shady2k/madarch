@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { graphRow } from "../../packages/contracts/graph/src/index.ts";
 import {
   eventsCatalogOperation,
   eventsListOperation,
@@ -661,7 +663,7 @@ void test("operation receipt with U+0000 in response body persists cleanly to Po
     ]);
     const list = await svc.eventLog?.list({ workspaceId, id: built.id, limit: 1 });
     assert.equal(list?.items.length, 1);
-    const payload = list.items[0]?.payload as { response?: { body?: Record<string, unknown> } };
+    const payload = z.object({ response: z.object({ body: graphRow }).optional() }).parse(list.items[0]?.payload);
     assert.deepEqual(payload.response?.body, {
       text: "a\\u0000b",
       "k\\u0000": "v\\u0000",
@@ -846,8 +848,9 @@ function createConcurrentListWrapper(svc: Storage, log: NonNullable<Storage["eve
         svc.transaction(sig, (t, handle) => {
           const proxy = {
             ...t,
-            async query(sql: string, values?: readonly unknown[]) {
-              const res = await t.query(sql, values);
+            async query(...args: Parameters<typeof t.query>) {
+              const [sql] = args;
+              const res = await t.query(...args);
               if (!injected && sql.includes("ORDER BY e.seq DESC LIMIT")) {
                 injected = true;
                 await log.append(undefined, [

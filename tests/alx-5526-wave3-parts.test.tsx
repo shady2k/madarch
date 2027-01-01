@@ -1,3 +1,4 @@
+import { captureFixtureUi } from "../test-support/ui-fixture-component.ts";
 import "./dom.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -19,7 +20,7 @@ import { createWorkspaceSettings } from "../plugins/ui/workspace-settings/src/in
 import { createAutomationWorkspace } from "../plugins/ui/automation-workspace/src/index.ts";
 import { h, renderUI } from "./alx-5526-wave3-harness.tsx";
 
-void test("Wave 3 plugins register component slots", async () => {
+void test("Wave 3 plugins register component slots", () => {
   const cases = [
     [createProgressSummary, "ui.progress-summary"],
     [createProgressBreakdown, "ui.progress-breakdown"],
@@ -35,7 +36,10 @@ void test("Wave 3 plugins register component slots", async () => {
   ] as const;
   for (const [create, id] of cases) {
     const found: UiModule[] = [];
-    await create().setup({ provide: (_token: unknown, value: UiModule) => found.push(value) } as never);
+    const plugin = create();
+    const token = plugin.manifest.provides[0];
+    assert.ok(token);
+    found.push(...captureFixtureUi(plugin, token.name));
     const mod = found.at(0);
     assert.ok(mod);
     assert.equal(mod.slot, "component");

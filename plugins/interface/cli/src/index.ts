@@ -1,4 +1,5 @@
 import { graphRow, graphValue, type GraphValue } from "@madarch/contract-graph";
+import { graphOperation } from "@madarch/contract-graph/operations";
 import { actions } from "./operations.ts";
 import { failedFill } from "./fill-outcome.ts";
 import { Command, CommanderError } from "commander";
@@ -178,7 +179,15 @@ function addCommands(program: Command, rt: CliRuntime, sink: ParseSink, signal?:
   }
   addGraphCommands(program, async (operation, input, json) => {
     const result = await operation.call(ops(), input, signal);
-    sink.result = json ? ok(result) : textOk(formatGraph(graphRow.parse(result), operation.name));
+    const row = graphRow.parse(result);
+    const failed =
+      (operation.name === graphOperation.write.name &&
+        (row.outcome === "unknown" || (row.outcome === "rolled_back" && row.valid !== true))) ||
+      (operation.name === graphOperation.types.name && row.status === "unavailable");
+    sink.result = {
+      ...(json ? ok(result) : textOk(formatGraph(row, operation.name))),
+      exitCode: failed ? 1 : 0,
+    };
   });
 }
 const commanderResult = (error: CommanderError, sink: ParseSink) =>

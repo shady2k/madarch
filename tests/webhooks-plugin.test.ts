@@ -8,10 +8,11 @@ import type { OutboundWebhookJob, WebhookQueuePort } from "../plugins/interface/
 import { signWebhookPayload } from "../plugins/interface/webhooks/src/signature.ts";
 
 function createMockContext(): PluginContext {
-  const services = new Map<string, unknown>();
+  const services = new Map<string, object>();
   return {
     get: <T>(token: ServiceToken<T>) => services.get(token.name) as T | undefined,
     provide: <T>(token: ServiceToken<T>, value: T) => {
+      if (typeof value !== "object" || value === null) throw new Error("Expected object service fixture");
       services.set(token.name, value);
       return () => {
         services.delete(token.name);

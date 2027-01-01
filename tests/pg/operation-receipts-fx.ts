@@ -1,3 +1,4 @@
+import { type GraphRow } from "../../packages/contracts/graph/src/index.ts";
 import { eventLog } from "../../packages/contracts/event-log/src/index.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { access, withApp } from "./app-server.ts";
@@ -143,7 +144,7 @@ export const runBin = (ws: string) =>
       assert.equal(res.status, 200);
       return (
         (await res.json()) as {
-          value: { items: Array<{ actor: string; topic: string; payload: Record<string, unknown> }> };
+          value: { items: Array<{ actor: string; topic: string; payload: GraphRow }> };
         }
       ).value;
     },
