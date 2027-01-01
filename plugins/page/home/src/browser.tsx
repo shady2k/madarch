@@ -1,8 +1,10 @@
+import { fillStatusOperation } from "@madarch/contract-fill";
 import { useEffect, useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
 import {
   graphCountTopic,
   graphCountVersion,
   hashHref,
+  jsonObject,
   loadQueryHrefs,
   readerRole,
   record,
@@ -15,6 +17,7 @@ import {
   type UiEventsProps,
   type UiPageLoadingProps,
   type UiReaderRoleState,
+  type UiReactComponentProps,
   type UiRoleDefinition,
 } from "@madarch/contract-ui";
 import { num, parseHomeConfig, smap, str, strOf, type HomeConfig } from "./config.ts";
@@ -87,7 +90,7 @@ function EvidenceBlock({ context, config, data, mode }: Props & { readonly mode:
   const [Evidence, Link] = [context.component("ui.evidence-panel"), context.component("ui.statement-link")];
   const sections = Object.fromEntries(Object.entries(smap(config.ev.sections)).map(([k, v]) => [k, tKey(v)]));
   const extra = mode === "body" ? { indexStart: data.stmts.lead.length } : {};
-  const page = str(record(config.ev.input)?.page) ?? "";
+  const page = str(jsonObject(config.ev.input)?.page) ?? "";
   return (
     <Evidence
       page={page}
@@ -260,13 +263,7 @@ function HomePage(props: Props & { readonly running: boolean }) {
     </div>
   );
 }
-export default function HomeView({
-  context,
-  props,
-}: {
-  readonly context: UiComponentContext;
-  readonly props?: unknown;
-}) {
+export default function HomeView({ context, props }: UiReactComponentProps) {
   const raw = props ?? context.props;
   const config = useMemo(() => parseHomeConfig(raw), [JSON.stringify(raw ?? null)]);
   const roleState = useSyncExternalStore(readerRole.subscribe, readerRole.read, defaultRoleState);
@@ -292,10 +289,14 @@ function useHomeData(context: UiComponentContext, config: ReturnType<typeof pars
       const current = ++generation;
       const [next, fill] = await Promise.all([
         loadHome(scoped, config, live),
-        has(scoped, "fill.status") ? invoke("fill.status", {}, scoped.signal).catch(() => null) : null,
+        has(scoped, fillStatusOperation.name)
+          ? fillStatusOperation
+              .call({ invoke: (name, input) => invoke(name, input, scoped.signal) }, {})
+              .catch(() => null)
+          : null,
       ]);
       if (scoped.signal.aborted || current !== generation) return;
-      save({ data: next, running: record(fill)?.running === true });
+      save({ data: next, running: fill?.running === true });
     }
     const off = context.subscribeEvent?.(graphCountTopic, graphCountVersion, (payload) => {
       const event = record(payload);

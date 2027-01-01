@@ -10,13 +10,15 @@ export const fillProducersOperation = defineOperation<Record<string, never>, { r
 );
 
 /** Read the report projection used by run details. */
-export const fillStatusOperation = defineOperation<{ readonly runId?: string }, JsonValue | undefined>(
-  "fill.status",
-  (raw) => {
-    const report = raw && typeof raw === "object" && "report" in raw ? raw.report : undefined;
-    return isJsonValue(report) ? report : undefined;
-  },
-);
+export const fillStatusOperation = defineOperation<
+  { readonly runId?: string },
+  { readonly running: boolean; readonly report?: JsonValue }
+>("fill.status", (raw) => {
+  if (!raw || typeof raw !== "object") return { running: false };
+  const report = "report" in raw ? raw.report : undefined;
+  const running = "running" in raw && raw.running === true;
+  return { running, ...(isJsonValue(report) ? { report } : {}) };
+});
 
 import type { SourceSnapshot } from "@madarch/contract-source";
 import type { ServiceToken } from "@madarch/plugin-api";

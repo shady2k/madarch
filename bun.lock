@@ -1259,6 +1259,7 @@
     "plugins/page/home": {
       "name": "@madarch/plugin-page-home",
       "dependencies": {
+        "@madarch/contract-fill": "workspace:*",
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-object": "workspace:*",
         "@madarch/contract-ui": "workspace:*",

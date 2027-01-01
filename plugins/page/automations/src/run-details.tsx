@@ -30,7 +30,10 @@ type ReadyState = Extract<RunState, { readonly phase: "ready" }>;
 const isAborted = (signal: AbortSignal) => signal.aborted;
 async function fetchFillReport(invoke: UiComponentContext["invoke"], runId: string, signal: AbortSignal) {
   try {
-    const report = await fillStatusOperation.call({ invoke: (name, input) => invoke(name, input, signal) }, { runId });
+    const { report } = await fillStatusOperation.call(
+      { invoke: (name, input) => invoke(name, input, signal) },
+      { runId },
+    );
     return jsonObject(report);
   } catch {
     return undefined;
