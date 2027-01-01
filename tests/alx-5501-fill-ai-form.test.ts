@@ -1,3 +1,5 @@
+import { fillWorkflow } from "../packages/contracts/automation/src/index.ts";
+import type { GraphRow } from "../packages/contracts/graph/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildFillProvider } from "../plugins/platform/fill/src/operations.ts";
@@ -9,19 +11,21 @@ import {
   makeRule,
   mountAutomations,
   repliesInvoke,
+  automationOps,
+  type AutomationCall,
   setInputValue,
 } from "./automations-workflow-harness.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 const provider = buildFillProvider({} as ReturnType<typeof createFillService>, undefined, true);
-const fillRun = provider.operations.find((op) => op.name === "fill.run");
+const fillRun = provider.operations.find((op) => op.name === fillWorkflow.operation);
 assert.ok(fillRun?.dispatch);
 const dispatch = fillRun.dispatch;
 
-type Call = { op: string; input: unknown };
+const fillPlan = { name: "fill.plan" };
 
 const localized = (lang: "en" | "ru", key: string) => dispatch.locales[lang]?.[key];
-const inputFor = (input: Record<string, unknown>) => ({
+const inputFor = (input: GraphRow) => ({
   ...makeRule({ manual: true }),
   input: { source: { id: "git" }, ...input },
 });
@@ -32,10 +36,10 @@ const contextWith = (invoke: Parameters<typeof makeContext>[1]) => {
   const base = makeContext(["automations", "fill-from-sources", "run"], invoke);
   return {
     ...base,
-    operations: base.operations.map((op) => (op.name === "fill.run" ? { ...op, dispatch } : op)),
+    operations: base.operations.map((op) => (op.name === fillWorkflow.operation ? { ...op, dispatch } : op)),
   };
 };
-const responses = (ruleInput: Record<string, unknown>, extra: Record<string, unknown> = {}) => ({
+const responses = (ruleInput: GraphRow, extra: GraphRow = {}) => ({
   "automation.rule.list": { items: [inputFor(ruleInput)] },
   "automation.run.list": { items: [] },
   "connections.list": { items: [{ id: "git", displayName: "Git repo", connectorId: "source.git" }] },
@@ -119,8 +123,8 @@ async function initialMode(host: HTMLElement): Promise<HTMLSelectElement> {
   assert.equal(host.querySelector('[data-testid="dispatch-availability"]'), null);
   return mode;
 }
-function assertAiModeShown(host: HTMLElement, calls: Call[]): HTMLInputElement[] {
-  const probe = calls.find((call) => call.op === "fill.plan");
+function assertAiModeShown(host: HTMLElement, calls: AutomationCall[]): HTMLInputElement[] {
+  const probe = calls.find((call) => call.op === fillPlan.name);
   assert.deepEqual(probe?.input, { producers: ["agent"] });
   const numbers = [...host.querySelectorAll<HTMLInputElement>('input[type="number"]')];
   assert.equal(numbers.length, 3);
@@ -153,7 +157,7 @@ async function submitRun(host: HTMLElement) {
   });
 }
 void test("AI mode shows honest unconfigured hint, budget fields and validates positive numbers", async () => {
-  const calls: Call[] = [];
+  const calls: AutomationCall[] = [];
   const invoke = repliesInvoke(responses({}, ruleOptions), calls);
   const host = await mountAutomations(contextWith(invoke));
   try {
@@ -165,7 +169,7 @@ void test("AI mode shows honest unconfigured hint, budget fields and validates p
     assert.ok(first);
     await assertBudgetValidation(host, first);
     await submitRun(host);
-    assert.deepEqual(calls.find((call) => call.op === "automation.run.start")?.input, {
+    assert.deepEqual(calls.find((call) => call.op === automationOps.start.name)?.input, {
       id: "fill-from-sources",
       revision: "r1",
       input: { source: { id: "git" }, producers: ["agent"], budget: { maxTurns: 4 } },
@@ -175,7 +179,7 @@ void test("AI mode shows honest unconfigured hint, budget fields and validates p
     assert.equal(host.querySelectorAll('input[type="number"]').length, 0);
     assert.equal(host.querySelector('[data-testid="dispatch-availability"]'), null);
     await submitRun(host);
-    const starts = calls.filter((call) => call.op === "automation.run.start");
+    const starts = calls.filter((call) => call.op === automationOps.start.name);
     assert.equal(starts.length, 2);
     assert.deepEqual(starts.at(-1)?.input, {
       id: "fill-from-sources",

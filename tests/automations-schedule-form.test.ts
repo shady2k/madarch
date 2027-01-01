@@ -1,3 +1,4 @@
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
@@ -8,13 +9,13 @@ import {
   makeRule,
   mountAutomations,
   repliesInvoke,
+  type AutomationCall,
   setInputValue,
   setSelectValue,
 } from "./automations-workflow-harness.ts";
 import { previewAutomationSchedule } from "../plugins/platform/automation-operations/src/rule-operations.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
-type Call = { op: string; input: unknown };
 const wait = async (ms: number) => {
   await SharedReact.act(async () => {
     await new Promise((resolve) => setTimeout(resolve, ms));
@@ -27,7 +28,7 @@ const click = async (element: HTMLElement) => {
   });
 };
 
-function scheduleInvoke(calls: Call[]): UiComponentContext["invoke"] {
+function scheduleInvoke(calls: AutomationCall[]): UiComponentContext["invoke"] {
   const base = repliesInvoke(
     {
       "workspace.current": { workspace: { timeZone: "Europe/Moscow" } },
@@ -40,8 +41,9 @@ function scheduleInvoke(calls: Call[]): UiComponentContext["invoke"] {
   );
   return (name, input, signal) => {
     if (name !== previewAutomationSchedule.name) return base(name, input, signal);
-    calls.push({ op: name, input });
-    const cron = (input as { cron?: unknown }).cron;
+    const row = graphRow.parse(input);
+    calls.push({ op: name, input: row });
+    const { cron } = row;
     const occurrence = cron === "0 9 * * 1-5" ? "2027-01-04T06:00:00.000Z" : "2027-01-04T07:00:00.000Z";
     return Promise.resolve({ occurrences: [occurrence] });
   };
@@ -59,7 +61,7 @@ const previewOf = (host: HTMLElement) => host.querySelector('[data-testid="sched
 const submitOf = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('form button[type="submit"]');
 
 void test("schedule preview clears on empty cron and shows loading instead of stale runs", async () => {
-  const calls: Call[] = [];
+  const calls: AutomationCall[] = [];
   const host = await mountAutomations(
     makeContext(["automations", "fill-from-sources", "settings"], scheduleInvoke(calls)),
   );
@@ -95,7 +97,7 @@ void test("schedule preview clears on empty cron and shows loading instead of st
 });
 
 void test("clearing all weekdays clears the cron schedule and disables save", async () => {
-  const calls: Call[] = [];
+  const calls: AutomationCall[] = [];
   const host = await mountAutomations(
     makeContext(["automations", "fill-from-sources", "settings"], scheduleInvoke(calls)),
   );
