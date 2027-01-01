@@ -235,16 +235,19 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-const truncatedNotice = (originalBytes: unknown) =>
-  t("response-truncated", { size: typeof originalBytes === "number" ? formatBytes(originalBytes) : "—" });
+const truncatedNotice = (originalBytes: number | undefined) =>
+  t("response-truncated", { size: originalBytes === undefined ? "—" : formatBytes(originalBytes) });
 
 function receiptResponseMeta(event: EventItem): { code: string; notice?: string } | null {
   if (event.topic !== "operation.receipt") return null;
   const response = record(record(event.payload)?.response);
   if (!response || !Object.hasOwn(response, "body")) return null;
-  const truncated = response.truncated === true;
-  const code = truncated && typeof response.body === "string" ? response.body : JSON.stringify(response.body, null, 2);
-  return truncated ? { code, notice: truncatedNotice(response.originalBytes) } : { code };
+  const { body, originalBytes } = response;
+  if (response.truncated !== true) return { code: JSON.stringify(body, null, 2) };
+  return {
+    code: typeof body === "string" ? body : JSON.stringify(body, null, 2),
+    notice: truncatedNotice(typeof originalBytes === "number" ? originalBytes : undefined),
+  };
 }
 
 export function ResponseCard({
@@ -806,7 +809,7 @@ function ReceiptResponseCard({ context, event, outcome, kind, resultDigest, resp
 
 function responseJson(
   payload: Record<string, unknown>,
-  kind: unknown,
+  kind: string | undefined,
   outcome: string | undefined,
   issues: readonly ReceiptValidationIssue[],
   detail?: ReceiptResponseDetail,
@@ -814,7 +817,7 @@ function responseJson(
   return JSON.stringify(
     {
       ...(outcome !== undefined && { outcome }),
-      ...(typeof kind === "string" && {
+      ...(kind !== undefined && {
         response: {
           kind,
           ...(detail?.code ? { code: detail.code } : {}),
