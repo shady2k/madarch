@@ -14,8 +14,8 @@ import { preparePatch, readNode, resolveWithLegacy } from "./legacy-key.ts";
 import { relationBatch, relationOpHandler, touching } from "./relations.ts";
 import * as S from "./schema.ts";
 import { writeBatch, writeHandler } from "./writes.ts";
-type Direct = (i: G.RecordData, a: G.Access, c: OperationContext) => Promise<unknown>;
-export type EntityQuery = (snapshot: G.Snapshot, id: string) => unknown;
+type Direct = (i: G.RecordData, a: G.Access, c: OperationContext) => Promise<object | null>;
+export type EntityQuery = (snapshot: G.Snapshot, id: string) => object | null;
 type Owner = Pick<S.EntitySchema, "prefix" | "kind" | "keyEdge" | "locales">;
 const OP_TITLES: Readonly<Record<string, readonly [string, string]>> = {
   schema: ["Schema", "Схема"],
@@ -75,11 +75,9 @@ const full = (
   s: S.EntitySchema,
   n: string,
   inputSchema: OperationSpec["inputSchema"],
-  fn: (i: G.RecordData, sn: G.Snapshot) => unknown,
-) =>
-  op(rt, s, n, "read", inputSchema, async (i, _a, c) =>
-    fn(i, (await G.load(rt, c, n === "list" || n === "search" ? s.prefix : undefined)).snapshot),
-  );
+  fn: (i: G.RecordData, sn: G.Snapshot) => object | null,
+  nodeType?: string,
+) => op(rt, s, n, "read", inputSchema, async (i, _a, c) => fn(i, (await G.load(rt, c, nodeType)).snapshot));
 export interface ReadViewSpec {
   readonly idPrefix?: string;
   readonly summaryField?: string;
@@ -481,7 +479,7 @@ export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, del
       ...op(rt, s, "list", "read", inputs.list, (i, a, c) => listPaged(rt, s, i, a, c)),
       collection: collection(s),
     },
-    full(rt, s, "search", inputs.search, (i, sn) => list(sn, s, i, S.string(i["query"]))),
+    full(rt, s, "search", inputs.search, (i, sn) => list(sn, s, i, S.string(i["query"])), s.prefix),
     recordOp(rt, s, "create", inputs.create, writeHandler(rt, s, false)),
     recordOp(rt, s, "upsert", inputs.upsert, writeHandler(rt, s, true)),
     recordOp(rt, s, "update", inputs.update, (i, a, c) => update(rt, s, i, a, c)),
