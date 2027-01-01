@@ -164,21 +164,22 @@ export function authorizedOwner(scope: Scope): boolean {
   );
 }
 
-function parseListValue(value: unknown): readonly unknown[] | undefined {
-  if (value == null) return [];
-  if (Array.isArray(value)) return value as readonly unknown[];
-  if (typeof value !== "string") return undefined;
-  try {
-    const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed) ? (parsed as readonly unknown[]) : undefined;
-  } catch {
-    return undefined;
+function mapListValue<T>(value: unknown, project: (item: string | Row, index: number) => T): T[] {
+  let items = value;
+  if (typeof value === "string") {
+    try {
+      items = JSON.parse(value);
+    } catch {
+      return [];
+    }
   }
+  return Array.isArray(items)
+    ? items.map((item, index) => project(typeof item === "string" ? item : obj(item), index))
+    : [];
 }
 
 function stepFragments(field: string, value: unknown): FragmentEntry[] {
-  const items = parseListValue(value) ?? [];
-  return items.map((raw, index) => {
+  return mapListValue(value, (raw, index) => {
     const item = obj(raw);
     const id = nonBlank(item["id"]) ? item["id"] : `item-${String(index)}`;
     const parts = [item["label"], item["note"]].filter(nonBlank);
@@ -186,21 +187,17 @@ function stepFragments(field: string, value: unknown): FragmentEntry[] {
   });
 }
 
-function textListEntry(field: string, raw: unknown, index: number): FragmentEntry | undefined {
-  if (typeof raw === "string") {
-    return raw.trim() ? { field, id: `item-${String(index)}`, text: raw, required: true } : undefined;
+function textListEntry(field: string, item: string | Row, index: number): FragmentEntry | undefined {
+  if (typeof item === "string") {
+    return item.trim() ? { field, id: `item-${String(index)}`, text: item, required: true } : undefined;
   }
-  const item = obj(raw);
   const id = nonBlank(item["id"]) ? item["id"] : `item-${String(index)}`;
   const text = nonBlank(item["text"]) ? item["text"] : nonBlank(item["label"]) ? item["label"] : "";
   return text ? { field, id, text, required: true } : undefined;
 }
 
 function textListFragments(field: string, value: unknown): FragmentEntry[] {
-  return (parseListValue(value) ?? []).flatMap((raw, index) => {
-    const entry = textListEntry(field, raw, index);
-    return entry ? [entry] : [];
-  });
+  return mapListValue(value, (item, index) => textListEntry(field, item, index)).filter((entry) => entry !== undefined);
 }
 
 export function extractDeclaredFragments(value: Row, blocks: readonly GroundableBlockRule[]): FragmentEntry[] {

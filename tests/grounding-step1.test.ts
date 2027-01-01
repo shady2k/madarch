@@ -26,6 +26,7 @@ import {
 } from "../plugins/data/graph/src/evidence.ts";
 import {
   collectGroundingInvalidations,
+  extractDeclaredFragments,
   fragmentTextDigest,
   sha256Hex,
   verifySourceForApproval,
@@ -209,6 +210,26 @@ test("deferred statements require a string ID matching the stored row key", asyn
       ["unverified_evidence", "node:mismatched"],
     ],
   );
+});
+
+test("declared fragment lists preserve IDs and positions in arrays and JSON", () => {
+  const items = [null, "Read", { id: "review", label: "Review", note: "With owner" }];
+  for (const list of [items, JSON.stringify(items)]) {
+    const fragments = extractDeclaredFragments({ steps: list, responsibilities: list }, [
+      { field: "steps", kind: "step-list" },
+      { field: "responsibilities", kind: "text-list" },
+    ]);
+    assert.deepEqual(
+      fragments.map(({ field, id, text }) => [field, id, text]),
+      [
+        ["steps", "item-0", ""],
+        ["steps", "item-1", ""],
+        ["steps", "review", "Review — With owner"],
+        ["responsibilities", "item-1", "Read"],
+        ["responsibilities", "review", "Review"],
+      ],
+    );
+  }
 });
 
 test("user-journey declares exact primaryActor targeting role and persona", () => {
