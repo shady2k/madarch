@@ -33,7 +33,8 @@ type Guard = Exclude<Cond, { ordered: G.OrderedEdge } | Over>;
 type Rec = Record<string, unknown>;
 type Ov = { entityId: string; locale: string; revision: number; sourceVersion: number; fields: Rec };
 type Action = G.SupportChange | (J & { action: "upsert" });
-type EdgePolicy = ((type: unknown, from: unknown, to: unknown, scope: G.Scope) => boolean) & {
+type RelationName = string | undefined;
+type EdgePolicy = ((type: RelationName, from: RelationName, to: RelationName, scope: G.Scope) => boolean) & {
   readonly acyclicGroup?: (type: string) => string | undefined;
 };
 const bad = (msg: string) => Object.assign(new Error(msg), { outcome: "rolled_back" as const });
@@ -90,8 +91,8 @@ const revokedGap = (entityId: string, fix: string): BatchRejection => ({
   reason: "revoked_node",
   gaps: [{ code: "revoked_node", entityId, fix }],
 });
-const labelOf = (value: unknown) => (text(value) ? value : "unknown");
-const edgeBlockedGap = (entityId: string, rel: unknown, from: unknown, to: unknown): BatchRejection => ({
+const labelOf = (value: RelationName) => value || "unknown";
+const edgeBlockedGap = (entityId: string, rel: RelationName, from: RelationName, to: RelationName): BatchRejection => ({
   outcome: "rolled_back",
   reason: "edge_blocked",
   gaps: [
@@ -117,8 +118,12 @@ function blockedRejection(
       r.id,
       `Endpoint ${endpointIds[revokedIndex] ?? r.id} is deleted/revoked and cannot be linked. Use a live node ID.`,
     );
-  const [from, to] = nodes.map((n) => body(n)?.entityType);
-  const rel = body(r)?.relationType;
+  const [from, to] = nodes.map((n) => {
+    const value = body(n)?.entityType;
+    return typeof value === "string" ? value : undefined;
+  });
+  const relation = body(r)?.relationType;
+  const rel = typeof relation === "string" ? relation : undefined;
   return allows(rel, from, to, scope) ? undefined : edgeBlockedGap(r.id, rel, from, to);
 }
 function batch(cs: Action[], prior: readonly J[], allows: EdgePolicy, scope: G.Scope): { rows: J[] } | BatchRejection {

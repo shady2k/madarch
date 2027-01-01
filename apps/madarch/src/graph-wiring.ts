@@ -192,8 +192,12 @@ const translatesFor =
 const entityGraph = (enabled: (ws: string, id: string) => boolean) =>
   createGraph(
     Object.assign(
-      (type: unknown, from: unknown, to: unknown, scope: ReturnType<typeof resolveScope>) =>
-        allowsWorkspaceEntityRelation(type, from, to, (id) => enabled(scope.graphId, id)),
+      (
+        type: string | undefined,
+        from: string | undefined,
+        to: string | undefined,
+        scope: ReturnType<typeof resolveScope>,
+      ) => allowsWorkspaceEntityRelation(type, from, to, (id) => enabled(scope.graphId, id)),
       {
         acyclicGroup: entityAcyclicGroup,
       },

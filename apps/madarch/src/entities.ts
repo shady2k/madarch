@@ -282,8 +282,8 @@ for (const { prefix, relations } of indexedSchemas) {
 }
 const acyclicRelations = new Set<string>(indexedSchemas.flatMap(({ relations }) => relations.acyclic ?? []));
 
-export function entityAcyclicGroup(type: unknown): string | undefined {
-  return typeof type === "string" && acyclicRelations.has(type) ? type : undefined;
+export function entityAcyclicGroup(type: string): string | undefined {
+  return acyclicRelations.has(type) ? type : undefined;
 }
 
 let lastActive: readonly (typeof indexedSchemas)[number][] = [];
@@ -317,17 +317,16 @@ export function workspaceRelationIndex(enabled: (id: string) => boolean) {
   return index;
 }
 
-const isExactRelationType = (type: unknown): type is string => typeof type === "string" && exactRelationTypes.has(type);
-
 export function allowsWorkspaceEntityRelation(
-  type: unknown,
-  from: unknown,
-  to: unknown,
+  type: string | undefined,
+  from: string | undefined,
+  to: string | undefined,
   enabled: (id: string) => boolean,
 ): boolean {
-  if (typeof from === "string" && typeof type === "string" && isRemovedFromMigrated(from, type)) return false;
-  if (!isExactRelationType(type)) return true;
-  if (typeof from !== "string" || typeof to !== "string") return false;
+  if (type === undefined) return true;
+  if (from !== undefined && isRemovedFromMigrated(from, type)) return false;
+  if (!exactRelationTypes.has(type)) return true;
+  if (from === undefined || to === undefined) return false;
   return allowsIndexedRelation(type, from, to, enabled);
 }
 
@@ -343,7 +342,11 @@ function allowsIndexedRelation(type: string, from: string, to: string, enabled: 
   return true;
 }
 
-export function allowsEntityRelation(type: unknown, from: unknown, to: unknown): boolean {
+export function allowsEntityRelation(
+  type: string | undefined,
+  from: string | undefined,
+  to: string | undefined,
+): boolean {
   return allowsWorkspaceEntityRelation(type, from, to, () => true);
 }
 
