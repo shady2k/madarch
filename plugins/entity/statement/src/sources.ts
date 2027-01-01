@@ -48,7 +48,10 @@ export const publicNode = (n: Data) =>
   Object.fromEntries(keys.filter((k) => Object.hasOwn(n, k)).map((k) => [k, n[k]]));
 const asData = (v: unknown): Data => (object(v) ? v : {});
 const nonBlank = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
-const isHex64 = (v: unknown): v is string => typeof v === "string" && /^[a-f\d]{64}$/i.test(v);
+function readDigest(row: Data, field: "textDigest" | "digest" | "sourceDigest"): string | undefined {
+  const value = row[field];
+  return typeof value === "string" && /^[a-f\d]{64}$/i.test(value) ? value.toLowerCase() : undefined;
+}
 const normText = (raw: string) =>
   raw
     .replace(/\r\n?/g, "\n")
@@ -99,11 +102,11 @@ const isHumanCreated = (fact: Data, source: Node): boolean =>
   fact["ownerCreated"] === true && source["fillMode"] !== "agent" && source["authorKind"] !== "agent";
 const hasOwnerTextApproval = async (fact: Data, source: Node): Promise<boolean> => {
   const approval = asData(fact["ownerApproval"]);
-  const saved = approval["textDigest"];
-  if (typeof source["version"] !== "number" || approval["version"] !== source["version"] || !isHex64(saved)) {
+  const saved = readDigest(approval, "textDigest");
+  if (typeof source["version"] !== "number" || approval["version"] !== source["version"] || !saved) {
     return false;
   }
-  return saved.toLowerCase() === (await sha256(normText(decisionText(source))));
+  return saved === (await sha256(normText(decisionText(source))));
 };
 const isFileLikeEntity = (source: Node): boolean => source.entityType === "document" || source.entityType === "note";
 
@@ -118,7 +121,7 @@ type ResolvedGroundKind = "file" | "external" | "decision" | "quote";
 type ComputedGround = Readonly<{
   resolvedKind: ResolvedGroundKind;
   resolvedEvidence: Data;
-  approvalBinding: Data;
+  approvalBinding: GroundBinding;
 }>;
 
 function readMatchingFileLocator(edgeEv: Data, srcEv: Data) {
@@ -145,9 +148,7 @@ async function matchesFileSlice(source: Node, start: number, end: number, target
 }
 
 const readFileDigest = (edgeEv: Data): string | undefined =>
-  matchesVariant(edgeEv, "file") && !hasAnyKey(edgeEv, externalEvidenceKeys) && isHex64(edgeEv["digest"])
-    ? edgeEv["digest"].toLowerCase()
-    : undefined;
+  matchesVariant(edgeEv, "file") && !hasAnyKey(edgeEv, externalEvidenceKeys) ? readDigest(edgeEv, "digest") : undefined;
 
 async function computeFileBinding(source: Node, sourceRaw: Data, edgeEv: Data): Promise<ComputedGround | undefined> {
   const targetDigest = readFileDigest(edgeEv);
@@ -180,8 +181,9 @@ function parseHttpUrl(raw: string): URL | undefined {
 
 function readExternalEvidence(edgeEv: Data) {
   if (!matchesVariant(edgeEv, "external") || hasAnyKey(edgeEv, fileEvidenceKeys)) return undefined;
-  const { url, quote, digest } = edgeEv;
-  if (!nonBlank(url) || !nonBlank(quote) || !isHex64(digest)) return undefined;
+  const { url, quote } = edgeEv;
+  const digest = readDigest(edgeEv, "digest");
+  if (!nonBlank(url) || !nonBlank(quote) || !digest) return undefined;
   return { url, quote, digest };
 }
 
@@ -193,7 +195,7 @@ async function computeExternalBinding(source: Node, edgeEv: Data): Promise<Compu
   const url = parseHttpUrl(evidence.url);
   if (!url) return undefined;
   const qd = await sha256(normText(quote));
-  if (qd !== digest.toLowerCase()) return undefined;
+  if (qd !== digest) return undefined;
   return {
     resolvedKind: "external",
     resolvedEvidence: { url: url.href, quote },
@@ -260,36 +262,47 @@ async function computeGroundBinding(source: Node, sourceRaw: Data, edge: Edge): 
   );
 }
 
-async function verifySourceBinding(source: Node, sourceRaw: Data, edge: Edge, approval: Data): Promise<boolean> {
-  const locator = approval["sourceLocator"];
-  const digest = approval["sourceDigest"];
-  if (!nonBlank(locator) || !isHex64(digest)) return false;
+type GroundBinding = {
+  readonly sourceId: string;
+  readonly sourceLocator: string;
+  readonly sourceDigest: string;
+  entityId?: string;
+  fragmentField?: string;
+  fragmentId?: string;
+  fragmentDigest?: string;
+};
+
+async function verifySourceBinding(
+  source: Node,
+  sourceRaw: Data,
+  edge: Edge,
+  approval: GroundBinding,
+): Promise<boolean> {
   const computed = await computeGroundBinding(source, sourceRaw, edge);
   const binding = computed?.approvalBinding;
   return Boolean(
     binding &&
-    binding["sourceId"] === source.id &&
-    binding["sourceLocator"] === locator &&
-    binding["sourceDigest"] === digest.toLowerCase(),
+    binding.sourceId === source.id &&
+    binding.sourceLocator === approval.sourceLocator &&
+    binding.sourceDigest === approval.sourceDigest,
   );
 }
-function safeBinding(approval: Data): Data | undefined {
-  const sourceId = approval["sourceId"];
-  const sourceLocator = approval["sourceLocator"];
-  const sourceDigest = approval["sourceDigest"];
-  if (!nonBlank(sourceId) || !nonBlank(sourceLocator) || !isHex64(sourceDigest)) return undefined;
-  const out: Record<string, string> = { sourceId, sourceLocator, sourceDigest: sourceDigest.toLowerCase() };
-  for (const k of ["entityId", "fragmentField", "fragmentId", "fragmentDigest"]) {
-    const value = approval[k];
-    if (nonBlank(value)) out[k] = value;
+function safeBinding(approval: Data): GroundBinding | undefined {
+  const { sourceId, sourceLocator } = approval;
+  const sourceDigest = readDigest(approval, "sourceDigest");
+  if (!nonBlank(sourceId) || !nonBlank(sourceLocator) || !sourceDigest) return undefined;
+  const out: GroundBinding = { sourceId, sourceLocator, sourceDigest };
+  for (const key of ["entityId", "fragmentField", "fragmentId", "fragmentDigest"] as const) {
+    const value = approval[key];
+    if (nonBlank(value)) out[key] = value;
   }
   return out;
 }
 async function approvalHeaderValid(v: Data, approval: Data): Promise<boolean> {
   if (v["acceptance"] !== "accepted" || v["freshness"] !== "fresh") return false;
   if (typeof v["version"] !== "number" || approval["version"] !== v["version"]) return false;
-  const td = approval["textDigest"];
-  return isHex64(td) && td.toLowerCase() === (await sha256(normText(decisionText(v))));
+  const td = readDigest(approval, "textDigest");
+  return td !== undefined && td === (await sha256(normText(decisionText(v))));
 }
 const isMatchingGroundEdge = (edge: Edge, id: string, targetId: string): boolean =>
   edge.active && edge.relationType === "grounded-in" && edge.fromId === id && edge.toId === targetId;
@@ -300,7 +313,7 @@ async function matchesAnyGroundEdge(
   targetId: string,
   source: Node,
   sourceRaw: Data,
-  approval: Data,
+  approval: GroundBinding,
 ): Promise<boolean> {
   for (const edge of edges) {
     if (isMatchingGroundEdge(edge, id, targetId) && (await verifySourceBinding(source, sourceRaw, edge, approval))) {
@@ -310,14 +323,14 @@ async function matchesAnyGroundEdge(
   return false;
 }
 
-async function extractVerifiedCandidate(raw: Data): Promise<{ id: string; binding: Data; approval: Data } | undefined> {
+async function extractVerifiedCandidate(raw: Data): Promise<{ id: string; binding: GroundBinding } | undefined> {
   const fact = asData(raw["fact"]);
   const v = asData(fact["value"]);
   const approval = asData(fact["ownerApproval"]);
   const id = v["id"];
   if (typeof id !== "string" || !(await approvalHeaderValid(v, approval))) return undefined;
   const binding = safeBinding(approval);
-  return binding ? { id, binding, approval } : undefined;
+  return binding ? { id, binding } : undefined;
 }
 
 async function verifiedApproval(
@@ -325,14 +338,14 @@ async function verifiedApproval(
   edgesByStmt: ReadonlyMap<string, readonly Edge[]>,
   srcNodes: ReadonlyMap<string, Node>,
   srcRaws: ReadonlyMap<string, Data>,
-): Promise<{ id: string; binding: Data } | undefined> {
+): Promise<{ id: string; binding: GroundBinding } | undefined> {
   const candidate = await extractVerifiedCandidate(raw);
   if (!candidate) return undefined;
-  const { id, binding, approval } = candidate;
-  const targetId = String(binding["sourceId"]);
+  const { id, binding } = candidate;
+  const targetId = binding.sourceId;
   const [source, sourceRaw] = [srcNodes.get(targetId), srcRaws.get(targetId)];
   if (!source || !sourceRaw) return undefined;
-  const ok = await matchesAnyGroundEdge(edgesByStmt.get(id) ?? [], id, targetId, source, sourceRaw, approval);
+  const ok = await matchesAnyGroundEdge(edgesByStmt.get(id) ?? [], id, targetId, source, sourceRaw, binding);
   return ok ? { id, binding } : undefined;
 }
 async function loadRawNodesByIds(a: Access, ids: readonly string[]): Promise<Map<string, Data>> {
@@ -367,8 +380,8 @@ async function loadApprovalContext(a: Access, rows: readonly Data[]) {
   const srcRaws = await loadRawNodesByIds(a, [...srcIds]);
   return { edgesByStmt, srcNodes, srcRaws };
 }
-export async function ownerApprovalBindings(a: Access, ids: readonly string[]): Promise<Map<string, Data>> {
-  const result = new Map<string, Data>();
+export async function ownerApprovalBindings(a: Access, ids: readonly string[]): Promise<Map<string, GroundBinding>> {
+  const result = new Map<string, GroundBinding>();
   const uniq = [...new Set(ids)];
   const rows: Data[] = [];
   for (let i = 0; i < uniq.length; i += 200) {
@@ -485,7 +498,7 @@ export async function redactFragmentRefsOnNodes(a: Access, nodes: readonly Data[
   });
 }
 
-function publicDetailNode(node: Node, binding: Data | undefined) {
+function publicDetailNode(node: Node, binding: GroundBinding | undefined) {
   return publicNode({
     ...node,
     ownerApproved: Boolean(binding),
