@@ -28,6 +28,7 @@ import {
   nonBlank,
   obj,
   statementMatchesFragment,
+  str,
 } from "./grounding.ts";
 import { isVisible, orderedIntent, place } from "./placement.ts";
 type Cond = NonNullable<Parameters<G.Graph["apply"]>[4]>;
@@ -44,10 +45,9 @@ type EdgePolicy = ((type: RelationName, from: RelationName, to: RelationName, sc
 };
 const bad = (msg: string) => Object.assign(new Error(msg), { outcome: "rolled_back" as const });
 const EPOCH = "1970-01-01T00:00:00.000Z";
-const text = (x: unknown): x is string => typeof x === "string" && Boolean(x);
 function readDate(value: Rec, field: "validFrom" | "revokedAt"): string | undefined {
-  const raw = value[field];
-  return text(raw) && Number.isFinite(Date.parse(raw)) ? raw : undefined;
+  const raw = str(value[field]);
+  return Number.isFinite(Date.parse(raw)) ? raw : undefined;
 }
 const keys = (v: object, ks: string[]) => Object.keys(v).length === ks.length && ks.every((k) => Object.hasOwn(v, k));
 function parseSupportChange(kind: G.Change["kind"], id: string, value: Rec): G.SupportChange {
@@ -63,10 +63,11 @@ function parseSupportChange(kind: G.Change["kind"], id: string, value: Rec): G.S
 }
 function parse({ kind: a, value }: G.Change): Action {
   const v = obj(value);
-  if (!text(v.id) || /^overlay:/.test(v.id) || obj(v.fact)["kind"] === "overlay") throw bad("Invalid justification");
+  const id = str(v.id);
+  if (!id || /^overlay:/.test(id) || obj(v.fact)["kind"] === "overlay") throw bad("Invalid justification");
   if (a === "node" || a === "edge")
-    return { action: "upsert", id: `${a}:${v.id}`, fact: { kind: a, value }, validFrom: EPOCH };
-  return parseSupportChange(a, v.id, v);
+    return { action: "upsert", id: `${a}:${id}`, fact: { kind: a, value }, validFrom: EPOCH };
+  return parseSupportChange(a, id, v);
 }
 export function checkScope({ graphId, subject, revision }: G.Scope) {
   if (![graphId, subject, revision].every(Boolean)) throw bad("Invalid graph scope");
@@ -89,7 +90,11 @@ function ids(cs: Action[], g?: Guard) {
 function endpoints(row: Action | J) {
   if (!("fact" in row) || kindOf(row) !== "edge") return [];
   const v = bodyOf(row);
-  return v["active"] !== false ? [v["fromId"], v["toId"]].filter(text).map((id) => `node:${id}`) : [];
+  if (v["active"] === false) return [];
+  return [v["fromId"], v["toId"]]
+    .map(str)
+    .filter(Boolean)
+    .map((id) => `node:${id}`);
 }
 type BatchRejection = {
   readonly outcome: "rolled_back";
@@ -384,7 +389,7 @@ async function stampApproval(
   approval?: Guard,
   policy?: NodeWritePolicy,
 ): Promise<{ row: J } | { gap: G.WriteGap }> {
-  const id = text(value.id) ? value.id : row.id;
+  const id = str(value.id) || row.id;
   const textDigest = await fragmentTextDigest(decisionText(value));
   const meta = { by: scope.audit?.actor.id ?? scope.subject, at: new Date().toISOString(), textDigest };
   if (value.entityType !== "statement") {
@@ -445,7 +450,7 @@ async function applyOwnerChecks(
     const gaps = rows.flatMap((row) => {
       const value = liveNodeBody(row);
       return value && ownerApprovalTarget(row, value, approval)
-        ? [ownerApprovalRequiredGap(text(value.id) ? value.id : row.id)]
+        ? [ownerApprovalRequiredGap(str(value.id) || row.id)]
         : [];
     });
     return { rows: [...rows], gaps };
@@ -464,8 +469,9 @@ type CycleLink = { from: string; to: string; group: string };
 
 function cycleCandidate(row: J) {
   const value = body(row);
-  if (!text(value?.fromId) || !text(value.toId) || typeof value.relationType !== "string") return undefined;
-  return { from: value.fromId, to: value.toId, relationType: value.relationType };
+  const [from, to, relationType] = [str(value?.fromId), str(value?.toId), value?.relationType];
+  if (!from || !to || typeof relationType !== "string") return undefined;
+  return { from, to, relationType };
 }
 
 function cycleLink(row: J, groupOf: NonNullable<EdgePolicy["acyclicGroup"]>, at: number): CycleLink | undefined {
@@ -616,6 +622,13 @@ function translationHint(kind: string | undefined, row: J, value: Rec, prior?: J
       });
   return { translationChanged: changedTextFields.length > 0, changedTextFields };
 }
+function edgeEventFields(value: Rec) {
+  return {
+    relationType: str(value.relationType) || undefined,
+    fromId: str(value.fromId) || undefined,
+    toId: str(value.toId) || undefined,
+  };
+}
 function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[], act?: string) {
   const live = new Map(prior.filter((r) => !r.revokedAt).map((r) => [r.id, r]));
   const base = {
@@ -626,20 +639,13 @@ function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[
   return rows.map((row, i) => {
     const { id, revokedAt } = row;
     const fact = obj(row.fact);
-    const kind = text(fact.kind) ? fact.kind : undefined;
+    const kind = str(fact.kind) || undefined;
     const v = obj(fact.value);
-    const entityType = [v.entityType, v.type].find(text);
-    const entityId = [v.id, id].find(text) ?? id;
+    const entityType = [v.entityType, v.type].map(str).find(Boolean);
+    const entityId = str(v.id) || id;
     const name = act === "move" ? "relation.updated" : topic(kind, !!revokedAt || act === "unlink", live.has(id));
-    const summary = [v.title, v.name].find(text) ?? entityId;
-    const edgeFields =
-      kind === "edge"
-        ? {
-            relationType: [v.relationType].find(text),
-            fromId: [v.fromId].find(text),
-            toId: [v.toId].find(text),
-          }
-        : undefined;
+    const summary = [v.title, v.name].map(str).find(Boolean) ?? entityId;
+    const edgeFields = kind === "edge" ? edgeEventFields(v) : undefined;
     const payload = {
       id,
       ownerApproval: fact.ownerApproval,
@@ -778,11 +784,11 @@ function batchCommitted(
   const types = new Set<string>();
   for (const change of changes) {
     counts[change.topic] = (counts[change.topic] ?? 0) + 1;
-    if ("entityType" in change && text(change.entityType)) types.add(change.entityType);
+    if ("entityType" in change && change.entityType) types.add(change.entityType);
   }
   for (const row of rows) {
     const v = obj(obj(row.fact).value);
-    const kind = [v.entityType, v.type, v.relationType].find(text);
+    const kind = [v.entityType, v.type, v.relationType].map(str).find(Boolean);
     if (kind) types.add(kind);
   }
   return {
@@ -798,8 +804,9 @@ function batchCommitted(
     },
   };
 }
-function translationTarget({ id, entityType, version }: Readonly<Rec>): G.BatchTranslationTarget | undefined {
-  if (!text(id) || !text(entityType) || typeof version !== "number" || !Number.isSafeInteger(version)) return;
+function translationTarget(value: Readonly<Rec>): G.BatchTranslationTarget | undefined {
+  const [id, entityType, version] = [str(value.id), str(value.entityType), value.version];
+  if (!id || !entityType || typeof version !== "number" || !Number.isSafeInteger(version)) return;
   return { id, entityType, version };
 }
 function batchTargets(rows: readonly J[], prior: readonly J[]): G.BatchTranslationTarget[] {
