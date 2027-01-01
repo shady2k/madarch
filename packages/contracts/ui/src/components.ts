@@ -192,7 +192,7 @@ export interface UiRecordHeaderProps extends UiHtmlProps {
   readonly badge?: ReactNode;
   readonly metadata?: ReactNode;
   readonly actions?: ReactNode;
-  readonly breadcrumbs?: unknown;
+  readonly breadcrumbs?: ReactNode;
   readonly trail?: readonly (UiBreadcrumbItem | string)[];
   readonly crumbs?: readonly (UiBreadcrumbItem | string)[];
   readonly criteria?: ReactNode | readonly (string | UiCriteriaItem)[];
@@ -446,7 +446,7 @@ export interface UiPageHeaderProps extends UiHtmlProps {
   readonly description?: string;
   readonly badge?: ReactNode;
   readonly metadata?: ReactNode;
-  readonly breadcrumbs?: unknown;
+  readonly breadcrumbs?: ReactNode;
   readonly actions?: ReactNode;
   readonly children?: ReactNode;
 }
