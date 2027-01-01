@@ -3281,12 +3281,6 @@ tests/entity-adr-relations.test.ts	strict-typing/unknown	06ab534c79d5d54a16df2bb
 tests/entity-adr-relations.test.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 tests/entity-adr-relations.test.ts	strict-typing/unknown	9d006de2c70ddf79bd3c4e98
 tests/entity-audit.test.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
-tests/entity-delete-opt-in.test.ts	strict-typing/string-invoke	0aa047574e073514257826aa
-tests/entity-delete-opt-in.test.ts	strict-typing/string-invoke	4b8651cce2b420f96d6652bf
-tests/entity-delete-opt-in.test.ts	strict-typing/string-invoke	4b8651cce2b420f96d6652bf
-tests/entity-delete-opt-in.test.ts	strict-typing/string-invoke	f5c791c5142208d3b93fb442
-tests/entity-delete-opt-in.test.ts	strict-typing/string-invoke	fab56b8a94334ae84295a91b
-tests/entity-delete-opt-in.test.ts	strict-typing/string-invoke	fe6af975aff47a12a087c67d
 tests/entity-delete.test.ts	strict-typing/string-invoke	160a5d6fb1aec93699d727ec
 tests/entity-delete.test.ts	strict-typing/string-invoke	191a32c6a723d18b10909464
 tests/entity-delete.test.ts	strict-typing/string-invoke	24b6fb05197d85244bab6d07
