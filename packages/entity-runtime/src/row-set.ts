@@ -6,9 +6,6 @@ import {
   type JsonValue,
   type ObjectRef,
   type RelationScope,
-  type QueryFilter,
-  type QueryFilterLeaf,
-  type QuerySort,
   type RowFieldMeta,
   type ViewSpec,
 } from "@madarch/contract-object";
@@ -21,46 +18,6 @@ const nonBlankText = z.string().refine((value) => value.trim().length > 0);
 const trimmedText = nonBlankText.transform((value) => value.trim());
 export const nonEmpty = (value: Parameters<typeof trimmedText.safeParse>[0]): string | undefined =>
   trimmedText.safeParse(value).data;
-
-const toStr = (v: JsonValue | undefined): string =>
-  typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : "";
-
-const isEmptyVal = (v: JsonValue | undefined): boolean =>
-  v === undefined || v === null || v === "" || (Array.isArray(v) && v.length === 0);
-
-const LEAF_MATCHERS: Readonly<
-  Record<QueryFilterLeaf["op"], (val: JsonValue | undefined, target: JsonValue | undefined) => boolean>
-> = {
-  "is-empty": (val) => isEmptyVal(val),
-  "not-empty": (val) => !isEmptyVal(val),
-  eq: (val, target) => val === target,
-  neq: (val, target) => val !== target,
-  in: (val, target) => Array.isArray(target) && target.includes(val ?? null),
-  contains: (val, target) => toStr(val).toLowerCase().includes(toStr(target).toLowerCase()),
-};
-
-export function matchFilter(row: Row, filter: QueryFilter): boolean {
-  if ("items" in filter) {
-    return filter.op === "and"
-      ? filter.items.every((item) => matchFilter(row, item))
-      : filter.items.some((item) => matchFilter(row, item));
-  }
-  return LEAF_MATCHERS[filter.op](row[filter.field], filter.value);
-}
-
-export function matchSearch(row: Row, needle: string): boolean {
-  if (!needle) return true;
-  const lower = needle.toLowerCase();
-  return Object.values(row).some((v) => toStr(v).toLowerCase().includes(lower));
-}
-
-export function compareRows(a: Row, b: Row, sort: QuerySort): number {
-  const cmp = toStr(a[sort.field]).localeCompare(toStr(b[sort.field]), undefined, {
-    numeric: true,
-    sensitivity: "base",
-  });
-  return sort.direction === "desc" ? -cmp : cmp;
-}
 
 const rowCell = z
   .custom<JsonValue>((value) => isJsonValue(value))
@@ -94,7 +51,7 @@ export function decodeSourcePage(raw: Parameters<typeof sourcePage.safeParse>[0]
 const localeLabels = (col: OperationDescriptor["collection"]): Readonly<Record<string, string>> =>
   col?.locales?.ru ?? col?.locales?.en ?? {};
 
-export function buildFields(desc: OperationDescriptor): RowFieldMeta[] {
+export function rowSetFields(desc: OperationDescriptor): RowFieldMeta[] {
   const col = desc.collection;
   const fieldMap = col?.fields ?? {};
   const baseCols = col?.columns ?? [];
@@ -122,7 +79,7 @@ export function buildFields(desc: OperationDescriptor): RowFieldMeta[] {
 const parseIntBound = (raw: number | undefined, fb: number, min: number, max: number): number =>
   typeof raw === "number" && Number.isInteger(raw) && raw >= min ? Math.min(raw, max) : fb;
 
-export interface QueryRowsInput {
+export interface RowSetInput {
   readonly id: string;
   readonly search: string;
   readonly offset: number;
@@ -140,7 +97,7 @@ const viewSettings = z.transform((value, ctx) => {
   ctx.addIssue({ code: "custom", message: "Invalid view settings" });
   return z.NEVER;
 });
-export const queryRowsRequest = z.object({
+export const rowSetRequest = z.object({
   id: trimmedText,
   search: z.string().trim().default(""),
   offset: z.number().optional(),
@@ -150,7 +107,7 @@ export const queryRowsRequest = z.object({
   relationScope: relationScope.optional(),
 });
 
-export function normalizeRowsInput(input: z.output<typeof queryRowsRequest>): QueryRowsInput {
+export function normalizeRowsInput(input: z.output<typeof rowSetRequest>): RowSetInput {
   const { settings, relationScope, contextRef } = input;
   return {
     id: input.id,

@@ -13,6 +13,16 @@ export { describeRelationEndpoints, readView, type EntityOperationSpec, type Rea
 import { isRecord } from "./graph.ts";
 import type { IdPrefixOverrides } from "./id-prefix.ts";
 import { validateSchema, type EntitySchema } from "./schema.ts";
+export {
+  decodeSourcePage,
+  nonEmpty as readRowSetText,
+  normalizeRowsInput,
+  readStoredFilter,
+  readStoredSort,
+  rowSetFields,
+  rowSetRequest,
+  type RowSetInput,
+} from "./row-set.ts";
 export { readCollectionRows, rowSetHints } from "./list-rows.ts";
 export { entityId, keyRelation } from "./identity.ts";
 export {

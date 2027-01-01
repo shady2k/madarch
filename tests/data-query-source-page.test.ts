@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { decodeSourcePage } from "../plugins/entity/data-query/src/eval.ts";
+import { decodeSourcePage } from "../packages/entity-runtime/src/index.ts";
 
 void test("data query keeps the page total and omits non-JSON cells and non-row items", () => {
   const nested = { labels: ["active", null], visible: true };
