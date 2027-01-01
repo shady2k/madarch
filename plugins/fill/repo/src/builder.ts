@@ -12,7 +12,7 @@ import {
 } from "./code.ts";
 import type { SourceFile } from "@madarch/contract-source";
 import { sha256Hex, type RepoMeta } from "./git.ts";
-import { createImportResolver, languageOf } from "./resolve.ts";
+import { createImportResolver, languageOf, parsePackageManifest } from "./resolve.ts";
 import { isCodeFile } from "./symbols.ts";
 
 const PRODUCER_ID = "repo";
@@ -67,18 +67,9 @@ function addHierarchy(ctx: BuildCtx): void {
   }
 }
 
-function moduleNameFor(relDir: string, content: string): string {
-  try {
-    const parsed = JSON.parse(content) as { name?: unknown };
-    return typeof parsed.name === "string" && parsed.name.trim() ? parsed.name.trim() : relDir;
-  } catch {
-    return relDir;
-  }
-}
-
 function maybeAddModule(ctx: BuildCtx, rel: string, parent: string, content: string, ev: FillEvidence): void {
   if (rel !== "package.json" && !rel.endsWith("/package.json")) return;
-  const modName = moduleNameFor(parent || ctx.meta.name, content);
+  const modName = parsePackageManifest(content)?.name.trim() ?? (parent || ctx.meta.name);
   const modRef = refFor(ctx.kinds.module, modName);
   const targetRef = parent ? refFor(ctx.kinds.directory, ctx.meta.name, parent) : ctx.repoRef;
   addEntity(ctx, ctx.kinds.module, modRef, { name: modName }, ev, { ref: ctx.repoRef, kind: ctx.kinds.repository });
@@ -129,7 +120,9 @@ export function buildRepoBatch(
 ): FillBatch {
   const repoRef = refFor(kinds.repository, meta.name);
   const fileRefs = new Map(meta.files.map(({ path }) => [path, refFor(kinds.file, meta.name, path)]));
-  const [fileSet, seenRelations, intents] = [new Set(fileRefs.keys()), new Set<string>(), [] as BuildCtx["intents"]];
+  const fileSet = new Set(fileRefs.keys());
+  const seenRelations = new Set<string>();
+  const intents: BuildCtx["intents"] = [];
   const resolveImport = createImportResolver(meta.files, fileSet);
   const ctx: BuildCtx = {
     kinds,

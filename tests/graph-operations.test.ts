@@ -1237,14 +1237,15 @@ async function assertRepeatUpdate(cli: Operations, ops: Operations) {
   assert.deepEqual(result.results, [{ action: "update", id, version: 3, status: "updated" }]);
   await assertConfirmationVersion(ops, 3, false);
 }
-async function checkTypedTypeAndCollection(ops: Operations) {
+async function checkCompactTypeDiscovery(ops: Operations) {
   const client = graphOperationsClient(ops);
   const listed = await client.types();
   assert.ok("types" in listed);
-  const collection = listed.types.find((entry) => entry.collection);
-  assert.ok(collection);
-  assert.ok("schema" in (await client.types({ type: collection.type })));
-  assert.deepEqual(await client.search({ type: collection.type, offset: 0 }), { items: [], total: 0 });
+  assert.ok(listed.types.some(({ type }) => type === "requirement"));
+  const detail = await client.types({ type: "requirement" });
+  assert.ok("fields" in detail);
+  assert.ok(detail.fields.some(({ name }) => name === "statement"));
+  assert.deepEqual(await client.search({ type: "requirement", offset: 0 }), { items: [], total: 0 });
 }
 
 void test("write resolves escaped local diagram targets without rewriting unrelated JSON", () => {
@@ -1283,7 +1284,7 @@ void test("universal write previews, rolls back, replays and enforces each type 
       const mcp = ops.forClient?.(grant(["doc.requirement", "doc.quote", "doc.statement"], "mcp"));
       const limited = ops.forClient?.(grant(["doc.requirement"], "cli"));
       assert.ok(cli && mcp && limited);
-      await checkTypedTypeAndCollection(cli);
+      await checkCompactTypeDiscovery(cli);
       await assertPilotPreview(cli, mcp, limited, ops);
       await assertUnboundStatementRejected(cli, ops);
       await assertUnresolvedReference(cli, ops);
@@ -1335,6 +1336,16 @@ function scopedGraphClient(ops: ScopedOperations, authority: ReturnType<typeof f
   });
 }
 
+function assertQuoteValidation(allowed: Awaited<ReturnType<ReturnType<typeof graphOperationsClient>["write"]>>) {
+  assert.equal(allowed.outcome, "rolled_back");
+  const issue = allowed.problems?.[0];
+  assert.ok(issue);
+  assert.match(issue.path, /^\/writes\/0\/input/);
+  assert.notEqual(issue.code, "write_unavailable");
+  assert.match(issue.nextAction, /madarch types quote --json/);
+  assert.doesNotMatch(issue.nextAction, /graph\.write|FR-\d+/);
+}
+
 void test("fill automation can dispatch graph.write but cannot write an unlisted type", async () => {
   const host = hostFixture();
   const permissions = ["graph.write", "quote.write", "requirement.write"];
@@ -1346,9 +1357,7 @@ void test("fill automation can dispatch graph.write but cannot write an unlisted
     await kernel.use(scopedOperations, async (ops) => {
       const client = scopedGraphClient(ops, authority, permissions);
       const allowed = await client.write({ key: "allowed", writes: [{ ...quote, input: {} }] });
-      assert.equal(allowed.outcome, "rolled_back");
-      assert.match(allowed.problems?.[0]?.path ?? "", /^\/writes\/0\/input/);
-      assert.notEqual(allowed.problems?.[0]?.code, "write_unavailable");
+      assertQuoteValidation(allowed);
       const denied = await client.write({ key: "denied", writes: [create] });
       assert.equal(denied.outcome, "rolled_back");
       assert.equal(denied.problems?.[0]?.code, "write_unavailable");

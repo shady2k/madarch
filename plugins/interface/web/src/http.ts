@@ -2,7 +2,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import { browserGrant, sessionCookie } from "./oauth-session.ts";
 import type { Auth } from "@madarch/contract-auth";
 import type { AuthAudit } from "./auth-audit.ts";
-import { clientRoute } from "./pairing.ts";
+import { clientGrant, clientRoute } from "./pairing.ts";
 import { pairingStore } from "./pairing-store.ts";
 import { localizationAssetPath } from "@madarch/contract-localization";
 import type { InputStamp } from "./bundle-store.ts";
@@ -168,6 +168,20 @@ export function handler(
   return async (request: Request, server?: { timeout(request: Request, seconds: number): void }) =>
     finalizeHttpResponse(request, await dispatch(request, server));
 }
+async function cliHealth(request: Request, host: WebHost, auth: Auth | undefined) {
+  const grant = await clientGrant(request, pairingRoute(request, host, auth));
+  const state = host.health();
+  return json(
+    {
+      ...state,
+      authenticated: Boolean(grant),
+      workspaceId: grant?.workspaceId ?? null,
+      buildSha: host.buildSha ?? null,
+    },
+    state.live ? 200 : 503,
+  );
+}
+
 async function localLogin(request: Request, origin: string, host: WebHost, auth?: Auth) {
   const enabled = host.pairingApproval !== undefined || host.allowLocalOwnerLogin === true;
   if (request.method === "GET") return loginState(request, enabled, host.pairingApproval !== undefined, auth);
@@ -257,6 +271,9 @@ function pairingRoute(request: Request, host: WebHost, auth?: Auth) {
   return pairingStore(host.pairingIdentity, auth, request.signal);
 }
 
+const isCliHealth = (request: Request, url: URL) =>
+  request.method === "GET" && url.pathname === "/health" && url.searchParams.get("details") === "cli";
+
 function routeOperations(
   request: Request,
   url: URL,
@@ -267,6 +284,7 @@ function routeOperations(
   withSpan?: PluginContext["withSpan"],
   audit?: AuthAudit,
 ) {
+  if (isCliHealth(request, url)) return cliHealth(request, host, auth);
   const events = url.pathname === "/api/pairing/wait" ? host.eventSource?.() : undefined;
   const pairing = pairingRoute(request, host, auth);
   return clientRoute(request, url, {

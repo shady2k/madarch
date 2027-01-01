@@ -70,24 +70,24 @@ function statement({ key, create }: GroundedWriteInput, context: OperationContex
   };
 }
 
-const invalidBinding = {
+const invalidBinding = (type: string): Problem => ({
   code: "invalid_binding",
   path: "/create/field",
   reason: "Grounded creation needs one populated groundable text field.",
-  nextAction: "Set create.field to a populated groundable text field, or use writes for multiple fragments.",
-};
+  nextAction: `Supply a groundable text field in create.input and use create.field if more than one is populated. Run madarch types ${type} --json.`,
+});
 const managedEvidence = {
   code: "server_managed",
   path: "/create/input/evidence",
   reason: "Evidence is built from create.grounding.",
-  nextAction: "Remove input.evidence.",
+  nextAction: "Remove create.input.evidence and supply the source in create.grounding.",
 };
 
 export function groundedEntries(input: GroundedWriteInput, context: OperationContext, problems: Problem[]): Entry[] {
   const { type, input: fields, grounding } = input.create;
   const anchor = binding(input.create, context);
   if (!anchor || Object.hasOwn(fields, "evidence")) {
-    problems.push(anchor ? managedEvidence : invalidBinding);
+    problems.push(anchor ? managedEvidence : invalidBinding(type));
     return [];
   }
   const { toId, evidence, writes } = groundingSource(grounding);
