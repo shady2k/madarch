@@ -6,6 +6,7 @@ import type {
   ObjectBodyField,
   ObjectLayout,
   ObjectRef,
+  ObjectPresentation,
 } from "@madarch/contract-object";
 
 export type UiLayout = ObjectLayout;
@@ -18,9 +19,17 @@ export interface UiObjectSchema {
   readonly fieldRules: Readonly<Record<string, FieldRule>>;
   readonly bodyFields: readonly ObjectBodyField[];
   readonly acceptsBlocks: boolean;
+  readonly relationSections?: ObjectPresentation["relationSections"];
   readonly selfEmbed?: true;
   readonly navigationSourceField?: string;
   readonly layout?: UiLayout;
+  readonly grounding?: {
+    readonly blocks: readonly {
+      readonly field: string;
+      readonly kind: "field" | "step-list" | "text-list";
+      readonly required?: true;
+    }[];
+  };
 }
 
 export interface UiRelation {
@@ -28,10 +37,18 @@ export interface UiRelation {
   readonly key: string;
   readonly target: ObjectRef;
   readonly label: string;
+  readonly note?: string;
 }
 
 export type UiBodyItem =
-  | { readonly kind: "value"; readonly id: string; readonly format: string; readonly value: JsonValue }
+  | {
+      readonly kind: "value";
+      readonly id: string;
+      readonly format: string;
+      readonly value: JsonValue;
+      readonly language?: string;
+      readonly sequenceParticipants?: JsonValue;
+    }
   | { readonly kind: "embed"; readonly id: string; readonly ref: BlockRef; readonly navigationOperation?: string };
 
 export interface UiObjectModel {
@@ -43,11 +60,14 @@ export interface UiObjectModel {
   readonly properties: Readonly<Record<string, JsonValue>>;
   readonly body: readonly UiBodyItem[];
   readonly relations: readonly UiRelation[];
+  readonly fragmentStatements?: readonly unknown[];
+  readonly evidence?: JsonValue;
 }
 
 export interface UiObjectBinding {
   readonly owner: string;
   readonly entityKind: string;
+  readonly entityType?: string | undefined;
   readonly listOperation: string;
   readonly schemaOperation: string;
   readonly detail: NonNullable<NonNullable<OperationDescriptor["collection"]>["detail"]>;
@@ -96,6 +116,38 @@ function hasSchemaAndDetail(
   return hasOwnedOp(operations, schemaOp, owner) && hasOwnedOp(operations, detailOp, owner);
 }
 
+function registeredType(
+  operations: readonly OperationDescriptor[],
+  collection: OperationDescriptor,
+  schemaOperation: string,
+): string | undefined {
+  return (
+    collection.entityType ??
+    operations.find(({ name, owner }) => name === schemaOperation && owner === collection.owner)?.entityType
+  );
+}
+
+function canReadBinding(
+  operations: readonly OperationDescriptor[],
+  entityType: string | undefined,
+  schema: string,
+  detail: string,
+  owner: string,
+): boolean {
+  return entityType !== undefined || hasSchemaAndDetail(operations, schema, detail, owner);
+}
+
+export function supportsCollectionAction(
+  operations: readonly OperationDescriptor[],
+  listOperation: string,
+  owner: string,
+  actions: NonNullable<OperationDescriptor["collection"]>["actions"],
+  action: NonNullable<NonNullable<OperationDescriptor["collection"]>["actions"]>[number],
+): boolean {
+  if (actions) return actions.includes(action) && operations.some((op) => op.name === "graph.write");
+  return hasOwnedOp(operations, `${listOperation.replace(/\.list$/, "")}.${action}`, owner);
+}
+
 export function resolveObjectBinding(
   operations: readonly OperationDescriptor[],
   entityKind: string,
@@ -105,11 +157,19 @@ export function resolveObjectBinding(
   const detail = primary?.collection?.detail;
   if (!primary?.collection || !detail || !consistentCandidates(candidates)) return undefined;
   const schemaOperation = schemaOpName(primary);
-  if (!hasSchemaAndDetail(operations, schemaOperation, detail.operation, primary.owner)) return undefined;
-  const canUpdate = hasOwnedOp(operations, `${primary.name.replace(/\.list$/, "")}.update`, primary.owner);
+  const entityType = registeredType(operations, primary, schemaOperation);
+  if (!canReadBinding(operations, entityType, schemaOperation, detail.operation, primary.owner)) return undefined;
+  const canUpdate = supportsCollectionAction(
+    operations,
+    primary.name,
+    primary.owner,
+    primary.collection.actions,
+    "update",
+  );
   return {
     owner: primary.owner,
     entityKind,
+    entityType,
     listOperation: primary.name,
     schemaOperation,
     detail,

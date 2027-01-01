@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
 import { operations, scopedOperations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
-import { entityId } from "../packages/entity-runtime/src/index.ts";
+import { entityExtensions, entityId } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createEntityStatement, entityStatement } from "../plugins/entity/statement/src/index.ts";
@@ -28,16 +28,26 @@ const draft = {
   freshness: "fresh",
 };
 type Value = { entity: { id: string; version: number } };
-const resolveScope = ({ principal, workspaceId, revision }: OperationContext) => ({
+const ownerAudit = {
+  actor: { kind: "user" as const, id: "fixture", name: "Fixture Owner" },
+  via: "web" as const,
+  effectivePrincipal: {
+    id: "fixture",
+    revision: "r1",
+    scope: { permissions: ["statement.read", "statement.write", "workspace.owner"] },
+  },
+};
+const resolveScope = ({ principal, workspaceId, revision, audit }: OperationContext) => ({
   graphId: workspaceId,
   subject: principal.id,
   revision,
+  audit: audit ?? ownerAudit,
 });
 type Invoke = (name: string, input: unknown) => Promise<unknown>;
 type Seed = (kind: "node" | "edge", value: Record<string, unknown>) => Promise<void>;
 async function withStatements(run: (invoke: Invoke, seed: Seed, scoped: Invoke, revoke: () => void) => Promise<void>) {
   const graphId = `statement-${crypto.randomUUID()}`;
-  const host = createTestHost("fixture", graphId, ["statement.read", "statement.write"]);
+  const host = createTestHost("fixture", graphId, ["statement.read", "statement.write", "workspace.owner"]);
   const registry = createOperations({
     host,
     validator: createContractValidator(),
@@ -52,13 +62,17 @@ async function withStatements(run: (invoke: Invoke, seed: Seed, scoped: Invoke, 
   const grants = Object.fromEntries(
     plugins.map(({ manifest: m }) => [m.id, { read: m.requires, provide: m.provides }]),
   );
-  const kernel = createKernel({ plugins, grants });
+  const kernel = createKernel({
+    plugins,
+    grants,
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+  });
   await kernel.start();
   try {
     const invoke: Invoke = (name, input) => kernel.use(operations, (o) => o.invoke(`statement.${name}`, input));
     const seed: Seed = (kind, value) =>
       kernel.use(graph, async (g) => {
-        const scope = { graphId, subject: "fixture", revision: "r1" };
+        const scope = { graphId, subject: "fixture", revision: "r1", audit: ownerAudit };
         const result = await g.apply(scope, crypto.randomUUID(), [{ kind, value }], new AbortController().signal);
         assert.equal(result.outcome, "committed");
       });
@@ -90,19 +104,42 @@ function scopedWriter(kernel: ReturnType<typeof createKernel>, workspaceId: stri
     );
 }
 
+void test("statement fragment addresses are optional and round-trip independently of display metadata", () =>
+  withStatements(async (invoke) => {
+    const legacy = (await invoke("upsert", { ...draft, requestId: "legacy" })) as { value: Value };
+    const fields = { fragmentField: "steps", fragmentStepId: "stable-step" };
+    const addressed = (await invoke("upsert", {
+      ...draft,
+      ...fields,
+      name: "addressed",
+      requestId: "addressed",
+    })) as { value: Value };
+    const read = async (id: string) => (await invoke("get", { id })) as { entity: Record<string, unknown> };
+    assert.equal((await read(legacy.value.entity.id)).entity["fragmentField"] ?? null, null);
+    const id = addressed.value.entity.id;
+    await invoke("update", { id, requestId: "rename", patch: { section: "Renamed", order: 2 } });
+    const { entity } = await read(id);
+    assert.equal(entity["fragmentField"], fields.fragmentField);
+    assert.equal(entity["fragmentStepId"], fields.fragmentStepId);
+  }));
+
 void test("statement identity is independent of the legacy page", () =>
   withStatements(async (invoke) => {
     const first = (await invoke("upsert", { ...draft, requestId: "one" })) as { value: Value };
     const second = (await invoke("upsert", { ...draft, page: "adr", requestId: "two" })) as { value: Value };
     assert.equal(first.value.entity.id, second.value.entity.id);
-    assert.deepEqual(await invoke("resolve", { name: draft.name }), { entity: second.value.entity });
+    const resolved = (await invoke("resolve", { name: draft.name })) as Value & { entity: { page: string } };
+    assert.equal(resolved.entity.id, second.value.entity.id);
+    assert.equal(resolved.entity.page, "adr");
   }));
 
 void test("an existing legacy name never acquires a second identity", () =>
   withStatements(async (invoke, seed) => {
     const id = await entityId("statement", ["archived", "legacy", null]);
     await seed("node", { ...draft, id, entityType: "statement", name: "legacy", page: "archived" });
-    await assert.rejects(invoke("upsert", { ...draft, name: "legacy", requestId: "duplicate" }), /operation failed/i);
+    await assert.rejects(invoke("upsert", { ...draft, name: "legacy", requestId: "duplicate" }), {
+      code: "statement_legacy_name",
+    });
     const list = (await invoke("list", {})) as { total: number };
     assert.equal(list.total, 1);
   }));
@@ -124,11 +161,30 @@ void test("statement delete requires the current version and no live relations, 
     assert.equal(await invoke("get", { id: entity.id }), null);
   }));
 
+async function seedDocAndGround(invoke: Invoke, seed: Seed, stmtId: string) {
+  const text = "Shared statement source excerpt";
+  const ev = { source: "repo", path: "README.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 };
+  const digest = Array.from(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))),
+    (b) => b.toString(16).padStart(2, "0"),
+  ).join("");
+  await seed("node", { id: "doc-src", entityType: "document", fillMode: "deterministic", content: text, evidence: ev });
+  const linked = await invoke("relation.link", {
+    requestId: `ground-${stmtId}`,
+    relationType: "grounded-in",
+    fromId: stmtId,
+    toId: "doc-src",
+    evidence: { ...ev, digest },
+  });
+  assert.equal((linked as { outcome: string }).outcome, "committed");
+}
+
 void test("only the authorized participant can accept the exact version", () =>
-  withStatements(async (invoke, _seed, scoped, revoke) => {
+  withStatements(async (invoke, seed, scoped, revoke) => {
     const {
       value: { entity },
     } = (await invoke("upsert", { ...draft, requestId: "create" })) as { value: Value };
+    await seedDocAndGround(invoke, seed, entity.id);
     const review = {
       id: entity.id,
       expectedVersion: entity.version,
@@ -136,7 +192,7 @@ void test("only the authorized participant can accept the exact version", () =>
       requestId: "review",
     };
     const read = () => invoke("get", { id: entity.id }) as Promise<{ entity: { acceptance: string } }>;
-    await assert.rejects(scoped("update", review), /operation failed/i);
+    await assert.rejects(scoped("update", review), { code: "agent_changes_must_be_proposed" });
     assert.equal((await read()).entity.acceptance, "proposed");
     const edit = { ...review, requestId: "edit", patch: { text: "New wording" } };
     assert.equal(((await invoke("update", edit)) as { outcome: string }).outcome, "committed");
@@ -177,10 +233,11 @@ for (const [label, delegated, patch, expectedVersion] of [
   ["acceptance with version zero", false, { acceptance: "accepted" }, 0],
 ] as const) {
   void test(`rejects ${label} and preserves the accepted statement`, () =>
-    withStatements(async (invoke, _seed, scoped) => {
+    withStatements(async (invoke, seed, scoped) => {
       const {
         value: { entity },
       } = (await invoke("upsert", { ...draft, requestId: "create" })) as { value: Value };
+      await seedDocAndGround(invoke, seed, entity.id);
       const accepted = await invoke("update", {
         id: entity.id,
         expectedVersion: entity.version,
@@ -198,7 +255,14 @@ for (const [label, delegated, patch, expectedVersion] of [
           ...(expectedVersion === undefined ? {} : { expectedVersion }),
           requestId: "try",
         }),
-        expectedVersion === 0 ? /Invalid input/ : /operation failed/i,
+        {
+          code:
+            expectedVersion === 0
+              ? "validation"
+              : expectedVersion === undefined
+                ? "statement_review_version_required"
+                : "agent_changes_must_be_proposed",
+        },
       );
       assert.deepEqual(await read(), before);
     }));

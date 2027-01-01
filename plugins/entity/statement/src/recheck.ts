@@ -1,6 +1,8 @@
+import { PublicOperationError } from "@madarch/contract-operations";
+import { operationActor } from "@madarch/contract-operations";
 import type { Edge, Node } from "@madarch/entity-runtime";
 import { dependentRows } from "./queries.ts";
-import { edgesAt, object, record, string, type Access, type Data } from "./sources.ts";
+import { edgesAt, evidenceRecord, record, string, type Access, type Data } from "./sources.ts";
 
 const INPUT_KEYS = new Set(["sourceId", "requestId", "commitSha", "reason", "checks"]);
 const CHECK_KEYS = new Set(["edgeId", "statementId", "outcome", "digest", "reason"]);
@@ -14,65 +16,70 @@ type Check = {
   reason?: string;
 };
 type Row = { node: Node; edge: Edge };
-const optional = (v: unknown) => (v === undefined ? undefined : string(v));
 function assertKeys(v: Data, allowed: ReadonlySet<string>) {
   const unknown = Object.keys(v).find((key) => !allowed.has(key));
-  if (unknown) throw new Error(`Unknown field: ${unknown}`);
+  if (unknown) throw new PublicOperationError("statement_recheck_invalid");
 }
-function parseCheck(raw: unknown): Check {
-  const v = record(raw);
+function parseCheck(v: Data): Check {
   assertKeys(v, CHECK_KEYS);
-  const outcome = string(v["outcome"]) as Outcome;
-  if (!OUTCOMES.includes(outcome)) throw new Error("Invalid outcome");
-  const [edgeId, statementId, reason] = [optional(v["edgeId"]), optional(v["statementId"]), optional(v["reason"])];
-  const digest = v["digest"] === null ? null : optional(v["digest"]);
-  return {
-    ...(edgeId === undefined ? {} : { edgeId }),
-    ...(statementId === undefined ? {} : { statementId }),
-    outcome,
-    ...(digest === undefined ? {} : { digest }),
-    ...(reason === undefined ? {} : { reason }),
-  };
+  const value = string(v["outcome"]);
+  const outcome = OUTCOMES.find((candidate) => candidate === value);
+  if (outcome === undefined) throw new PublicOperationError("statement_recheck_invalid");
+  return { outcome, ...checkFields(v) };
 }
-export function recheckInput(input: unknown) {
-  const v = record(input ?? {});
+function checkFields(v: Data): Omit<Check, "outcome"> {
+  const { edgeId, statementId, reason } = v;
+  const fields = {
+    ...(edgeId === undefined ? {} : { edgeId: string(edgeId) }),
+    ...(statementId === undefined ? {} : { statementId: string(statementId) }),
+    ...(reason === undefined ? {} : { reason: string(reason) }),
+  };
+  const digest = v["digest"];
+  return { ...fields, ...(digest === undefined ? {} : { digest: digest === null ? null : string(digest) }) };
+}
+function recheckInput(v: Data) {
   assertKeys(v, INPUT_KEYS);
   const checks = v["checks"];
-  if (!Array.isArray(checks) || !checks.length) throw new Error("Invalid checks");
-  const commit = optional(v["commitSha"]);
-  const reason = optional(v["reason"]);
+  if (!Array.isArray(checks) || !checks.length) throw new PublicOperationError("statement_recheck_invalid");
+  const rawCommit = v["commitSha"];
+  const commit = rawCommit === undefined ? undefined : string(rawCommit);
+  const rawReason = v["reason"];
+  const reason = rawReason === undefined ? undefined : string(rawReason);
   return {
     sourceId: string(v["sourceId"]),
     requestId: string(v["requestId"]),
     ...(commit === undefined ? {} : { commitSha: commit }),
     ...(reason === undefined ? {} : { reason }),
-    checks: checks.map(parseCheck),
+    checks: checks.map((check) => parseCheck(record(check))),
   };
 }
 function selected(rows: readonly Row[], check: Check): Row[] {
   const matched = rows.filter((row) =>
     check.edgeId ? row.edge.id === check.edgeId : row.node.id === check.statementId,
   );
-  if (!matched.length) throw new Error("Unknown grounded evidence");
+  if (!matched.length) throw new PublicOperationError("statement_grounded_evidence_unknown");
   return matched;
 }
 function nextEvidence(edge: Edge, check: Check, commit: string | undefined) {
-  const previous = object(edge["evidence"]) ? edge["evidence"] : {};
-  const commitSha = commit ?? previous["commitSha"];
-  const digest = check.digest === undefined ? previous["digest"] : check.digest;
-  return { previous, commitSha, digest };
+  const previous = evidenceRecord(edge["evidence"]);
+  const oldCommit = previous["commitSha"];
+  const commitSha = commit ?? oldCommit;
+  const { digest: oldDigest, ...metadata } = previous;
+  const digest = check.digest === undefined ? oldDigest : check.digest;
+  return { metadata, commitSha, oldCommit, oldDigest, digest };
 }
 function refreshed(edge: Edge, check: Check, commit: string | undefined, at: string, actor: string) {
-  const { previous, commitSha, digest } = nextEvidence(edge, check, commit);
+  const { metadata, commitSha, oldCommit, oldDigest, digest } = nextEvidence(edge, check, commit);
   const nextDigest = digest ?? null;
-  if (commitSha === previous["commitSha"] && nextDigest === (previous["digest"] ?? null)) return undefined;
-  const evidence: Record<string, unknown> = { ...previous, verifiedAt: at };
-  if (nextDigest === null) delete evidence["digest"];
-  else evidence["digest"] = nextDigest;
-  if (commitSha !== undefined) evidence.commitSha = commitSha;
+  if (commitSha === oldCommit && nextDigest === (oldDigest ?? null)) return undefined;
   return {
     ...edge,
-    evidence,
+    evidence: {
+      ...metadata,
+      verifiedAt: at,
+      ...(nextDigest === null ? {} : { digest: nextDigest }),
+      ...(commitSha === undefined ? {} : { commitSha }),
+    },
     version: Number(edge["version"] ?? 0) + 1,
     updatedAt: at,
     updatedBy: actor,
@@ -112,7 +119,7 @@ export async function recheck(a: Access, raw: Data) {
   const context: Context = {
     input: i,
     now: a.now(),
-    actor: a.context.principal.id,
+    actor: operationActor(a.context),
     updates: { nodes: new Map(), edges: new Map() },
   };
   for (const check of i.checks) applyCheck(check, rows, context);

@@ -155,7 +155,7 @@ void test("boot forwards buildSha to WorkspaceApp and ui.shell without calling r
 });
 
 void test("buildShaOption stays pinned to madarch repo HEAD or MADARCH_BUILD_SHA when cwd is another repo", () => {
-  const expectedHead = execFileSync("git", ["rev-parse", "--short=7", "HEAD"], { encoding: "utf8" }).trim();
+  const expectedHead = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
   const prevCwd = process.cwd();
   const prevEnv = process.env.MADARCH_BUILD_SHA;
   const foreignRepo = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-foreign-"));
@@ -166,7 +166,7 @@ void test("buildShaOption stays pinned to madarch repo HEAD or MADARCH_BUILD_SHA
     fs.writeFileSync(path.join(foreignRepo, "README.md"), "foreign\n");
     execFileSync("git", ["add", "README.md"], { cwd: foreignRepo });
     execFileSync("git", ["commit", "-q", "-m", "foreign"], { cwd: foreignRepo });
-    const foreignHead = execFileSync("git", ["rev-parse", "--short=7", "HEAD"], {
+    const foreignHead = execFileSync("git", ["rev-parse", "HEAD"], {
       cwd: foreignRepo,
       encoding: "utf8",
     }).trim();
@@ -177,7 +177,7 @@ void test("buildShaOption stays pinned to madarch repo HEAD or MADARCH_BUILD_SHA
     assert.deepEqual(buildShaOption(), { buildSha: expectedHead });
 
     process.env.MADARCH_BUILD_SHA = "CAFEBABE9999";
-    assert.deepEqual(buildShaOption(), { buildSha: "cafebab" });
+    assert.deepEqual(buildShaOption(), { buildSha: "cafebabe9999" });
   } finally {
     process.chdir(prevCwd);
     if (prevEnv === undefined) delete process.env.MADARCH_BUILD_SHA;

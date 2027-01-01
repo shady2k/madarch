@@ -18,6 +18,16 @@
         "name": "ui.toggle",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Переключатель",
+        "description": "Компонент интерфейса «Переключатель»."
+      },
+      "en": {
+        "title": "Toggle",
+        "description": "Interface component for toggle."
+      }
+    }
   }
 }

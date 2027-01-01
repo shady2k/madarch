@@ -1,3 +1,18 @@
+import {
+  EVENT_LIST_CATEGORIES,
+  EVENT_LIST_CURSOR,
+  EVENT_LIST_LIMIT,
+  EVENT_LIST_OUTCOMES,
+  EVENT_LIST_SNAPSHOT,
+  EVENT_SEARCH_LIMIT,
+  EVENT_TRACE_ID_LIMIT,
+  GRAPH_COUNTS_MAX_COLLECTIONS,
+  GRAPH_READ_MAX_IDS,
+  GRAPH_READ_MAX_REQUEST_LIMIT,
+  GRAPH_WRITE_ACTIONS,
+  GRAPH_WRITE_LIMITS,
+  GRAPH_WRITE_PATTERNS,
+} from "@madarch/contract-graph/operations";
 import { MAX_JSON_DEPTH, jsonValueDefinitions, jsonValueRef } from "@madarch/plugin-api";
 
 const payloadDepth = MAX_JSON_DEPTH - 4;
@@ -9,8 +24,8 @@ export const eventsListSchema = {
   properties: {
     id: nonEmpty,
     technical: { type: "boolean" },
-    category: { type: "string", enum: ["changes", "errors", "technical", "all"] },
-    outcome: { type: "string", enum: ["success", "error", "in-progress"] },
+    category: { type: "string", enum: EVENT_LIST_CATEGORIES },
+    outcome: { type: "string", enum: EVENT_LIST_OUTCOMES },
     actor: nonEmpty,
     runId: nonEmpty,
     via: nonEmpty,
@@ -18,10 +33,11 @@ export const eventsListSchema = {
     topic: nonEmpty,
     entityType: nonEmpty,
     entityId: nonEmpty,
-    search: { type: "string", maxLength: 200 },
+    search: { type: "string", maxLength: EVENT_SEARCH_LIMIT },
     since: { type: "string", minLength: 1 },
-    cursor: { type: "string", pattern: "^[0-9]{1,19}$" },
-    limit: { type: "integer", minimum: 1, maximum: 200 },
+    cursor: { type: "string", pattern: EVENT_LIST_CURSOR.source },
+    afterSnapshot: { type: "string", pattern: EVENT_LIST_SNAPSHOT.source },
+    limit: { type: "integer", minimum: 1, maximum: EVENT_LIST_LIMIT },
   },
 } as const;
 
@@ -39,8 +55,8 @@ export const countsSchema = {
     withRevision: { type: "boolean" },
     collections: {
       type: "array",
-      items: { type: "string", pattern: "^[a-z][a-z0-9-]*\\.list$" },
-      maxItems: 256,
+      items: nonEmpty,
+      maxItems: GRAPH_COUNTS_MAX_COLLECTIONS,
     },
   },
 } as const;
@@ -49,8 +65,10 @@ export const readSchema = {
   type: "object",
   additionalProperties: false,
   properties: {
+    ids: { type: "array", items: nonEmpty, maxItems: GRAPH_READ_MAX_IDS },
+    idPrefix: nonEmpty,
     cursor: nonEmpty,
-    limit: { type: "integer", minimum: 1, maximum: 1000 },
+    limit: { type: "integer", minimum: 1, maximum: GRAPH_READ_MAX_REQUEST_LIMIT },
     asOf: { type: "string", minLength: 1 },
   },
 } as const;
@@ -103,17 +121,99 @@ export const nodesSchema = {
     ids: {
       type: "array",
       items: nonEmpty,
-      maxItems: 200,
+      maxItems: GRAPH_READ_MAX_IDS,
     },
   },
 } as const;
 
+export const eventsTraceSchema = {
+  type: "object",
+  additionalProperties: false,
+  required: ["eventId"],
+  properties: { eventId: { type: "string", minLength: 1, maxLength: EVENT_TRACE_ID_LIMIT } },
+} as const;
+
+export const evidenceBatchSchema = {
+  ...closed,
+  required: ["writes"],
+  definitions: jsonValueDefinitions(payloadDepth),
+  properties: {
+    writes: {
+      type: "array",
+      minItems: 1,
+      maxItems: 200,
+      items: {
+        ...closed,
+        required: ["operation", "input"],
+        properties: {
+          operation: { type: "string", pattern: "^[a-z][a-z0-9-]*\\.(create|upsert|update|relation\\.link)$" },
+          label: { type: "string", pattern: "^[a-zA-Z][a-zA-Z0-9_-]{0,63}$" },
+          input: jsonValueRef(payloadDepth),
+        },
+      },
+    },
+  },
+} as const;
+
+export const writeSchema = {
+  ...closed,
+  required: ["key", "writes"],
+  definitions: jsonValueDefinitions(payloadDepth),
+  properties: {
+    key: { type: "string", minLength: 1, maxLength: GRAPH_WRITE_LIMITS.key, pattern: GRAPH_WRITE_PATTERNS.key.source },
+    dryRun: { type: "boolean" },
+    writes: {
+      type: "array",
+      minItems: 1,
+      maxItems: GRAPH_WRITE_LIMITS.writes,
+      items: {
+        ...closed,
+        required: ["type", "action", "input"],
+        properties: {
+          type: { type: "string", pattern: GRAPH_WRITE_PATTERNS.type.source },
+          action: { type: "string", enum: GRAPH_WRITE_ACTIONS },
+          label: { type: "string", pattern: GRAPH_WRITE_PATTERNS.label.source },
+          fragments: {
+            type: "array",
+            maxItems: GRAPH_WRITE_LIMITS.fragments,
+            items: {
+              ...closed,
+              required: ["field", "id", "digest"],
+              properties: {
+                field: nonEmpty,
+                id: nonEmpty,
+                digest: { type: "string", pattern: GRAPH_WRITE_PATTERNS.digest.source },
+              },
+            },
+          },
+          binding: {
+            ...closed,
+            required: ["target", "field", "id"],
+            properties: { target: nonEmpty, field: nonEmpty, id: nonEmpty },
+          },
+          input: jsonValueRef(payloadDepth),
+        },
+      },
+    },
+  },
+} as const;
+
+export const typesSchema = {
+  type: "object",
+  additionalProperties: false,
+  properties: { type: nonEmpty, query: nonEmpty },
+} as const;
+
 export const operationSchemas = [
+  typesSchema,
+  eventsTraceSchema,
   eventsListSchema,
   eventsCatalogSchema,
   countsSchema,
   nodesSchema,
   readSchema,
+  evidenceBatchSchema,
+  writeSchema,
   supportOnly,
   revokeOnly,
   both,

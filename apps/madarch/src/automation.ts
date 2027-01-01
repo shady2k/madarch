@@ -1,10 +1,14 @@
+import { graphOperation } from "@madarch/contract-graph/operations";
+import { record } from "@madarch/contract-ui";
+import type { FillPlanEvent } from "@madarch/contract-fill";
 import { storageGrant } from "@madarch/plugin-postgres";
 import { platformEvents, queue } from "@madarch/contract-queue";
+import { eventLog, eventLogAppended } from "@madarch/contract-event-log";
 import { createEvents } from "@madarch/plugin-events";
-import type { ServiceToken } from "@madarch/plugin-api";
 import {
   automationRuntime,
   automationStore,
+  fillWorkflow,
   type AutomationRule,
   type AutomationWorkflow,
   type AutomationProgress,
@@ -16,12 +20,15 @@ import {
 } from "@madarch/plugin-automation-operations";
 import { createQueuedAutomation } from "@madarch/plugin-automation-runtime";
 import { createPostgresAutomationStorage } from "@madarch/plugin-automation-storage";
+import { progressiveReadToolSchemas } from "@madarch/plugin-graph-operations";
 import { createPgBossQueue } from "@madarch/plugin-pg-boss";
 import type { Host } from "./host.ts";
 import {
   RUN_TTL_MS,
   createTranslationTrigger,
+  translationEligibility,
   failureOutcome,
+  normalizeAutomationError,
   statusOf,
   type FillSourceContract,
 } from "./automation-trigger.ts";
@@ -40,31 +47,30 @@ export function resolveAutomationHost(host: Host, authority: RuleAuthority): Hos
   return undefined;
 }
 
-const FILL_READS = ["graph.schema", "graph.search", "graph.show", "graph.text"];
-function buildRunAuthority(
+const FILL_READS = [
+  graphOperation.types.name,
+  ...progressiveReadToolSchemas().map((tool) => tool.name),
+  graphOperation.read.name,
+];
+const FILL_WRITES = [graphOperation.write.name];
+export function buildRunAuthority(
   rule: AutomationRule,
   run: Parameters<NonNullable<Parameters<typeof createQueuedAutomation>[0]>>[1],
   entityPrefixes: readonly string[],
 ): RuleAuthority {
   const { workspaceId, principalId, ruleId } = rule;
   const { runId } = run;
-  const isFill = rule.operation === "fill.run";
-  const fillReads = [...FILL_READS, ...entityPrefixes.flatMap((prefix) => [`${prefix}.schema`, `${prefix}.resolve`])];
-  const fillWrites = entityPrefixes.flatMap((prefix) => [
-    `${prefix}.upsert`,
-    `${prefix}.upsert-batch`,
-    `${prefix}.relation.link`,
-    `${prefix}.relation.link-batch`,
-  ]);
-  const writeOperations = [rule.operation, ...(isFill ? fillWrites : [])];
+  const isFill = rule.operation === fillWorkflow.operation;
+  const writeOperations = [rule.operation, ...(isFill ? FILL_WRITES : [])];
   const runPrincipal = {
     runId,
     workspaceId,
     principalId,
     automationId: ruleId,
     expiresAt: new Date(Date.now() + RUN_TTL_MS).toISOString(),
-    allowedOperations: [...writeOperations, ...(isFill ? fillReads : [])],
+    allowedOperations: [...writeOperations, ...(isFill ? FILL_READS : [])],
     writeOperations,
+    ...(isFill && { entityTypes: entityPrefixes }),
   };
   return {
     runId,
@@ -84,7 +90,7 @@ function buildRunAuthority(
 function executeWith(
   entityPrefixes: readonly string[],
   fillSource?: FillSourceContract,
-  fillProgress?: Map<string, (event: unknown) => Promise<void>>,
+  fillProgress?: Map<string, (event: FillPlanEvent) => Promise<void>>,
 ): Parameters<typeof createQueuedAutomation>[0] {
   return async (rule, run, signal, report, scoped) => {
     const authority = buildRunAuthority(rule, run, entityPrefixes);
@@ -101,27 +107,41 @@ function executeWith(
   };
 }
 
-async function recordUsage(result: unknown, report: (event: Omit<AutomationProgress, "sequence">) => Promise<void>) {
-  const usage = (result as { value?: { usage?: unknown } } | null)?.value?.usage;
+async function recordUsage(
+  fill: object | undefined,
+  report: (event: Omit<AutomationProgress, "sequence">) => Promise<void>,
+) {
+  const usage = fill && "usage" in fill ? fill.usage : undefined;
   if (usage) await report({ at: new Date().toISOString(), kind: "usage", value: usage });
+}
+
+function fillValue(result: object | undefined): object | undefined {
+  if (!result || !("value" in result)) return undefined;
+  const { value } = result;
+  return value && typeof value === "object" ? value : undefined;
+}
+
+function fillCounts(fill: object | undefined) {
+  if (!fill || !("nodesWritten" in fill) || !("edgesWritten" in fill)) return undefined;
+  const { nodesWritten, edgesWritten } = fill;
+  if (typeof nodesWritten !== "number" || typeof edgesWritten !== "number") return undefined;
+  const problems = "problems" in fill ? fill.problems : undefined;
+  return { records: nodesWritten + edgesWritten, errors: Array.isArray(problems) ? problems.length : 0 };
 }
 
 async function summarizeFill(
   status: ReturnType<typeof statusOf>,
-  result: unknown,
+  result: object | undefined,
   report: (event: Omit<AutomationProgress, "sequence">) => Promise<void>,
 ) {
+  const fill = fillValue(result);
   try {
-    await recordUsage(result, report);
+    await recordUsage(fill, report);
   } catch {
     // Preserve the confirmed operation outcome when usage persistence fails.
   }
-  const fill = (
-    result as { value?: { nodesWritten?: number; edgesWritten?: number; problems?: readonly unknown[] } } | null
-  )?.value;
-  return typeof fill?.nodesWritten === "number" && typeof fill.edgesWritten === "number"
-    ? { status, summary: { records: fill.nodesWritten + fill.edgesWritten, errors: fill.problems?.length ?? 0 } }
-    : status;
+  const summary = fillCounts(fill);
+  return summary ? { status, summary } : status;
 }
 
 export async function invokeRule(
@@ -131,20 +151,23 @@ export async function invokeRule(
   signal: AbortSignal,
   report: (event: Omit<AutomationProgress, "sequence">) => Promise<void>,
   fillSource?: FillSourceContract,
-  fillProgress?: Map<string, (event: unknown) => Promise<void>>,
+  fillProgress?: Map<string, (event: FillPlanEvent) => Promise<void>>,
 ) {
   const revoked = new AbortController();
-  const tracking = rule.operation === "fill.run" ? fillProgress : undefined;
-  let result: unknown;
+  const isFill = rule.operation === fillWorkflow.operation;
+  const tracking = isFill ? fillProgress : undefined;
+  let result: object | undefined;
   if (tracking)
     tracking.set(authority.runId, (ev) => report({ at: new Date().toISOString(), kind: "progress", value: ev }));
   try {
-    result = await scoped.invoke(authority, rule.permissions, rule.operation, rule.input, signal, () => {
+    const raw = await scoped.invoke(authority, rule.permissions, rule.operation, rule.input, signal, () => {
       revoked.abort();
     });
+    result = record(raw);
   } catch (error) {
     tracking?.delete(authority.runId);
-    return failureOutcome(error, revoked.signal.aborted, signal.aborted, {
+    const failure = normalizeAutomationError(error);
+    return failureOutcome(failure, revoked.signal.aborted, signal.aborted, {
       operation: rule.operation,
       input: rule.input,
       ...(fillSource ? { fillSource } : {}),
@@ -152,7 +175,7 @@ export async function invokeRule(
   }
   tracking?.delete(authority.runId);
   const outcome = statusOf(result, revoked.signal.aborted, signal.aborted);
-  return rule.operation === "fill.run" ? await summarizeFill(outcome, result, report) : outcome;
+  return isFill ? await summarizeFill(outcome, result, report) : outcome;
 }
 function permissionsFor(host: Host): Parameters<typeof createAutomationOperations>[0] {
   return (context) => {
@@ -172,18 +195,23 @@ function automationGrants(
   live: boolean,
 ) {
   return {
-    ...(live ? { events: { read: [queue], provide: [platformEvents] } } : {}),
-    "automation-storage-postgres": {
-      read: [storageGrant, ...(live ? [platformEvents] : [])],
-      provide: pgStorage.manifest.provides,
+    grants: {
+      events: {
+        read: [queue, ...(live ? [eventLog] : [])],
+        provide: [{ ...platformEvents, extensions: [eventLogAppended] }],
+      },
+      "automation-storage-postgres": {
+        read: [storageGrant, ...(live ? [platformEvents] : [])],
+        provide: pgStorage.manifest.provides,
+      },
+      "automation-operations": { read: [automationStore], provide: [automationOperations] },
+      "pg-boss": { read: [storageGrant], provide: [queue] },
+      "automation-runtime": {
+        read: [automationStore, queue, ...(worker ? [scopedOperations] : [])],
+        provide: [automationRuntime],
+      },
+      "automation-run-operations": { read: [operationRegistry, automationStore, automationRuntime], provide: [] },
     },
-    "automation-operations": { read: [automationStore], provide: [automationOperations] },
-    "pg-boss": { read: [storageGrant], provide: [queue] },
-    "automation-runtime": {
-      read: [automationStore, queue, ...(worker ? [scopedOperations] : [])],
-      provide: [automationRuntime],
-    },
-    "automation-run-operations": { read: [operationRegistry, automationStore, automationRuntime], provide: [] },
   };
 }
 export function automationWiring(
@@ -196,9 +224,10 @@ export function automationWiring(
   eventCatalog?: (workspaceId?: string) => readonly { readonly topic: string; readonly triggerable: boolean }[],
   fillSource?: FillSourceContract,
   live?: Parameters<typeof createEvents>[0],
-  fillProgress?: Map<string, (event: unknown) => Promise<void>>,
+  fillProgress?: Map<string, (event: FillPlanEvent) => Promise<void>>,
+  translationLanguages?: Parameters<typeof createQueuedAutomation>[4],
 ) {
-  if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] as ServiceToken<unknown>[] };
+  if (!enabled) return { plugins: [], providers: [], grants: {}, opReads: [] };
   const pgStorage = createPostgresAutomationStorage(Boolean(live));
   const eventAvailable = eventCatalog
     ? (topic: string, workspaceId?: string) =>
@@ -215,11 +244,13 @@ export function automationWiring(
         worker ? createTranslationTrigger(host, fillPrefixes) : undefined,
         pluginEnabled ? (id) => pluginEnabled(id, "automation-runtime") : undefined,
         eventAvailable,
+        translationLanguages,
+        translationEligibility(host, fillPrefixes),
       ),
       createAutomationRunOperations(),
     ],
     providers: [{ token: automationOperations, owner: "automation-operations", prefix: "automation" }],
-    grants: automationGrants(pgStorage, worker, Boolean(live)),
+    grants: automationGrants(pgStorage, worker, Boolean(live)).grants,
     opReads: [automationOperations],
   };
 }

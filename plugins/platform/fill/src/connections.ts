@@ -25,7 +25,7 @@ export interface ConnectionOptions {
   readonly cachePath: (workspace: string, source: string) => string;
   readonly store: {
     list(workspace: string): readonly unknown[];
-    update(workspace: string, change: (items: readonly unknown[]) => readonly unknown[]): void;
+    update(workspace: string, change: (items: readonly unknown[]) => readonly unknown[]): void | Promise<void>;
   };
   readonly enabled: (workspace: string, type: string) => boolean;
   readonly folders?: (path: string | undefined, signal: AbortSignal) => Promise<SourceFolderListing>;
@@ -40,6 +40,7 @@ const publicItem = ({ id, type, inspection }: SourceConnection, connectors: Read
   connectorId: type,
   supportsRevision: connectors.get(type)?.supportsRevision === true,
   displayName: inspection.title,
+  repositoryName: inspection.repositoryName ?? inspection.title,
   branch: inspection.branch,
   commit: inspection.commit,
   remoteAddress: inspection.url,
@@ -86,14 +87,16 @@ export function createConnections(options: ConnectionOptions, connectors: Readon
     const connector = connectors.get(source.type);
     if (!connector) throw new Error("Source type unavailable");
     await connector.remove(options.cachePath(workspace, id));
-    options.store.update(workspace, (items) => items.filter((item) => (item as SourceConnection).id !== id));
+    await options.store.update(workspace, (items) => items.filter((item) => (item as SourceConnection).id !== id));
   }
   return {
-    provider: providerFor(options, connectors, connectWith(options, connectors, available), remove),
+    provider: providerFor(options, connectors, connectWith(options, connectors, available), remove, available),
     async snapshot(workspace: string, id: string, selection: SourceSelection, signal: AbortSignal) {
       const source = find(workspace, id);
       const connector = available(workspace, source.type);
-      const result = await connector.snapshotAt(source.location, options.cachePath(workspace, id), selection, signal);
+      const revision = selection.revision ?? source.branch;
+      const resolved = revision === undefined ? selection : { ...selection, revision };
+      const result = await connector.snapshotAt(source.location, options.cachePath(workspace, id), resolved, signal);
       signal.throwIfAborted();
       find(workspace, id);
       available(workspace, source.type);
@@ -102,30 +105,56 @@ export function createConnections(options: ConnectionOptions, connectors: Readon
   };
 }
 
-type Connect = (workspace: string, input: { type: string; location: string }, signal: AbortSignal) => Promise<unknown>;
+type ConnectInput = { type: string; location: string; name?: string; branch?: string };
+type ConnectReceipt = { outcome: "committed"; value: ReturnType<typeof publicItem> };
+type Connect = (workspace: string, input: ConnectInput, signal: AbortSignal) => Promise<ConnectReceipt>;
+function connectionOptions(input: ConnectInput) {
+  return { name: input.name?.trim() || undefined, branch: input.branch?.trim() || undefined };
+}
+function checkRedirect(branch: string | undefined) {
+  if (branch) throw new PublicOperationError("validation");
+}
+function sourceRecord(
+  id: string,
+  type: string,
+  location: string,
+  inspection: SourceConnection["inspection"],
+  name: string | undefined,
+  branch: string | undefined,
+): SourceConnection {
+  return {
+    id,
+    type,
+    location,
+    inspection: name ? { ...inspection, repositoryName: inspection.title, title: name } : inspection,
+    ...(branch ? { branch } : {}),
+  };
+}
 function connectWith(
   options: ConnectionOptions,
   connectors: ReadonlyMap<string, SourceConnector>,
   available: (workspace: string, type: string) => SourceConnector,
 ): Connect {
-  async function connect(workspace: string, input: { type: string; location: string }, signal: AbortSignal) {
+  async function connect(workspace: string, input: ConnectInput, signal: AbortSignal): Promise<ConnectReceipt> {
     const id = crypto.randomUUID();
     const cache = options.cachePath(workspace, id);
     const location = input.location.trim();
     if (!location) throw new PublicOperationError("validation");
+    const { name, branch } = connectionOptions(input);
     let type = input.type;
     let connector = available(workspace, type);
     try {
-      let inspection = await connector.inspect(location, cache, signal);
+      let inspection = await connector.inspect(location, cache, signal, branch);
       if (inspection.redirectType) {
+        checkRedirect(branch);
         type = inspection.redirectType;
         connector = available(workspace, type);
-        inspection = await connector.inspect(location, cache, signal);
+        inspection = await connector.inspect(location, cache, signal, branch);
       }
       signal.throwIfAborted();
       available(workspace, type);
-      const source = { id, type, location, inspection };
-      options.store.update(workspace, (items) => [...items, source]);
+      const source = sourceRecord(id, type, location, inspection, name, branch);
+      await options.store.update(workspace, (items) => [...items, source]);
       return { outcome: "committed", value: publicItem(source, connectors) };
     } catch (error) {
       await connector.remove(cache).catch(() => undefined);
@@ -135,11 +164,29 @@ function connectWith(
   }
   return connect;
 }
+function previewOperation(available: (workspace: string, type: string) => SourceConnector) {
+  return op(
+    "connections.preview",
+    "Check local repository",
+    "Проверить локальный репозиторий",
+    connectSchema,
+    "read",
+    async (input, ctx) => {
+      direct(ctx);
+      const { type, location } = input as ConnectInput;
+      const connector = available(ctx.workspaceId, type);
+      if (!connector.previewLocal) throw new PublicOperationError("validation");
+      const info = await connector.previewLocal(location, ctx.signal);
+      return { branch: info.branch, commit: info.commit };
+    },
+  );
+}
 function providerFor(
   options: ConnectionOptions,
   connectors: ReadonlyMap<string, SourceConnector>,
   connect: Connect,
   remove: (workspace: string, id: string) => Promise<void>,
+  available: (workspace: string, type: string) => SourceConnector,
 ): OperationProvider {
   return {
     owner: "connections",
@@ -150,24 +197,33 @@ function providerFor(
         Promise.resolve({
           items: [...connectors]
             .filter(([id]) => options.enabled(ctx.workspaceId, id))
-            .map(([id, { type }]) => ({ id, displayNames: type.title, locationLabels: type.field })),
+            .map(([id, { type, supportsRemote }]) => ({
+              id,
+              displayNames: type.title,
+              locationLabels: type.field,
+              supportsRemote: supportsRemote === true,
+            })),
         }),
       ),
       op("connections.connect", "Connect source", "Подключить источник", connectSchema, "write", (input, ctx) => {
         direct(ctx);
-        return connect(ctx.workspaceId, input as { type: string; location: string }, ctx.signal);
+        return connect(ctx.workspaceId, input as ConnectInput, ctx.signal);
       }),
-      op(
-        "connections.remove",
-        "Disconnect source",
-        "Отключить источник",
-        disconnectSchema,
-        "write",
-        removeHandler(remove),
-      ),
+      removeOperation(remove),
+      previewOperation(available),
       foldersOperation(options),
     ],
   };
+}
+function removeOperation(remove: (workspace: string, id: string) => Promise<void>) {
+  return op(
+    "connections.remove",
+    "Disconnect source",
+    "Отключить источник",
+    disconnectSchema,
+    "write",
+    removeHandler(remove),
+  );
 }
 
 function listOperation(options: ConnectionOptions, connectors: ReadonlyMap<string, SourceConnector>): OperationSpec {

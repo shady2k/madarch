@@ -12,6 +12,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "search"
+    "id": "search",
+    "locales": {
+      "ru": {
+        "title": "Поиск",
+        "description": "Компонент интерфейса «Поиск»."
+      },
+      "en": {
+        "title": "Search",
+        "description": "Interface component for search."
+      }
+    }
   }
 }

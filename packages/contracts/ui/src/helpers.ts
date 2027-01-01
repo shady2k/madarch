@@ -16,7 +16,7 @@ export function record(value: unknown): Record<string, unknown> | undefined {
 
 export function text(value: unknown): string {
   if (typeof value === "string") return value;
-  if (value === undefined) return "—";
+  if (value === undefined || value === null) return "—";
   return JSON.stringify(value, undefined, 2);
 }
 
@@ -72,11 +72,22 @@ export function createRequestId(): string {
   return `local-${Date.now().toString(36)}-${(++fallbackSequence).toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
-function formWriteOutcome(result: unknown): "committed" | "rolled_back" | "unknown" {
+function hasWriteConflict(problems: unknown): boolean {
+  return (
+    Array.isArray(problems) &&
+    problems.some((problem: unknown) => {
+      const code = record(problem)?.code;
+      return code === "version_conflict" || code === "fragment_conflict";
+    })
+  );
+}
+
+function formWriteOutcome(result: unknown): "committed" | "rolled_back" | "conflict" | "unknown" {
   const receipt = record(result);
   if (!receipt) return "unknown";
   const outcome = receipt.outcome;
-  if (outcome === "rolled_back" || outcome === "committed") return outcome;
+  if (outcome === "rolled_back") return hasWriteConflict(receipt.problems) ? "conflict" : outcome;
+  if (outcome === "committed") return outcome;
   if (Object.hasOwn(receipt, "outcome")) return "unknown";
   return typeof record(receipt.entity)?.id === "string" ? "committed" : "unknown";
 }
@@ -85,10 +96,11 @@ const rejectedWriteStatuses = new Set<unknown>([400, 403, 404, 415, 422]);
 
 export async function invokeFormWrite(
   write: () => Promise<unknown>,
-): Promise<"committed" | "rolled_back" | "rejected" | "unknown"> {
+): Promise<"committed" | "rolled_back" | "rejected" | "conflict" | "unknown"> {
   try {
     return formWriteOutcome(await write());
   } catch (error) {
+    if (record(error)?.status === 409) return "conflict";
     return rejectedWriteStatuses.has(record(error)?.status) ? "rejected" : "unknown";
   }
 }
@@ -126,6 +138,7 @@ export function provenanceProps(entity: Readonly<Record<string, unknown>>) {
   if (Object.keys(merged).length > 0) return merged;
   const origin = entity.origin;
   if (typeof origin === "string" && origin.trim().length > 0) return {};
+  if (readStr(expandProvenanceSources([entity]), [PROVENANCE_FIELDS.source]) === "unknown") return {};
   return undefined;
 }
 
@@ -143,8 +156,9 @@ function readStr(sources: readonly (Record<string, unknown> | undefined)[], keys
 export function readProvenance(sources: readonly (Record<string, unknown> | undefined)[]) {
   const { source, commit, commitSha, verifiedAt, legacyVerifiedAt } = PROVENANCE_FIELDS;
   const expanded = expandProvenanceSources(sources);
+  const sourceName = readStr(expanded, [source]);
   return {
-    source: readStr(expanded, [source]),
+    source: sourceName === "unknown" ? "" : sourceName,
     commit: readStr(expanded, [commit, commitSha]),
     verifiedAt: readStr(expanded, [verifiedAt, legacyVerifiedAt]),
     freshness: readStr(expanded, ["freshness"]),

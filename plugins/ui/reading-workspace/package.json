@@ -1,0 +1,27 @@
+{
+  "name": "@madarch/plugin-ui-reading-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-i18n": "workspace:*",
+    "@madarch/contract-ui": "workspace:*",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "ui-reading-workspace",
+    "locales": {
+      "ru": {
+        "title": "Рабочая область чтения",
+        "description": "Компонент интерфейса «Рабочая область чтения»."
+      },
+      "en": {
+        "title": "Reading workspace",
+        "description": "Interface component for reading workspace."
+      }
+    }
+  }
+}
