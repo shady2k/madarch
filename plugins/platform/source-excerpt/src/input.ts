@@ -1,5 +1,6 @@
+import type { OperationSpec } from "@madarch/contract-operations";
 import { includesSourcePath, sourceLineRange } from "@madarch/contract-source";
-export function excerptInput(input: unknown) {
+export function excerptInput(input: Parameters<OperationSpec["handler"]>[0]) {
   if (typeof input !== "object" || input === null || Array.isArray(input)) throw new Error("Invalid input");
   return { ...excerptLocation(input), ...excerptReference(input), lines: selectedLines(input) };
 }
@@ -40,7 +41,7 @@ export function validExcerptPath(path: string): boolean {
     includesSourcePath(path, {})
   );
 }
-const lineNumber = (value: unknown): value is number =>
+const lineNumber = (value: Parameters<OperationSpec["handler"]>[0]): value is number =>
   typeof value === "number" && Number.isSafeInteger(value) && value > 0;
 function requiredRange(first: number, last: number) {
   const range = sourceLineRange(first, last);
