@@ -27,7 +27,7 @@ import { createGraph } from "@madarch/plugin-graph";
 import { createGraphOperations, graphOperations, progressiveReadToolSchemas } from "@madarch/plugin-graph-operations";
 import { createPostgresGraphStorage } from "@madarch/plugin-graph-storage";
 import { createMemoryGraphStorage } from "@madarch/plugin-graph-memory";
-import { compileEntityModel, buildEntityWiring, presets, wireEntityPlugins } from "./entities.ts";
+import { compileEntityModel, presetPluginIds, presets, wireEntityPlugins } from "./entities.ts";
 import { runtimePluginPolicy } from "./plugin-policy.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { buildFillWiring } from "./fill.ts";
@@ -153,11 +153,6 @@ const fillMetadata = (
   ...(progressSink ? { fillProgress: progressSink } : {}),
 });
 
-function legacyGraphOwners() {
-  const legacy = buildEntityWiring(resolveScope, process.env.MADARCH_TEMPLATE, process.env.MADARCH_SEED);
-  return new Set(["graph-operations", "events-operations", ...legacy.providers.map(({ owner }) => owner)]);
-}
-
 function buildWorkspaceEntityWiring(
   start: ReturnType<typeof buildStartWiring>,
   domainPacks: readonly LoadedDomainPack[],
@@ -250,7 +245,6 @@ function buildGraphWiring(
     },
     ...fillMetadata(fill, model.prefixes),
     opReads: [...sw.opReads, graphOperations, ...opReads],
-    legacyOwners: legacyGraphOwners(),
   };
 }
 
@@ -260,7 +254,6 @@ const EMPTY_WIRING = {
   grants: {},
   opReads: [],
   entityPrefixes: [] as readonly string[],
-  legacyOwners: new Set<string>(),
   producerIds: [] as string[],
   fillSource: { connected: true, sourceRootConfigured: false },
   fillProgress: undefined as Map<string, (event: FillPlanEvent) => Promise<void>> | undefined,
@@ -365,7 +358,10 @@ function composeWorkspace(
   const { enabledPlugins } = start;
   const composition = createCompositionResolver({
     policy,
-    serve,
+    fallbackPluginIds:
+      !serve && mode !== "none"
+        ? ["graph", ...presetPluginIds(process.env.MADARCH_TEMPLATE, process.env.MADARCH_SEED)]
+        : [],
     workspaceId: () => host.current().workspaceId,
     enabledPlugins,
   });
@@ -383,7 +379,6 @@ function composeWorkspace(
   composition.registerPackEntities(loadedPacks.flatMap((pack) => pack.entities.map((entry) => entry.id)));
   return { start, graph, pluginEnabled, enabledPlugins, composition, model };
 }
-const EMPTY_OWNERS: ReadonlySet<string> = new Set();
 const EMPTY_EVENTS: readonly ManifestEvent[] = Object.freeze([]);
 function enabledEventCatalog(
   host: Host,
@@ -421,17 +416,14 @@ function makeEventAccessors(
 function createRuntimeOps(
   host: Host,
   graphMode: "none" | "memory" | "postgres",
-  serve: boolean,
   options: WiringOptions,
   composition: CompositionResolver,
   providers: readonly { owner: string }[],
   opProviders: NonNullable<Parameters<typeof createOperations>[0]["providers"]>,
-  legacyOwners: ReadonlySet<string>,
   ruleHost: ((binding: RuleAuthority) => Host | undefined) | undefined,
 ) {
   const allowRegistration = graphMode !== "none";
   const ids = operationPluginIds(providers, allowRegistration, graphMode === "postgres");
-  const legacy = serve ? EMPTY_OWNERS : legacyOwners;
   const validator = createContractValidator({
     mode: process.env.MADARCH_CONTRACT_MODE === "strict" ? "strict" : "boundary",
   });
@@ -444,7 +436,7 @@ function createRuntimeOps(
     ...(graphMode === "postgres" ? { receiptSinkToken: operationReceipts } : {}),
     ...(options.onReceipt !== undefined ? { onReceipt: options.onReceipt } : {}),
     ...(ruleHost !== undefined ? { ruleHost } : {}),
-    providerAvailability: (id) => composition.host.operationVisibility(ids, legacy, id),
+    providerAvailability: (id) => composition.host.operationVisibility(ids, id),
   });
   return { ops, validator, opProvides: operationsProvided(allowRegistration, Boolean(ruleHost)) };
 }
@@ -501,7 +493,7 @@ function finalizeWiring(
   return {
     g,
     start,
-    ...createRuntimeOps(host, graphMode, serve, options, composition, g.providers, p, g.legacyOwners, ruleHost),
+    ...createRuntimeOps(host, graphMode, options, composition, g.providers, p, ruleHost),
     pluginEnabled,
     composition,
     validateEntitySelection: composed.model?.validateSelection,

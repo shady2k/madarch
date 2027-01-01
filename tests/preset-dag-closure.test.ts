@@ -7,8 +7,9 @@ import {
   buildEntityWiring,
   entityReferencePolicy,
   indexedSchemas,
+  presetPluginIds,
 } from "../apps/madarch/src/entities.ts";
-import { readHost } from "../apps/madarch/src/host.ts";
+import { resolveHostPermissions } from "../apps/madarch/src/composition.ts";
 import { graph, GRAPH_EVENTS, graphStorage, type Justification } from "../packages/contracts/graph/src/index.ts";
 import {
   operationRegistry,
@@ -375,7 +376,14 @@ function pmHost(permissions: readonly string[]) {
 
 function createProductManagementKernel(seedDocs: readonly Justification[]) {
   const wiring = buildEntityWiring(scopeOf, "product-management", undefined, () => EPOCH);
-  const permissions = [...new Set([...readHost({}, true).current().permissions, "graph.read", "graph.write"])];
+  const permissions = [
+    ...new Set([
+      ...resolveHostPermissions(new Set(presetPluginIds("product-management"))),
+      "workspace.owner",
+      "graph.read",
+      "graph.write",
+    ]),
+  ];
   const graphOps = createGraphOperations({ resolveScope: scopeOf, onAccessChange: () => () => {}, atomicWrites: true });
   return createKernel({
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),

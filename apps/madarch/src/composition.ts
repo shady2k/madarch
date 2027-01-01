@@ -21,10 +21,10 @@ export const PLATFORM_PERMISSIONS = [
 ] as const;
 
 export function resolveHostPermissions(
-  enabled: ReadonlySet<string> | undefined,
+  enabled: ReadonlySet<string>,
   extraEntityIds: readonly string[] = [],
 ): readonly string[] {
-  const extra = extraEntityIds.flatMap((id) => (!enabled || enabled.has(id) ? [`${id}.read`, `${id}.write`] : []));
+  const extra = extraEntityIds.flatMap((id) => (enabled.has(id) ? [`${id}.read`, `${id}.write`] : []));
   return [...new Set([...PLATFORM_PERMISSIONS, ...compositionPermissions(enabled), ...extra])];
 }
 
@@ -36,14 +36,13 @@ export interface CompositionPolicy {
 
 export interface CompositionOptions {
   readonly policy: CompositionPolicy;
-  readonly serve: boolean;
+  readonly fallbackPluginIds?: readonly string[];
   readonly workspaceId: () => string;
   readonly enabledPlugins: (workspaceId: string) => ReadonlySet<string> | undefined;
 }
 
 export interface CompositionResolver {
-  readonly baseline: ReadonlySet<string>;
-  enabledIds(workspaceId: string): ReadonlySet<string> | undefined;
+  enabledIds(workspaceId: string): ReadonlySet<string>;
   isEnabled(workspaceId: string, pluginId: string): boolean;
   registerProducerIds(ids: readonly string[]): void;
   registerOwners(owners: readonly string[]): void;
@@ -52,7 +51,6 @@ export interface CompositionResolver {
     permissions(workspaceId: string): readonly string[];
     operationVisibility(
       ownerIds: ReadonlyMap<string, string>,
-      legacyOwners: ReadonlySet<string>,
       workspaceId: string,
     ): (owner: string, name: string) => boolean;
   };
@@ -64,15 +62,12 @@ export interface CompositionResolver {
 }
 
 function makeOperationVisibility(
-  policy: CompositionPolicy,
   ownerIds: ReadonlyMap<string, string>,
-  legacyOwners: ReadonlySet<string>,
-  enabled: ReadonlySet<string> | undefined,
+  enabled: ReadonlySet<string>,
 ): (owner: string, name: string) => boolean {
   return (owner, name) => {
     const id = ownerIds.get(owner);
     if (!id) return true;
-    if (!enabled) return policy.defaults.has(id) || legacyOwners.has(owner);
     if (name.includes(".translation.") && !enabled.has("translation")) return false;
     return enabled.has(id);
   };
@@ -83,6 +78,7 @@ function makeWebGates(workspaceId: () => string, isEnabled: (ws: string, id: str
     isUiSlotEnabled: (slotOwner: string) => {
       const id = uiPluginIds.get(slotOwner);
       const ws = workspaceId();
+      // Host screens have no workspace composition to restrict their slots.
       return !id || !ws || isEnabled(ws, id);
     },
     isMcpEnabled: () => isEnabled(workspaceId(), "mcp"),
@@ -92,21 +88,21 @@ function makeWebGates(workspaceId: () => string, isEnabled: (ws: string, id: str
 }
 
 export function createCompositionResolver(options: CompositionOptions): CompositionResolver {
-  const { policy, serve, workspaceId, enabledPlugins } = options;
-  const baseline = new Set([...policy.required.keys(), ...policy.defaults]);
+  const { policy, fallbackPluginIds = [], workspaceId, enabledPlugins } = options;
+  const fallback = new Set([...policy.required.keys(), ...policy.defaults, ...fallbackPluginIds]);
   const packEntityIds = new Set<string>();
-  const enabledIds = (ws: string) => enabledPlugins(ws) ?? (serve ? baseline : undefined);
-  const isEnabled = (ws: string, id: string) =>
-    enabledPlugins(ws)?.has(id) ?? (policy.required.has(id) || policy.defaults.has(id));
+  // Host scope has no persisted workspace selection. An explicit empty workspace
+  // selection, unlike a missing record, must not inherit any defaults.
+  const enabledIds = (ws: string) => (ws ? (enabledPlugins(ws) ?? fallback) : fallback);
+  const isEnabled = (ws: string, id: string) => enabledIds(ws).has(id);
   const addDefaults = (ids: readonly string[]) => {
     for (const id of ids) {
       policy.available.add(id);
       policy.defaults.add(id);
-      baseline.add(id);
+      fallback.add(id);
     }
   };
   return {
-    baseline,
     enabledIds,
     isEnabled,
     registerProducerIds: addDefaults,
@@ -119,8 +115,7 @@ export function createCompositionResolver(options: CompositionOptions): Composit
     },
     host: {
       permissions: (ws) => resolveHostPermissions(enabledIds(ws), [...packEntityIds]),
-      operationVisibility: (ownerIds, legacyOwners, ws) =>
-        makeOperationVisibility(policy, ownerIds, legacyOwners, enabledPlugins(ws)),
+      operationVisibility: (ownerIds, ws) => makeOperationVisibility(ownerIds, enabledIds(ws)),
     },
     web: makeWebGates(workspaceId, isEnabled),
   };
