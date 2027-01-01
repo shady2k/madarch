@@ -1,10 +1,13 @@
+import { graphRow } from "../../packages/contracts/graph/src/index.ts";
+import { entityTestOperations } from "../../test-support/entity-test-operations.ts";
+import { automationTestOps as automation } from "../../test-support/automation-test-operations.ts";
+import { fixtureFillRun as fill, fixtureFillOperations } from "../../test-support/fill-test-operations.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import type { AutomationRun } from "../../packages/contracts/automation/src/index.ts";
 import { eventLog } from "../../packages/contracts/event-log/src/index.ts";
 import {
   operationRegistry,
@@ -41,7 +44,7 @@ function makeGitRepo(rootDir: string, name: string): string {
 async function waitForRun(ops: Operations, runId: string) {
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
-    const detail = (await ops.invoke("automation.run.get", { id: runId })) as { run: AutomationRun };
+    const detail = await automation.getRun.call(ops, { id: runId });
     if (detail.run.finishedAt) return detail;
     await Bun.sleep(100);
   }
@@ -96,14 +99,17 @@ async function assertForgedExternalWriteRejected(opsSvc: Operations) {
     lineEnd: 1,
     digest: "a".repeat(64),
   };
-  const forged = (await opsSvc.invoke("repository.upsert", {
+  const forged = await fixtureFillOperations("repository").upsert.call(opsSvc, {
     requestId: "forged-ext-1",
     name: "forged-repo",
     fillMode: "deterministic",
     evidence: ev,
-  })) as { outcome?: string; gaps?: Array<{ code?: string }> };
+  });
   assert.equal(forged.outcome, "rolled_back", `Forged deterministic write must roll back: ${JSON.stringify(forged)}`);
-  assert.equal(forged.gaps?.[0]?.code, "unverified_evidence");
+  assert.equal(
+    Array.isArray(forged.gaps) ? graphRow.safeParse(forged.gaps[0]).data?.code : undefined,
+    "unverified_evidence",
+  );
 }
 
 async function verifyDeterministicAutomationRun(opsSvc: Operations) {
@@ -112,15 +118,15 @@ async function verifyDeterministicAutomationRun(opsSvc: Operations) {
     name: "Deterministic Fill",
     trigger: { manual: true },
     enabled: true,
-    operation: "fill.run",
+    operation: fill.dispatch.name,
     input: { source: { kind: "git-repo", revision: "HEAD" }, producers: ["repo"] },
   });
   const queued = await startAutomationRun.call(webOps, { id: rule.value.ruleId, revision: rule.value.revision });
   assert.equal(queued.value.status, "queued");
   const detail = await waitForRun(opsSvc, queued.value.runId);
   assert.equal(detail.run.status, "completed", JSON.stringify(detail.run));
-  const repos = (await opsSvc.invoke("repository.list", {})) as { items: unknown[] };
-  const accounts = (await opsSvc.invoke("account.list", {})) as { items: unknown[] };
+  const repos = await entityTestOperations("repository").list.call(opsSvc, {});
+  const accounts = await entityTestOperations("account").list.call(opsSvc, {});
   assert.ok(repos.items.length >= 1, "Expected at least one committed code.repository");
   assert.ok(accounts.items.length >= 1, "Expected at least one committed org.account");
 }
