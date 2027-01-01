@@ -4,9 +4,11 @@ import "./dom.ts";
 import { act, createElement, useMemo } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import { eventsListInput } from "../packages/contracts/graph/src/operations.ts";
+import { eventFeedContext } from "../test-support/event-feed-context.ts";
 import { useEventFeed } from "../plugins/page/logs/src/feed-data.ts";
 
-(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const roots: Root[] = [];
 afterEach(() => {
   for (const root of roots.splice(0))
@@ -27,10 +29,10 @@ const row = (seq: number) => ({
   summary: `Row ${String(seq)}`,
 });
 type Row = ReturnType<typeof row>;
-type Input = { limit?: number; cursor?: string };
+type Input = Pick<ReturnType<typeof eventsListInput.parse>, "limit" | "cursor">;
 type Hook = ReturnType<typeof useEventFeed>;
 type Hooks = {
-  listener: ((payload: unknown) => void) | undefined;
+  listener: (() => void) | undefined;
   ready: ((source: "snapshot" | "stream") => void) | undefined;
 };
 function startIndex(rows: readonly Row[], cursor: string | undefined): number {
@@ -47,25 +49,21 @@ function pageOf(rows: readonly Row[], input: Input) {
   return { items, ...(slice.length > limit && last ? { cursor: last.seq } : {}) };
 }
 function makeCtx(rows: Row[], calls: Input[], hooks: Hooks): UiComponentContext {
-  return {
-    signal: new AbortController().signal,
+  return eventFeedContext({
     operations: [],
-    subscribeEvent: (
-      _topic: string,
-      _version: string,
-      onEvent: (payload: unknown) => void,
-      onReady?: (source: "snapshot" | "stream") => void,
-    ) => {
-      hooks.listener = onEvent;
+    subscribeEvent: (_topic, _version, onEvent, onReady) => {
+      hooks.listener = () => {
+        onEvent({});
+      };
       hooks.ready = onReady;
       return () => undefined;
     },
-    invoke: (_op: string, input: unknown) => {
-      const parsed = input as Input;
+    invoke: (_op, input) => {
+      const parsed = eventsListInput.parse(input);
       calls.push(parsed);
       return Promise.resolve(pageOf(rows, parsed));
     },
-  } as unknown as UiComponentContext;
+  });
 }
 function Probe({ ctx, latest }: { ctx: UiComponentContext; latest: { current?: Hook } }) {
   const names = useMemo(() => ({ current: new Map<string, string>() }), []);
@@ -96,7 +94,7 @@ async function mountFeed(initial: readonly Row[]) {
   const emit = async (source?: "stream") => {
     await act(async () => {
       if (source) hooks.ready?.(source);
-      else hooks.listener?.({});
+      else hooks.listener?.();
       await tick();
     });
   };

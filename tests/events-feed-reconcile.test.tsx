@@ -4,9 +4,10 @@ import "./dom.ts";
 import { act, createElement, useMemo } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import { eventFeedContext } from "../test-support/event-feed-context.ts";
 import { useEventFeed } from "../plugins/page/logs/src/feed-data.ts";
 
-(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const roots: Root[] = [];
 afterEach(() => {
   for (const root of roots.splice(0))
@@ -27,38 +28,41 @@ const row = (seq: number) => ({
   summary: `Row ${String(seq)}`,
 });
 type FeedState = ReturnType<typeof useEventFeed>["state"];
+type FeedPage = { items: ReturnType<typeof row>[] };
+
 function makeCtx(
-  initial: Promise<unknown>,
-  calls: unknown[],
-  subscribe: (listener: (payload: unknown) => void) => void,
+  initial: Promise<FeedPage>,
+  calls: string[],
+  subscribe: (listener: () => void) => void,
 ): UiComponentContext {
-  return {
-    signal: new AbortController().signal,
+  return eventFeedContext({
     operations: [],
-    subscribeEvent: (_topic: string, _version: string, onEvent: (payload: unknown) => void) => {
-      subscribe(onEvent);
+    subscribeEvent: (_topic: string, _version: string, onEvent) => {
+      subscribe(() => {
+        onEvent({});
+      });
       return () => undefined;
     },
-    invoke: (op: string, input: unknown) => {
-      calls.push({ op, input });
+    invoke: (op) => {
+      calls.push(op);
       return calls.length === 1 ? initial : Promise.resolve({ items: [row(2), row(1)] });
     },
-  } as unknown as UiComponentContext;
+  });
 }
 function Probe({ ctx, stateRef }: { ctx: UiComponentContext; stateRef: { current: FeedState } }) {
   const names = useMemo(() => ({ current: new Map<string, string>() }), []);
   stateRef.current = useEventFeed(ctx, { enabled: true, op: "events.list", limit: 2 }, names).state;
   return null;
 }
-const callCount = (calls: readonly unknown[]) => calls.length;
+const callCount = (calls: readonly string[]) => calls.length;
 
 test("reconcile waits for an initial load and fetches rows that arrived during it", async () => {
-  let resolveInitial: (raw: unknown) => void = () => undefined;
-  const initial = new Promise((resolve) => {
+  let resolveInitial: (raw: FeedPage) => void = () => undefined;
+  const initial = new Promise<FeedPage>((resolve) => {
     resolveInitial = resolve;
   });
-  let emit: ((payload: unknown) => void) | undefined;
-  const calls: unknown[] = [];
+  let emit: (() => void) | undefined;
+  const calls: string[] = [];
   const ctx = makeCtx(initial, calls, (listener) => {
     emit = listener;
   });
@@ -73,7 +77,7 @@ test("reconcile waits for an initial load and fetches rows that arrived during i
   });
   assert.equal(calls.length, 1);
   await act(async () => {
-    emit?.({});
+    emit?.();
     await tick();
   });
   assert.equal(calls.length, 1);

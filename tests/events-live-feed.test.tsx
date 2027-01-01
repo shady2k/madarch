@@ -5,11 +5,12 @@ import { act } from "react";
 import { createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import { eventFeedContext } from "../test-support/event-feed-context.ts";
 import { asRows, type FeedRequest, type FeedState } from "../plugins/page/logs/src/feed-types.ts";
 import { liveCollectionProps, useLiveFeed, type LiveState } from "../plugins/page/logs/src/live-feed.ts";
 import type { EventItem } from "../plugins/page/logs/src/event-row.tsx";
 
-(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const roots: Root[] = [];
 afterEach(() => {
   for (const root of roots.splice(0)) {
@@ -29,7 +30,7 @@ const item = (seq: number, summary: string): EventItem => ({
 });
 
 type HarnessState = {
-  listener?: ((payload: unknown) => void) | undefined;
+  listener?: (() => void) | undefined;
   ready?: ((source: "snapshot" | "stream") => void) | undefined;
   scrollTop: number;
   scrollTos: number[];
@@ -79,15 +80,12 @@ function makeRequest(state: HarnessState): FeedRequest {
 }
 
 function makeContext(state: HarnessState): UiComponentContext {
-  const ctx = {
-    subscribeEvent: (
-      topic: string,
-      version: string,
-      onEvent: (payload: unknown) => void,
-      onReady?: typeof state.ready,
-    ) => {
+  return eventFeedContext({
+    subscribeEvent: (topic, version, onEvent, onReady) => {
       state.subscriptions.push([topic, version]);
-      state.listener = onEvent;
+      state.listener = () => {
+        onEvent({});
+      };
       state.ready = onReady;
       return () => undefined;
     },
@@ -97,8 +95,7 @@ function makeContext(state: HarnessState): UiComponentContext {
         state.scrollTos.push(top);
       },
     },
-  };
-  return ctx as unknown as UiComponentContext;
+  });
 }
 
 function mountProbe(ctx: UiComponentContext, request: FeedRequest) {
@@ -129,7 +126,7 @@ function harness() {
   const probe = mountProbe(ctx, request);
   const emit = async () => {
     await act(async () => {
-      state.listener?.({});
+      state.listener?.();
       await tick();
     });
   };

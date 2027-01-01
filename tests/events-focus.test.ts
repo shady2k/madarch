@@ -58,7 +58,7 @@ const FEED = [
   },
 ];
 
-function mountFeed(items: readonly unknown[]): HTMLElement {
+function mountFeed(items: readonly (typeof FEED)[number][]): HTMLElement {
   const el = mountReactComponent(EventsView, {
     instanceId: "feed-focus-test",
     componentId: "page.events",
