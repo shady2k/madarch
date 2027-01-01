@@ -846,8 +846,10 @@ function makeFailureKernel(c: FailureCase, seen: OperationReceipt[]) {
     optionalInput: true as const,
     handler: async () => {
       await Promise.resolve();
-      // eslint-disable-next-line @typescript-eslint/only-throw-error -- Cover providers that throw strings.
-      throw c.thrown;
+      // Provider failures can carry arbitrary rejection reasons, including strings.
+      const failure = Promise.withResolvers<never>();
+      failure.reject(c.thrown);
+      return failure.promise;
     },
   };
   const plugin: Plugin = {
