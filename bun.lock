@@ -1113,6 +1113,7 @@
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
+        "zod": "4.6.7",
       },
     },
     "plugins/entity/user-journey": {
