@@ -17,14 +17,7 @@ function fieldLabel(context: UiComponentContext, item: UiRecordSummaryItem, hasF
   const Heading = context.component<UiFieldHeadingProps>("ui.field-heading");
   const fieldKey = item.fieldKey ?? item.field;
   const copyValue = item.copyValue ?? item.keyValue;
-  return (
-    <Heading
-      label={item.label}
-      {...(fieldKey ? { fieldKey } : {})}
-      {...(item.type ? { type: item.type } : {})}
-      {...(copyValue ? { copyValue } : {})}
-    />
-  );
+  return <Heading label={item.label} {...(fieldKey ? { fieldKey } : {})} {...(copyValue ? { copyValue } : {})} />;
 }
 
 function definitionItems(

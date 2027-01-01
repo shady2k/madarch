@@ -1,3 +1,4 @@
+import type { ReactNode } from "./runtime.ts";
 import type { UiHtmlProps, UiInputChangeEvent, UiRef } from "./components.ts";
 
 export interface UiTextareaProps extends UiHtmlProps {
@@ -8,6 +9,7 @@ export interface UiTextareaProps extends UiHtmlProps {
   readonly rows?: number;
   readonly disabled?: boolean;
   readonly readOnly?: boolean;
+  readonly required?: boolean;
   readonly onChange?: (event: UiInputChangeEvent) => void;
   readonly ref?: UiRef<HTMLTextAreaElement>;
 }
@@ -26,6 +28,7 @@ export interface UiChoiceMenuProps extends UiHtmlProps {
   readonly onChange: (value: string) => void;
   readonly testId?: string;
   readonly className?: string;
+  readonly loadingLabel?: string;
   readonly disabledReason?: string | null;
   readonly open?: boolean;
   readonly modal?: boolean;
@@ -38,16 +41,18 @@ export interface UiFormProps extends UiHtmlProps {
   readonly focusInvalid?: boolean;
   readonly dialog?: boolean;
   readonly stacked?: boolean;
+  readonly embedded?: boolean;
   readonly onSubmit?: (event: { preventDefault: () => void }) => void;
-  readonly children?: unknown;
+  readonly children?: ReactNode;
 }
 
 export interface UiFormActionsProps extends UiHtmlProps {
-  readonly children?: unknown;
+  readonly children?: ReactNode;
 }
 
 export interface UiFormLayoutProps extends UiHtmlProps {
-  readonly children?: unknown;
+  readonly variant?: "default" | "field-action" | "inline";
+  readonly children?: ReactNode;
 }
 
 export interface UiFormFieldProps extends UiHtmlProps {
@@ -56,7 +61,8 @@ export interface UiFormFieldProps extends UiHtmlProps {
   readonly hint?: string;
   readonly error?: string;
   readonly required?: boolean;
-  readonly children?: unknown;
+  readonly layout?: "default" | "compact";
+  readonly children?: ReactNode;
 }
 
 export interface UiFieldLabelProps extends UiHtmlProps {
@@ -69,7 +75,7 @@ export interface UiFieldLabelProps extends UiHtmlProps {
   readonly muted?: boolean;
   readonly emphasis?: boolean;
   readonly pushed?: boolean;
-  readonly children?: unknown;
+  readonly children?: ReactNode;
 }
 
 export type UiAlertVariant = "default" | "problem" | "warning";
@@ -77,7 +83,7 @@ export type UiAlertVariant = "default" | "problem" | "warning";
 export interface UiAlertProps extends UiHtmlProps {
   readonly variant?: UiAlertVariant;
   readonly title?: string;
-  readonly children?: unknown;
+  readonly children?: ReactNode;
 }
 
 export interface UiTabItem {
@@ -95,6 +101,9 @@ export interface UiTabsProps extends UiHtmlProps {
   readonly activeId?: string;
   readonly label?: string;
   readonly variant?: "default" | "chrome";
+  readonly fullWidth?: boolean;
+  readonly compact?: boolean;
+  readonly testId?: string;
   readonly closeLabel?: string | ((label: string) => string);
   readonly onSelect?: (id: string) => void;
   readonly onClose?: (id: string) => void;

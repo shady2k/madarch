@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
+import { browserWorkspaceCalls, browserWorkspaceOps } from "../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
@@ -169,9 +172,9 @@ export async function runSidebarScrollMatrix(
     await page.navigate(url);
     await page.waitFor(`Boolean(document.querySelector(".ui-sidebar"))`);
     // Explicitly pin fixture collections: this spec exercises overflow, not graph population.
-    const ops = await page.evalJs<readonly { name: string; collection?: unknown }[]>(
-      `fetch('/api/operations?include=descriptors').then(r => r.json())`,
-    );
+    const ops = z
+      .array(z.object({ name: z.string(), collection: graphRow.nullish() }))
+      .parse(await page.evalJs(`fetch('/api/operations?include=descriptors').then(r => r.json())`));
     const pinned = ops.filter(({ collection }) => Boolean(collection)).map(({ name }) => name);
     await page.evalJs(`localStorage.setItem("madarch.sidebar.pins", ${JSON.stringify(JSON.stringify(pinned))})`);
     for (const lang of ["ru", "en"] as const) {
@@ -192,7 +195,7 @@ void test(
   async () => {
     const server = await startMemoryWebServer();
     try {
-      await server.invoke("workspace.create", {
+      await browserWorkspaceCalls(server)(browserWorkspaceOps.create, {
         name: "Menu Scroll",
         template: "product-management",
         plugins: [...SIDEBAR_EXTRA_PLUGINS],

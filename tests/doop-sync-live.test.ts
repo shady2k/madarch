@@ -1,3 +1,5 @@
+import { graphValue } from "../packages/contracts/graph/src/index.ts";
+import { z } from "zod";
 import { afterEach, expect, test } from "bun:test";
 import fs from "node:fs";
 import http from "node:http";
@@ -27,7 +29,10 @@ const mkDir = (): string => {
   tempDirs.push(dir);
   return dir;
 };
-const wJson = (p: string, data: unknown): void => {
+const wJson = (
+  p: string,
+  data: DoopManifest | { canvasId: string; frames: { id: string; name: string; revision: number }[] },
+): void => {
   fs.writeFileSync(p, `${JSON.stringify(data, null, 2)}\n`, "utf8");
 };
 const mkManifest = (components: ManifestComponent[]): DoopManifest => ({
@@ -55,7 +60,7 @@ async function runAsync(argv: string[], token?: string): Promise<{ code: number;
   );
   return { code, out: out.join("\n") };
 }
-async function expectRejects(promise: Promise<unknown>, pattern?: RegExp): Promise<void> {
+async function expectRejects<T>(promise: Promise<T>, pattern?: RegExp): Promise<void> {
   try {
     await promise;
   } catch (error) {
@@ -125,11 +130,13 @@ test("drives live drift and sync-tokens against loopback HTTP server", async () 
     f.pluginsDir,
     "--json",
   ]);
-  const r = JSON.parse(drift.out) as {
-    hasDrift: boolean;
-    tokens: { changed: unknown[] };
-    components: { revisionMismatches: Array<{ snapshotRevision: string }> };
-  };
+  const r = z
+    .object({
+      hasDrift: z.boolean(),
+      tokens: z.object({ changed: graphValue.array() }),
+      components: z.object({ revisionMismatches: z.array(z.object({ snapshotRevision: z.string() })) }),
+    })
+    .parse(JSON.parse(drift.out));
   expect([drift.code, r.hasDrift, r.tokens.changed.length]).toEqual([1, true, 1]);
   expect(r.components.revisionMismatches[0]?.snapshotRevision).toBe("8");
   const synced = await runAsync([

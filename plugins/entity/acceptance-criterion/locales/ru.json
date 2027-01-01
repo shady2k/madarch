@@ -4,8 +4,13 @@
   "field-statement": "Формулировка",
   "field-status": "Статус",
   "menu": "Критерии приёмки",
+  "rel-checks:forward": "Проверяет критерий",
+  "rel-checks:inverse": "Проверяется тестом",
   "rel-verifies:forward": "Проверяет",
   "rel-verifies:inverse": "Проверяется",
   "space": "Сущности",
-  "title": "Критерий приёмки"
+  "title": "Критерий приёмки",
+  "field-identifier-purpose": "Уникальный код критерия приёмки.",
+  "field-statement-purpose": "Проверяемое условие, необходимое для приёмки.",
+  "field-status-purpose": "Текущий статус готовности критерия."
 }

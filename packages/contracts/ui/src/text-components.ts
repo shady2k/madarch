@@ -1,3 +1,5 @@
+import type { ReactNode } from "./runtime.ts";
+import type { UiRenderOptions } from "./runtime.ts";
 import type { UiHtmlProps } from "./components.ts";
 
 export type UiSpace = 0 | 0.5 | 1 | 1.5 | 2 | 3 | 4 | 5 | 6;
@@ -21,6 +23,8 @@ export interface UiStackProps extends UiHtmlProps {
     | "text"
     | "contents"
     | "navigation"
+    | "steps"
+    | "stepCards"
     | "shell";
   readonly unstyled?: boolean;
   readonly row?: boolean;
@@ -39,7 +43,7 @@ export interface UiStackProps extends UiHtmlProps {
   readonly stickyBottom?: boolean;
   readonly anchor?: boolean;
   readonly separated?: boolean;
-  readonly children?: unknown;
+  readonly children?: ReactNode;
 }
 
 export interface UiTextProps extends UiHtmlProps {
@@ -59,7 +63,7 @@ export interface UiTextProps extends UiHtmlProps {
   readonly tabular?: boolean;
   readonly pushed?: boolean;
   readonly space?: UiSpaceAround;
-  readonly children?: unknown;
+  readonly children?: ReactNode;
 }
 
 export type UiTypographyVariant =
@@ -81,7 +85,16 @@ export interface UiTypographyProps extends UiHtmlProps {
   readonly emphasis?: boolean;
   readonly wrap?: "anywhere";
   readonly path?: string;
-  readonly children?: unknown;
+  readonly children?: ReactNode;
+}
+
+export interface UiInlineMention {
+  readonly id: string;
+  readonly entityKind: string;
+  readonly href: string;
+  readonly label: string;
+  readonly surface: string;
+  readonly occurrence?: number;
 }
 
 export interface UiInlineContentProps extends UiHtmlProps {
@@ -89,19 +102,23 @@ export interface UiInlineContentProps extends UiHtmlProps {
   readonly text?: string;
   readonly inline?: boolean;
   readonly as?: "span" | "p" | "div";
-  readonly size?: "body" | "small" | "meta";
-  readonly children?: unknown;
+  readonly size?: "body" | "small" | "meta" | "inherit";
+  readonly mentions?: readonly UiInlineMention[];
+  readonly onMentionClick?: (mention: UiInlineMention) => void;
+  readonly onActivate?: UiRenderOptions["onActivate"];
+  readonly activeFragmentId?: string;
+  readonly children?: ReactNode;
 }
 
 export interface UiMetadataLineItem {
   readonly id?: string;
   readonly label: string;
-  readonly value: unknown;
+  readonly value: ReactNode;
 }
 
 export interface UiMetadataLineProps extends UiHtmlProps {
   readonly items?: readonly UiMetadataLineItem[];
-  readonly children?: unknown;
+  readonly children?: ReactNode;
 }
 
 export type UiSyntaxTokenKind = "plain" | "keyword" | "string" | "comment" | "number";
@@ -109,21 +126,21 @@ export type UiSyntaxTokenKind = "plain" | "keyword" | "string" | "comment" | "nu
 export interface UiSyntaxTokenProps extends UiHtmlProps {
   readonly kind?: UiSyntaxTokenKind;
   readonly fontStyle?: number;
-  readonly children?: unknown;
+  readonly children?: ReactNode;
 }
 
 export interface UiTechnicalTextProps extends UiHtmlProps {
   readonly surface?: boolean;
   readonly inline?: boolean;
   readonly wrap?: boolean;
-  readonly children?: unknown;
+  readonly children?: ReactNode;
 }
 
 export type UiCodeFrameLineTone = "plain" | "highlight" | "added" | "removed";
 
 export interface UiCodeFrameLine {
   readonly text?: string;
-  readonly content?: unknown;
+  readonly content?: ReactNode;
   readonly number?: number;
   readonly tone?: UiCodeFrameLineTone;
 }
@@ -134,8 +151,10 @@ export interface UiCodeFrameProps extends UiHtmlProps {
   readonly lines?: readonly (string | UiCodeFrameLine)[];
   readonly title?: string;
   readonly language?: string;
-  readonly actions?: unknown;
+  readonly actions?: ReactNode;
   readonly lineNumbers?: boolean;
   readonly startLine?: number;
-  readonly children?: unknown;
+  readonly copy?: string | boolean;
+  readonly wrap?: boolean;
+  readonly children?: ReactNode;
 }

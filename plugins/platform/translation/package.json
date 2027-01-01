@@ -7,7 +7,9 @@
   },
   "dependencies": {
     "@madarch/plugin-api": "workspace:*",
-    "@madarch/contract-ai": "workspace:*"
+    "@madarch/contract-ai": "workspace:*",
+    "@madarch/contract-graph": "workspace:*",
+    "@madarch/contract-operations": "workspace:*"
   },
   "madarch": {
     "id": "translation",
@@ -22,6 +24,16 @@
         "name": "graph",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Перевод записей",
+        "description": "Модуль приложения «Перевод записей»."
+      },
+      "en": {
+        "title": "Translation",
+        "description": "Application plugin for translation."
+      }
+    }
   }
 }

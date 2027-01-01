@@ -1,9 +1,12 @@
+import { z } from "zod";
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
 import "./dom.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SharedReact } from "./ui-platform-widgets.ts";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
-import type { UiComponentRender, UiContribution, UiReactComponent } from "../packages/contracts/ui/src/index.ts";
+import type { UiComponentRender, UiReactComponent } from "../packages/contracts/ui/src/index.ts";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import spaceSwitcher from "../plugins/ui/space-switcher/src/browser.tsx";
 import searchComponent from "../plugins/ui/search/src/browser.tsx";
@@ -18,16 +21,19 @@ import { ALT_SEARCH_MARKER, HOME_PAGE, createAltSearchPlugin, createUiServer } f
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
+const entitiesOp = defineEntityTestOperation("fixture.entities", graphRow);
+const glossaryOp = defineEntityTestOperation("fixture.glossary", graphRow);
+
 const OPS: OperationDescriptor[] = [
   {
-    name: "fixture.entities",
+    name: entitiesOp.name,
     owner: "fixture",
     description: "Entities",
     entityKind: "entity",
     collection: { space: "Core", label: "Entities", columns: ["title"] },
   },
   {
-    name: "fixture.glossary",
+    name: glossaryOp.name,
     owner: "fixture",
     description: "Glossary",
     entityKind: "glossary-term",
@@ -35,8 +41,8 @@ const OPS: OperationDescriptor[] = [
   },
 ];
 
-const invoke = (operation: string): Promise<unknown> => {
-  if (operation === "fixture.entities") {
+const invoke = (operation: string): Promise<GraphRow> => {
+  if (operation === entitiesOp.name) {
     return Promise.resolve({
       items: [
         { id: "e1", title: "Kernel Core", summary: "Microkernel runtime" },
@@ -44,7 +50,7 @@ const invoke = (operation: string): Promise<unknown> => {
       ],
     });
   }
-  if (operation === "fixture.glossary") {
+  if (operation === glossaryOp.name) {
     return Promise.resolve({
       items: [
         {
@@ -182,11 +188,21 @@ void test("provenance-badge shows commit, date, tooltip, and honest unknown valu
   assert.match(parts.textContent, /src\/db\/schema\.sql:12/);
 });
 
-async function fetchSearchAsset(port: number): Promise<{ readonly code: string; readonly home: unknown }> {
+async function fetchSearchAsset(port: number): Promise<{ readonly code: string; readonly home: GraphRow | undefined }> {
   const base = `http://127.0.0.1:${String(port)}`;
-  const list = (await (await fetch(`${base}/api/ui`)).json()) as UiContribution[];
+  const list = z
+    .array(
+      z.object({
+        slot: z.string(),
+        url: z.string().optional(),
+        componentId: z.string().optional(),
+        pageId: z.string().optional(),
+        page: graphRow.optional(),
+      }),
+    )
+    .parse(await (await fetch(`${base}/api/ui`)).json());
   const search = list.find((item) => item.componentId === "ui.search");
-  assert.ok(search?.slot === "component");
+  assert.ok(search?.slot === "component" && search.url);
   const code = await (await fetch(`${base}${search.url}`)).text();
   return { code, home: list.find((item) => item.pageId === "home")?.page };
 }

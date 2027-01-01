@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { graphValue } from "../packages/contracts/graph/src/index.ts";
 import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -29,7 +31,7 @@ function linkNodeModules(dir: string, files: Record<string, string>): void {
     if (!skip.has(name)) fs.symlinkSync(path.join(ROOT, "node_modules", name), path.join(dst, name));
   }
 }
-export function withTempDir(files: Record<string, string>, fn: (dir: string) => unknown): boolean {
+export function withTempDir(files: Record<string, string>, fn: (dir: string) => void): boolean {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-fix-"));
   try {
     linkNodeModules(dir, files);
@@ -43,7 +45,7 @@ export function withTempDir(files: Record<string, string>, fn: (dir: string) => 
     fs.rmSync(dir, { recursive: true, force: true });
   }
 }
-export function runPair(pass: () => unknown, fail: () => unknown): number {
+export function runPair(pass: () => void, fail: () => void): number {
   pass();
   fail();
   return 1;
@@ -88,7 +90,9 @@ export function assertEslint(r: BinResult, rel: string, rule: string, line: numb
   return true;
 }
 export function assertDepcruisePass(r: BinResult, lbl: string): boolean {
-  const rep = JSON.parse(r.stdout) as { summary: { error: number; violations: unknown[] } };
+  const rep = z
+    .object({ summary: z.object({ error: z.number(), violations: graphValue.array() }) })
+    .parse(JSON.parse(r.stdout));
   if (r.status !== 0 || rep.summary.error !== 0 || rep.summary.violations.length !== 0) {
     throw new Error(`${lbl}: ${r.stdout}${r.stderr}`);
   }

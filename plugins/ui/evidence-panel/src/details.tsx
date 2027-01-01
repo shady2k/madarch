@@ -65,8 +65,10 @@ export function StatementDetails(props: StatementProps): ReactElement {
       <p className="text-small text-muted">{t("recorded-check")}</p>
       {detail ? (
         <Grounds {...props} row={detail} />
+      ) : detail === undefined ? (
+        <span className="ui-visually-hidden">{t("loading")}</span>
       ) : (
-        <p>{detail === undefined ? t("loading") : t("grounds-unavailable")}</p>
+        <p>{t("grounds-unavailable")}</p>
       )}
     </>
   );

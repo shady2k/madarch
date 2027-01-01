@@ -66,15 +66,15 @@ function finishParams(run: Parameters<AutomationStore["finishRun"]>[0]) {
   ];
 }
 function storeQueries(svc: Storage) {
-  const query = async (signal: AbortSignal, statement: string, params: readonly unknown[]) => {
+  const query = async (signal: AbortSignal, statement: string, params: readonly SQL.AutomationSqlParameter[]) => {
     const result = await svc.transaction(signal, (tx) => tx.query(statement, params));
     if (result.outcome !== "committed")
       throw new Error(`Automation storage: ${result.outcome}`, { cause: result.cause });
     return result.value.rows;
   };
-  const records = async <T>(signal: AbortSignal, statement: string, ...params: readonly unknown[]) =>
+  const records = async <T>(signal: AbortSignal, statement: string, ...params: readonly SQL.AutomationSqlParameter[]) =>
     (await query(signal, statement, params)).map((row) => row.record as T);
-  const changed = async (signal: AbortSignal, statement: string, ...params: readonly unknown[]) =>
+  const changed = async (signal: AbortSignal, statement: string, ...params: readonly SQL.AutomationSqlParameter[]) =>
     (await query(signal, statement, params)).length > 0;
   return { records, changed };
 }
@@ -128,9 +128,22 @@ export function createPostgresAutomationStorage(live = false): Plugin {
       await svc.migrate("automation_triggers_v1", "automation-triggers-v1-20261221", async (tx) => {
         await tx.query(SQL.triggerMigration);
       });
+      await svc.migrate("automation_active_topic_v1", "automation-active-topic-v1-20261228", async (tx) => {
+        await tx.query(SQL.activeTopicIndex);
+      });
       const events = live ? ctx.get(platformEvents) : undefined;
       if (live && !events) throw new Error("Event service unavailable");
       ctx.provide(automationStore, createStore(svc, events));
     },
   };
+}
+
+/** Read active topic interest in the producer's transaction. Rules currently match all entity types. */
+export async function hasAutomationTopicInterest(
+  tx: Parameters<Parameters<Storage["transaction"]>[1]>[0],
+  workspaceId: string,
+  topic: string,
+): Promise<boolean> {
+  const result = await tx.query(SQL.activeTopicInterest, [workspaceId, topic]);
+  return result.rows.length > 0;
 }

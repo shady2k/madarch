@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import type { Logger } from "../packages/plugin-api/src/index.ts";
 import { NetworkError, type NetworkErrorCode } from "../packages/contracts/network/src/index.ts";
 import { createNetworkGateway } from "../plugins/platform/network/src/gateway.ts";
 import { classifyBlockedIp } from "../plugins/platform/network/src/ip.ts";
@@ -30,7 +31,7 @@ function mockTransport(
 const resolveMap = (map: Record<string, readonly ResolvedAddress[]>) => (host: string) =>
   Promise.resolve(map[host] ?? []);
 
-async function expectCode(promise: Promise<unknown>, code: NetworkErrorCode): Promise<void> {
+async function expectCode<T>(promise: Promise<T>, code: NetworkErrorCode): Promise<void> {
   try {
     await promise;
   } catch (err) {
@@ -96,7 +97,10 @@ test("blocks http by default and prevents caller override when disabled", async 
 });
 
 test("pins DNS address and logs origin only without path or query secrets", async () => {
-  const logs: Array<{ message: string; fields?: Readonly<Record<string, unknown>> }> = [];
+  const logs: Array<{
+    message: string;
+    fields?: NonNullable<Parameters<Logger["log"]>[1]>;
+  }> = [];
   const { transport, calls } = mockTransport(() => ({
     status: 200,
     headers: { "content-type": "application/json" },

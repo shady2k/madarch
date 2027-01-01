@@ -2,6 +2,7 @@ import type { AutomationProgress, AutomationRun } from "@madarch/contract-automa
 import type { PlatformEvents } from "@madarch/contract-queue";
 import type { Storage } from "@madarch/contract-storage";
 import { progressEventPayload, runEventPayload } from "./run-events.operation-schemas.ts";
+import type { AutomationSqlParameter } from "./statements.ts";
 
 const version = "1.0.0";
 const topics = {
@@ -42,7 +43,7 @@ export const runEvents = [
 ];
 
 export function persistedTransition(storage: Storage, events?: PlatformEvents) {
-  return async (signal: AbortSignal, sql: string, ...params: readonly unknown[]) => {
+  return async (signal: AbortSignal, sql: string, ...params: readonly AutomationSqlParameter[]) => {
     const result = await storage.transaction(signal, async (tx, handle) => {
       const run = (await tx.query(sql, params)).rows[0]?.record as AutomationRun | undefined;
       if (run && events) {
@@ -54,6 +55,7 @@ export function persistedTransition(storage: Storage, events?: PlatformEvents) {
           workspaceId,
           topic,
           version,
+          coalesceKey: runId,
           payload: { runId, status },
         });
       }
@@ -78,10 +80,11 @@ export function persistedProgress(storage: Storage, events?: PlatformEvents) {
         (await tx.query(sql, [workspaceId, runId, event.sequence, JSON.stringify(event)])).rows.length > 0;
       if (inserted && events) {
         await events.stage(handle, {
-          id: `${progressTopic}:${runId}:${event.sequence}`,
+          id: `${progressTopic}:${runId}:${String(event.sequence)}`,
           workspaceId,
           topic: progressTopic,
           version,
+          coalesceKey: runId,
           payload: { runId, sequence: event.sequence },
         });
       }
