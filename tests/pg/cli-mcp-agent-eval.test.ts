@@ -15,14 +15,12 @@ type App = Parameters<Parameters<typeof withApp>[0]>[0];
 type Adapter = "cli" | "mcp";
 type PairedToken = { token: string; actorId: string; expiresAt: string };
 type Post = (path: string, input: object, owner?: boolean) => Promise<Response>;
-type WriteEntry = { type: string; action: string; input: Record<string, unknown>; label?: string; binding?: object };
-type WriteExample = { key: string; writes: WriteEntry[] };
+type WriteExample = GroundedWriteInput;
 type TypeDetail = {
   type: string;
-  schema: Record<string, unknown>;
+  fields: unknown[];
   prerequisites: unknown[];
   relations: Array<{ relation: string; direction: string; targetTypes?: string[] }>;
-  examples: { cli: string; mcp: { name: string; arguments: { type: string } } };
   writeExample?: WriteExample;
 };
 type ImpactStep = { from: string; relation: string; to: string; reversed: boolean };
@@ -116,9 +114,13 @@ async function execCli(app: App, args: readonly string[], input?: string): Promi
 }
 
 function makeCliCaller(app: App, counter: { count: number }): AgentCall {
-  return async (command, _input, flags) => {
+  return async (command, input, flags) => {
     counter.count += 1;
-    const res = await execCli(app, [command, ...flags, "--json"]);
+    const res = await execCli(
+      app,
+      [command, ...flags, "--json"],
+      flags.includes("--stdin") ? JSON.stringify(input) : undefined,
+    );
     assert.equal(res.exitCode, 0, res.stdout || res.stderr);
     return res.json;
   };
@@ -136,11 +138,6 @@ function withMcpCaller(app: App, counter: { count: number }, use: (call: AgentCa
       return result.structuredContent;
     }),
   );
-}
-
-function parseCliExample(example: string): string[] {
-  assert.ok(example.startsWith("madarch "), `Expected CLI example to start with 'madarch ': ${example}`);
-  return example.slice("madarch ".length).trim().split(/\s+/);
 }
 
 async function setupWorkspace(app: App): Promise<Post> {
@@ -164,9 +161,9 @@ async function mcpHttpPost(origin: string, token: string, method: string) {
 }
 
 async function assertEvidenceChain(call: AgentCall, example: WriteExample) {
-  const card = example.writes.find((entry) => entry.type === "requirement");
-  const expectedQuote = example.writes.find((entry) => entry.type === "quote")?.input["text"];
-  assert.ok(card && typeof expectedQuote === "string");
+  const card = example.create;
+  assert.equal(card.grounding.kind, "quote");
+  const expectedQuote = card.grounding.text;
   const found = (await call("search", { type: card.type }, ["--type", card.type])) as { items: { id: string }[] };
   assert.equal(found.items.length, 1);
   const requirement = found.items[0];
@@ -204,12 +201,7 @@ async function runCleanAgentThreeCallEval(call: AgentCall, counter: { count: num
         relation === "has-statement" && direction === "out" && targetTypes?.includes("statement"),
     ),
   );
-  const receipt = (await call("write", detail.writeExample, [
-    "--key",
-    detail.writeExample.key,
-    "--writes",
-    JSON.stringify(detail.writeExample.writes),
-  ])) as { outcome: string; written: boolean };
+  const receipt = (await call("write", detail.writeExample, ["--stdin"])) as { outcome: string; written: boolean };
   assert.equal(receipt.outcome, "committed");
   assert.equal(receipt.written, true);
   assert.ok(counter.count <= 3, `Expected <= 3 calls for clean-agent write, got ${String(counter.count)}`);
@@ -489,27 +481,23 @@ void test(
     }),
 );
 
-void test(
-  "eval(pg): copy/paste examples from types execute cleanly across compiled CLI and MCP",
-  { timeout: 60_000 },
-  () =>
-    withApp(async (app) => {
-      const post = await setupWorkspace(app);
-      await pairClient(app, post, "cli", PARTICIPANT_TYPES, ["read"]);
-      await pairClient(app, post, "mcp", PARTICIPANT_TYPES, ["read"]);
-      const described = (await execCli(app, ["types", "requirement", "--json"])).json as TypeDetail;
-      const cliReplay = await execCli(app, parseCliExample(described.examples.cli));
-      assert.equal(cliReplay.exitCode, 0, cliReplay.stdout || cliReplay.stderr);
-      assert.deepEqual(cliReplay.json, described);
-      await withMcpProcess(bin, app.env, async (request) => {
-        const res = (await request("tools/call", {
-          name: described.examples.mcp.name,
-          arguments: described.examples.mcp.arguments,
-        })) as { structuredContent?: unknown; isError?: boolean };
-        assert.ok(!res.isError);
-        assert.deepEqual(res.structuredContent, described);
-      });
-    }),
+void test("eval(pg): exact type discovery matches across compiled CLI and MCP", { timeout: 60_000 }, () =>
+  withApp(async (app) => {
+    const post = await setupWorkspace(app);
+    await pairClient(app, post, "cli", PARTICIPANT_TYPES, ["read"]);
+    await pairClient(app, post, "mcp", PARTICIPANT_TYPES, ["read"]);
+    const described = (await execCli(app, ["types", "requirement", "--json"])).json as TypeDetail;
+    assert.equal(described.type, "requirement");
+    assert.ok(described.fields.length);
+    await withMcpProcess(bin, app.env, async (request) => {
+      const res = (await request("tools/call", {
+        name: "madarch_types",
+        arguments: { type: "requirement" },
+      })) as { structuredContent?: unknown; isError?: boolean };
+      assert.ok(!res.isError);
+      assert.deepEqual(res.structuredContent, described);
+    });
+  }),
 );
 
 void test("eval(pg): working token transitions to stale check_grant and real revoked 401", { timeout: 60_000 }, () =>
@@ -538,7 +526,7 @@ void test("eval(pg): working token transitions to stale check_grant and real rev
     };
     const narrowedCli = await execCli(app, ["types", "quote", "--json"]);
     assert.deepEqual(narrowedCli.json, expected);
-    for (const key of ["schema", "prerequisites", "relations", "examples", "writeExample"]) {
+    for (const key of ["schema", "fields", "prerequisites", "relations", "examples", "writeExample"]) {
       assert.equal(Object.hasOwn(narrowedCli.json as object, key), false);
     }
     await withMcpCaller(app, { count: 0 }, async (call) => {
