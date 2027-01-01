@@ -258,7 +258,6 @@ plugins/entity/task/src/move-stage.tsx	strict-typing/string-invoke	dea4cd8819dea
 plugins/entity/task/src/move-stage.tsx	strict-typing/string-invoke	f82e815d2826fc050c5c6787
 plugins/entity/task/src/move-stage.tsx	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/entity/task/src/move-stage.tsx	strict-typing/unknown	759a21fa791581e44b1bbf71
-plugins/entity/task/src/query.ts	strict-typing/unknown	6163c8b945afd773e614bada
 plugins/entity/task/src/spec.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/fill/db-schema/src/pg-query.d.ts	strict-typing/unknown	fa4d2351047776611825e5e5
 plugins/interface/cli/src/fill-outcome.ts	strict-typing/unknown	19ebc302ed300389921ce7a1
