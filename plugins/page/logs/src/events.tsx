@@ -2,6 +2,7 @@ import { eventsCatalogOperation } from "@madarch/contract-graph/operations";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import {
   hashHref,
+  record,
   staticCollection,
   text,
   type UiAlertProps,
@@ -76,13 +77,15 @@ function useEventCatalog(ctx: UiComponentContext): EventCatalog | undefined {
   return catalog?.signal === lifetime ? catalog.catalog : undefined;
 }
 function useAutomationRules(ctx: UiComponentContext): AutomationTitles {
-  const { invoke, signal: lifetime } = ctx;
+  const { invoke: invokeRaw, signal: lifetime } = ctx;
   const enabled = ctx.operations.some(({ name }) => name === "automation.rule.list");
   const [rules, setRules] = useState<{ signal: AbortSignal; titles: AutomationTitles }>();
   useEffect(() => {
     if (!enabled) return;
     const ctrl = new AbortController();
     const signal = AbortSignal.any([lifetime, ctrl.signal]);
+    const invoke = (name: string, input: Record<string, never>, signal: AbortSignal) =>
+      invokeRaw(name, input, signal).then(record);
     void Promise.resolve()
       .then(() => (signal.aborted ? undefined : invoke("automation.rule.list", {}, signal)))
       .then(
@@ -96,7 +99,7 @@ function useAutomationRules(ctx: UiComponentContext): AutomationTitles {
     return () => {
       ctrl.abort();
     };
-  }, [enabled, invoke, lifetime]);
+  }, [enabled, invokeRaw, lifetime]);
   return rules?.signal === lifetime ? rules.titles : {};
 }
 
