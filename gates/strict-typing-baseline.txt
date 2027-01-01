@@ -785,9 +785,6 @@ plugins/platform/fill/src/plan.ts	strict-typing/string-operation-filter	a438f4c2
 plugins/platform/network/src/dns.ts	strict-typing/unknown	2b9482ebec4ad46d71f973d6
 plugins/platform/network/src/gateway.ts	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753
 plugins/platform/operations/src/audit.ts	strict-typing/string-operation-filter	da393d46b70cfb778ec68b81
-plugins/platform/translation/src/graph-resolve.ts	strict-typing/unknown	7fec623af3e4775130d9ea18
-plugins/platform/translation/src/graph-state.ts	strict-typing/unknown	2ac96436424c093d7c33a6a8
-plugins/platform/translation/src/graph-translate.ts	strict-typing/unknown	2b9482ebec4ad46d71f973d6
 plugins/platform/translation/src/owner-ops.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/platform/translation/src/owner-record.ts	strict-typing/string-invoke	f033934755d24acd0ab32b6c
 plugins/platform/translation/src/owner-record.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
@@ -795,7 +792,6 @@ plugins/platform/translation/src/owner-record.ts	strict-typing/unknown	28796b00f
 plugins/platform/translation/src/owner-record.ts	strict-typing/unknown	e3dc87eb0a22a00025b4bd5c
 plugins/platform/translation/src/owner-settings.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/platform/translation/src/owner-settings.ts	strict-typing/unknown	c0820cb0d1c386ebcbe19f79
-plugins/platform/translation/src/types.ts	strict-typing/unknown	2a4258f6b066e0bd46259312
 plugins/preset/dev-workspace/src/seed-data.ts	strict-typing/unknown	6eee1d82dc55282f0559358b
 plugins/preset/dev-workspace/src/seed-op.ts	strict-typing/string-invoke	60df2e7a45029b9158a479aa
 plugins/preset/dev-workspace/src/seed-op.ts	strict-typing/string-invoke	7dac4b2ac2a9d482c03b0300

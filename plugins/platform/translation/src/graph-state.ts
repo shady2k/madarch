@@ -86,7 +86,7 @@ export async function saveManualFieldEdit(
   return writeManualEntryWithCas(graph, input.entityId, lang, input.field, entry, context);
 }
 
-const readStatus = (staleFields: readonly string[], translations: Readonly<Record<string, unknown>>) =>
+const readStatus = (staleFields: readonly string[], translations: Readonly<Record<string, FieldTranslation>>) =>
   staleFields.length > 0 ? "stale" : Object.keys(translations).length > 0 ? "fresh" : "source";
 
 export async function readEntityForLang(
