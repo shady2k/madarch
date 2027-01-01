@@ -1,4 +1,10 @@
-import type { NodeListFilter, NodeListQuery, NodeListRelation, NodeListSort } from "@madarch/contract-graph";
+import {
+  nodeListRelations,
+  type NodeListFilter,
+  type NodeListQuery,
+  type NodeListRelation,
+  type NodeListSort,
+} from "@madarch/contract-graph";
 import type { OperationSchema } from "@madarch/contract-operations";
 import { isRecord as isRec, type RecordData } from "./graph.ts";
 import { closed, nonBlank, text } from "./input-schema.ts";
@@ -109,10 +115,11 @@ function listFilter(input: RecordData, extraFilter?: NodeListFilter): NodeListFi
 }
 
 function listRelations(input: RecordData): readonly NodeListRelation[] | undefined {
-  const relsRaw = input["relations"];
-  const relations =
-    Array.isArray(relsRaw) && relsRaw.length > 0 ? (relsRaw as unknown as readonly NodeListRelation[]) : undefined;
-  return relations;
+  const raw = input["relations"];
+  if (!Array.isArray(raw) || raw.length === 0) return undefined;
+  const result = nodeListRelations.safeParse(raw);
+  if (!result.success) throw new Error("Invalid relation filter");
+  return result.data;
 }
 
 export function buildNodeListQuery(nodeType: string, input: RecordData, extraFilter?: NodeListFilter): NodeListQuery {

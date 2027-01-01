@@ -1,5 +1,6 @@
 import {
   GRAPH_MAX_LIMIT,
+  nodeListRelations,
   type GraphStorage,
   type Justification as J,
   type NodeListFilter,
@@ -37,17 +38,6 @@ function validateSort(sort: unknown): void {
   }
 }
 
-function validateRelation(rel: unknown): void {
-  if (
-    !isRec(rel) ||
-    !nonBlank(rel["originId"]) ||
-    !nonBlank(rel["key"]) ||
-    (rel["direction"] !== "in" && rel["direction"] !== "out")
-  ) {
-    throw new Error("Invalid relation filter");
-  }
-}
-
 export function validateNodeListQuery(q: NodeListQuery): number {
   if (!nonBlank(q.nodeType)) throw new Error("Invalid nodeType");
   if (!Number.isInteger(q.offset) || q.offset < 0) throw new Error("Invalid offset");
@@ -71,7 +61,7 @@ export function validateNodeListQuery(q: NodeListQuery): number {
   if (q.sort !== undefined) validateSort(q.sort);
   if (q.relations !== undefined) {
     if (!Array.isArray(q.relations)) throw new Error("Invalid relations");
-    for (const rel of q.relations) validateRelation(rel);
+    if (!nodeListRelations.safeParse(q.relations).success) throw new Error("Invalid relation filter");
   }
   return q.asOf === undefined ? Date.now() : Date.parse(q.asOf);
 }
