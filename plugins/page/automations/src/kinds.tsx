@@ -9,7 +9,10 @@ import {
   type UiComponentContext,
   type UiPluginDirectoryItem,
   type UiPluginDirectoryProps,
+  type JsonValue,
 } from "@madarch/contract-ui";
+
+type Json = JsonValue | undefined;
 
 type Op = UiComponentContext["operations"][number];
 function localized(op: Op, key: string): string | undefined {
@@ -99,8 +102,8 @@ function withAbout(
 type Props = {
   ctx: UiComponentContext;
   label: string;
-  value: unknown;
-  change: (value: unknown) => void;
+  value: Json;
+  change: (value: Json) => void;
   disabled: boolean;
 };
 type KindDependencies = {
@@ -177,17 +180,17 @@ export function normalizeSelectedKinds(
   }
   return all.filter((id) => expanded.has(id));
 }
-export function normalizeEntityKinds(operations: readonly Op[], value: unknown): unknown {
+export function normalizeEntityKinds(operations: readonly Op[], value: Json): Json {
   if (!Array.isArray(value)) return value;
-  const initial = value.filter((id): id is string => typeof id === "string");
+  const initial = (value as readonly JsonValue[]).filter((id): id is string => typeof id === "string");
   const all = kindEntries(operations, initial).map((entry) => entry.kind);
   const normalized = normalizeSelectedKinds(all, initial, buildKindDependencies(operations));
-  return sameSelection(value, normalized) ? value : normalized;
+  return sameSelection(value, normalized) ? (value as readonly JsonValue[]) : normalized;
 }
-function sameSelection(left: readonly unknown[], right: readonly string[]): boolean {
+function sameSelection(left: readonly JsonValue[], right: readonly string[]): boolean {
   return left.length === right.length && right.every((id, index) => left[index] === id);
 }
-function kindSelection(ctx: UiComponentContext, value: unknown) {
+function kindSelection(ctx: UiComponentContext, value: Json) {
   const initial = Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
   const entries = kindEntries(ctx.operations, initial);
   const all = entries.map((entry) => entry.kind);
@@ -201,7 +204,7 @@ function formatLabels(entries: readonly KindEntry[], ids: readonly string[]): st
 }
 function kindActions(
   state: ReturnType<typeof kindSelection>,
-  change: (value: unknown) => void,
+  change: (value: Json) => void,
   notify: (message: string) => void,
 ) {
   return {

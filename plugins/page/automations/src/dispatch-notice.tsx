@@ -2,12 +2,15 @@ import { useEffect, useMemo, useState } from "react";
 import { localization } from "@madarch/contract-i18n";
 import type { OperationDispatch, UiAlertProps, UiButtonProps, UiComponentContext } from "@madarch/contract-ui";
 import { conditionMatches, fieldValue, setField } from "./dispatch-model.ts";
+import { type JsonObject, type JsonValue } from "@madarch/contract-ui";
+
+type Json = JsonValue | undefined;
 
 type Availability = NonNullable<OperationDispatch["availability"]>;
-type Row = Record<string, unknown>;
-type ProbeResult = { status: "idle" | "loading" | "blocked" | "error" } | { status: "ready"; details: unknown };
+type Row = JsonObject;
+type ProbeResult = { status: "idle" | "loading" | "blocked" | "error" } | { status: "ready"; details: Json };
 
-function probeInput(availability: Availability, input: unknown): Row {
+function probeInput(availability: Availability, input: Json): Row {
   let args: Row = {};
   for (const path of availability.forward ?? []) {
     const value = fieldValue(input, path);
@@ -28,22 +31,18 @@ async function probe(
   args: Row,
   signal: AbortSignal,
 ): Promise<ProbeResult> {
-  const result = await invoke(availability.operation, args, signal);
+  const result = (await invoke(availability.operation, args, signal)) as Json;
   if (
     fieldValue(result, availability.problemPath) ||
     (availability.readyPath && fieldValue(result, availability.readyPath) !== true)
   )
     return { status: "blocked" };
   const details =
-    availability.details && (await invoke(availability.details.operation, {}, signal).catch(() => undefined));
+    availability.details && ((await invoke(availability.details.operation, {}, signal).catch(() => undefined)) as Json);
   return { status: "ready", details };
 }
 
-export function useDispatchAvailability(
-  ctx: UiComponentContext,
-  schema: OperationDispatch,
-  input: unknown,
-): ProbeResult {
+export function useDispatchAvailability(ctx: UiComponentContext, schema: OperationDispatch, input: Json): ProbeResult {
   const availability = schema.availability;
   const { invoke, signal } = ctx;
   const active = availability && (!availability.when || conditionMatches(availability.when, input));
@@ -73,7 +72,7 @@ export function useDispatchAvailability(
   return state?.scope === scope ? state.result : { status: "loading" };
 }
 
-function detailText(schema: OperationDispatch, details: Availability["details"], result: unknown) {
+function detailText(schema: OperationDispatch, details: Availability["details"], result: Json) {
   return details?.fields
     .flatMap(({ label, path }) => {
       const value = fieldValue(result, path);

@@ -1,17 +1,25 @@
-import { record, type DispatchField, type OperationDispatch, type UiChoiceMenuProps } from "@madarch/contract-ui";
+import {
+  type DispatchField,
+  type OperationDispatch,
+  type UiChoiceMenuProps,
+  jsonObject,
+  type JsonValue,
+} from "@madarch/contract-ui";
 import type { Row } from "./rows.tsx";
 
-export const fieldValue = (input: unknown, path: readonly string[]): unknown =>
-  path.reduce<unknown>((value, key) => record(value)?.[key], input);
+type Json = JsonValue | undefined;
+
+export const fieldValue = (input: Json, path: readonly string[]): Json =>
+  path.reduce<Json>((value, key) => jsonObject(value)?.[key], input);
 
 const own = (row: Row | undefined, key: string) => (row && Object.hasOwn(row, key) ? row[key] : undefined);
 function without(row: Row, key: string): Row {
   return Object.fromEntries(Object.entries(row).filter(([name]) => name !== key));
 }
-export function setField(input: unknown, path: readonly string[], value: unknown): Row {
+export function setField(input: Json, path: readonly string[], value: Json): Row {
   const [key, ...rest] = path;
-  if (!key) return record(input) ?? {};
-  const row = record(input) ?? {};
+  if (!key) return jsonObject(input) ?? {};
+  const row = jsonObject(input) ?? {};
   if (!rest.length) return value === undefined ? without(row, key) : { ...row, [key]: value };
   const child = setField(own(row, key), rest, value);
   if (value === undefined && Object.keys(child).length === 0) return without(row, key);
@@ -20,17 +28,17 @@ export function setField(input: unknown, path: readonly string[], value: unknown
 function clearField(input: Row, [key, ...rest]: readonly string[]): Row {
   if (!key || !Object.hasOwn(input, key)) return input;
   if (!rest.length) return without(input, key);
-  const child = record(input[key]);
+  const child = jsonObject(input[key]);
   if (!child) return input;
   const nextChild = clearField(child, rest);
   if (Object.keys(nextChild).length > 0) return { ...input, [key]: nextChild };
   return without(input, key);
 }
-export function conditionMatches(condition: NonNullable<DispatchField["when"]>, input: unknown): boolean {
+export function conditionMatches(condition: NonNullable<DispatchField["when"]>, input: Json): boolean {
   const value = fieldValue(input, condition.path);
   return Array.isArray(value) ? value.includes(condition.contains) : value === condition.contains;
 }
-export function fieldVisible(field: DispatchField, input: unknown): boolean {
+export function fieldVisible(field: DispatchField, input: Json): boolean {
   return !field.when || conditionMatches(field.when, input);
 }
 export function pruneHiddenInput(schema: OperationDispatch, input: Row): Row {
@@ -63,7 +71,7 @@ function withinBounds(field: NumberField, value: number): boolean {
   const belowMax = field.max === undefined || value <= field.max;
   return aboveMin && belowMax;
 }
-export function validNumberField(field: DispatchField, value: unknown): boolean {
+export function validNumberField(field: DispatchField, value: Json): boolean {
   if (field.type !== "number" || value === undefined || value === "") return true;
   if (typeof value !== "number" || !Number.isSafeInteger(value)) return false;
   return withinBounds(field, value);

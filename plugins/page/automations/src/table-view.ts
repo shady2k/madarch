@@ -2,12 +2,12 @@ import { useState } from "react";
 import { localization } from "@madarch/contract-i18n";
 import {
   hashHref,
-  record,
   type JsonValue,
   type UiCollectionRowControls,
   type UiCollectionViewProps,
   type UiComponentContext,
   type ViewSpec,
+  jsonObject,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import {
@@ -23,6 +23,8 @@ import {
   type Row,
 } from "./rows.tsx";
 import type { Page } from "./model.ts";
+
+type Json = JsonValue | undefined;
 
 export const formatDate = (raw: string) => {
   if (!Number.isFinite(Date.parse(raw))) return "";
@@ -40,8 +42,8 @@ export function durationText(started: string, finished: string): string {
 }
 export const attentionVariants = (b: Bindings) =>
   Object.fromEntries((b.runStatus?.attention ?? []).map((st) => [statusText(b, st).toLowerCase(), "attention"]));
-const countOf = (value: unknown, fallback = 0) => (typeof value === "number" ? value : fallback);
-const summaryOf = (b: Bindings, row: Row) => record(row[b.runFields?.summary ?? ""]);
+const countOf = (value: Json, fallback = 0) => (typeof value === "number" ? value : fallback);
+const summaryOf = (b: Bindings, row: Row) => jsonObject(row[b.runFields?.summary ?? ""]);
 function runSummary(b: Bindings, row: Row): string {
   const summary = summaryOf(b, row);
   const records = countOf(summary?.records);

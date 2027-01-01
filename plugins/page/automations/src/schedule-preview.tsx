@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { localization } from "@madarch/contract-i18n";
-import { record, type UiComponentContext, type UiPageLoadingProps } from "@madarch/contract-ui";
+import { type UiComponentContext, type UiPageLoadingProps, jsonObject, type JsonValue } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 type PreviewProps = {
@@ -21,7 +21,7 @@ function useOccurrences({ ctx, op, cron, timeZone }: PreviewProps): State {
     const timer = setTimeout(() => {
       void ctx.invoke(op, { cron, timeZone, count: 5 }, signal).then(
         (reply) => {
-          const raw = record(reply)?.occurrences;
+          const raw = jsonObject(reply as JsonValue | undefined)?.occurrences;
           const items = Array.isArray(raw) ? raw.filter((item): item is string => typeof item === "string") : [];
           if (!signal.aborted) setState({ items });
         },

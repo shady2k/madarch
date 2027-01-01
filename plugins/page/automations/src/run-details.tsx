@@ -7,6 +7,8 @@ import {
   type UiComponentContext,
   type UiPageHeaderProps,
   type UiPageLoadingProps,
+  jsonObject,
+  type JsonValue,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { useRunEvents } from "./run-events.ts";
@@ -16,6 +18,8 @@ import { buildRunProgressSnapshot } from "./run-progress-snapshot.ts";
 import { RunProgress } from "./run-progress.tsx";
 import { available, workflowTitle, type Bindings, type Row } from "./rows.tsx";
 import type { Page } from "./model.ts";
+
+type Json = JsonValue | undefined;
 
 type RunState =
   | { readonly phase: "loading" }
@@ -27,7 +31,7 @@ const isAborted = (signal: AbortSignal) => signal.aborted;
 async function fetchFillReport(invoke: UiComponentContext["invoke"], runId: string, signal: AbortSignal) {
   try {
     const status = await invoke("fill.status", { runId }, signal);
-    return record(record(status)?.report);
+    return jsonObject(jsonObject(status as Json)?.report);
   } catch {
     return undefined;
   }
@@ -40,8 +44,8 @@ async function loadRunState(
   signal: AbortSignal,
 ): Promise<RunState> {
   try {
-    const snapshot = record(await invoke(runGet, { id: runId }, signal));
-    const run = record(snapshot?.run);
+    const snapshot = jsonObject((await invoke(runGet, { id: runId }, signal)) as Json);
+    const run = jsonObject(snapshot?.run);
     if (!run) return { phase: "missing" };
     const progress = rowsOf(snapshot?.progress);
     const fill = fillStatus ? await fetchFillReport(invoke, runId, signal) : undefined;
@@ -138,7 +142,7 @@ function ReadyDetails(props: ReadyProps): ReactElement {
   const snapshot = buildRunProgressSnapshot({
     run: state.run,
     progress: state.progress,
-    ...(producers && { producers }),
+    ...(producers && { producers: producers as ReadonlyMap<string, JsonValue | undefined> }),
     fill: state.fill,
     rule,
     b,
