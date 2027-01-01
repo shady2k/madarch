@@ -1,3 +1,4 @@
+import { connectionsConnectOperation, connectionsListOperation } from "@madarch/contract-fill";
 import {
   PublicOperationError,
   type OperationContext,
@@ -41,10 +42,10 @@ const publicItem = ({ id, type, inspection }: SourceConnection, connectors: Read
   supportsRevision: connectors.get(type)?.supportsRevision === true,
   displayName: inspection.title,
   repositoryName: inspection.repositoryName ?? inspection.title,
-  branch: inspection.branch,
-  commit: inspection.commit,
-  remoteAddress: inspection.url,
-  alternatives: inspection.alternatives,
+  ...(inspection.branch === undefined ? {} : { branch: inspection.branch }),
+  ...(inspection.commit === undefined ? {} : { commit: inspection.commit }),
+  ...(inspection.url === undefined ? {} : { remoteAddress: inspection.url }),
+  ...(inspection.alternatives === undefined ? {} : { alternatives: inspection.alternatives }),
 });
 const publicItems = (options: ConnectionOptions, connectors: ReadonlyMap<string, SourceConnector>, workspace: string) =>
   list(options, workspace).map((source) => publicItem(source, connectors));
@@ -205,15 +206,25 @@ function providerFor(
             })),
         }),
       ),
-      op("connections.connect", "Connect source", "Подключить источник", connectSchema, "write", (input, ctx) => {
-        direct(ctx);
-        return connect(ctx.workspaceId, input as ConnectInput, ctx.signal);
-      }),
+      connectOperation(connect),
       removeOperation(remove),
       previewOperation(available),
       foldersOperation(options),
     ],
   };
+}
+function connectOperation(connect: Connect): OperationSpec {
+  return op(
+    connectionsConnectOperation.name,
+    "Connect source",
+    "Подключить источник",
+    connectSchema,
+    "write",
+    (input, ctx) => {
+      direct(ctx);
+      return connect(ctx.workspaceId, input as ConnectInput, ctx.signal);
+    },
+  );
 }
 function removeOperation(remove: (workspace: string, id: string) => Promise<void>) {
   return op(
@@ -228,7 +239,7 @@ function removeOperation(remove: (workspace: string, id: string) => Promise<void
 
 function listOperation(options: ConnectionOptions, connectors: ReadonlyMap<string, SourceConnector>): OperationSpec {
   return op(
-    "connections.list",
+    connectionsListOperation.name,
     "List connected sources",
     "Список подключённых источников",
     emptySchema,

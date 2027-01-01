@@ -1,3 +1,4 @@
+import { connectionsConnectOperation, connectionsListOperation } from "@madarch/contract-fill";
 import { useEffect, useState, type ReactElement } from "react";
 import {
   hashHref,
@@ -5,7 +6,7 @@ import {
   type UiComponentContext,
   type UiPageHeaderProps,
   type UiPageLoadingProps,
-  jsonObject,
+  type JsonObject,
   type JsonValue,
 } from "@madarch/contract-ui";
 import { readOperationErrorCode } from "@madarch/contract-operations";
@@ -43,9 +44,7 @@ function connectedQueryId(): string | undefined {
   return value || undefined;
 }
 
-function sourceOf(raw: unknown, submitted: ConnectSourceInput): ConnectedSource {
-  const reply = jsonObject(raw as Json);
-  const value = reply?.outcome === "committed" ? jsonObject(reply.value) : undefined;
+function sourceOf(value: JsonObject | undefined, submitted: ConnectSourceInput): ConnectedSource {
   const id = str(value?.id);
   if (!id) throw new Error("Connect failed");
   return {
@@ -70,13 +69,11 @@ function firstText(...values: readonly Json[]): string {
 }
 
 function findConnectedSource(
-  raw: unknown,
+  items: readonly JsonObject[],
   id: string,
   types: readonly SourceTypeOption[] | undefined,
 ): ConnectedSource | undefined {
-  const items = jsonObject(raw as Json)?.items;
-  if (!Array.isArray(items)) return undefined;
-  const match = items.map(jsonObject).find((item) => item && str(item.id) === id);
+  const match = items.find((item) => str(item.id) === id);
   if (!match) return undefined;
   const typeId = firstText(match.connectorId, match.type);
   return {
@@ -97,13 +94,13 @@ function useInitialConnected(
   useEffect(() => {
     const id = connectedQueryId();
     if (!id || connected) return;
-    if (!context.operations.some(({ name }) => name === "connections.list")) return;
+    if (!context.operations.some(({ name }) => name === connectionsListOperation.name)) return;
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, context.signal]);
-    void context.invoke("connections.list", {}, signal).then(
-      (raw) => {
+    void connectionsListOperation.call({ invoke: (name, input) => context.invoke(name, input, signal) }, {}).then(
+      ({ items }) => {
         if (signal.aborted) return;
-        const found = findConnectedSource(raw, id, types);
+        const found = findConnectedSource(items, id, types);
         if (found) setConnected(found);
       },
       () => undefined,
@@ -127,8 +124,8 @@ function useConnection(context: UiComponentContext, types: readonly SourceTypeOp
       location: input.location,
       ...(input.name ? { name: input.name } : {}),
     };
-    void context
-      .invoke("connections.connect", payload, context.signal)
+    void connectionsConnectOperation
+      .call({ invoke: (name, input) => context.invoke(name, input, context.signal) }, payload)
       .then((raw) => sourceOf(raw, input))
       .then((next) => {
         setConnected(next);

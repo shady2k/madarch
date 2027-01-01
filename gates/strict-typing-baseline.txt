@@ -370,9 +370,6 @@ plugins/page/catalog/src/dependency-diagram.ts	strict-typing/unknown	6e22299ee28
 plugins/page/catalog/src/dependency-section.tsx	strict-typing/string-invoke	b215d65adefdfe855c0e2fe4
 plugins/page/catalog/src/dependency-section.tsx	strict-typing/unknown	c2212d71df27515076a6fae1
 plugins/page/catalog/src/schema-diagram.ts	strict-typing/unknown	377c77f98b0d1e41e5cb882d
-plugins/page/home/src/first-run.tsx	strict-typing/string-invoke	5c204886477ffe84f66d246b
-plugins/page/home/src/first-run.tsx	strict-typing/string-operation-filter	5cb6aa11d2a96b734606b2ad
-plugins/page/home/src/first-run.tsx	strict-typing/string-operation-filter	6e533d08069221f8f033a9ad
 plugins/page/object/src/around.tsx	strict-typing/unknown	ac11667fdac85d9e897e9989
 plugins/page/object/src/browser.tsx	strict-typing/string-operation-filter	e603df6d7873047b2a7983e9
 plugins/page/object/src/confirmation.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
@@ -503,11 +500,6 @@ plugins/page/onboarding/src/data.ts	strict-typing/string-invoke	e55791f66974afbb
 plugins/page/onboarding/src/data.ts	strict-typing/unknown	1f4ea2e6b0b546e809cebd60
 plugins/page/onboarding/src/data.ts	strict-typing/unknown	2df16bbd6436467d91bf9b1f
 plugins/page/onboarding/src/data.ts	strict-typing/unknown	4f9a25e0818e249150ed2263
-plugins/page/onboarding/src/source-step.tsx	strict-typing/string-invoke	a7fd8c7c38fc3b5eba491298
-plugins/page/onboarding/src/source-step.tsx	strict-typing/string-invoke	c6888f85e6c230de7112cbb2
-plugins/page/onboarding/src/source-step.tsx	strict-typing/string-operation-filter	f920971f93f06bf38a8180ee
-plugins/page/onboarding/src/source-step.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/page/onboarding/src/source-step.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/onboarding/src/source-types.ts	strict-typing/string-invoke	6e58e547113fa07cf81710b0
 plugins/page/onboarding/src/source-types.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/page/settings/src/admin-navigation.tsx	strict-typing/string-invoke	d115359047d4eeffe7172a5e
