@@ -1,3 +1,4 @@
+import type { GraphRow } from "@madarch/contract-graph";
 import {
   buildNodeListQuery,
   describeRelationEndpoints,
@@ -219,7 +220,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
         requestId: string;
         id: string;
         expectedVersion?: number;
-        patch: Readonly<Record<string, unknown>>;
+        patch: GraphRow;
       };
       const { scope, signal, snapshot } = await loadByIds<AdrEntity>(rt, ctx, "adr", [`node:${i.id}`]);
       const ex = snapshot.entities.get(i.id);
