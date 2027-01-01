@@ -14,7 +14,7 @@ const edge = z.object({
   fromId: string,
   toId: string,
   relationType: string,
-  neighbor: node.pick({ type: true, title: true }).optional(),
+  neighbor: node.pick({ type: true, title: true }).extend({ id: string.optional() }).optional(),
   note: string.optional(),
   evidence: evidence.optional(),
 });
