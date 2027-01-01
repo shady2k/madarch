@@ -1,3 +1,4 @@
+import type { ReactNode } from "./runtime.ts";
 import type { UiButtonSize, UiButtonVariant, UiHtmlProps } from "./components.ts";
 
 export type UiCollectionMessageKind = "count" | "filter" | "empty" | "message";
@@ -11,8 +12,8 @@ export interface UiCollectionMessageProps extends UiHtmlProps {
   readonly shown?: number;
   readonly total?: number;
   readonly selected?: number;
-  readonly action?: unknown;
-  readonly children?: unknown;
+  readonly action?: ReactNode;
+  readonly children?: ReactNode;
   readonly testId?: string;
 }
 
@@ -23,16 +24,16 @@ export interface UiCollectionToolsProps extends UiHtmlProps {
   readonly searchPlaceholder?: string;
   readonly searchTestId?: string;
   readonly inputClassName?: string;
-  readonly filters?: unknown;
-  readonly actions?: unknown;
-  readonly message?: unknown;
-  readonly children?: unknown;
+  readonly filters?: ReactNode;
+  readonly actions?: ReactNode;
+  readonly message?: ReactNode;
+  readonly children?: ReactNode;
   readonly testId?: string;
 }
 
 export interface UiCollectionActionItem {
   readonly id: string;
-  readonly label?: unknown;
+  readonly label?: ReactNode;
   readonly ariaLabel?: string;
   readonly icon?: string;
   readonly variant?: UiButtonVariant;
@@ -46,23 +47,23 @@ export interface UiCollectionActionItem {
 
 export interface UiCollectionActionsProps extends UiHtmlProps {
   readonly actions?: readonly UiCollectionActionItem[];
-  readonly children?: unknown;
+  readonly children?: ReactNode;
   readonly label?: string;
   readonly align?: "start" | "center" | "end";
   readonly testId?: string;
 }
 
 export interface UiEntityRowProps extends UiHtmlProps {
-  readonly label: unknown;
+  readonly label: ReactNode;
   readonly href?: string;
   readonly onOpen?: () => void;
-  readonly description?: unknown;
-  readonly context?: unknown;
-  readonly source?: unknown;
-  readonly meta?: unknown;
-  readonly leading?: unknown;
-  readonly trailing?: unknown;
-  readonly actions?: unknown;
+  readonly description?: ReactNode;
+  readonly context?: ReactNode;
+  readonly source?: ReactNode;
+  readonly meta?: ReactNode;
+  readonly leading?: ReactNode;
+  readonly trailing?: ReactNode;
+  readonly actions?: ReactNode;
   readonly selected?: boolean;
   readonly disabled?: boolean;
   readonly testId?: string;
@@ -80,8 +81,8 @@ export interface UiRecordPickerItem {
   readonly label: string;
   readonly description?: string;
   readonly context?: string;
-  readonly source?: unknown;
-  readonly meta?: unknown;
+  readonly source?: ReactNode;
+  readonly meta?: ReactNode;
   readonly stage?: string;
   readonly stageLabel?: string;
   readonly disabled?: boolean;
@@ -126,5 +127,5 @@ export interface UiRecordPickerProps extends UiHtmlProps {
   readonly onCurrent?: () => void;
   readonly page?: UiRecordPickerPage;
   readonly testId?: string;
-  readonly children?: unknown;
+  readonly children?: ReactNode;
 }
