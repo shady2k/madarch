@@ -1,83 +1,64 @@
 import { expect, test } from "bun:test";
-import { createElement, type ReactElement, type ReactNode } from "react";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
 import type {
   UiActionBindingProps,
-  UiComponentContext,
+  UiBadgeProps,
+  UiBreadcrumbProps,
+  UiButtonProps,
+  UiCopyKeyProps,
   UiCriteriaListProps,
   UiFieldHeadingProps,
-  UiRecordTrailProps,
 } from "../packages/contracts/ui/src/index.ts";
 import ActionBindingPlugin from "../plugins/ui/action-binding/src/browser.tsx";
 import CriteriaListPlugin from "../plugins/ui/criteria-list/src/browser.tsx";
 import DefinitionListPlugin from "../plugins/ui/definition-list/src/browser.tsx";
 import FieldHeadingPlugin from "../plugins/ui/field-heading/src/browser.tsx";
 import RecordTrailPlugin from "../plugins/ui/record-trail/src/browser.tsx";
+import { fixtureProps, fixtureUiContext } from "../test-support/ui-fixture-component.ts";
 
-type Stub = (props: Record<string, unknown>) => ReactElement;
-
-function contextFor(components: Record<string, Stub>, operations: OperationDescriptor[] = []) {
-  const calls: Record<string, Record<string, unknown>[]> = {};
-  const wrapped: Record<string, Stub> = {};
-  for (const [id, stub] of Object.entries(components)) {
-    calls[id] = [];
-    wrapped[id] = (props) => {
-      calls[id]?.push(props);
-      return stub(props);
-    };
-  }
-  const invoked: unknown[][] = [];
-  const context = {
-    instanceId: "record-primitives-test",
-    componentId: "test",
-    operations,
-    signal: new AbortController().signal,
-    invoke: (operation: string, input: unknown, signal: AbortSignal) => {
-      invoked.push([operation, input, signal]);
-      return Promise.resolve({});
-    },
-    hasReactComponent: (id: string) => Object.hasOwn(wrapped, id),
-    component: (id: string) => {
-      const stub = wrapped[id];
-      if (!stub) throw new Error(`unexpected component ${id}`);
-      return stub;
-    },
-    renderBlock: () => null,
-    renderComponent: () => Promise.resolve(null),
-  } as unknown as UiComponentContext;
-  return { context, calls, invoked };
-}
-
-const completeOperations = [
-  { name: "task.complete", owner: "task", description: "Complete" },
-] as unknown as OperationDescriptor[];
-
-const commandButtonStub: Stub = (p) =>
-  createElement(
-    "button",
-    {
-      "data-testid": p["data-testid"],
-      "data-variant": p.variant,
-      disabled: p.disabled,
-      type: p.type,
-    },
-    p.children as ReactNode,
-  );
+const completeOperation = {
+  name: "task.complete",
+  owner: "task",
+  description: "Complete",
+} satisfies OperationDescriptor;
 
 function commandContext() {
-  return contextFor({ "ui.button": commandButtonStub }, completeOperations);
-}
-
-function click(calls: Record<string, Record<string, unknown>[]>, index: number): void {
-  const handler = calls["ui.button"]?.[index]?.onClick as ((event: unknown) => void) | undefined;
-  handler?.({});
+  const buttons: UiButtonProps[] = [];
+  const invoked: [string, GraphRow, AbortSignal][] = [];
+  const context = fixtureUiContext(
+    {
+      "ui.button": fixtureProps<UiButtonProps>((props) => {
+        buttons.push(props);
+        return createElement(
+          "button",
+          {
+            "data-testid": props["data-testid"],
+            "data-variant": props.variant,
+            disabled: props.disabled,
+            type: props.type,
+          },
+          props.children,
+        );
+      }),
+    },
+    {
+      operations: [completeOperation],
+      invoke(operation, input, signal) {
+        invoked.push([operation, graphRow.parse(input), signal]);
+        return Promise.resolve({});
+      },
+    },
+  );
+  return { context, buttons, invoked };
 }
 
 test("ui.definition-list ruled variant renders shared rows and alignment", () => {
   const html = renderToStaticMarkup(
     createElement(DefinitionListPlugin, {
-      context: contextFor({}).context,
+      context: fixtureUiContext({}),
       props: {
         variant: "ruled",
         items: [
@@ -97,14 +78,17 @@ test("ui.definition-list ruled variant renders shared rows and alignment", () =>
 });
 
 test("ui.field-heading shows the label, data type and key copy", () => {
-  const { context, calls } = contextFor({
-    "ui.badge": (p) => createElement("span", { "data-badge": "type" }, p.children as ReactNode),
-    "ui.copy-key": (p) =>
-      createElement("span", {
-        "data-copy-key": p.copyValue ?? p.value,
-        "data-testid": p.testId,
-        "data-label": p.label,
-      }),
+  const copies: UiCopyKeyProps[] = [];
+  const context = fixtureUiContext({
+    "ui.badge": fixtureProps<UiBadgeProps>((props) => createElement("span", { "data-badge": "type" }, props.children)),
+    "ui.copy-key": fixtureProps<UiCopyKeyProps>((props) => {
+      copies.push(props);
+      return createElement("span", {
+        "data-copy-key": props.value,
+        "data-testid": props.testId,
+        "data-label": props.label,
+      });
+    }),
   });
   const props: UiFieldHeadingProps = {
     label: "Identifier",
@@ -117,7 +101,7 @@ test("ui.field-heading shows the label, data type and key copy", () => {
   expect(html).toContain("Identifier");
   expect(html).toContain("identifier");
   expect(html).toContain('data-badge="type">text</span>');
-  expect(calls["ui.copy-key"]?.[0]).toMatchObject({
+  expect(copies[0]).toMatchObject({
     value: "ADR-0008",
     full: "ADR-0008",
     label: "Identifier",
@@ -126,8 +110,8 @@ test("ui.field-heading shows the label, data type and key copy", () => {
 });
 
 test("ui.field-heading keeps explicit key metadata and omits copy without a value", () => {
-  const { context } = contextFor({
-    "ui.badge": (p) => createElement("span", null, p.children as ReactNode),
+  const context = fixtureUiContext({
+    "ui.badge": fixtureProps<UiBadgeProps>((props) => createElement("span", null, props.children)),
     "ui.copy-key": () => createElement("span", null),
   });
   const props: UiFieldHeadingProps = {
@@ -145,31 +129,36 @@ test("ui.field-heading keeps explicit key metadata and omits copy without a valu
 });
 
 test("ui.record-trail normalizes breadcrumb items and delegates to ui.breadcrumb", () => {
-  const { context, calls } = contextFor({
-    "ui.breadcrumb": (p) =>
-      createElement(
-        "nav",
-        { "data-crumb": "" },
-        ...((p.items ?? []) as { label: string; href?: string }[]).map((item) =>
-          createElement("a", { key: item.label, href: item.href }, item.label),
-        ),
-      ),
-  });
-  const props = {
-    items: ["ADR", { label: "Record", href: "#object/adr/1" }, { label: "  " }, { href: "#x" }],
-    testId: "adr-trail",
-  } as unknown as UiRecordTrailProps;
-  const html = renderToStaticMarkup(createElement(RecordTrailPlugin, { context, props }));
+  const breadcrumbs: UiBreadcrumbProps[] = [];
+  const context = fixtureUiContext(
+    {
+      "ui.breadcrumb": fixtureProps<UiBreadcrumbProps>((props) => {
+        breadcrumbs.push(props);
+        return createElement(
+          "nav",
+          { "data-crumb": "" },
+          ...props.items.map((item) => createElement("a", { key: item.label, href: item.href }, item.label)),
+        );
+      }),
+    },
+    {
+      props: {
+        items: ["ADR", { label: "Record", href: "#object/adr/1" }, { label: "  " }, { href: "#x" }],
+        testId: "adr-trail",
+      },
+    },
+  );
+  const html = renderToStaticMarkup(createElement(RecordTrailPlugin, { context }));
   expect(html).toContain('data-testid="adr-trail"');
   expect(html).toContain("ADR");
   expect(html).toContain('href="#object/adr/1"');
-  expect(calls["ui.breadcrumb"]?.[0]?.items).toEqual([{ label: "ADR" }, { label: "Record", href: "#object/adr/1" }]);
+  expect(breadcrumbs[0]?.items).toEqual([{ label: "ADR" }, { label: "Record", href: "#object/adr/1" }]);
   const empty = renderToStaticMarkup(createElement(RecordTrailPlugin, { context, props: { items: [] } }));
   expect(empty).toBe("");
 });
 
 test("ui.criteria-list renders ordered items, skips invalid entries and supports empty text", () => {
-  const context = contextFor({}).context;
+  const context = fixtureUiContext({});
   const props: UiCriteriaListProps = {
     criteria: ["First condition", { id: "c2", text: "Second condition" }, { content: "Third" }, ""],
     testId: "acceptance-list",
@@ -192,9 +181,9 @@ test("ui.criteria-list renders ordered items, skips invalid entries and supports
 });
 
 test("ui.action-binding renders a button for an available command", () => {
-  const { context, calls, invoked } = commandContext();
+  const { context, buttons, invoked } = commandContext();
   const props: UiActionBindingProps = {
-    command: "task.complete",
+    command: completeOperation.name,
     input: { id: "task-1" },
     label: "Complete task",
     testId: "complete-task",
@@ -202,13 +191,13 @@ test("ui.action-binding renders a button for an available command", () => {
     disabledReason: "Already done",
   };
   const html = renderToStaticMarkup(createElement(ActionBindingPlugin, { context, props }));
-  click(calls, 0);
-  expect(invoked[0]?.[0]).toBe("task.complete");
+  buttons[0]?.onClick?.({});
+  expect(invoked[0]?.[0]).toBe(completeOperation.name);
   expect(invoked[0]?.[1]).toEqual({ id: "task-1" });
   expect(html).toContain('data-testid="complete-task"');
   expect(html).toContain("Complete task");
   expect(html).toContain('data-variant="default"');
-  expect(calls["ui.button"]?.[0]).toMatchObject({
+  expect(buttons[0]).toMatchObject({
     variant: "default",
     size: "sm",
     icon: "check",
@@ -222,14 +211,16 @@ test("ui.action-binding renders a button for an available command", () => {
     "",
   );
   renderToStaticMarkup(createElement(ActionBindingPlugin, { context, props: { ...props, disabled: true } }));
-  click(calls, 1);
+  buttons[1]?.onClick?.({});
   expect(invoked).toHaveLength(1);
 });
 
 test("ui.action-binding renders a link with outline defaults and forwards link attributes", () => {
-  const { context, calls } = contextFor({
-    "ui.button": (p) =>
-      createElement(
+  const buttons: UiButtonProps[] = [];
+  const context = fixtureUiContext({
+    "ui.button": fixtureProps<UiButtonProps>((p) => {
+      buttons.push(p);
+      return createElement(
         "a",
         {
           "data-testid": p["data-testid"],
@@ -237,8 +228,9 @@ test("ui.action-binding renders a link with outline defaults and forwards link a
           target: p.target,
           rel: p.rel,
         },
-        p.children as ReactNode,
-      ),
+        p.children,
+      );
+    }),
   });
   const props: UiActionBindingProps = {
     href: "#object/task/1",
@@ -252,7 +244,7 @@ test("ui.action-binding renders a link with outline defaults and forwards link a
   expect(html).toContain('href="#object/task/1"');
   expect(html).toContain('target="_blank"');
   expect(html).toContain('rel="noreferrer"');
-  expect(calls["ui.button"]?.[0]).toMatchObject({
+  expect(buttons[0]).toMatchObject({
     variant: "outline",
     size: "sm",
     href: "#object/task/1",
