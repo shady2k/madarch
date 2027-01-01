@@ -353,13 +353,6 @@ plugins/interface/web/src/workspace-state.ts	strict-typing/string-operation-filt
 plugins/interface/webhooks/src/outbound-delivery.ts	strict-typing/unknown	4a176fd91a1d3709e8fbed3f
 plugins/interface/webhooks/src/outbound-types.ts	strict-typing/unknown	cc90611952305c67f19ff837
 plugins/interface/webhooks/src/outbound-types.ts	strict-typing/unknown	cc90611952305c67f19ff837
-plugins/nav/sidebar/src/areas.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/nav/sidebar/src/areas.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/nav/sidebar/src/areas.ts	strict-typing/unknown	5f7294fb615a0e29813ae099
-plugins/nav/sidebar/src/areas.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/nav/sidebar/src/areas.ts	strict-typing/unknown	b43d2aa0e1fdf81c8e82f105
-plugins/nav/sidebar/src/areas.ts	strict-typing/unknown	e6f2274e6e7a5220aad74d51
-plugins/nav/sidebar/src/areas.ts	strict-typing/unknown	f3c90716de5273023fa59faa
 plugins/nav/sidebar/src/browser.tsx	strict-typing/string-operation-filter	ae4a854ec5385a1e94efc3a8
 plugins/nav/sidebar/src/browser.tsx	strict-typing/unknown	b21b3c8316b530f4195903a1
 plugins/nav/sidebar/src/pin-button.tsx	strict-typing/string-operation-filter	173debdc9dc77bb6e892b137
