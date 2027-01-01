@@ -1,4 +1,3 @@
-import { z } from "zod";
 import { defineOperation } from "../packages/contracts/operations/src/index.ts";
 import { graphValue, type GraphValue } from "../packages/contracts/graph/src/index.ts";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
@@ -26,8 +25,8 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { createRoot } = __modules["react-dom/client"] as Pick<typeof import("react-dom/client"), "createRoot">;
 const current = defineOperation<GraphValue, GraphValue>("workspace.current", (raw) => graphValue.parse(raw));
-const pending = defineOperation<GraphValue, null>("auth.pairing.pending", (raw) => z.null().parse(raw));
 const op = (name: string): OperationDescriptor => ({ name, owner: name.split(".")[0] ?? name, description: name });
+const pending = op("auth.pairing.pending");
 const OPS = [op(current.name), op(pending.name), op("auth.pairing.approve"), op("auth.pairing.reject")];
 const WIDGETS = Object.entries({
   "ui.badge": BadgePlugin,

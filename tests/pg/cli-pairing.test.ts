@@ -2,6 +2,7 @@ import { z } from "zod";
 import { graphRow, graphValue, type GraphRow, type GraphValue } from "../../packages/contracts/graph/src/index.ts";
 import { graphOperation } from "../../packages/contracts/graph/src/operations.ts";
 import { defineOperation } from "../../packages/contracts/operations/src/index.ts";
+import { defineEntityTestOperation } from "../../test-support/entity-test-operations.ts";
 import { fillRun } from "../../test-support/fill-test-operations.ts";
 import { startOperations } from "../../test-support/start-flow-operations.ts";
 import { entityId } from "../../packages/entity-runtime/src/index.ts";
@@ -27,7 +28,7 @@ const payload = {
 };
 const parse = (raw: string) => graphValue.parse(JSON.parse(raw));
 type CliCall = (args: string[]) => Promise<GraphValue>;
-const applyEvidence = defineOperation<GraphValue, GraphValue>("graph.apply-evidence", (raw) => graphValue.parse(raw));
+const applyEvidence = defineEntityTestOperation("graph.apply-evidence", graphValue);
 const deleteUseCase = defineOperation<GraphValue, GraphValue>("use-case.delete", (raw) => graphValue.parse(raw));
 const listSystems = defineOperation<GraphValue, GraphValue>("software-system.list", (raw) => graphValue.parse(raw));
 const mcpReply = z.object({ structuredContent: graphValue.optional() });
