@@ -1,4 +1,4 @@
-import { defineOperation } from "@madarch/contract-operations";
+import { defineOperation, type Operations } from "@madarch/contract-operations";
 import type { ServiceToken } from "@madarch/plugin-api";
 
 export interface WorkspaceNavigationView {
@@ -169,8 +169,8 @@ export type WorkspaceCreateRequest = {
   readonly plugins?: readonly string[];
 };
 
-function workspaceWriteCommitted(raw: object): boolean {
-  return "outcome" in raw && raw.outcome === "committed";
+function workspaceWriteCommitted(raw: Awaited<ReturnType<Operations["invoke"]>>): boolean {
+  return Boolean(raw && typeof raw === "object" && "outcome" in raw && raw.outcome === "committed");
 }
 
 export const workspaceCreateOperation = defineOperation<WorkspaceCreateRequest, boolean>("workspace.create", (raw) =>
@@ -179,10 +179,30 @@ export const workspaceCreateOperation = defineOperation<WorkspaceCreateRequest, 
 
 export const workspaceOpenOperation = defineOperation<{ readonly workspaceId: string }, boolean>(
   "workspace.open",
-  (raw) => Boolean(raw && typeof raw === "object" && workspaceWriteCommitted(raw)),
+  workspaceWriteCommitted,
 );
 
 export const workspaceDeleteOperation = defineOperation<{ readonly workspaceId: string }, boolean>(
   "workspace.delete",
-  (raw) => Boolean(raw && typeof raw === "object" && workspaceWriteCommitted(raw)),
+  workspaceWriteCommitted,
+);
+
+export const workspaceRenameOperation = defineOperation<
+  { readonly workspaceId: string; readonly name: string },
+  boolean
+>("workspace.rename", workspaceWriteCommitted);
+
+export const workspaceUpdateSettingsOperation = defineOperation<
+  {
+    readonly contentLanguage?: string;
+    readonly translationLanguages?: readonly string[];
+    readonly timeZone?: string;
+    readonly idPrefixes?: IdPrefixMap;
+  },
+  boolean
+>("workspace.update-settings", workspaceWriteCommitted);
+
+export const workspaceUpdateNavigationOperation = defineOperation<WorkspaceNavigation, boolean>(
+  "workspace.update-navigation",
+  workspaceWriteCommitted,
 );

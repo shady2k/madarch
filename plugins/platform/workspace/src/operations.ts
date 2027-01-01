@@ -4,6 +4,8 @@ import {
   workspaceDeleteOperation,
   workspaceListOperation,
   workspaceOpenOperation,
+  workspaceRenameOperation,
+  workspaceUpdateSettingsOperation,
 } from "@madarch/contract-workspace-state";
 import { parseCreate, parseDelete, parseOpen, parseRename, parseUpdatePlugins, parseUpdateSettings } from "./input.ts";
 import {
@@ -242,7 +244,7 @@ function updatePluginsOp(
 
 function updateSettingsOp({ store, onActiveChange }: WorkspaceOptions): OperationSpec {
   return {
-    name: "workspace.update-settings",
+    name: workspaceUpdateSettingsOperation.name,
     description:
       "Update the source language, translation languages, time zone, and reference ID prefixes for the current workspace",
     locales: { en: { title: "Update workspace settings" }, ru: { title: "Обновление настроек пространства" } },
@@ -273,7 +275,7 @@ function updateSettingsOp({ store, onActiveChange }: WorkspaceOptions): Operatio
 
 function renameOp({ store, onActiveChange }: WorkspaceOptions): OperationSpec {
   return {
-    name: "workspace.rename",
+    name: workspaceRenameOperation.name,
     description: "Rename an existing workspace",
     locales: { en: { title: "Rename workspace" }, ru: { title: "Переименование пространства" } },
     permission: "workspace.write",

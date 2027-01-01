@@ -1,6 +1,6 @@
+import { workspaceUpdateSettingsOperation } from "@madarch/contract-workspace-state";
 import { useId, useRef, useState, type ReactElement } from "react";
 import {
-  invokeFormWrite,
   type UiButtonProps,
   type UiCollectionMessageProps,
   type UiComponentContext,
@@ -38,9 +38,9 @@ const placeholderKey = (mode: Props["mode"]) =>
   mode === "single" ? "lang-code-placeholder" : mode === "zone" ? "time-zone-example" : "translation-languages-example";
 
 const canSave = (canEdit: boolean, saving: boolean, dirty: boolean) => canEdit && !saving && dirty;
-const saveStatus = (mode: Props["mode"], outcome: string) => {
-  if (mode === "zone") return outcome === "committed" ? t("time-zone-saved") : t("time-zone-save-failed");
-  return outcome === "committed" ? t("lang-saved") : t("lang-save-failed");
+const saveStatus = (mode: Props["mode"], outcome: boolean) => {
+  if (mode === "zone") return outcome ? t("time-zone-saved") : t("time-zone-save-failed");
+  return outcome ? t("lang-saved") : t("lang-save-failed");
 };
 function useEditor({ saved, mode, context, canEdit, onSaved }: Props) {
   const input = useRef<HTMLInputElement>(null);
@@ -57,10 +57,12 @@ function useEditor({ saved, mode, context, canEdit, onSaved }: Props) {
     if (!canSave(canEdit, saving, text !== saved)) return;
     const patch = languagePatch(mode, text);
     setSaving(true);
-    const outcome = await invokeFormWrite(() => context.invoke("workspace.update-settings", patch, context.signal));
+    const outcome = await workspaceUpdateSettingsOperation
+      .call({ invoke: (name, input) => context.invoke(name, input, context.signal) }, patch)
+      .catch(() => false);
     setSaving(false);
     setStatus(saveStatus(mode, outcome));
-    if (outcome === "committed") onSaved();
+    if (outcome) onSaved();
   };
   return { input, draft, status, saving, dirty: draft !== saved, cancel, setDraft, save };
 }

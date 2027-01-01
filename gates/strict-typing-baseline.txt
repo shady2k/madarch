@@ -493,10 +493,6 @@ plugins/page/object/src/translation.ts	strict-typing/unknown	992536e56efe4c1aa5a
 plugins/page/object/src/translation.ts	strict-typing/unknown	bbd24708ad0833db785ce7cc
 plugins/page/object/src/translation.ts	strict-typing/unknown	d9c82ebbfe46c0c5c423437c
 plugins/page/object/src/translation.ts	strict-typing/unknown	feadbfa9c187e514072dc8de
-plugins/page/settings/src/admin-navigation.tsx	strict-typing/string-invoke	d115359047d4eeffe7172a5e
-plugins/page/settings/src/admin-navigation.tsx	strict-typing/string-operation-filter	24bc5f76615075fe436498fc
-plugins/page/settings/src/admin-space.tsx	strict-typing/string-invoke	982eb2f328e445f4e9bd2849
-plugins/page/settings/src/language-controls.tsx	strict-typing/string-invoke	f002d70c7995c54f472833fd
 plugins/page/settings/src/model.ts	strict-typing/string-invoke	aada6f62077ded2536aac7b4
 plugins/page/settings/src/pairing-clients.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
 plugins/page/settings/src/pairing-clients.ts	strict-typing/unknown	c703f7f57275e80bd0d542de

@@ -1,8 +1,8 @@
+import { workspaceUpdateNavigationOperation } from "@madarch/contract-workspace-state";
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import {
   NAVIGATION_PINS_EVENT,
   defaultWorkspaceNavigation,
-  invokeFormWrite,
   navigationViewKey,
   parseNavigationPins,
   readNavigationPins,
@@ -104,17 +104,17 @@ function useNavigationSave({
 }) {
   const [feedback, setFeedback] = useState<Feedback | undefined>(() => takeSavedNotice(workspaceId));
   const [saving, setSaving] = useState(false);
-  const canEdit = context.operations.some(({ name }) => name === "workspace.update-navigation");
+  const canEdit = context.operations.some(({ name }) => name === workspaceUpdateNavigationOperation.name);
   const dirty = JSON.stringify(draft) !== JSON.stringify(saved);
   const save = async (): Promise<void> => {
     if (!canEdit || saving || !dirty) return;
     setSaving(true);
     const submitted = draft;
-    const outcome = await invokeFormWrite(() =>
-      context.invoke("workspace.update-navigation", submitted, context.signal),
-    );
+    const outcome = await workspaceUpdateNavigationOperation
+      .call({ invoke: (name, input) => context.invoke(name, input, context.signal) }, submitted)
+      .catch(() => false);
     setSaving(false);
-    if (outcome !== "committed") {
+    if (!outcome) {
       setFeedback({ tone: "error", message: t("navigation-save-failed") });
       return;
     }

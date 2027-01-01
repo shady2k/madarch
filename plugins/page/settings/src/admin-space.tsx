@@ -1,6 +1,6 @@
+import { workspaceRenameOperation, workspaceUpdateSettingsOperation } from "@madarch/contract-workspace-state";
 import { useState, type ReactElement } from "react";
 import {
-  invokeFormWrite,
   type UiButtonProps,
   type UiComponentContext,
   type UiFormProps,
@@ -44,12 +44,15 @@ function useActiveRename(
     }
     if (!canRename || saving || !dirty) return;
     setSaving(true);
-    const out = await invokeFormWrite(() =>
-      context.invoke("workspace.rename", { workspaceId: workspace.id, name: trimmed }, context.signal),
-    );
+    const out = await workspaceRenameOperation
+      .call(
+        { invoke: (name, input) => context.invoke(name, input, context.signal) },
+        { workspaceId: workspace.id, name: trimmed },
+      )
+      .catch(() => false);
     setSaving(false);
-    setStatus(out === "committed" ? t("workspace-name-saved") : t("workspace-name-save-failed"));
-    if (out === "committed") onSaved();
+    setStatus(out ? t("workspace-name-saved") : t("workspace-name-save-failed"));
+    if (out) onSaved();
   };
   return { draft, setDraft, saving, status, setStatus, dirty, save };
 }
@@ -119,8 +122,8 @@ function ActiveNameRow(p: {
 function workspaceFlags(context: UiComponentContext, ws: WorkspaceInfo | null, tpl: TemplateInfo | null) {
   const has = (op: string) => context.operations.some(({ name }) => name === op);
   return {
-    canEditLang: Boolean(ws) && has("workspace.update-settings"),
-    canRename: Boolean(ws) && has("workspace.rename"),
+    canEditLang: Boolean(ws) && has(workspaceUpdateSettingsOperation.name),
+    canRename: Boolean(ws) && has(workspaceRenameOperation.name),
     canEditTemplate: Boolean(tpl?.applied) && has("template.configure"),
   };
 }
