@@ -1,3 +1,4 @@
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import PageLoading from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
 import assert from "node:assert/strict";
@@ -36,7 +37,7 @@ const lookup = createComponentLookup(
 const makeCtx = (
   operations: UiComponentContext["operations"],
   invoke: UiComponentContext["invoke"],
-  props?: Readonly<Record<string, unknown>>,
+  props?: GraphRow,
 ): UiComponentContext => ({
   instanceId: "decl",
   componentId: "test",
@@ -49,7 +50,7 @@ const makeCtx = (
   ...(props ? { props } : {}),
 });
 
-async function mount(comp: UiReactComponent, ctx: UiComponentContext, props?: Readonly<Record<string, unknown>>) {
+async function mount(comp: UiReactComponent, ctx: UiComponentContext, props?: object) {
   let el: HTMLElement | undefined;
   await SharedReact.act(async () => {
     const Wrapped: UiReactComponent = ({ context }) => SharedReact.createElement(comp, { context, props });
@@ -74,12 +75,19 @@ const detailOp = (prefix: string, idPrefix: string) => ({
 });
 
 void test("resolveRelatedLinks uses declared collection.idPrefix including synthetic and longest match", async () => {
-  const ops = [detailOp("alpha", "a-"), detailOp("widget", "zz-"), detailOp("beta", "a-b-")];
+  const widget = detailOp("widget", "zz-");
+  const beta = detailOp("beta", "a-b-");
+  const ops = [detailOp("alpha", "a-"), widget, beta];
+  const details = new Map([
+    [widget.collection.detail.operation, "zz-1"],
+    [beta.collection.detail.operation, "a-b-2"],
+  ]);
   const calls: string[] = [];
   const ctx = makeCtx(ops, (op, input) => {
     calls.push(op);
-    const id = (input as { id?: string }).id ?? "";
-    const match = (op === "widget.get" && id === "zz-1") || (op === "beta.get" && id === "a-b-2");
+    const value = graphRow.parse(input).id;
+    const id = typeof value === "string" ? value : "";
+    const match = details.get(op) === id;
     return Promise.resolve(match ? { entity: { id, name: `Hit ${id}` } } : null);
   });
   const links = await resolveRelatedLinks(ctx, ["zz-1", "a-b-2"]);
@@ -88,15 +96,24 @@ void test("resolveRelatedLinks uses declared collection.idPrefix including synth
   assert.deepEqual(calls.sort(), ["beta.get", "widget.get"]);
 });
 
-const SOURCE_OPS = [
-  { name: "alpha.list", owner: "a", description: "A", collection: { space: "S", label: "A", columns: ["heading"] } },
-  { name: "beta.list", owner: "b", description: "B", collection: { space: "S", label: "B", columns: ["caption"] } },
-];
+const alphaSource = {
+  name: "alpha.list",
+  owner: "a",
+  description: "A",
+  collection: { space: "S", label: "A", columns: ["heading"] },
+};
+const betaSource = {
+  name: "beta.list",
+  owner: "b",
+  description: "B",
+  collection: { space: "S", label: "B", columns: ["caption"] },
+};
+const SOURCE_OPS = [alphaSource, betaSource];
 const SOURCE_CFG = {
   sections: [
-    { operation: "alpha.list", titleField: "heading", referenceFields: ["tag", "rev"] },
+    { operation: alphaSource.name, titleField: "heading", referenceFields: ["tag", "rev"] },
     {
-      operation: "beta.list",
+      operation: betaSource.name,
       titleField: "caption",
       referenceFields: ["loc"],
       requireReference: true,
@@ -106,7 +123,7 @@ const SOURCE_CFG = {
 };
 const sourceInvoke = (op: string) =>
   Promise.resolve(
-    op === "alpha.list"
+    op === alphaSource.name
       ? { items: [{ id: "a1", heading: "Repo Alpha", rev: "abc1234" }] }
       : {
           items: [
@@ -189,12 +206,17 @@ void test("search classifies groups strictly from props and drops unbound glossa
   assert.match(custom.querySelector('[data-search-group="lexicon"] > p')?.textContent ?? "", /Lexicon/);
 });
 
+const revision = { name: "rev.list", owner: "r", description: "R" };
+const note = {
+  name: "note.list",
+  owner: "n",
+  description: "N",
+  collection: { space: "S", label: "Notes", columns: ["hd"] },
+};
+
 void test("home makes zero calls without props and renders custom preset bindings", async () => {
   const calls: string[] = [];
-  const ops = [
-    { name: "rev.list", owner: "r", description: "R" },
-    { name: "note.list", owner: "n", description: "N", collection: { space: "S", label: "Notes", columns: ["hd"] } },
-  ];
+  const ops = [revision, note];
   await mount(
     Home as UiReactComponent,
     makeCtx(ops, (op) => {
@@ -205,20 +227,20 @@ void test("home makes zero calls without props and renders custom preset binding
   assert.equal(calls.length, 0);
   const cfg = {
     revision: {
-      operation: "rev.list",
+      operation: revision.name,
       titleField: "label",
       snapshotField: "sha",
       snapshotLength: 7,
       branchField: "br",
     },
     projection: { titleFields: ["hd"], summaryFields: ["body"], dateField: "at" },
-    sections: [{ key: "notes", labelKey: "decisions", items: [{ kind: "list", operation: "note.list" }] }],
+    sections: [{ key: "notes", labelKey: "decisions", items: [{ kind: "list", operation: note.name }] }],
   };
   const el = await mount(
     Home as UiReactComponent,
     makeCtx(ops, (op) =>
       Promise.resolve(
-        op === "rev.list"
+        op === revision.name
           ? { items: [{ label: "demo", sha: "1234567890" }] }
           : { items: [{ id: "n1", hd: "Custom Note", body: "Detail", at: "2026-12-22" }] },
       ),
