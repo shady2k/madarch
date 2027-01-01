@@ -123,7 +123,7 @@ export const htmlFixtureRefSchema = z
     state: z.string().min(1),
     theme: z.enum(["light", "dark"]).optional(),
     status: z.enum(["approved", "done", "review", "draft"]).optional(),
-    path: z.string().min(1).optional(),
+    path: z.string().min(1),
   })
   .strict();
 

@@ -141,7 +141,6 @@ function save(dir: string, contracts: ScreenContract[], index: ScreenIndex) {
 
 function validateFixtureHtmlRefs(screenId: string, fixture: Route["fixtures"][number]): void {
   for (const ref of fixture.htmlFixtures ?? []) {
-    if (!ref.path) continue;
     const expected = fixtureHtmlPath(ref.frameId, DEFAULT_HTML_FIXTURES_DIR);
     if (ref.path !== expected) {
       throw new Error(

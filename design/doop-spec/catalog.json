@@ -23,7 +23,8 @@
           },
           "route": "/#catalog",
           "state": "catalog",
-          "status": "approved"
+          "status": "approved",
+          "path": "design/doop-fixtures/ibQ-YzOuDi.html"
         },
         {
           "frameId": "Zwzg5RRMo3",
@@ -33,7 +34,8 @@
           },
           "route": "/#catalog",
           "state": "catalog",
-          "status": "approved"
+          "status": "approved",
+          "path": "design/doop-fixtures/Zwzg5RRMo3.html"
         }
       ]
     },

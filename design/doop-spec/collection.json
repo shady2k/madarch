@@ -16,7 +16,8 @@
           },
           "route": "/#catalog?type=use-case.list",
           "state": "list",
-          "status": "approved"
+          "status": "approved",
+          "path": "design/doop-fixtures/JXTR25Y8WN.html"
         },
         {
           "frameId": "U_VZSDmP5r",
@@ -26,7 +27,8 @@
           },
           "route": "/#catalog?type=use-case.list",
           "state": "list",
-          "status": "approved"
+          "status": "approved",
+          "path": "design/doop-fixtures/U_VZSDmP5r.html"
         }
       ]
     }

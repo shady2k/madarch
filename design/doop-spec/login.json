@@ -17,7 +17,8 @@
           },
           "route": "/",
           "state": "local",
-          "status": "approved"
+          "status": "approved",
+          "path": "design/doop-fixtures/awIs7f-Vn3.html"
         },
         {
           "frameId": "KLcNGzMYSq",
@@ -27,7 +28,8 @@
           },
           "route": "/",
           "state": "local",
-          "status": "approved"
+          "status": "approved",
+          "path": "design/doop-fixtures/KLcNGzMYSq.html"
         }
       ]
     }

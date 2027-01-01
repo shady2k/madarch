@@ -17,7 +17,8 @@
           },
           "route": "/#settings?section=ai-agent",
           "state": "agent-unconfigured",
-          "status": "approved"
+          "status": "approved",
+          "path": "design/doop-fixtures/I-9Mi6_o0w.html"
         },
         {
           "frameId": "yNoFmjmEaW",
@@ -27,7 +28,8 @@
           },
           "route": "/#settings?section=ai-agent",
           "state": "agent-unconfigured",
-          "status": "approved"
+          "status": "approved",
+          "path": "design/doop-fixtures/yNoFmjmEaW.html"
         }
       ]
     }

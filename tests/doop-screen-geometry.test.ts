@@ -238,7 +238,11 @@ function checkSyncedHtmlFixtures(
   let count = 0;
   for (const ref of fixture.htmlFixtures ?? []) {
     count++;
-    if (!ref.path) continue;
+    assert.equal(
+      ref.path,
+      `design/doop-fixtures/${ref.frameId}.html`,
+      `Unexpected htmlFixture path for ${ref.frameId}`,
+    );
     const html = loadDoopHtmlFixture(ref.frameId);
     assert.ok(html.length > 0, `Empty HTML fixture for ${ref.frameId}`);
     if (screenId === "entity-page") foundEntityFrames.add(ref.frameId);
@@ -260,5 +264,5 @@ void test("every htmlFixture binding in doop-screen-routes.json is synced into d
     }
   }
   assert.deepEqual(foundEntityFrames, expectedEntityFrames);
-  assert.ok(checked >= 12, "Expected 4 entity-page HTML fixtures plus additional approved screen bindings");
+  assert.ok(checked >= 12, "Expected at least 12 approved HTML fixtures on disk");
 });

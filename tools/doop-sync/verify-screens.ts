@@ -6,10 +6,19 @@ import { parseArgs } from "node:util";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 import manifest from "../../design/doop-manifest.json";
 import { callApp, withAppServer } from "../../test-support/app-server.ts";
+import { installOfflineRoutes, loadDoopHtmlFixture } from "./html-fixtures.ts";
 import { snapshot, verifyCapture, verifyRuntime } from "./screen-checks.ts";
 import { seedScreens, substituteIds } from "./screen-fixtures.ts";
 import { evaluateGeometryInvariants, formatViolationSummary } from "./screen-geometry.ts";
-import type { Action, Fixture, ScreenContract, ScreenIndex, Viewport, Violation } from "./screen-model.ts";
+import type {
+  Action,
+  Fixture,
+  HtmlFixtureRef,
+  ScreenContract,
+  ScreenIndex,
+  Viewport,
+  Violation,
+} from "./screen-model.ts";
 
 const viewports = [
   { width: 1440, height: 900 },
@@ -168,6 +177,53 @@ async function fixtureContext(browser: Browser, suite: Suite, fixture: Fixture, 
   }
 }
 
+function selectHtmlFixture(fixture: Fixture, mode: Mode): HtmlFixtureRef | undefined {
+  const candidates = (fixture.htmlFixtures ?? []).filter(
+    (ref) => ref.viewport.width === mode.viewport.width && (!ref.theme || ref.theme === mode.theme),
+  );
+  return candidates.find((ref) => ref.theme === mode.theme) ?? candidates[0];
+}
+
+async function verifyHtmlFixture(suite: Suite, fixture: Fixture, mode: Mode): Promise<Violation[]> {
+  const ref = selectHtmlFixture(fixture, mode);
+  if (!ref) return [];
+  let html: string;
+  try {
+    html = loadDoopHtmlFixture(ref.frameId);
+  } catch (error) {
+    return [
+      {
+        check: "html-fixture",
+        path: ref.path,
+        expected: "sanitized offline HTML fixture",
+        actual: error instanceof Error ? error.message : String(error),
+      },
+    ];
+  }
+  const context = await suite.browser.newContext({
+    viewport: mode.viewport,
+    colorScheme: mode.theme,
+    locale: "ru-RU",
+  });
+  try {
+    await installOfflineRoutes(context);
+    const page = await context.newPage();
+    await page.setContent(html, { waitUntil: "domcontentloaded" });
+    return await keepScreenshot(page, suite, fixture, mode, `doop-${ref.frameId}`);
+  } catch (error) {
+    return [
+      {
+        check: "html-fixture",
+        path: ref.path,
+        expected: "rendered offline in Chromium",
+        actual: error instanceof Error ? error.message : String(error),
+      },
+    ];
+  } finally {
+    await context.close();
+  }
+}
+
 function referenceFor(contract: ScreenContract, fixture: Fixture, { viewport }: Mode) {
   const candidates = contract.frames.filter(
     (frame) => fixture.frameIds.includes(frame.frameId) && frame.viewport.width === viewport.width,
@@ -210,7 +266,8 @@ async function verifyFixture(suite: Suite, contract: ScreenContract, fixture: Fi
     page.setDefaultTimeout(5000);
     page.setDefaultNavigationTimeout(15_000);
     const violations = await observe(page, fixture, mode, suite, reference);
-    return { ...meta, ...source, violations };
+    const htmlViolations = await verifyHtmlFixture(suite, fixture, mode);
+    return { ...meta, ...source, violations: [...htmlViolations, ...violations] };
   } catch (error) {
     return {
       ...meta,
