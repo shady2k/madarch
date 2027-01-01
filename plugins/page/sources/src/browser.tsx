@@ -4,10 +4,12 @@ import {
   record,
   staticCollection,
   text,
+  type UiCollectionMessageProps,
   type UiCollectionViewProps,
   type UiComponentContext,
   type UiInputProps,
   type UiPageHeaderProps,
+  type UiPageLoadingProps,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
 import { Connections } from "./connections.tsx";
@@ -102,14 +104,15 @@ type ListProps = {
 
 function SourceList({ context, section, sources, query }: ListProps): ReactElement {
   const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
-  const Skeleton = context.component("ui.skeleton");
-  if (sources === undefined) return <Skeleton label={t("loading")} />;
-  if (sources === null) return <p role="status">{t("unavailable")}</p>;
+  const Message = context.component<UiCollectionMessageProps>("ui.collection-message");
+  const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
+  if (sources === undefined) return <PageLoading label={t("loading")} variant="strip" />;
+  if (sources === null) return <Message kind="message" text={t("unavailable")} />;
   if (!sources.length) return <p>{section.emptyKey ? tKey(section.emptyKey) : t("empty")}</p>;
   const matches = sources.filter(({ title, reference }) =>
     [title, reference].some((v) => v?.toLowerCase().includes(query)),
   );
-  if (!matches.length) return <p role="status">{t("no-match")}</p>;
+  if (!matches.length) return <Message kind="filter" text={t("no-match")} />;
   const rows = matches.map(({ id, title, reference }) => ({ id, title, reference: reference ?? "" }));
   return (
     <Collection
@@ -135,6 +138,7 @@ function SourceSection(p: Omit<ListProps, "sources">): ReactElement {
 
 function CatalogSources({ context, props }: UiReactComponentProps): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  const Message = context.component<UiCollectionMessageProps>("ui.collection-message");
   const Input = context.component<UiInputProps>("ui.input");
   const [query, setQuery] = useState("");
   const enabled = readSections(props ?? context.props).filter((s) =>
@@ -144,7 +148,7 @@ function CatalogSources({ context, props }: UiReactComponentProps): ReactElement
     return (
       <section>
         <PageHeader title={t("title")} />
-        <p role="status">{t("unavailable")}</p>
+        <Message kind="message" text={t("unavailable")} />
       </section>
     );
   }
@@ -171,11 +175,5 @@ function CatalogSources({ context, props }: UiReactComponentProps): ReactElement
 export default function Sources(props: UiReactComponentProps): ReactElement {
   const { context } = props;
   if (!context.operations.some(({ name }) => name === "connections.list")) return <CatalogSources {...props} />;
-  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
-  return (
-    <section className="grid gap-3">
-      <PageHeader title={t("title")} />
-      <Connections context={context} />
-    </section>
-  );
+  return <Connections context={context} />;
 }

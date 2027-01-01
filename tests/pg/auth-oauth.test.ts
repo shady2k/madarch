@@ -53,7 +53,7 @@ async function setupCode(svc: Auth, sig: AbortSignal) {
   );
   return { client, code, ex: { code, clientId: client.id, redirectUri: REDIR, resource: RES, codeVerifier: VER } };
 }
-async function updateSql(name: string, sql: string, params: readonly unknown[]) {
+async function updateSql(name: string, sql: string, params: readonly string[]) {
   const res = await withStorage(name, 1, (db) => db.transaction(NO_ABORT(), (tx) => tx.query(sql, params)));
   expect(res.outcome).toBe("committed");
 }

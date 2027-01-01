@@ -23,7 +23,7 @@ for (const [label, manifest, error] of invalid) {
       migrations: [{ id: "init", checksum: "init", apply: guard }],
       setup: guard,
     };
-    const plugin: Plugin = { manifest: manifest as unknown as Plugin["manifest"], setup: guard };
+    const plugin: Plugin = { manifest: { ...manifest } as Plugin["manifest"], setup: guard };
     const kernel = createKernel({
       plugins: [earlier, plugin],
       grants: { earlier: {}, fixture: { read: [service], provide: [service] } },

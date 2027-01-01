@@ -1,3 +1,4 @@
+import { browserWorkspaceCalls, browserWorkspaceOps as ops } from "../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { navigationPinsStorageKey } from "../packages/contracts/ui/src/index.ts";
@@ -220,13 +221,11 @@ async function moveHomeDownAndSave(page: CdpPage, server: Server, language: Lang
       text.indexOf(${JSON.stringify(copy.pageToToggle)}) < text.indexOf(${JSON.stringify(copy.tasks[2])});
   })()`);
   await clickSave(page, language);
-  const result = (await server.invoke("workspace.navigation", {})) as {
-    navigation: { pages: string[]; views: { operation: string; view: string }[] };
-  };
+  const result = await browserWorkspaceCalls(server)(ops.navigation, {});
   assert.equal(result.navigation.pages[0], "catalog", "reordered page saved first");
   assert.ok(result.navigation.pages.includes("home"), "home page kept");
   assert.ok(
-    result.navigation.views.some(({ operation, view }) => operation === "task.list" && view === "default"),
+    result.navigation.views.some(({ operation, view }) => operation === ops.task.list.name && view === "default"),
     "task default view kept",
   );
 }
@@ -299,12 +298,12 @@ async function assertParticipantMenu(page: CdpPage, server: Server, pinKey: stri
 }
 
 async function verifyAdminSizesAndPins(page: CdpPage, server: Server): Promise<void> {
-  await server.invoke("workspace.create", {
+  await browserWorkspaceCalls(server)(ops.create, {
     name: "Navigation screen",
     template: "product-management",
     plugins: ["task", "person"],
   });
-  const info = (await server.invoke("workspace.navigation", {})) as { workspaceId: string; principalId: string };
+  const info = await browserWorkspaceCalls(server)(ops.navigationIdentity, {});
   await page.navigate(server.url);
   await page.waitFor(`location.origin === ${JSON.stringify(server.url)} && Boolean(document.body)`);
   const pinKey = navigationPinsStorageKey(info);
@@ -316,8 +315,8 @@ async function verifyAdminSizesAndPins(page: CdpPage, server: Server): Promise<v
 }
 
 async function verifyDefaultAndEmptyMenu(page: CdpPage, server: Server): Promise<void> {
-  await server.invoke("workspace.create", { name: "Fresh navigation", plugins: ["task"] });
-  const initialNavigation = (await server.invoke("workspace.navigation", {})) as { navigation: unknown };
+  await browserWorkspaceCalls(server)(ops.create, { name: "Fresh navigation", plugins: ["task"] });
+  const initialNavigation = await browserWorkspaceCalls(server)(ops.nullableNavigation, {});
   assert.equal(initialNavigation.navigation, null, "fresh workspace has no saved navigation config");
   await openAdmin(page, server, "en");
   const initial = await page.evalJs<{ text: string; saveDisabled: boolean }>(`(() => {
@@ -332,21 +331,17 @@ async function verifyDefaultAndEmptyMenu(page: CdpPage, server: Server): Promise
   assert.ok(initial.text.includes(COPY.en.pageToToggle), "empty preview shows default catalog");
   assert.equal(initial.saveDisabled, true, "unchanged default menu is not dirty");
   await moveHomeDownAndSave(page, server, "en");
-  const saved = (await server.invoke("workspace.navigation", {})) as {
-    navigation: { pages: string[]; views: { operation: string; view: string }[] };
-  };
+  const saved = await browserWorkspaceCalls(server)(ops.navigation, {});
   assert.ok(saved.navigation.pages.includes("home"), "saving keeps default home page");
   assert.ok(saved.navigation.pages.includes("catalog"), "saving keeps catalog page");
   assert.ok(
-    saved.navigation.views.some(({ operation, view }) => operation === "task.list" && view === "default"),
+    saved.navigation.views.some(({ operation, view }) => operation === ops.task.list.name && view === "default"),
     "saving keeps existing default view",
   );
   await openAdmin(page, server, "en");
   await clearSelectedOptions(page);
   await clickSave(page, "en");
-  const empty = (await server.invoke("workspace.navigation", {})) as {
-    navigation: { pages: string[]; views: unknown[] };
-  };
+  const empty = await browserWorkspaceCalls(server)(ops.navigation, {});
   assert.deepEqual(empty.navigation, { pages: [], views: [] }, "explicitly empty menu is stored");
   await openAdmin(page, server, "en");
   assert.equal(await previewIncludes(page, COPY.en.previewEmpty), true, "empty config is not refilled with defaults");

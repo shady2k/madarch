@@ -1,5 +1,11 @@
 import type { Plugin } from "@madarch/plugin-api";
-import { graphStorage, type GraphStorage, type GraphTransaction, type Justification } from "@madarch/contract-graph";
+import {
+  graphRow,
+  graphStorage,
+  type GraphStorage,
+  type GraphTransaction,
+  type Justification,
+} from "@madarch/contract-graph";
 type EventEntry = NonNullable<Parameters<GraphTransaction["record"]>[2]>[number];
 type Progress = { runId: string; processed: number; total: number };
 type EventRecord = EventEntry & { readonly seq: number; readonly progress?: Progress };
@@ -34,13 +40,33 @@ function outcome(e: EventRecord): NonNullable<EventQuery["outcome"]> {
   return ["committed", "success", "succeeded", "completed"].includes(result) ? "success" : "in-progress";
 }
 const isRead = (e: EventRecord) => isReceipt(e) && eventPayload(e)?.mode === "read";
+const isSystemReceipt = (e: Parameters<typeof isRead>[0]) =>
+  e.topic === "operation.receipt" && e.audit?.via === "system";
+const isEnsureDefaultsReceipt = (e: EventRecord) =>
+  isReceipt(e) &&
+  (eventPayload(e)?.operation === "data-query.ensure-defaults" ||
+    eventPayload(e)?.operation === "automation.rule.ensure-defaults");
+const isSystemDefault = (e: EventRecord) =>
+  isEnsureDefaultsReceipt(e) ||
+  (e.audit?.via === "system" &&
+    (e.entityType === "data-query" || e.entityType === "saved-view") &&
+    (e.topic === "entity.created" || e.topic === "entity.updated"));
+const isRunEvent = (e: EventRecord) => Boolean(e.audit?.runId ?? eventPayload(e)?.runId);
+const isGraphWriteReceipt = (e: EventRecord) =>
+  isReceipt(e) &&
+  (eventPayload(e)?.operation || e.summary?.match(/^([a-z][a-z0-9_.-]*)\s*\([a-z_]+\)$/i)?.[1]) === "graph.write";
+const isTechnical = (e: EventRecord) => isRead(e) || isGraphWriteReceipt(e) || isSystemReceipt(e) || isSystemDefault(e);
+const matchesChanges = (e: EventRecord, latest: ReadonlySet<number>) =>
+  !isRead(e) &&
+  !isGraphWriteReceipt(e) &&
+  (!isSystemReceipt(e) || outcome(e) === "error") &&
+  (!isSystemDefault(e) || outcome(e) === "error") &&
+  latestOrRegular(e, latest);
 function matchesCategory(e: EventRecord, category: EventQuery["category"], latest: ReadonlySet<number>) {
-  const reading = isRead(e);
-  const chunk = e.topic === CHUNK;
   if (category === "errors") return outcome(e) === "error";
-  if (category === "technical") return reading || chunk;
-  if (category !== "changes") return true;
-  return (!reading || outcome(e) === "error") && latestOrRegular(e, latest);
+  if (category === "technical") return isTechnical(e) || e.topic === CHUNK;
+  if (category !== "changes") return category === "runs" ? isRunEvent(e) : true;
+  return matchesChanges(e, latest);
 }
 const latestOrRegular = (e: EventRecord, latest: ReadonlySet<number>) =>
   e.topic !== CHUNK || !e.entityId || latest.has(e.seq);
@@ -153,20 +179,31 @@ function matcher(q: EventQuery, until: number, latest: ReadonlySet<number>) {
     );
   };
 }
+function buildEventPage(items: EventRecord[], lim: number, hasMore: boolean, total: number, before?: bigint) {
+  const cursor = hasMore ? String(items[lim - 1]?.seq) : undefined;
+  return {
+    items,
+    ...(cursor !== undefined ? { cursor } : {}),
+    ...(before === undefined ? { total } : {}),
+  };
+}
 function queryEvents(all: readonly EventRecord[] = [], q: EventQuery) {
   const [lim, before, until] = [normLimit(q.limit), parseCursor(q.cursor), parseSince(q.until) ?? Infinity];
   const index = indexChunks(all, until);
   const matches = matcher(q, until, visibleChunks(index));
   const items: EventRecord[] = [];
+  let hasMore = false;
+  let total = 0;
   for (let i = findStart(all, before); i >= 0; i--) {
     const e = all[i];
     if (!e) continue;
     const item = projectProgress(e, q, index);
     if (!matches(item)) continue;
-    if (items.length === lim) return { items, cursor: String(items[lim - 1]?.seq) };
-    items.push(item);
+    total++;
+    if (items.length < lim) items.push(item);
+    else hasMore = true;
   }
-  return { items };
+  return buildEventPage(items, lim, hasMore, total, before);
 }
 interface MemoryGraphSeed {
   readonly graphId: string;
@@ -191,18 +228,16 @@ function mergeInto<V>(target: Map<string, Map<string, V>>, id: string, pending: 
 const live = (row: Justification, at: number) =>
   !(Date.parse(row.validFrom) > at || (row.revokedAt && Date.parse(row.revokedAt) <= at));
 function liveEdge(row: Justification, id: string, at: number): boolean {
-  const fact = row.fact as { kind?: unknown; value?: Record<string, unknown> } | null;
-  const { active, fromId, toId } = fact?.value ?? {};
-  return fact?.kind === "edge" && active !== false && (fromId === id || toId === id) && live(row, at);
+  const edge = edgeValue(row);
+  return edge !== undefined && edge.active !== false && (edge.fromId === id || edge.toId === id) && live(row, at);
+}
+function edgeValue(row: Justification) {
+  const fact = graphRow.safeParse(row.fact).data;
+  return fact?.kind === "edge" ? graphRow.safeParse(fact.value).data : undefined;
 }
 const orderedEdge = (r: Justification, id: string, type: string, inc: boolean): boolean => {
-  const f = r.fact as { kind?: unknown; value?: Record<string, unknown> } | null;
-  return (
-    f?.kind === "edge" &&
-    f.value?.active === true &&
-    f.value.relationType === type &&
-    f.value[inc ? "toId" : "fromId"] === id
-  );
+  const edge = edgeValue(r);
+  return edge?.active === true && edge.relationType === type && edge[inc ? "toId" : "fromId"] === id;
 };
 function makeTx(
   committedRows: Map<string, Justification> | undefined,
@@ -211,17 +246,14 @@ function makeTx(
   pendingReceipts: Map<string, string>,
   pendingEvents: EventEntry[],
 ): GraphTransaction {
+  const all = () => [...new Map([...(committedRows ?? []), ...pendingRows]).values()];
   const incident = (id: string, at: string) =>
-    [...(committedRows?.values() ?? [])].filter(
-      (r) => (r.id.startsWith("edge:") || r.id.startsWith("node:")) && liveEdge(r, id, Date.parse(at)),
-    );
+    all().filter((r) => (r.id.startsWith("edge:") || r.id.startsWith("node:")) && liveEdge(r, id, Date.parse(at)));
   return {
+    read: () => Promise.resolve(all()),
     liveEdges: (id, at) => Promise.resolve(incident(id, at)),
     hasLiveEdges: (id, at) => Promise.resolve(incident(id, at).length > 0),
-    orderedEdges: (id, type, inc) =>
-      Promise.resolve(
-        [...new Map([...(committedRows ?? []), ...pendingRows]).values()].filter((r) => orderedEdge(r, id, type, inc)),
-      ),
+    orderedEdges: (id, type, inc) => Promise.resolve(all().filter((r) => orderedEdge(r, id, type, inc))),
     getByIds: (ids) => {
       const found: Justification[] = [];
       for (const id of ids) {
@@ -269,6 +301,17 @@ function createMemoryStorage(seed?: MemoryGraphSeed): GraphStorage {
     },
     read: (scope) => Promise.resolve([...(rows.get(scope.graphId)?.values() ?? [])]),
     getByIds: ({ graphId }, ids) => Promise.resolve(ids.flatMap((id) => rows.get(graphId)?.get(id) ?? [])),
+    getByIdPrefix: ({ graphId }, prefix, _signal, page) => {
+      if (!prefix.length) return Promise.resolve([]);
+      const at = page?.at;
+      const items = [...(rows.get(graphId)?.values() ?? [])]
+        .filter((r) => r.id.startsWith(prefix) && (at === undefined || live(r, at)))
+        .sort((a, b) => Buffer.compare(Buffer.from(a.id), Buffer.from(b.id)));
+      const afterId = page?.afterId;
+      const after = afterId === undefined ? undefined : Buffer.from(afterId);
+      const filtered = after ? items.filter((r) => Buffer.compare(Buffer.from(r.id), after) > 0) : items;
+      return Promise.resolve(page?.limit !== undefined ? filtered.slice(0, page.limit) : filtered);
+    },
     listEvents: (scope, q) => Promise.resolve(queryEvents(events.get(scope.graphId), q)),
   };
 }

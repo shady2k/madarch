@@ -38,12 +38,6 @@ function createTimeoutScope(timeoutMs: number, caller?: AbortSignal): { signal: 
   };
 }
 
-function normalizeError(err: unknown, signal: AbortSignal): NetworkError {
-  if (err instanceof NetworkError) return err;
-  if (signal.aborted && signal.reason instanceof NetworkError) return signal.reason;
-  return new NetworkError("NETWORK_ERROR", "Network request failed", { cause: err });
-}
-
 function safeLogUrl(rawUrl: string): string {
   try {
     return redactUrlForLog(new URL(rawUrl));
@@ -129,7 +123,13 @@ async function executeRequest(
     log.log("network.request", { method, url: redactUrlForLog(finalUrl), ...meta });
     return { ...response, durationMs };
   } catch (err) {
-    const normalized = normalizeError(err, scope.signal);
+    const reason = scope.signal.reason instanceof NetworkError ? scope.signal.reason : undefined;
+    const normalized =
+      err instanceof NetworkError
+        ? err
+        : scope.signal.aborted && reason instanceof NetworkError
+          ? reason
+          : new NetworkError("NETWORK_ERROR", "Network request failed", { cause: err });
     const durationMs = Math.max(0, now() - started);
     log.log("network.request", { method, url: safeLogUrl(req.url), code: normalized.code, durationMs });
     throw normalized;

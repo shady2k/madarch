@@ -1,3 +1,5 @@
+import type { GraphRow } from "../../packages/contracts/graph/src/index.ts";
+import { browserWorkspaceOps } from "../../test-support/browser-workspace-operations.ts";
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
 import net from "node:net";
@@ -68,7 +70,7 @@ async function startPostgresWebServer() {
   }
   return {
     url,
-    async invoke(operation: string, input: Record<string, unknown>): Promise<void> {
+    async invoke(operation: string, input: GraphRow): Promise<void> {
       const res = await fetch(`${url}/api/operations/invoke?name=${encodeURIComponent(operation)}`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-madarch-request": "invoke" },
@@ -86,7 +88,7 @@ void test(
   async () => {
     const server = await startPostgresWebServer();
     try {
-      await server.invoke("workspace.create", {
+      await server.invoke(browserWorkspaceOps.create.name, {
         id: `sidebar-scroll-pg-${String(Date.now())}`,
         name: "Menu Scroll PG",
         template: "product-management",

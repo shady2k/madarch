@@ -1,29 +1,4 @@
-import type { OperationDescriptor, Operations } from "@madarch/contract-operations";
-import { isRecord } from "./graph.ts";
-
-const PAGE_SIZE = 200;
-
-function readPage(raw: unknown): { items: readonly unknown[]; total?: number } {
-  if (Array.isArray(raw)) return { items: raw as readonly unknown[] };
-  if (!isRecord(raw) || !Array.isArray(raw["items"])) return { items: [] };
-  const total = raw["total"];
-  return { items: raw["items"] as readonly unknown[], ...(typeof total === "number" ? { total } : {}) };
-}
-
-export async function readListRows(
-  invoke: Operations["invoke"],
-  operation: string,
-  signal: AbortSignal,
-): Promise<readonly unknown[]> {
-  const rows: unknown[] = [];
-  for (;;) {
-    signal.throwIfAborted();
-    const { items, total } = readPage(await invoke(operation, { limit: PAGE_SIZE, offset: rows.length }, signal));
-    for (const item of items) rows.push(item);
-    if (total === undefined || rows.length >= total) return rows;
-    if (items.length === 0) throw new Error("Source returned an incomplete list");
-  }
-}
+import type { OperationContext, OperationDescriptor } from "@madarch/contract-operations";
 
 type RowSetHints = {
   readonly titleField: string;
@@ -38,4 +13,24 @@ export function rowSetHints(col: OperationDescriptor["collection"]): RowSetHints
   if (col?.keyField) out.keyField = col.keyField;
   if (col?.badgeColumns?.length) out.badgeColumns = col.badgeColumns;
   return out;
+}
+
+export function readCollectionRows(
+  source: OperationDescriptor,
+  reads: readonly OperationDescriptor[],
+  invoke: NonNullable<OperationContext["invoke"]>,
+  input: Readonly<{
+    search?: string;
+    offset: number;
+    limit: number;
+    filter?: unknown;
+    sort?: unknown;
+    relations?: unknown;
+  }>,
+  signal: AbortSignal,
+): Promise<unknown> {
+  if (!source.entityType || !reads.some(({ name }) => name === "graph.search"))
+    return invoke(source.name, input, signal);
+  const { search, ...pagination } = input;
+  return invoke("graph.search", { ...pagination, type: source.entityType, ...(search && { query: search }) }, signal);
 }

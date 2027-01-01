@@ -19,13 +19,20 @@
   "rel-partOf:forward": "Является частью",
   "rel-partOf:inverse": "Содержит часть",
   "rel-refines:forward": "Уточняет",
-  "rel-refines:inverse": "Входящая: Уточняет",
+  "rel-refines:inverse": "Уточняет",
   "rel-relatesTo:forward": "Связано с",
-  "rel-relatesTo:inverse": "Входящая: Связано с",
+  "rel-relatesTo:inverse": "Связано с",
   "rel-uses:forward": "Использует",
   "rel-uses:inverse": "Используется",
   "space": "Сущности",
   "title": "Термин глоссария",
   "value-active": "Активно",
-  "value-deprecated": "Устарело"
+  "value-deprecated": "Устарело",
+  "field-ambiguous-purpose": "Признак неоднозначности термина.",
+  "field-context-purpose": "Контекст, в котором действует определение.",
+  "field-definition-purpose": "Точное каноническое определение термина.",
+  "field-identifier-purpose": "Уникальный код термина глоссария.",
+  "field-name-purpose": "Основное название термина.",
+  "field-status-purpose": "Статус согласования термина.",
+  "field-synonyms-purpose": "Синонимы и допустимые альтернативные названия."
 }

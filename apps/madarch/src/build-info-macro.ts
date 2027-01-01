@@ -4,7 +4,7 @@ const BUILD_SHA_RE = /^[0-9a-f]{7,40}$/i;
 
 function normalizeBuildSha(raw: string | undefined): string | undefined {
   const trimmed = raw?.trim();
-  return trimmed && BUILD_SHA_RE.test(trimmed) ? trimmed.slice(0, 7).toLowerCase() : undefined;
+  return trimmed && BUILD_SHA_RE.test(trimmed) ? trimmed.toLowerCase() : undefined;
 }
 
 export function buildShaOption(): { readonly buildSha?: string } {
@@ -12,7 +12,7 @@ export function buildShaOption(): { readonly buildSha?: string } {
   if (fromEnv) return { buildSha: fromEnv };
   const root = path.resolve(import.meta.dirname, "../../..");
   try {
-    const proc = Bun.spawnSync(["git", "rev-parse", "--short=7", "HEAD"], {
+    const proc = Bun.spawnSync(["git", "rev-parse", "HEAD"], {
       cwd: root,
       stdout: "pipe",
       stderr: "pipe",

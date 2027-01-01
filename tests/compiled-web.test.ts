@@ -1,14 +1,30 @@
+import { z } from "zod";
+import { graphRow, graphValue, type GraphRow, type GraphValue } from "../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation, type EntityCall } from "../test-support/entity-test-operations.ts";
+import { browserWorkspaceOps } from "../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
 import { PLATFORM_IMPORT_MAP } from "../plugins/interface/web/src/platform.ts";
 import { serveTest } from "./cli-timeout.ts";
-import { withCompiledServer } from "./compiled-web-fixture.ts";
+import os from "node:os";
+import { compileFreshBinary, withCompiledServer } from "./compiled-web-fixture.ts";
 import { launchCdpPage, type CdpPage } from "./ui-browser-cdp.test.ts";
 
 interface UiItem {
   readonly slot: string;
+  readonly componentId?: string;
+  readonly pageId?: string;
   readonly url?: string;
   readonly runtimeUrl?: string;
   readonly extensionId?: string;
+  readonly page?: {
+    readonly nodes?: readonly {
+      readonly componentId?: string;
+      readonly instanceId?: string;
+      readonly props?: { readonly catalog?: { readonly areas?: readonly GraphValue[] } };
+    }[];
+  };
   readonly extension?: {
     readonly kind?: string;
     readonly entityKind?: string;
@@ -24,13 +40,22 @@ async function fetchOk(url: string, typePart?: string): Promise<string> {
   return text;
 }
 
-async function invokeOp(url: string, name: string, input: unknown): Promise<unknown> {
+const marketplaceList = defineEntityTestOperation(
+  "marketplace.list",
+  z.object({ templates: z.array(z.object({ id: z.string() })) }),
+);
+const invokeBody = z.object({ value: graphValue.optional() });
+function compiledCalls(url: string): EntityCall {
+  return (operation, input) =>
+    operation.call({ invoke: (name, raw) => invokeOp(url, name, graphRow.parse(raw)) }, input);
+}
+async function invokeOp(url: string, name: string, input: GraphRow): Promise<GraphValue | undefined> {
   const res = await fetch(`${url}/api/operations/invoke?name=${name}`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-madarch-request": "invoke" },
     body: JSON.stringify(input),
   });
-  const body = (await res.json()) as { readonly value?: unknown };
+  const body = invokeBody.parse(await res.json());
   assert.equal(res.status, 200, `${name}: ${JSON.stringify(body)}`);
   return body.value;
 }
@@ -94,16 +119,41 @@ async function assertThemeAndCatalog(url: string): Promise<void> {
     assert.equal(res.status, 200, fontPath);
     assert.match(res.headers.get("content-type") ?? "", /font\/woff2/, fontPath);
   }
-  const catalog = (await invokeOp(url, "marketplace.list", {})) as { templates: { id: string }[] };
+  const call = compiledCalls(url);
+  const catalog = await call(marketplaceList, {});
   const ids = catalog.templates.map((t) => t.id);
   assert.ok(ids.includes("product-management") && ids.includes("dev-workspace"), ids.join(","));
-  const created = (await invokeOp(url, "workspace.create", { name: "Smoke", template: "product-management" })) as {
-    outcome: string;
-  };
+  const created = await call(browserWorkspaceOps.create, { name: "Smoke", template: "product-management" });
   assert.equal(created.outcome, "committed");
+  await assertCatalogInWorkspaceJs(url);
 }
 
-const CDP_ERRORS: Readonly<Record<string, (params: Record<string, unknown>) => string | undefined>> = {
+async function assertCatalogInWorkspaceJs(url: string): Promise<void> {
+  const match = /^const items = (\[.*\]);$/m.exec(await fetchOk(`${url}/workspace.js`, "javascript"));
+  assert.ok(match?.[1], "workspace loader missing items array after workspace.create");
+  const items = JSON.parse(match[1]) as UiItem[];
+  assert.ok(
+    items.some((item) => item.slot === "component" && item.componentId === "page.catalog"),
+    "workspace.js must include page.catalog component",
+  );
+  assert.ok(
+    items.some((item) => item.slot === "component" && item.componentId === "ui.page-loading"),
+    "workspace.js must include ui.page-loading component",
+  );
+  const catalogPage = items.find((item) => item.slot === "page" && item.pageId === "catalog");
+  assert.ok(catalogPage, "workspace.js must include catalog page");
+  const mainNode = catalogPage.page?.nodes?.find(
+    (node) => node.componentId === "page.catalog" && node.instanceId === "catalog-main",
+  );
+  assert.ok(mainNode, "catalog page in workspace.js must include catalog-main node");
+  const areas = mainNode.props?.catalog?.areas;
+  assert.ok(
+    Array.isArray(areas) && areas.length > 0,
+    "catalog-main in workspace.js must expose non-empty catalog.areas",
+  );
+}
+
+const CDP_ERRORS: Readonly<Record<string, (params: GraphRow) => string | undefined>> = {
   "Runtime.exceptionThrown": (p) => `exception:${JSON.stringify(p.exceptionDetails ?? {})}`,
   "Runtime.consoleAPICalled": (p) => (p.type === "error" ? `console:${JSON.stringify(p.args ?? [])}` : undefined),
   "Log.entryAdded": (p) => {
@@ -169,10 +219,47 @@ async function assertBrowserMount(url: string): Promise<void> {
   }
 }
 
+function seedLegacyCatalogDisabledWorkspace(dir: string): void {
+  const now = new Date().toISOString();
+  const state = {
+    lastWorkspaceId: "legacy-ws",
+    workspaces: [
+      {
+        id: "legacy-ws",
+        name: "Legacy",
+        template: "product-management",
+        contentLanguage: "ru",
+        translationLanguages: ["en"],
+        timeZone: "Europe/Moscow",
+        plugins: ["product-management"],
+        disabledPlugins: ["page.catalog", "ui.page-loading"],
+        createdAt: now,
+        updatedAt: now,
+      },
+    ],
+  };
+  fs.writeFileSync(path.join(dir, "workspaces.json"), JSON.stringify(state, null, 2) + "\n", "utf8");
+}
+
 serveTest("compiled madarch binary serves UI assets, catalog, and mounts in headless Chromium", async () => {
-  await withCompiledServer(async (url) => {
-    await assertAssets(url);
-    await assertThemeAndCatalog(url);
-    await assertBrowserMount(url);
-  });
+  const binDir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-compiled-bin-"));
+  try {
+    const binary = compileFreshBinary(binDir);
+    await withCompiledServer(
+      async (url) => {
+        await assertAssets(url);
+        await assertThemeAndCatalog(url);
+        await assertBrowserMount(url);
+      },
+      { binary },
+    );
+    await withCompiledServer(
+      async (url) => {
+        await assertCatalogInWorkspaceJs(url);
+      },
+      { binary, seed: seedLegacyCatalogDisabledWorkspace, hostAccess: false },
+    );
+  } finally {
+    fs.rmSync(binDir, { recursive: true, force: true });
+  }
 });

@@ -1,3 +1,4 @@
+import { graphRow, type GraphValue } from "../packages/contracts/graph/src/index.ts";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { createOAuthFixture } from "./oauth-fixture.ts";
@@ -16,7 +17,7 @@ afterAll(() => fixture.stop());
 const urlFor = (path: string) => `${origin}${path}`;
 const jsonGet = (path: string, headers: Record<string, string> = {}) =>
   fetch(urlFor(path), { headers: { accept: "application/json", ...headers } });
-const jsonPost = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+const jsonPost = (path: string, body: GraphValue, headers: Record<string, string> = {}) =>
   fetch(urlFor(path), {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json", ...headers },
@@ -43,9 +44,9 @@ async function registerClient(): Promise<string> {
     token_endpoint_auth_method: "none",
   });
   expect(res.status).toBe(201);
-  const body = (await res.json()) as Record<string, unknown>;
-  expect(typeof body.client_id).toBe("string");
-  return String(body.client_id);
+  const body = graphRow.parse(await res.json());
+  if (typeof body.client_id !== "string") throw new Error("Expected a registered client ID");
+  return body.client_id;
 }
 test("serves protected resource and authorization server metadata", async () => {
   for (const path of ["/.well-known/oauth-protected-resource", "/.well-known/oauth-authorization-server"]) {
@@ -54,19 +55,13 @@ test("serves protected resource and authorization server metadata", async () => 
     expect(res.headers.get("content-type")).toContain("application/json");
     expect(res.headers.get("cache-control")).toBe("no-store");
   }
-  const protectedBody = (await (await fetch(urlFor("/.well-known/oauth-protected-resource"))).json()) as Record<
-    string,
-    unknown
-  >;
+  const protectedBody = graphRow.parse(await (await fetch(urlFor("/.well-known/oauth-protected-resource"))).json());
   expect(protectedBody).toMatchObject({
     resource: RESOURCE,
     authorization_servers: ["https://m.example"],
     bearer_methods_supported: ["header"],
   });
-  const authBody = (await (await fetch(urlFor("/.well-known/oauth-authorization-server"))).json()) as Record<
-    string,
-    unknown
-  >;
+  const authBody = graphRow.parse(await (await fetch(urlFor("/.well-known/oauth-authorization-server"))).json());
   expect(authBody).toMatchObject({
     issuer: "https://m.example",
     authorization_endpoint: "https://m.example/oauth/authorize",
@@ -93,7 +88,7 @@ test("dynamic client registration validates redirect URIs and never issues a sec
   }
   const res = await jsonPost("/oauth/register", { client_name: "OpenBot", redirect_uris: [REDIRECT] });
   expect(res.status).toBe(201);
-  const body = (await res.json()) as Record<string, unknown>;
+  const body = graphRow.parse(await res.json());
   expect(body.client_name).toBe("OpenBot");
   expect(body.redirect_uris).toEqual([REDIRECT]);
   expect(body.token_endpoint_auth_method).toBe("none");

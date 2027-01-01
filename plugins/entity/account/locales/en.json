@@ -18,7 +18,7 @@
   "loading": "Loading…",
   "menu": "Accounts",
   "no-people": "No people available to link.",
-  "rel-authoredBy:forward": "Outgoing: Authored by",
+  "rel-authoredBy:forward": "Authored by",
   "rel-authoredBy:inverse": "Authored by",
   "rel-belongsTo:forward": "Belongs to",
   "rel-belongsTo:inverse": "Account",
@@ -29,5 +29,11 @@
   "unlink-action": "Unlink",
   "value-bot": "Bot",
   "value-service": "Service account",
-  "value-user": "User"
+  "value-user": "User",
+  "field-email-purpose": "Email address linked to the account.",
+  "field-handle-purpose": "Short login or username handle.",
+  "field-kind-purpose": "Account category such as person, bot, or service.",
+  "field-name-purpose": "Display name of the account.",
+  "field-source-purpose": "External system that issued or owns the account.",
+  "field-uid-purpose": "Unique account identifier in the source system."
 }

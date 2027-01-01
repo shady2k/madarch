@@ -11,9 +11,13 @@ export interface ResolvedAddress {
 export type HostResolver = (hostname: string, signal: AbortSignal) => Promise<readonly ResolvedAddress[]>;
 
 export function abortErrorFrom(signal: AbortSignal): NetworkError {
-  const reason: unknown = signal.reason;
-  if (reason instanceof NetworkError) return reason;
-  return new NetworkError("ABORTED", "Request aborted", { cause: reason });
+  try {
+    signal.throwIfAborted();
+  } catch (reason) {
+    if (reason instanceof NetworkError) return reason;
+    return new NetworkError("ABORTED", "Request aborted", { cause: reason });
+  }
+  return new NetworkError("ABORTED", "Request aborted", { cause: undefined });
 }
 
 function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {

@@ -1,10 +1,12 @@
 import "./dom.ts";
+import type { ReactElement } from "react";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type {
   UiComponentContext,
   UiDropdownMenuProps,
   UiReactComponent,
+  UiReactComponentProps,
   UiTooltipProps,
 } from "../packages/contracts/ui/src/index.ts";
 import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
@@ -18,9 +20,7 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const { createRoot } = __modules["react-dom/client"] as {
-  readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
-};
+const { createRoot } = __modules["react-dom/client"] as Pick<typeof import("react-dom/client"), "createRoot">;
 const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
 const lookup = createComponentLookup(
   new Map(
@@ -48,16 +48,17 @@ function makeContext(): UiComponentContext {
   };
 }
 
-async function render(Component: UiReactComponent, props: Record<string, unknown>) {
+async function render<P extends object>(Component: (args: UiReactComponentProps<P>) => ReactElement | null, props: P) {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
-  const context = { ...makeContext(), props };
+  const contextProps: NonNullable<UiComponentContext["props"]> = {};
+  const context: UiComponentContext = { ...makeContext(), props: { ...contextProps, ...props } };
   await SharedReact.act(async () => {
     root.render(
       SharedReact.createElement(
         UiRuntimeContext.Provider,
         { value: context },
-        SharedReact.createElement(Component as never, { context, props }),
+        SharedReact.createElement(Component, { context, props }),
       ),
     );
     await Promise.resolve();
@@ -75,7 +76,7 @@ async function render(Component: UiReactComponent, props: Record<string, unknown
 
 void test("ui.tooltip stays closed until open and renders theme-token content in a portal", async () => {
   const trigger = SharedReact.createElement("button", { type: "button" }, "Term");
-  const closed = await render(Tooltip as UiReactComponent, {
+  const closed = await render(Tooltip, {
     content: "Verifiable origin",
     testId: "glossary-tip",
     children: trigger,
@@ -87,7 +88,7 @@ void test("ui.tooltip stays closed until open and renders theme-token content in
     await closed.cleanup();
   }
 
-  const open = await render(Tooltip as UiReactComponent, {
+  const open = await render(Tooltip, {
     content: "Verifiable origin",
     testId: "glossary-tip",
     open: true,
@@ -107,7 +108,7 @@ void test("ui.tooltip stays closed until open and renders theme-token content in
 });
 
 void test("ui.tooltip disabled leaves only the trigger and plain children stay focusable", async () => {
-  const disabled = await render(Tooltip as UiReactComponent, {
+  const disabled = await render(Tooltip, {
     content: "Hidden",
     disabled: true,
     open: true,
@@ -120,7 +121,7 @@ void test("ui.tooltip disabled leaves only the trigger and plain children stay f
     await disabled.cleanup();
   }
 
-  const plain = await render(Tooltip as UiReactComponent, {
+  const plain = await render(Tooltip, {
     content: "Definition",
     children: "Term",
   } satisfies UiTooltipProps);
@@ -148,7 +149,7 @@ void test("ui.dropdown-menu selects radio items with test ids and closes from co
     ],
     onSelect: (id: string) => selected.push(id),
   } satisfies UiDropdownMenuProps;
-  const view = await render(DropdownMenu as UiReactComponent, props);
+  const view = await render(DropdownMenu, props);
   try {
     const trigger = view.host.querySelector<HTMLButtonElement>("[data-testid=catalog-status]");
     assert.ok(trigger);
@@ -168,7 +169,7 @@ void test("ui.dropdown-menu selects radio items with test ids and closes from co
 
 void test("ui.dropdown-menu renders action items, shortcuts, separators, and disabled reasons", async () => {
   const selected: string[] = [];
-  const view = await render(DropdownMenu as UiReactComponent, {
+  const view = await render(DropdownMenu, {
     label: "Actions",
     testId: "actions",
     open: true,
@@ -192,7 +193,7 @@ void test("ui.dropdown-menu renders action items, shortcuts, separators, and dis
 });
 
 void test("ui.dropdown-menu disabled trigger exposes disabled reason without opening", async () => {
-  const view = await render(DropdownMenu as UiReactComponent, {
+  const view = await render(DropdownMenu, {
     label: "Status",
     labelled: true,
     disabledReason: "No permission",

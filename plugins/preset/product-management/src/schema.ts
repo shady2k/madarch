@@ -1,3 +1,4 @@
+import type { GraphRow, GraphValue } from "@madarch/contract-graph";
 import { PRODUCT_MANAGEMENT_PRESET } from "./preset.ts";
 
 export interface TemplateSettings {
@@ -23,24 +24,24 @@ export interface TemplateStateNode {
 export const STATE_ID = "sys:workspace-template";
 const SECTION_IDS = new Set<string>(PRODUCT_MANAGEMENT_PRESET.sections.map((s) => s.id));
 
-export const isObj = (v: unknown): v is Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
+const isRow = (value: GraphValue | undefined): value is GraphRow =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
-function requireText(value: unknown, field: string): string {
+function requireText(value: GraphValue | undefined, field: string): string {
   if (typeof value !== "string" || !value.trim()) throw new Error(`${field} must be a non-empty string`);
   return value.trim();
 }
 
-function parseVisibleSections(value: unknown): readonly string[] {
+function parseVisibleSections(value: GraphValue | undefined): readonly string[] {
   if (!Array.isArray(value) || value.some((item) => typeof item !== "string" || !SECTION_IDS.has(item))) {
     throw new Error("visibleSections must be an array of valid section ids");
   }
   return Object.freeze([...new Set(value as string[])]);
 }
 
-function parseSettingsPatch(raw: unknown): Partial<TemplateSettings> {
+function parseSettingsPatch(raw: GraphValue | undefined): Partial<TemplateSettings> {
   if (raw === undefined) return {};
-  if (!isObj(raw)) throw new Error("settings must be an object");
+  if (!isRow(raw)) throw new Error("settings must be an object");
   const out: { -readonly [Key in keyof TemplateSettings]?: TemplateSettings[Key] } = {};
   for (const [key, value] of Object.entries(raw)) {
     if (key === "title" || key === "description") out[key] = requireText(value, key);
@@ -50,8 +51,8 @@ function parseSettingsPatch(raw: unknown): Partial<TemplateSettings> {
   return out;
 }
 
-function parseWriteInput(raw: unknown, requireSettings: boolean) {
-  if (!isObj(raw)) throw new Error("input must be an object");
+function parseWriteInput(raw: GraphValue | undefined, requireSettings: boolean) {
+  if (!isRow(raw)) throw new Error("input must be an object");
   if (Object.keys(raw).some((key) => key !== "requestId" && key !== "settings")) {
     throw new Error("Unexpected input field");
   }
@@ -59,16 +60,9 @@ function parseWriteInput(raw: unknown, requireSettings: boolean) {
   return { requestId: requireText(raw["requestId"], "requestId"), settings: parseSettingsPatch(raw["settings"]) };
 }
 
-export type TemplateWriteInput = ReturnType<typeof parseWriteInput>;
 export const schemas = {
-  empty: {
-    parse: (input: unknown) => {
-      if (input === undefined || (isObj(input) && Object.keys(input).length === 0)) return {};
-      throw new Error("input must be an empty object");
-    },
-  },
-  apply: { parse: (input: unknown) => parseWriteInput(input, false) },
-  configure: { parse: (input: unknown) => parseWriteInput(input, true) },
+  apply: { parse: (input: GraphRow) => parseWriteInput(input, false) },
+  configure: { parse: (input: GraphRow) => parseWriteInput(input, true) },
 };
 
 export function mergeSettings(base: TemplateSettings, patch: Partial<TemplateSettings>): TemplateSettings {

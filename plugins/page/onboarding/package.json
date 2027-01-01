@@ -13,6 +13,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "page.onboarding"
+    "id": "page.onboarding",
+    "locales": {
+      "ru": {
+        "title": "Первоначальная настройка",
+        "description": "Страница приложения «Первоначальная настройка»."
+      },
+      "en": {
+        "title": "Onboarding",
+        "description": "Application page for onboarding."
+      }
+    }
   }
 }
