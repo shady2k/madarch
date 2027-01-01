@@ -19,6 +19,7 @@ export const schema = {
       type: "text",
       nullable: true,
     },
+    status: { type: "value-set-value", nullable: true, values: ["active", "draft"] },
   },
   key: ["name"],
   relations: {

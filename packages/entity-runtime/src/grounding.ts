@@ -97,6 +97,21 @@ export function blockGroundingConflict(prefix: string | undefined, dag: string |
   return undefined;
 }
 
+function assertPublicationValues(field: string, values: readonly string[], allowedValues: readonly string[]): void {
+  const allowed = new Set(allowedValues);
+  const invalid = values.find((value) => !allowed.has(value));
+  if (invalid !== undefined) throw new Error(`Invalid publication value "${invalid}" for field "${field}"`);
+}
+
+function checkPublicationPolicy(fields: GroundableSchema["fields"], pub: PublicationPolicy | undefined): void {
+  if (!pub) return;
+  const field = pub.field ?? "status";
+  const hasField = Object.hasOwn(fields, field);
+  if (!hasField && pub.defaultPublished !== true) throw new Error(`Undeclared publication field: ${field}`);
+  const allowedValues = hasField ? fields[field]?.values : undefined;
+  if (allowedValues) assertPublicationValues(field, pub.values, allowedValues);
+}
+
 export function checkGroundingPolicy(s: GroundableSchema & { readonly prefix?: string; readonly dag?: string }): void {
   const g = s.grounding;
   if (!g) return;
@@ -108,6 +123,7 @@ export function checkGroundingPolicy(s: GroundableSchema & { readonly prefix?: s
   assertDeclaredFields(s.fields, g.referenceFields ?? [], "grounding referenceField");
   assertDeclaredFields(s.fields, g.requiredReferenceFields ?? [], "grounding referenceField");
   assertDeclaredFields(s.fields, Object.keys(g.allowedReferenceTargets ?? {}), "allowedReferenceTargets field");
+  checkPublicationPolicy(s.fields, g.publication);
 }
 
 function activeRelationRules(rules: readonly GroundedRelationRule[], active: boolean, fill: boolean) {

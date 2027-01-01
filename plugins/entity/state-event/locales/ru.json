@@ -12,5 +12,9 @@
   "rel-has-statement:forward": "Имеет утверждение",
   "rel-has-statement:inverse": "Утверждение для",
   "field-description-purpose": "Смысл и влияние события состояния.",
-  "field-name-purpose": "Название события состояния."
+  "field-name-purpose": "Название события состояния.",
+  "field-status": "Статус",
+  "field-status-purpose": "Текущий статус жизненного цикла события состояния.",
+  "value-active": "Актуально",
+  "value-draft": "Черновик"
 }
