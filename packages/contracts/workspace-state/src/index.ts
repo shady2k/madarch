@@ -157,3 +157,27 @@ function workspaceTimeZone(raw: object): string | undefined {
   const value = "timeZone" in raw ? raw.timeZone : undefined;
   return typeof value === "string" && value.trim() ? value : undefined;
 }
+
+export type WorkspaceCreateRequest = {
+  readonly name: string;
+  readonly id?: string;
+  readonly template?: string;
+  readonly contentLanguage?: string;
+  readonly translationLanguages?: readonly string[];
+  readonly timeZone?: string;
+  readonly idPrefixes?: IdPrefixMap;
+  readonly plugins?: readonly string[];
+};
+
+function workspaceWriteCommitted(raw: object): boolean {
+  return "outcome" in raw && raw.outcome === "committed";
+}
+
+export const workspaceCreateOperation = defineOperation<WorkspaceCreateRequest, boolean>("workspace.create", (raw) =>
+  Boolean(raw && typeof raw === "object" && workspaceWriteCommitted(raw)),
+);
+
+export const workspaceOpenOperation = defineOperation<{ readonly workspaceId: string }, boolean>(
+  "workspace.open",
+  (raw) => Boolean(raw && typeof raw === "object" && workspaceWriteCommitted(raw)),
+);
