@@ -792,8 +792,7 @@ function batchCommitted(
     },
   };
 }
-function translationTarget(value: unknown): G.BatchTranslationTarget | undefined {
-  const { id, entityType, version } = obj(value);
+function translationTarget({ id, entityType, version }: Readonly<Rec>): G.BatchTranslationTarget | undefined {
   if (!text(id) || !text(entityType) || typeof version !== "number" || !Number.isSafeInteger(version)) return;
   return { id, entityType, version };
 }
@@ -812,8 +811,8 @@ function targetPage(payload: string, offset: number, limit: number) {
   const { schema, targets } = obj(translation);
   if (schema !== 1 || !Array.isArray(targets)) throw new Error("Batch translation targets unavailable");
   const end = offset + limit;
-  const items = targets.slice(offset, end).map((raw: unknown) => {
-    const target = translationTarget(raw);
+  const items = targets.slice(offset, end).map((raw) => {
+    const target = translationTarget(obj(raw));
     if (!target) throw new Error("Invalid batch translation target");
     return target;
   });
