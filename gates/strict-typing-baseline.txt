@@ -602,15 +602,6 @@ plugins/fill/db-schema/src/sql.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/fill/db-schema/src/sql.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/fill/db-schema/src/sql.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/fill/db-schema/src/sql.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/fill/markdown/src/builder.ts	strict-typing/unknown	1133a6b9cce3f6e71f20ec19
-plugins/fill/markdown/src/builder.ts	strict-typing/unknown	e0dfbb02b0a257290a8a9ced
-plugins/fill/repo/src/builder.ts	strict-typing/unknown	408ab202190306383ccaadf8
-plugins/fill/repo/src/code.ts	strict-typing/unknown	1133a6b9cce3f6e71f20ec19
-plugins/fill/repo/src/resolve.ts	strict-typing/unknown	242328b4bcd95d03787c64c1
-plugins/fill/repo/src/resolve.ts	strict-typing/unknown	3e81d395e6475b6cf4da5348
-plugins/fill/repo/src/resolve.ts	strict-typing/unknown	72332ff1e82d41d80b0ee513
-plugins/fill/repo/src/resolve.ts	strict-typing/unknown	953e71d07368383b6c069d8c
-plugins/fill/repo/src/resolve.ts	strict-typing/unknown	f29b2658e063bae61017fb07
 plugins/interface/cli/src/fill-outcome.ts	strict-typing/unknown	19ebc302ed300389921ce7a1
 plugins/interface/cli/src/graph.ts	strict-typing/string-invoke	2fcfe9957978715925548222
 plugins/interface/cli/src/graph.ts	strict-typing/string-invoke	349cd35cab66a5741bf912dd

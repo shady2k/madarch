@@ -41,7 +41,7 @@ export function addEntity(
   ctx: BuildCtx,
   entityKind: string,
   ref: string,
-  fields: Record<string, unknown>,
+  fields: Readonly<Record<string, string | number | boolean | null>>,
   ev: FillEvidence,
   owner?: { readonly ref: string; readonly kind: string },
 ): void {
