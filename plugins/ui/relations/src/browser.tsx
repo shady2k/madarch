@@ -6,6 +6,7 @@ import {
   record,
   text,
   type RelationReference,
+  type JsonValue,
   type UiComponentContext,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
@@ -14,8 +15,8 @@ import type { RelationsBindings } from "./messages.ts";
 
 interface RelationsViewProps {
   readonly owner?: string;
-  readonly outgoing?: unknown;
-  readonly incoming?: unknown;
+  readonly outgoing?: readonly JsonValue[];
+  readonly incoming?: readonly JsonValue[];
   readonly outgoingEdges?: readonly EdgeRecord[];
   readonly incomingEdges?: readonly EdgeRecord[];
   readonly hideEmpty?: boolean;
@@ -24,11 +25,11 @@ interface RelationsViewProps {
   readonly canUnlink?: boolean;
   readonly onUnlink?: (edge: EdgeRecord) => void;
   readonly unlinkLabel?: string;
-  readonly presentation?: unknown;
+  readonly presentation?: object;
   readonly bindings?: RelationsBindings;
 }
 
-function reference(value: unknown): RelationReference | undefined {
+function reference(value: JsonValue): RelationReference | undefined {
   const row = record(value);
   if (typeof row?.id !== "string") return undefined;
   return {
@@ -39,13 +40,17 @@ function reference(value: unknown): RelationReference | undefined {
   };
 }
 
-function toCardItem(entry: unknown, operations: UiComponentContext["operations"]) {
+function toCardItem(entry: JsonValue, operations: UiComponentContext["operations"]) {
   const target = reference(entry);
   if (!target) return { label: recordTitle("ui.relations", text(entry)) };
   const label = recordTitle("ui.relations", target.label, target.id);
   const href = target.collection ? objectHrefForOperation(operations, target.collection, target.id) : undefined;
   const meta = target.relation ? `(${target.relation})` : undefined;
   return { label, ...(href ? { href } : {}), ...(meta ? { meta } : {}) };
+}
+
+function isReferenceList(value: readonly JsonValue[] | undefined): value is readonly JsonValue[] {
+  return Array.isArray(value);
 }
 
 function RelationGroup({
@@ -55,22 +60,25 @@ function RelationGroup({
 }: {
   readonly context: UiComponentContext;
   readonly label: string;
-  readonly references: unknown;
+  readonly references: readonly JsonValue[] | undefined;
 }): ReactElement {
   const Card = context.component("ui.card");
-  const entries: unknown[] = Array.isArray(references) ? references : [];
+  const entries: readonly JsonValue[] = isReferenceList(references) ? references : [];
   return (
     <Card title={label} items={entries.map((e) => toCardItem(e, context.operations))} emptyMessage={t("no-links")} />
   );
 }
 
-function referenceKey(entry: unknown): string | undefined {
+function referenceKey(entry: JsonValue): string | undefined {
   const ref = reference(entry);
   return ref?.id ? `${ref.collection ?? ""}:${ref.id}` : undefined;
 }
 
-function dedupeIncomingReferences(outgoing: unknown, incoming: unknown): unknown {
-  if (!Array.isArray(outgoing) || !Array.isArray(incoming)) return incoming;
+function dedupeIncomingReferences(
+  outgoing: readonly JsonValue[] | undefined,
+  incoming: readonly JsonValue[] | undefined,
+): readonly JsonValue[] | undefined {
+  if (!isReferenceList(outgoing) || !isReferenceList(incoming)) return incoming;
   const seen = new Set(outgoing.map(referenceKey).filter((key): key is string => Boolean(key)));
   if (!seen.size) return incoming;
   return incoming.filter((entry) => {

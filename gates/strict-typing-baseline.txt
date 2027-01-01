@@ -625,17 +625,6 @@ plugins/ui/reading-workspace/src/labels.ts	strict-typing/unknown	b4cf14681df70b2
 plugins/ui/record-inspector/src/browser.tsx	strict-typing/unknown	7ccf7da4783181fcec6eaf21
 plugins/ui/record-summary/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/record-summary/src/summary-list.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/relations/src/browser.tsx	strict-typing/unknown	05f7777ff5cf0f94ce1f6f33
-plugins/ui/relations/src/browser.tsx	strict-typing/unknown	0ed903a47c211d74e8027142
-plugins/ui/relations/src/browser.tsx	strict-typing/unknown	17e42f6beea944d5b1ff46d1
-plugins/ui/relations/src/browser.tsx	strict-typing/unknown	1c0afd2e0e694b3878f1eccb
-plugins/ui/relations/src/browser.tsx	strict-typing/unknown	91db436da3ad502117817a01
-plugins/ui/relations/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/relations/src/browser.tsx	strict-typing/unknown	d84340ea5b96ad7dec5712f2
-plugins/ui/relations/src/browser.tsx	strict-typing/unknown	d84340ea5b96ad7dec5712f2
-plugins/ui/relations/src/browser.tsx	strict-typing/unknown	dd89c58a95b79cab898d39fd
-plugins/ui/relations/src/browser.tsx	strict-typing/unknown	e51ee02d433e7f297d8fb76c
-plugins/ui/relations/src/browser.tsx	strict-typing/unknown	ec9c3cff4f864d1d6834e099
 plugins/ui/relations/src/edge-lists.tsx	strict-typing/unknown	05f7777ff5cf0f94ce1f6f33
 plugins/ui/schema-view/src/browser.tsx	strict-typing/unknown	5467f15e8b491b258b22c78f
 plugins/ui/schema-view/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
