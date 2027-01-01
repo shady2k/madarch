@@ -1,3 +1,4 @@
+import type { JsonObject, JsonValue } from "./scan.ts";
 import { queuePluginSpecs } from "./queue-policy.ts";
 import path from "node:path";
 import { AI_APP_INT, aiPluginSpecs } from "./ai-policy.ts";
@@ -181,25 +182,25 @@ export function isExternalAllowed(pol: PackagePolicy, file: string, pkg: string,
   if (!own(pol.external, pkg)) return false;
   return (own(pol.externalFileOnly, pkg) ?? file) === file;
 }
-export function isAllowedInternalDep(dir: string, dep: string, ver: unknown): boolean {
+export function isAllowedInternalDep(dir: string, dep: string, ver: JsonValue | undefined): boolean {
   const pol = POLICY_BY_DIR.get(dir);
   const tgt = POLICY_BY_NAME.get(dep);
   return Boolean(pol && tgt && pol.internal.has(tgt.dir) && ver === "workspace:*");
 }
 const BAD_DEP_FIELDS = ["devDependencies", "peerDependencies", "optionalDependencies"] as const;
-const isAllowedDep = (pol: PackagePolicy, dep: string, ver: unknown): boolean =>
+const isAllowedDep = (pol: PackagePolicy, dep: string, ver: JsonValue | undefined): boolean =>
   dep.startsWith("@madarch/")
     ? isAllowedInternalDep(pol.dir, dep, ver)
     : own(pol.external, dep) !== undefined && ver === own(pol.external, dep);
-function checkManifestDeps(pkg: Record<string, unknown>, pol: PackagePolicy, errs: Array<[string, string]>): void {
+function checkManifestDeps(pkg: JsonObject, pol: PackagePolicy, errs: Array<[string, string]>): void {
   for (const field of BAD_DEP_FIELDS) {
-    for (const dep of Object.keys((pkg[field] ?? {}) as Record<string, unknown>)) errs.push(["G1/package-deps", dep]);
+    for (const dep of Object.keys((pkg[field] ?? {}) as JsonObject)) errs.push(["G1/package-deps", dep]);
   }
-  for (const [dep, ver] of Object.entries((pkg.dependencies ?? {}) as Record<string, unknown>)) {
+  for (const [dep, ver] of Object.entries((pkg.dependencies ?? {}) as JsonObject)) {
     if (!isAllowedDep(pol, dep, ver)) errs.push(["G1/package-deps", dep]);
   }
 }
-export function checkManifest(f: string, pkg: Record<string, unknown>, pol: PackagePolicy): Array<[string, string]> {
+export function checkManifest(f: string, pkg: JsonObject, pol: PackagePolicy): Array<[string, string]> {
   const errs: Array<[string, string]> = [];
   if (pkg.name !== pol.name) errs.push(["G2/package-name", typeof pkg.name === "string" ? pkg.name : ""]);
   const badExp =
