@@ -63,7 +63,7 @@ test("checkGroundingPolicy accepts declared or defaultPublished publication and 
     checkGroundingPolicy({
       fields: {
         name: { type: "text" },
-        status: { type: "value-set-value", nullable: true, values: ["active", "draft"] },
+        status: { type: "value-set-value", values: ["active", "draft"] },
       },
       grounding: { blocks: [], publication: { values: ["active"] } },
     });
@@ -78,7 +78,7 @@ test("checkGroundingPolicy accepts declared or defaultPublished publication and 
     checkGroundingPolicy({
       fields: {
         name: { type: "text" },
-        status: { type: "value-set-value", nullable: true, values: ["draft", "published"] },
+        status: { type: "value-set-value", values: ["draft", "published"] },
       },
       grounding: { blocks: [], publication: { values: ["active"] } },
     });
