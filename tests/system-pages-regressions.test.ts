@@ -1,3 +1,4 @@
+import type { GraphRow } from "../packages/contracts/graph/src/index.ts";
 import PageLoadingPlugin from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
 import "../plugins/ui/theme-default/src/browser.ts";
@@ -54,9 +55,7 @@ import SettingsView from "../plugins/page/settings/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const { createRoot } = __modules["react-dom/client"] as {
-  readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
-};
+const { createRoot } = __modules["react-dom/client"] as Pick<typeof import("react-dom/client"), "createRoot">;
 const LOCALES = { task: { en: taskEn, ru: taskRu }, "glossary-term": { en: glossaryEn, ru: glossaryRu } } as const;
 const op = (name: string, owner: string, label?: string): OperationDescriptor => ({
   name,
@@ -128,7 +127,7 @@ const WIDGETS = Object.entries({
   "page.catalog": CatalogView,
   "page.settings": SettingsView,
 });
-const REPLIES: Readonly<Record<string, unknown>> = {
+const REPLIES: Readonly<Record<string, GraphRow>> = {
   "graph.counts": { "task.list": 18, "glossary-term.list": 5 },
   "glossary-term.schema": { fields: ["identifier", "name"], relations: { out: ["defines"] } },
   "task.schema": { fields: ["title", "status"], relations: { out: ["blocks"] } },
