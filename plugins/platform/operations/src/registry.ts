@@ -40,16 +40,21 @@ function assertOperationLocales(name: string, locales: CompiledOperation["descri
     throw new Error(`Invalid operation locales for ${name}: invalid locale dictionary shape`);
   for (const lang of REQUIRED_LOCALES) assertLocaleTitle(name, lang, readLocaleTitle(locales, lang));
 }
+function providerEntityType(provider: Prov): string | undefined {
+  return "entityType" in provider && typeof provider.entityType === "string" ? provider.entityType : undefined;
+}
+function hasProviderEntitySchema(provider: Prov): boolean {
+  return "entitySchema" in provider && typeof provider.entitySchema === "function";
+}
 function assertProviderEntitySchemas(provider: Prov, added: readonly CompiledOperation[]): void {
-  const owner = provider.owner;
-  const entityType: unknown = Reflect.get(provider, "entityType");
-  const hasProviderSchema = typeof Reflect.get(provider, "entitySchema") === "function";
-  if (typeof entityType === "string" && !hasProviderSchema)
-    throw new Error(`Entity provider ${owner} declares entityType "${entityType}" without entitySchema`);
-  if (hasProviderSchema) return;
+  const declaredType = providerEntityType(provider);
+  if (declaredType && !hasProviderEntitySchema(provider))
+    throw new Error(`Entity provider ${provider.owner} declares entityType "${declaredType}" without entitySchema`);
   const schemaTypes = new Set(
     added.flatMap((entry) => (entry.entitySchema && entry.descriptor.entityType ? [entry.descriptor.entityType] : [])),
   );
+  if (declaredType && !schemaTypes.has(declaredType))
+    throw new Error(`Entity provider ${provider.owner} declares entityType "${declaredType}" without entitySchema`);
   const missing = added.find((entry) => entry.descriptor.entityType && !schemaTypes.has(entry.descriptor.entityType));
   if (missing?.descriptor.entityType)
     throw new Error(

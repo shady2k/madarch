@@ -104,6 +104,24 @@ async function bootWithTaskAndComponent() {
   return kernel;
 }
 
+async function verifyCreatedTask(kernel: Awaited<ReturnType<typeof bootWithTaskAndComponent>>) {
+  const list = (await kernel.use(operations, (ops: Operations) => ops.invoke("task.list", {}))) as {
+    items: { id: string; entityType: string; title: string }[];
+  };
+  const created = list.items.find((item) => item.title === "Demo");
+  assert.ok(created, `Expected created task in task.list, got: ${JSON.stringify(list)}`);
+  const detail = (await kernel.use(operations, (ops: Operations) => ops.invoke("task.get", { id: created.id }))) as {
+    entity: { id: string; entityType: string; title: string };
+    outgoing: { relationType: string; toId: string }[];
+  };
+  assert.equal(detail.entity.entityType, "task");
+  assert.equal(detail.entity.title, "Demo");
+  assert.ok(
+    detail.outgoing.some((edge) => edge.relationType === "implements" && edge.toId === "req-1"),
+    `Expected implements edge to req-1, got: ${JSON.stringify(detail.outgoing)}`,
+  );
+}
+
 void test("registers task and component in graph.types and exposes task in graph.write", async () => {
   const kernel = await bootWithTaskAndComponent();
   try {
@@ -114,16 +132,25 @@ void test("registers task and component in graph.types and exposes task in graph
     assert.ok(typeNames.includes("task"), `Expected task in graph.types, got: ${typeNames.join(", ")}`);
     assert.ok(typeNames.includes("component"), `Expected component in graph.types, got: ${typeNames.join(", ")}`);
 
+    await kernel.use(graph, (backend) =>
+      backend.apply(
+        { graphId: "ws-entity-schema", subject: "alice", revision: "1" },
+        "seed-req-1",
+        [{ kind: "node", value: { id: "req-1", entityType: "requirement", title: "Seed requirement", version: 1 } }],
+        new AbortController().signal,
+      ),
+    );
+
     const writeResult = (await kernel.use(operations, (ops: Operations) =>
       ops.invoke("graph.write", {
         key: "check-task-write",
-        writes: [{ type: "task", action: "create", input: { title: "Demo" } }],
+        writes: [{ type: "task", action: "create", input: { title: "Demo", causeId: "req-1" } }],
       }),
-    )) as { outcome: string; problems?: { code: string }[] };
-    assert.ok(
-      !(writeResult.problems ?? []).some((problem) => problem.code === "write_unavailable"),
-      `Expected task.create to be available in graph.write, got: ${JSON.stringify(writeResult)}`,
-    );
+    )) as { outcome: string; written: boolean; problems?: { code: string }[] };
+    assert.equal(writeResult.outcome, "committed", JSON.stringify(writeResult));
+    assert.equal(writeResult.written, true, JSON.stringify(writeResult));
+    assert.equal((writeResult.problems ?? []).length, 0, JSON.stringify(writeResult));
+    await verifyCreatedTask(kernel);
   } finally {
     await kernel.stop();
   }
@@ -138,6 +165,39 @@ void test("throws immediately when a provider declares entityType without entity
     entityType: "widget",
     operations: [noopSpec("widget.schema")],
   } as unknown as OperationProvider;
+
+  assert.throws(() => api.register(badProvider, { owner: "widget", prefix: "widget" }), /without entitySchema/);
+  assert.equal(table.size, 0);
+});
+
+void test("throws immediately when a provider with entitySchema has no indexed schema operation for its entityType", () => {
+  const table: OperationTable = new Map();
+  const api = registryApi(table, () => {}, compileNoop);
+  const badProvider: OperationProvider = {
+    owner: "widget",
+    prefix: "widget",
+    entityType: "widget",
+    entitySchema: () => ({ title: "Widget" }),
+    operations: [noopSpec("widget.list", { entityType: "widget" })],
+  };
+
+  assert.throws(() => api.register(badProvider, { owner: "widget", prefix: "widget" }), /without entitySchema/);
+  assert.equal(table.size, 0);
+});
+
+void test("throws immediately when a provider has an operation with another entityType lacking entitySchema", () => {
+  const table: OperationTable = new Map();
+  const api = registryApi(table, () => {}, compileNoop);
+  const badProvider: OperationProvider = {
+    owner: "widget",
+    prefix: "widget",
+    entityType: "widget",
+    entitySchema: () => ({ title: "Widget" }),
+    operations: [
+      noopSpec("widget.schema", { entityType: "widget", entitySchema: () => ({ title: "Widget" }) }),
+      noopSpec("widget.other", { entityType: "other" }),
+    ],
+  };
 
   assert.throws(() => api.register(badProvider, { owner: "widget", prefix: "widget" }), /without entitySchema/);
   assert.equal(table.size, 0);
