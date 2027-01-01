@@ -113,7 +113,7 @@ export function createTranslationTrigger(host: Host, entityPrefixes: readonly st
       );
       return statusOf(record(result), revoked.signal.aborted, signal.aborted);
     } catch (error) {
-      return failureStatus(error, revoked.signal.aborted, signal.aborted);
+      return failureStatus(error instanceof Error ? error : undefined, revoked.signal.aborted, signal.aborted);
     }
   };
 }
@@ -139,10 +139,10 @@ export function statusOf(receipt: object | null | undefined, revoked: boolean, a
   if (outcome === "committed" && receipt) return committedStatus(receipt);
   return outcome === "rolled_back" ? "failed" : "completed";
 }
-export function failureStatus(error: unknown, revoked: boolean, aborted: boolean): Status {
+export function failureStatus(error: Error | undefined, revoked: boolean, aborted: boolean): Status {
   if (revoked) return "revoked";
   if (aborted) return "cancelled";
-  return error instanceof Error && error.message === "Operation not found" ? "denied" : "failed";
+  return error?.message === "Operation not found" ? "denied" : "failed";
 }
 export type FillSourceContract = {
   readonly connected?: boolean;
@@ -174,14 +174,20 @@ function describeFailure(message: string, context?: FailureContext): string | un
     return missingFillSourceReason(context.input, context.fillSource) ?? message;
   return message || undefined;
 }
+export function normalizeAutomationError(error: unknown): Error | string | undefined {
+  if (error instanceof Error || typeof error === "string") return error;
+  return undefined;
+}
+
 export function failureOutcome(
-  error: unknown,
+  error: Error | string | undefined,
   revoked: boolean,
   aborted: boolean,
   context?: FailureContext,
 ): { readonly status: Status; readonly error?: string } {
-  const status = failureStatus(error, revoked, aborted);
-  const raw = error instanceof Error ? error.message.trim() : typeof error === "string" ? error.trim() : "";
+  const exception = typeof error === "string" ? undefined : error;
+  const status = failureStatus(exception, revoked, aborted);
+  const raw = error instanceof Error ? error.message.trim() : (error ?? "").trim();
   const message = status === "failed" ? describeFailure(raw, context) : raw || undefined;
   return message ? { status, error: message } : { status };
 }
