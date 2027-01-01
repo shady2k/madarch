@@ -177,13 +177,7 @@ function asideControls(
     header: disclosure.renderHeader(
       preference.open ? null : (
         <div className="ms-auto hidden min-[741px]:block">
-          <Button
-            variant="outline"
-            size="sm"
-            aria-controls={id}
-            aria-expanded={false}
-            onClick={preference.toggle}
-          >
+          <Button variant="outline" size="sm" aria-controls={id} aria-expanded={false} onClick={preference.toggle}>
             {disclosure.label}
           </Button>
         </div>
@@ -203,8 +197,9 @@ function asideControls(
 function bodyLayout(hasAside: boolean, collapsed: boolean): string {
   if (!hasAside) return "min-w-0";
   return cn(
-    "min-w-0 grid grid-cols-1 items-start gap-6",
-    !collapsed && "min-[741px]:grid-cols-[minmax(0,1fr)_320px]",
+    "min-w-0 grid grid-cols-1 gap-6",
+    !collapsed && "min-[741px]:grid-cols-[minmax(0,1fr)_320px] min-[741px]:items-start",
+    collapsed && "min-[741px]:items-start",
   );
 }
 
