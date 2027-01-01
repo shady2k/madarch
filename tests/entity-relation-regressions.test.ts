@@ -195,11 +195,11 @@ function assertEndpoints(): void {
 }
 
 function assertRequiredTargets(): void {
-  const withRequired = (target: unknown): EntitySchema => {
+  const withRequired = (target: string | readonly string[]): EntitySchema => {
     const base = baseSchema({ "x.y": [["widget"], ["a", "b"]] });
     return {
       ...base,
-      relations: { ...base.relations, required: { "x.y": { target: target as string, count: 1 } } },
+      relations: { ...base.relations, required: { "x.y": { target, count: 1 } } },
     };
   };
   for (const bad of ["", "   ", [], ["a", "a"], ["a", ""]]) {
