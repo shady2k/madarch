@@ -834,14 +834,10 @@ function responseJson(
   );
 }
 
-function receiptOperation(event: EventItem, payload: Record<string, unknown>): string | undefined {
+function receiptOperation(event: EventItem, fallback: string | undefined): string | undefined {
   const receipt = parseReceipt(event);
   if (receipt?.operation) return receipt.operation;
-  return typeof payload.operation === "string" ? payload.operation : undefined;
-}
-
-function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" && value ? value : undefined;
+  return fallback;
 }
 
 function ReceiptSections({ context, event, item }: { context: UiComponentContext; event: EventItem; item: FeedItem }) {
@@ -850,8 +846,8 @@ function ReceiptSections({ context, event, item }: { context: UiComponentContext
   if (!payload) return null;
   const args = formatEventJson(payload.args ?? null);
   const outcome = parseReceipt(event)?.outcome;
-  const kind = nonEmptyString(record(payload.response)?.kind);
-  const resultDigest = nonEmptyString(payload.resultDigest);
+  const kind = stringField(record(payload.response) ?? {}, "kind") || undefined;
+  const resultDigest = stringField(payload, "resultDigest") || undefined;
   const issues = receiptValidationIssues(event);
   const detail = receiptResponseDetail(event);
   const response = responseJson(payload, kind, outcome, issues, detail);
@@ -859,7 +855,7 @@ function ReceiptSections({ context, event, item }: { context: UiComponentContext
     <div className="flex min-w-0 flex-col gap-4">
       <RequestCard
         context={context}
-        operation={receiptOperation(event, payload)}
+        operation={receiptOperation(event, stringField(payload, "operation"))}
         args={args.formatted}
         argsCopy={args.raw}
       />
