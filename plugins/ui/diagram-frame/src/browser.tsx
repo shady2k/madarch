@@ -16,7 +16,7 @@ import {
   resolveActiveEngine,
   resolveEngines,
   SegmentedSwitch,
-  ToolbarDivider,
+  writeClipboardText,
   type DiagramEngineOption,
   type DiagramMode,
 } from "./controls.tsx";
@@ -362,6 +362,17 @@ function EngineAndModeSwitches(p: {
   readonly onEngineSelect: (id: string) => void;
   readonly onModeSelect: (next: DiagramMode) => void;
 }): ReactElement {
+  const hasDropdownMenu = p.context.hasReactComponent?.("ui.dropdown-menu") === true;
+  if (p.engines.length > 1 && hasDropdownMenu) {
+    return (
+      <EngineSwitch
+        context={p.context}
+        engines={p.engines}
+        activeEngine={p.activeEngine}
+        onEngineSelect={p.onEngineSelect}
+      />
+    );
+  }
   return (
     <>
       <EngineSwitch
@@ -370,36 +381,8 @@ function EngineAndModeSwitches(p: {
         activeEngine={p.activeEngine}
         onEngineSelect={p.onEngineSelect}
       />
-      {p.engines.length > 1 ? (
-        <div className="dg-switch-wide">
-          <ToolbarDivider />
-        </div>
-      ) : null}
       <ModeSwitch context={p.context} mode={p.mode} onModeSelect={p.onModeSelect} />
     </>
-  );
-}
-
-function MobileZoom({ context, state, boxRef }: Pick<FrameHeaderProps, "context" | "state" | "boxRef">): ReactElement {
-  const Button = context.component<Ui.UiButtonProps>("ui.button");
-  const actual = state.zoomState.mode === "actual";
-  const text = actual ? t("fit") : t("actual-size-short");
-  const label = actual ? t("fit") : t("actual-size");
-  return (
-    <Button
-      variant={actual ? "outline" : "ghost"}
-      size="sm"
-      className="shrink-0 px-1.5 text-meta tabular-nums sm:hidden"
-      aria-label={label}
-      aria-pressed={actual}
-      title={label}
-      data-testid="diagram-mobile-zoom"
-      onClick={() => {
-        applyZoom(boxRef.current, actual ? INITIAL : ACTUAL_NORMAL, state.setZoomState);
-      }}
-    >
-      <span>{text}</span>
-    </Button>
   );
 }
 
@@ -413,6 +396,106 @@ interface FrameHeaderProps {
   readonly fullscreen: boolean;
 }
 
+function moreMenuItems(nextMode: DiagramMode, showZoom: boolean, canExportSvg: boolean): Ui.UiDropdownMenuItem[] {
+  return [
+    { id: "mode", label: nextMode === "code" ? t("mode-code") : t("mode-diagram"), icon: "code" },
+    ...(showZoom
+      ? [
+          { id: "zoom-in", label: t("zoom-in"), icon: "plus" },
+          { id: "zoom-out", label: t("zoom-out"), icon: "minus" },
+          { id: "actual", label: t("actual-size"), icon: "maximize" },
+        ]
+      : []),
+    ...(canExportSvg ? [{ id: "svg", label: t("export-svg"), icon: "file-text" }] : []),
+    { id: "copy", label: t("copy-source"), icon: "copy" },
+  ];
+}
+
+function handleMoreAction(
+  id: string,
+  nextMode: DiagramMode,
+  props: Ui.UiDiagramFrameProps,
+  state: FrameState,
+  boxRef: RefObject<HTMLDivElement | null>,
+): void {
+  const step = (dir: -1 | 1): ZoomState => ({
+    mode: "actual",
+    percent: neighborStep(readPercent(boxRef.current, state.zoomState), dir),
+  });
+  const actions: Record<string, () => void> = {
+    mode: () => {
+      state.onModeSelect(nextMode);
+    },
+    "zoom-in": () => {
+      applyZoom(boxRef.current, step(1), state.setZoomState);
+    },
+    "zoom-out": () => {
+      applyZoom(boxRef.current, step(-1), state.setZoomState);
+    },
+    actual: () => {
+      applyZoom(boxRef.current, ACTUAL_NORMAL, state.setZoomState);
+    },
+    svg: () => {
+      downloadDiagramSvg(boxRef.current?.querySelector<SVGSVGElement>("svg") ?? null, props.title);
+    },
+    copy: () => {
+      void writeClipboardText(state.activeEngine.source);
+    },
+  };
+  actions[id]?.();
+}
+
+function moreMenuTrigger(context: Ui.UiComponentContext): ReactElement {
+  const Button = context.component<Ui.UiButtonProps>("ui.button");
+  return (
+    <Button
+      variant="ghost"
+      size="icon-sm"
+      icon="more-horizontal"
+      aria-label={t("more")}
+      data-testid="diagram-more-trigger"
+    />
+  );
+}
+
+function DiagramMoreMenu({
+  context,
+  props,
+  state,
+  boxRef,
+  showZoom,
+}: Pick<FrameHeaderProps, "context" | "props" | "state" | "boxRef" | "showZoom">): ReactElement {
+  const canExportSvg = state.mode !== "code" && state.activeError === undefined;
+  const nextMode: DiagramMode = state.mode === "code" ? "diagram" : "code";
+  if (!context.hasReactComponent?.("ui.dropdown-menu")) {
+    const onExportSvg = () => {
+      downloadDiagramSvg(boxRef.current?.querySelector<SVGSVGElement>("svg") ?? null, props.title);
+    };
+    return (
+      <DiagramExportButton
+        context={context}
+        title={props.title}
+        source={state.activeEngine.source}
+        canExportSvg={canExportSvg}
+        onExportSvg={onExportSvg}
+      />
+    );
+  }
+  const DropdownMenu = context.component<Ui.UiDropdownMenuProps>("ui.dropdown-menu");
+  return (
+    <DropdownMenu
+      label={t("more")}
+      items={moreMenuItems(nextMode, showZoom, canExportSvg)}
+      testId="diagram-more-menu"
+      align="end"
+      onSelect={(id) => {
+        handleMoreAction(id, nextMode, props, state, boxRef);
+      }}
+      trigger={moreMenuTrigger(context)}
+    />
+  );
+}
+
 function FrameActions({
   context,
   props,
@@ -422,26 +505,30 @@ function FrameActions({
   allowFullscreen,
   fullscreen,
 }: FrameHeaderProps): ReactElement {
+  const Button = context.component<Ui.UiButtonProps>("ui.button");
+  const hasDropdownMenu = context.hasReactComponent?.("ui.dropdown-menu") === true;
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-1 sm:gap-1.5">
       {showZoom ? (
-        <>
-          {fullscreen ? null : <MobileZoom context={context} state={state} boxRef={boxRef} />}
-          <div className={fullscreen ? "flex" : "hidden sm:flex"}>
-            <ZoomToolbar context={context} state={state.zoomState} setState={state.setZoomState} boxRef={boxRef} />
-          </div>
-        </>
+        fullscreen || !hasDropdownMenu ? (
+          <ZoomToolbar context={context} state={state.zoomState} setState={state.setZoomState} boxRef={boxRef} />
+        ) : (
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-label={t("fit")}
+            aria-pressed={state.zoomState.mode === "fit"}
+            data-testid="diagram-fit-button"
+            onClick={() => {
+              applyZoom(boxRef.current, INITIAL, state.setZoomState);
+            }}
+          >
+            {t("fit")}
+          </Button>
+        )
       ) : null}
-      <DiagramExportButton
-        context={context}
-        title={props.title}
-        source={state.activeEngine.source}
-        canExportSvg={state.mode !== "code" && state.activeError === undefined}
-        onExportSvg={() => {
-          downloadDiagramSvg(boxRef.current?.querySelector<SVGSVGElement>("svg") ?? null, props.title);
-        }}
-      />
       {allowFullscreen ? <FullscreenTrigger context={context} props={props} state={state} /> : null}
+      <DiagramMoreMenu context={context} props={props} state={state} boxRef={boxRef} showZoom={showZoom} />
     </div>
   );
 }
@@ -623,14 +710,13 @@ function renderFullscreenButton(context: Ui.UiComponentContext): ReactElement {
   const Icon = context.hasReactComponent?.("ui.icon") ? context.component<Ui.UiIconProps>("ui.icon") : undefined;
   return (
     <Button
-      variant="outline"
-      size="sm"
+      variant="ghost"
+      size={Icon ? "icon-sm" : "sm"}
       aria-label={t("fullscreen")}
+      title={t("fullscreen")}
       data-testid="diagram-fullscreen-trigger"
-      className="px-2 sm:px-2.5"
     >
-      {Icon ? <Icon name="maximize-2" size={14} className="sm:hidden" /> : null}
-      <span className={Icon ? "hidden sm:inline" : undefined}>{t("fullscreen-short")}</span>
+      {Icon ? <Icon name="maximize-2" size={14} /> : t("fullscreen-short")}
     </Button>
   );
 }

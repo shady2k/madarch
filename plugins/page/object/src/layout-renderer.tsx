@@ -151,6 +151,7 @@ export function BaseLayoutView(p: LayoutSharedProps): ReactElement {
       className="ui-object-page flex min-w-0 flex-col gap-4"
       data-layout-mode="base"
       data-entity-kind={model.ref.entityKind}
+      data-evidence-open={fragment.address ? "1" : undefined}
     >
       <EntityPage
         asideDisclosure={{
