@@ -1,0 +1,298 @@
+{
+  "screenId": "ANt6OtBIkp",
+  "canvasId": "2Mw4H2grE_",
+  "frames": [
+    {
+      "frameId": "ANt6OtBIkp",
+      "revision": "2026-12-28T22:07:23.102Z",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "instances": [
+        {
+          "componentId": "c3bzlyr5bn",
+          "slot": "root",
+          "props": {
+            "label-3": "Всё",
+            "label-4": "Главная",
+            "mode": "settings",
+            "shell-action-label": "Заполнить…",
+            "shell-product-name": "madarch",
+            "shell-product-revision": ""
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 390,
+            "h": 844
+          },
+          "children": [
+            {
+              "componentId": "cdfwplzksc",
+              "slot": "page",
+              "props": {},
+              "bbox": {
+                "x": 27,
+                "y": 111,
+                "w": 336,
+                "h": 405
+              },
+              "children": [
+                {
+                  "componentId": "cikc123eqi",
+                  "slot": "content",
+                  "props": {
+                    "state": "presets"
+                  },
+                  "bbox": {
+                    "x": 27,
+                    "y": 111,
+                    "w": 336,
+                    "h": 405
+                  },
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "cjzby88vii",
+              "slot": "page-tabs",
+              "props": {},
+              "bbox": {
+                "x": 0,
+                "y": 56,
+                "w": 390,
+                "h": 38
+              },
+              "children": [
+                {
+                  "componentId": "c19z8dvock",
+                  "slot": "tabs",
+                  "props": {
+                    "active": "true",
+                    "children": "Настройки · ИИ-агент"
+                  },
+                  "bbox": {
+                    "x": 12,
+                    "y": 62,
+                    "w": 160,
+                    "h": 31
+                  },
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "c3ibi645ik",
+              "slot": "nav-footer",
+              "props": {
+                "children": "Режим настроек · madarch",
+                "secondary": "true",
+                "small": "true"
+              },
+              "bbox": null,
+              "children": []
+            },
+            {
+              "componentId": "ccrr7wfjy6",
+              "slot": "navigation",
+              "props": {},
+              "bbox": null,
+              "children": [
+                {
+                  "componentId": "czr74zo9u3",
+                  "slot": "content",
+                  "props": {
+                    "align": "stretch",
+                    "gap": "5",
+                    "justify": "start",
+                    "row": "false"
+                  },
+                  "bbox": null,
+                  "children": [
+                    {
+                      "componentId": "csz6hzizrf",
+                      "slot": "content",
+                      "props": {
+                        "children": "← Назад к пространству",
+                        "variant": "outline"
+                      },
+                      "bbox": null,
+                      "children": []
+                    },
+                    {
+                      "componentId": "czr74zo9u3",
+                      "slot": "content",
+                      "props": {
+                        "align": "stretch",
+                        "gap": "0",
+                        "justify": "start",
+                        "row": "false"
+                      },
+                      "bbox": null,
+                      "children": [
+                        {
+                          "componentId": "ctu8e6sut3",
+                          "slot": "content",
+                          "props": {
+                            "children": "Личные"
+                          },
+                          "bbox": null,
+                          "children": []
+                        },
+                        {
+                          "componentId": "c7of08xccl",
+                          "slot": "content",
+                          "props": {
+                            "active": "false",
+                            "children": "Интерфейс",
+                            "depth": "0",
+                            "empty": "false",
+                            "href": "#settings-ui",
+                            "icon": "settings"
+                          },
+                          "bbox": null,
+                          "children": []
+                        }
+                      ]
+                    },
+                    {
+                      "componentId": "czr74zo9u3",
+                      "slot": "content",
+                      "props": {
+                        "align": "stretch",
+                        "gap": "0",
+                        "justify": "start",
+                        "row": "false"
+                      },
+                      "bbox": null,
+                      "children": [
+                        {
+                          "componentId": "ctu8e6sut3",
+                          "slot": "content",
+                          "props": {
+                            "children": "Администрирование"
+                          },
+                          "bbox": null,
+                          "children": []
+                        },
+                        {
+                          "componentId": "c7of08xccl",
+                          "slot": "content",
+                          "props": {
+                            "active": "false",
+                            "children": "Пространство",
+                            "depth": "0",
+                            "empty": "false",
+                            "href": "#settings-space",
+                            "icon": "layout-grid"
+                          },
+                          "bbox": null,
+                          "children": []
+                        },
+                        {
+                          "componentId": "c7of08xccl",
+                          "slot": "content",
+                          "props": {
+                            "active": "true",
+                            "children": "ИИ-агент",
+                            "href": "#settings-agent",
+                            "icon": "activity"
+                          },
+                          "bbox": null,
+                          "children": []
+                        },
+                        {
+                          "componentId": "c7of08xccl",
+                          "slot": "content",
+                          "props": {
+                            "active": "false",
+                            "children": "Навигация",
+                            "depth": "0",
+                            "empty": "false",
+                            "href": "#settings-nav",
+                            "icon": "file-text"
+                          },
+                          "bbox": null,
+                          "children": []
+                        },
+                        {
+                          "componentId": "c7of08xccl",
+                          "slot": "content",
+                          "props": {
+                            "active": "false",
+                            "children": "Подключение",
+                            "depth": "0",
+                            "empty": "false",
+                            "href": "#settings-connect",
+                            "icon": "key-round"
+                          },
+                          "bbox": null,
+                          "children": []
+                        },
+                        {
+                          "componentId": "c7of08xccl",
+                          "slot": "content",
+                          "props": {
+                            "active": "false",
+                            "children": "Плагины",
+                            "depth": "0",
+                            "empty": "false",
+                            "href": "#settings-plugins",
+                            "icon": "boxes"
+                          },
+                          "bbox": null,
+                          "children": []
+                        },
+                        {
+                          "componentId": "c7of08xccl",
+                          "slot": "content",
+                          "props": {
+                            "active": "false",
+                            "children": "Каталоги плагинов",
+                            "depth": "0",
+                            "empty": "false",
+                            "href": "#settings-catalogs",
+                            "icon": "book-open"
+                          },
+                          "bbox": null,
+                          "children": []
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "componentId": "crc253xm5c",
+              "slot": "search",
+              "props": {
+                "label": "Поиск по вики",
+                "placeholder": "Поиск по страницам и сущностям",
+                "shell-search": "true",
+                "type": "search"
+              },
+              "bbox": null,
+              "children": []
+            },
+            {
+              "componentId": "c3wufejpvs",
+              "slot": "search",
+              "props": {},
+              "bbox": {
+                "x": 190,
+                "y": 14,
+                "w": 28,
+                "h": 28
+              },
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "fixtures": []
+}

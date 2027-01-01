@@ -6,6 +6,7 @@ import { t } from "./messages.ts";
 import { Properties } from "./properties.tsx";
 import { Tree } from "./tree.tsx";
 
+const discussionLayout = "min-[841px]:flex min-[841px]:flex-col min-[841px]:pl-4";
 const tabs = ["tree", "properties", "description"] as const;
 type Tab = (typeof tabs)[number];
 
@@ -48,7 +49,7 @@ export function Columns({ context, items, active, select, info }: ColumnsProps):
       >
         <section
           aria-label={t("components")}
-          className={`${shown("tree", tab)} ${section} min-[841px]:border-r min-[841px]:border-line min-[841px]:pr-4`}
+          className={`${shown("tree", tab)} ${section} min-[841px]:flex min-[841px]:flex-col min-[841px]:overflow-hidden min-[841px]:border-r min-[841px]:border-line min-[841px]:pr-4`}
         >
           <Tree context={context} items={items} active={active?.path} select={select} />
         </section>
@@ -58,7 +59,7 @@ export function Columns({ context, items, active, select, info }: ColumnsProps):
         >
           <Properties context={context} item={active} />
         </section>
-        <section aria-label={t("discussion")} className={`${shown("description", tab)} ${section} min-[841px]:pl-4`}>
+        <section aria-label={t("discussion")} className={`${shown("description", tab)} ${section} ${discussionLayout}`}>
           <Discussion context={context} copy={copy} />
         </section>
       </div>

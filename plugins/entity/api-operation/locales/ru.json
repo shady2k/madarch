@@ -1,4 +1,6 @@
 {
+  "rel-verifies:inverse": "Проверяется",
+  "rel-verifies:forward": "Проверяет",
   "description": "Вызываемое действие, объявленное контрактом интерфейса",
   "field-httpMethod": "HTTP-метод",
   "field-name": "Имя",
@@ -8,7 +10,7 @@
   "field-summary": "Сводка",
   "menu": "Операции API",
   "rel-code.operation-contract:forward": "Операция в контракте",
-  "rel-code.operation-contract:inverse": "Входящая: Операция в контракте",
+  "rel-code.operation-contract:inverse": "Содержит операцию",
   "rel-contains:forward": "Содержит",
   "rel-contains:inverse": "Входит в",
   "rel-documents:forward": "Документирует",
@@ -24,5 +26,11 @@
   "rel-providesApi:forward": "Предоставляет API",
   "rel-providesApi:inverse": "Предоставляется",
   "space": "Сущности",
-  "title": "Операция API"
+  "title": "Операция API",
+  "field-httpMethod-purpose": "HTTP-метод для вызова операции.",
+  "field-name-purpose": "Имя операции в API.",
+  "field-path-purpose": "Путь маршрута URL для операции.",
+  "field-public-purpose": "Признак публичной доступности операции.",
+  "field-rpc-purpose": "Имя RPC-процедуры, если операция не REST.",
+  "field-summary-purpose": "Краткое описание действия операции."
 }

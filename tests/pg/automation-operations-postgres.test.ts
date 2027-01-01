@@ -9,17 +9,54 @@ import {
   automationOperations,
   createAutomationOperations,
 } from "../../plugins/platform/automation-operations/src/index.ts";
+import { previewAutomationSchedule } from "../../plugins/platform/automation-operations/src/rule-operations.ts";
+import {
+  createAutomationRule,
+  deleteAutomationRule,
+} from "../../plugins/platform/automation-operations/src/write-operations.ts";
 import { createOperations } from "../../plugins/platform/operations/src/index.ts";
 import { createPostgresAutomationStorage } from "../../plugins/storage/automation/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
 import { NO_ABORT, PG_GRANTS, PG_URL } from "./pg-helpers.ts";
 
-async function exerciseCrud(ops: Operations, permissions: string[]) {
+async function verifySchedulePreview(ops: Operations) {
+  const input = { cron: "0 9 * * *", timeZone: "Europe/Moscow" };
+  const { occurrences } = await previewAutomationSchedule.call(ops, input);
+  assert.equal(occurrences.length, 5);
+  for (const occurrence of occurrences) assert.match(occurrence, /T06:00:00\.000Z$/u);
+  const limited = await previewAutomationSchedule.call(ops, { ...input, count: 1 });
+  assert.equal(limited.occurrences.length, 1);
+  assert.match(limited.occurrences[0] ?? "", /T06:00:00\.000Z$/u);
+  await assert.rejects(() => previewAutomationSchedule.call(ops, { ...input, count: 0 }), /Invalid input/);
+}
+
+async function verifyPersistedRule(
+  kernel: ReturnType<typeof createKernel>,
+  workspaceId: string,
+  { ruleId: id, revision }: Pick<AutomationRule, "ruleId" | "revision">,
+  input: AutomationRule["input"],
+  permissions: readonly string[],
+) {
+  const saved = await kernel.use(automationStore, (store) => store.getRule(workspaceId, id, NO_ABORT()));
+  assert.ok(saved);
+  assert.equal(saved.revision, revision);
+  assert.deepEqual(saved.input, input);
+  assert.equal(saved.principalId, "alice");
+  assert.deepEqual(saved.permissions, permissions);
+}
+
+async function exerciseCrud(
+  ops: Operations,
+  kernel: ReturnType<typeof createKernel>,
+  workspaceId: string,
+  permissions: string[],
+) {
+  await verifySchedulePreview(ops);
   const definition = { name: "Fill", enabled: true, trigger: { topic: "source.changed" }, operation: "fill.run" };
   const input = { revision: "HEAD", nested: [null, false, { "custom:key": 0 }] };
   await assert.rejects(
     () =>
-      ops.invoke("automation.rule.create", {
+      ops.invoke(createAutomationRule.name, {
         ...definition,
         input,
         principalId: "mallory",
@@ -27,11 +64,9 @@ async function exerciseCrud(ops: Operations, permissions: string[]) {
       }),
     /Invalid input/,
   );
-  const result = (await ops.invoke("automation.rule.create", { ...definition, input })) as { value: AutomationRule };
-  assert.deepEqual(result.value.input, input);
-  const { ruleId: id, revision } = result.value;
-  assert.equal(result.value.principalId, "alice");
-  assert.deepEqual(result.value.permissions, permissions);
+  const { value } = await createAutomationRule.call(ops, { ...definition, input });
+  const { ruleId: id, revision } = value;
+  await verifyPersistedRule(kernel, workspaceId, value, input, permissions);
   const updated = (await ops.invoke("automation.rule.update", { id, revision, ...definition, enabled: false })) as {
     value: AutomationRule;
   };
@@ -46,16 +81,29 @@ async function exerciseCrud(ops: Operations, permissions: string[]) {
   })) as { value: AutomationRule };
   assert.equal(cleared.value.input, null);
   assert.deepEqual(await ops.invoke("automation.rule.get", { id }), { rule: cleared.value });
-  await assert.rejects(() => ops.invoke("automation.rule.delete", { id, revision }), /Operation failed/);
+  await verifyDeletion(ops, permissions, id, revision, cleared);
+}
+
+async function verifyDeletion(
+  ops: Operations,
+  permissions: string[],
+  id: string,
+  revision: string,
+  cleared: { value: AutomationRule },
+) {
+  await assert.rejects(() => deleteAutomationRule.call(ops, { id, revision }), /Operation failed/);
   permissions.splice(1, 1);
-  await assert.rejects(() => ops.invoke("automation.rule.delete", { id, revision: cleared.value.revision }));
+  await assert.rejects(() => deleteAutomationRule.call(ops, { id, revision: cleared.value.revision }));
   assert.deepEqual(await ops.invoke("automation.rule.list", {}), { items: [cleared.value] });
   permissions.push("automation.write");
-  await ops.invoke("automation.rule.delete", { id, revision: cleared.value.revision });
+  assert.deepEqual(await deleteAutomationRule.call(ops, { id, revision: cleared.value.revision }), {
+    outcome: "committed",
+    value: { id },
+  });
   assert.deepEqual(await ops.invoke("automation.rule.list", {}), { items: [] });
 }
 
-void test("automation registry persists rules and rejects unauthorized writes and stale revisions", async () => {
+void test("automation registry previews schedules, persists rules and rejects invalid writes", async () => {
   const workspaceId = crypto.randomUUID();
   const permissions = ["automation.read", "automation.write", "fill.write"];
   const host = {
@@ -69,10 +117,11 @@ void test("automation registry persists rules and rejects unauthorized writes an
     }),
     subscribe: () => () => undefined,
   };
+  const pgStorage = createPostgresAutomationStorage();
   const kernel = createKernel({
     plugins: [
       createPostgres({ connectionString: PG_URL }),
-      createPostgresAutomationStorage(),
+      pgStorage,
       createAutomationOperations(() => permissions),
       createOperations({
         validator: createContractValidator(),
@@ -82,14 +131,14 @@ void test("automation registry persists rules and rejects unauthorized writes an
     ],
     grants: {
       ...PG_GRANTS,
-      "automation-storage-postgres": { read: [storage], provide: [automationStore] },
+      "automation-storage-postgres": { read: [storage], provide: pgStorage.manifest.provides },
       "automation-operations": { read: [automationStore], provide: [automationOperations] },
       operations: { read: [automationOperations], provide: [operations] },
     },
   });
   await kernel.start();
   try {
-    await kernel.use(operations, (ops) => exerciseCrud(ops, permissions));
+    await kernel.use(operations, (ops) => exerciseCrud(ops, kernel, workspaceId, permissions));
   } finally {
     await kernel.stop();
   }

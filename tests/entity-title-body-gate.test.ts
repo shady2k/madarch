@@ -64,6 +64,28 @@ export const SAMPLE_TYPE_RULE = Object.freeze({
   );
 });
 
+void test("entity/title-body-overlap gate rejects const identifier used in both titleField and bodyFields[].field", () => {
+  withTempSchema(
+    `const STATEMENT = "statement";
+export const schema = {
+  prefix: "sample",
+  titleField: STATEMENT,
+  presentation: {
+    version: "1.0.0",
+    bodyFields: [{ field: STATEMENT, format: "text" }],
+  },
+} as const;
+`,
+    (root) => {
+      const violations = checkEntityTitleBody(root);
+      const [first] = violations;
+      assert.ok(first);
+      assert.equal(first.rule, ENTITY_TITLE_BODY_RULE);
+      assert.match(first.message, /statement/);
+    },
+  );
+});
+
 void test("entity/title-body-overlap gate accepts distinct titleField and bodyFields", () => {
   withTempSchema(
     `export const schema = {

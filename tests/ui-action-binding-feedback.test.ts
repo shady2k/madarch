@@ -1,48 +1,48 @@
+import { fixtureProps, fixtureUiContext } from "../test-support/ui-fixture-component.ts";
 import { expect, test } from "bun:test";
-import { createElement, type ReactElement, type ReactNode } from "react";
+import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
-import { subscribeToToasts, type UiComponentContext, type UiToast } from "../packages/contracts/ui/src/index.ts";
+import {
+  subscribeToToasts,
+  type UiButtonProps,
+  type UiComponentContext,
+  type UiToast,
+} from "../packages/contracts/ui/src/index.ts";
 import { t } from "../plugins/ui/action-binding/src/messages.ts";
 import ActionBindingPlugin from "../plugins/ui/action-binding/src/browser.tsx";
 
-const completeOperations = [
-  { name: "task.complete", owner: "task", description: "Complete" },
-] as unknown as OperationDescriptor[];
+const completeOperation = {
+  name: "task.complete",
+  owner: "task",
+  description: "Complete",
+} satisfies OperationDescriptor;
 
-function clickButton(button: { readonly onClick?: (event: unknown) => void } | undefined): void {
-  button?.onClick?.({});
-}
-
-function failingContext(calls: Record<string, unknown>[]): UiComponentContext {
-  return {
-    instanceId: "action-feedback-test",
-    componentId: "test",
-    operations: completeOperations,
-    signal: new AbortController().signal,
-    invoke: () => Promise.reject(new Error("offline")),
-    hasReactComponent: (id: string) => id === "ui.button",
-    component: (id: string) => {
-      if (id !== "ui.button") throw new Error(`unexpected component ${id}`);
-      return (p: Record<string, unknown>): ReactElement => {
-        calls.push(p);
-        return createElement("button", { type: p.type }, p.children as ReactNode);
-      };
+function failingContext(calls: UiButtonProps[]): UiComponentContext {
+  return fixtureUiContext(
+    {
+      "ui.button": fixtureProps<UiButtonProps>(
+        (props) => createElement("button", { type: props.type }, props.children),
+        calls,
+      ),
     },
-    renderBlock: () => null,
-    renderComponent: () => Promise.resolve(null),
-  } as unknown as UiComponentContext;
+    {
+      instanceId: "action-feedback-test",
+      operations: [completeOperation],
+      invoke: () => Promise.reject(new Error("offline")),
+    },
+  );
 }
 
 test("ui.action-binding reports rejected commands through the UI Kit toast channel", async () => {
   const toasts: UiToast[] = [];
   const unsubscribe = subscribeToToasts((toast) => toasts.push(toast));
   try {
-    const calls: Record<string, unknown>[] = [];
+    const calls: UiButtonProps[] = [];
     const context = failingContext(calls);
-    const props = { command: "task.complete", label: "Complete task", testId: "complete-task" };
+    const props = { command: completeOperation.name, label: "Complete task", testId: "complete-task" };
     renderToStaticMarkup(createElement(ActionBindingPlugin, { context, props }));
-    clickButton(calls[0] as { readonly onClick?: (event: unknown) => void } | undefined);
+    calls[0]?.onClick?.({});
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(toasts).toEqual([{ variant: "alert", message: t("action-failed") }]);
     expect(t("action-failed")).not.toBe("action-failed");

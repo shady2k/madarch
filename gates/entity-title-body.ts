@@ -60,8 +60,10 @@ function bodyFieldNames(raw: ts.Expression, consts: ReadonlyMap<string, ts.Expre
   for (const el of arr.elements) {
     const item = resolveExpr(el, consts);
     if (!ts.isObjectLiteralExpression(item)) continue;
-    const field = getObjectProp(item, "field");
-    if (field && (ts.isStringLiteral(field) || ts.isNoSubstitutionTemplateLiteral(field))) {
+    const rawField = getObjectProp(item, "field");
+    if (!rawField) continue;
+    const field = resolveExpr(rawField, consts);
+    if (ts.isStringLiteral(field) || ts.isNoSubstitutionTemplateLiteral(field)) {
       names.push(field.text);
     }
   }

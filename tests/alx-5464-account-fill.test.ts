@@ -1,11 +1,14 @@
+import { z } from "zod";
+import { entityPageReply, entityWriteReply } from "../test-support/entity-test-operations.ts";
+import { fillRun } from "../test-support/fill-test-operations.ts";
 import { describe, expect, test } from "bun:test";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { FillEntityIntent, FillRelationIntent } from "../packages/contracts/fill/src/index.ts";
-import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
-import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
+import { graph, graphRow, graphStorage, GRAPH_EVENTS, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { defineOperation, operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -31,6 +34,45 @@ import { schema as commitSchema } from "../plugins/entity/commit/src/schema.ts";
 import { allowedRelationsFor, parseEditSchema } from "../plugins/page/object/src/schema-edit.ts";
 import { schemaView } from "../packages/entity-runtime/src/schema.ts";
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
+
+const outgoingReply = graphRow.and(
+  z.object({
+    outgoing: z.array(z.object({ relationType: z.string(), toId: z.string() })),
+  }),
+);
+const outcomeReply = graphRow.and(z.object({ outcome: z.string() }));
+const personReply = entityWriteReply.and(outcomeReply);
+
+const accountList = defineOperation<GraphRow, z.infer<typeof entityPageReply>>("account.list", (raw) =>
+  entityPageReply.parse(raw),
+);
+const fileList = defineOperation<GraphRow, z.infer<typeof entityPageReply>>("file.list", (raw) =>
+  entityPageReply.parse(raw),
+);
+const commitList = defineOperation<GraphRow, z.infer<typeof entityPageReply>>("commit.list", (raw) =>
+  entityPageReply.parse(raw),
+);
+const commitGet = defineOperation<GraphRow, z.infer<typeof outgoingReply>>("commit.get", (raw) =>
+  outgoingReply.parse(raw),
+);
+const accountGet = defineOperation<GraphRow, z.infer<typeof outgoingReply>>("account.get", (raw) =>
+  outgoingReply.parse(raw),
+);
+const personCreate = defineOperation<GraphRow, z.infer<typeof personReply>>("person.create", (raw) =>
+  personReply.parse(raw),
+);
+const accountLink = defineOperation<GraphRow, z.infer<typeof outcomeReply>>("account.relation.link", (raw) =>
+  outcomeReply.parse(raw),
+);
+const personLink = defineOperation<GraphRow, z.infer<typeof outcomeReply>>("person.relation.link", (raw) =>
+  outcomeReply.parse(raw),
+);
+const accountLinkBatch = defineOperation<GraphRow, z.infer<typeof outcomeReply>>("account.relation.link-batch", (raw) =>
+  outcomeReply.parse(raw),
+);
+const personLinkBatch = defineOperation<GraphRow, z.infer<typeof outcomeReply>>("person.relation.link-batch", (raw) =>
+  outcomeReply.parse(raw),
+);
 
 const KINDS: RepoKinds = {
   repository: "code.repository",
@@ -126,15 +168,21 @@ describe("ALX-5464 fill/repo accounts & commits", () => {
       (i): i is FillEntityIntent => i.intent === "entity" && i.entityKind === KINDS.account,
     );
     const persons = batch.intents.filter((i) => i.intent === "entity" && i.entityKind === personSchema.kind);
-    const commits = batch.intents.filter((i) => i.intent === "entity" && i.entityKind === KINDS.commit);
+    const commits = batch.intents.filter(
+      (i): i is FillEntityIntent => i.intent === "entity" && i.entityKind === KINDS.commit,
+    );
     const authoredBy = batch.intents.filter((i) => i.intent === "relation" && i.relationType === "authoredBy");
-    const commitEdges = batch.intents.filter((i) => i.intent === "relation" && i.relationType === "commit");
+    const commitEdges = batch.intents.filter(
+      (i): i is FillRelationIntent => i.intent === "relation" && i.relationType === "commit",
+    );
 
     expect(persons).toHaveLength(0);
     expect(accounts).toHaveLength(3);
     expect(commits).toHaveLength(3);
     expect(authoredBy).toHaveLength(3);
-    expect(commitEdges.length).toBeGreaterThanOrEqual(6);
+    expect(commits.every((c) => c.ownerRef === "code.repository:madarch")).toBe(true);
+    expect(commitEdges).toHaveLength(3);
+    expect(commitEdges.every((e) => e.toKind === KINDS.file)).toBe(true);
 
     const byName = new Map(accounts.map((a) => [String(a.fields.name), a.fields]));
     expect(byName.get("shady2k")?.kind).toBe("user");
@@ -332,49 +380,39 @@ describe("ALX-5464 write validation and rerun persistence", () => {
     await k.start();
     try {
       const src = { kind: "git-repo", path: fx.dir, include: ["src"] };
-      const r1 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "fill-1" }))) as {
-        outcome: string;
-      };
+      const r1 = await k.use(operations, (o) => fillRun.call(o, { source: src, requestId: "fill-1" }));
       expect(r1.outcome).toBe("committed");
 
-      const accounts = (await k.use(operations, (o) => o.invoke("account.list", { limit: 50 }))) as {
-        items: Array<{ id: string; kind: string; name: string }>;
-      };
+      const accounts = await k.use(operations, (o) => accountList.call(o, { limit: 50 }));
       const userAcc = accounts.items.find((a) => a.kind === "user");
       const botAcc = accounts.items.find((a) => a.kind === "bot");
       expect(userAcc).toBeDefined();
       expect(botAcc).toBeDefined();
 
-      const files = (await k.use(operations, (o) => o.invoke("file.list", { limit: 50 }))) as {
-        items: Array<{ id: string; path: string; removed_at?: string | null }>;
-      };
+      const files = await k.use(operations, (o) => fileList.call(o, { limit: 50 }));
       const goneFile = files.items.find((f) => f.path === "src/gone.ts");
       expect(goneFile).toBeDefined();
       expect(goneFile?.removed_at).toBeTruthy();
       expect(files.items.find((f) => f.path === "apps/outside.ts")).toBeUndefined();
 
-      const commits = (await k.use(operations, (o) => o.invoke("commit.list", { limit: 50 }))) as {
-        items: Array<{ id: string; commitSubject?: string | null }>;
-      };
+      const commits = await k.use(operations, (o) => commitList.call(o, { limit: 50 }));
       const deleteCommit = commits.items.find((c) => c.commitSubject === "delete gone.ts");
       expect(deleteCommit).toBeDefined();
-      const deleteCommitDetail = (await k.use(operations, (o) => o.invoke("commit.get", { id: deleteCommit!.id }))) as {
-        outgoing: Array<{ relationType: string; toId: string }>;
-      };
+      const deleteCommitDetail = await k.use(operations, (o) => commitGet.call(o, { id: deleteCommit!.id }));
       expect(deleteCommitDetail.outgoing.some((e) => e.relationType === "commit" && e.toId === goneFile!.id)).toBe(
         true,
       );
 
-      const personRes = (await k.use(operations, (o) =>
-        o.invoke("person.create", { uid: "alice-person", name: "Alice", requestId: "p-1" }),
-      )) as { outcome: string; value: { entity: { id: string } } };
+      const personRes = await k.use(operations, (o) =>
+        personCreate.call(o, { uid: "alice-person", name: "Alice", requestId: "p-1" }),
+      );
       expect(personRes.outcome).toBe("committed");
       const personId = personRes.value.entity.id;
 
       // Reject wrong kind or target on account.relation.link
       await expect(
         k.use(operations, (o) =>
-          o.invoke("account.relation.link", {
+          accountLink.call(o, {
             relationType: "belongsTo",
             fromId: botAcc!.id,
             toId: personId,
@@ -385,7 +423,7 @@ describe("ALX-5464 write validation and rerun persistence", () => {
 
       await expect(
         k.use(operations, (o) =>
-          o.invoke("account.relation.link", {
+          accountLink.call(o, {
             relationType: "maintainedBy",
             fromId: userAcc!.id,
             toId: personId,
@@ -396,7 +434,7 @@ describe("ALX-5464 write validation and rerun persistence", () => {
 
       await expect(
         k.use(operations, (o) =>
-          o.invoke("account.relation.link", {
+          accountLink.call(o, {
             relationType: "belongsTo",
             fromId: userAcc!.id,
             toId: goneFile!.id,
@@ -407,7 +445,7 @@ describe("ALX-5464 write validation and rerun persistence", () => {
 
       await expect(
         k.use(operations, (o) =>
-          o.invoke("person.relation.link", {
+          personLink.call(o, {
             relationType: "belongsTo",
             fromId: goneFile!.id,
             toId: personId,
@@ -419,7 +457,7 @@ describe("ALX-5464 write validation and rerun persistence", () => {
       // Reject wrong account kind from person side (single + batch) and account batch
       await expect(
         k.use(operations, (o) =>
-          o.invoke("person.relation.link", {
+          personLink.call(o, {
             relationType: "belongsTo",
             fromId: botAcc!.id,
             toId: personId,
@@ -430,7 +468,7 @@ describe("ALX-5464 write validation and rerun persistence", () => {
 
       await expect(
         k.use(operations, (o) =>
-          o.invoke("person.relation.link", {
+          personLink.call(o, {
             relationType: "maintainedBy",
             fromId: userAcc!.id,
             toId: personId,
@@ -439,68 +477,58 @@ describe("ALX-5464 write validation and rerun persistence", () => {
         ),
       ).rejects.toThrow(/Operation failed/);
 
-      const badBatch1 = (await k.use(operations, (o) =>
-        o.invoke("account.relation.link-batch", {
+      const badBatch1 = await k.use(operations, (o) =>
+        accountLinkBatch.call(o, {
           items: [{ relationType: "belongsTo", fromId: botAcc!.id, toId: personId }],
           progress: { runId: "r-1", producerId: "test", processed: 1, total: 1 },
           requestId: "bad-batch-1",
         }),
-      )) as { outcome: string };
+      );
       expect(badBatch1.outcome).not.toBe("committed");
 
-      const badBatch2 = (await k.use(operations, (o) =>
-        o.invoke("person.relation.link-batch", {
+      const badBatch2 = await k.use(operations, (o) =>
+        personLinkBatch.call(o, {
           items: [{ relationType: "maintainedBy", fromId: userAcc!.id, toId: personId }],
           progress: { runId: "r-2", producerId: "test", processed: 1, total: 1 },
           requestId: "bad-batch-2",
         }),
-      )) as { outcome: string };
+      );
       expect(badBatch2.outcome).not.toBe("committed");
 
-      const userBefore = (await k.use(operations, (o) => o.invoke("account.get", { id: userAcc!.id }))) as {
-        outgoing: Array<{ relationType: string; toId: string }>;
-      };
-      const botBefore = (await k.use(operations, (o) => o.invoke("account.get", { id: botAcc!.id }))) as {
-        outgoing: Array<{ relationType: string; toId: string }>;
-      };
+      const userBefore = await k.use(operations, (o) => accountGet.call(o, { id: userAcc!.id }));
+      const botBefore = await k.use(operations, (o) => accountGet.call(o, { id: botAcc!.id }));
       expect(userBefore.outgoing).toHaveLength(0);
       expect(botBefore.outgoing).toHaveLength(0);
 
       // Valid links succeed
-      const okUser = (await k.use(operations, (o) =>
-        o.invoke("account.relation.link", {
+      const okUser = await k.use(operations, (o) =>
+        accountLink.call(o, {
           relationType: "belongsTo",
           fromId: userAcc!.id,
           toId: personId,
           requestId: "ok-1",
         }),
-      )) as { outcome: string };
+      );
       expect(okUser.outcome).toBe("committed");
 
-      const okBot = (await k.use(operations, (o) =>
-        o.invoke("account.relation.link", {
+      const okBot = await k.use(operations, (o) =>
+        accountLink.call(o, {
           relationType: "maintainedBy",
           fromId: botAcc!.id,
           toId: personId,
           requestId: "ok-2",
         }),
-      )) as { outcome: string };
+      );
       expect(okBot.outcome).toBe("committed");
 
       // Rerun preserves manual links and deleted file commit relation
-      const r2 = (await k.use(operations, (o) => o.invoke("fill.run", { source: src, requestId: "fill-2" }))) as {
-        outcome: string;
-      };
+      const r2 = await k.use(operations, (o) => fillRun.call(o, { source: src, requestId: "fill-2" }));
       expect(r2.outcome).toBe("committed");
 
-      const userAfter = (await k.use(operations, (o) => o.invoke("account.get", { id: userAcc!.id }))) as {
-        outgoing: Array<{ relationType: string; toId: string }>;
-      };
+      const userAfter = await k.use(operations, (o) => accountGet.call(o, { id: userAcc!.id }));
       expect(userAfter.outgoing.some((e) => e.relationType === "belongsTo" && e.toId === personId)).toBe(true);
 
-      const botAfter = (await k.use(operations, (o) => o.invoke("account.get", { id: botAcc!.id }))) as {
-        outgoing: Array<{ relationType: string; toId: string }>;
-      };
+      const botAfter = await k.use(operations, (o) => accountGet.call(o, { id: botAcc!.id }));
       expect(botAfter.outgoing.some((e) => e.relationType === "maintainedBy" && e.toId === personId)).toBe(true);
     } finally {
       await k.stop();

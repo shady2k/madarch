@@ -7,9 +7,17 @@ import {
   validateSchema,
   type EntitySchema,
 } from "../packages/entity-runtime/src/schema.ts";
+import { entityRequirement, createEntityRequirement } from "../plugins/entity/requirement/src/index.ts";
 import { schema as requirementSchema } from "../plugins/entity/requirement/src/schema.ts";
 import { schema as ruleSchema } from "../plugins/entity/rule/src/schema.ts";
 import { loadObjectModel } from "../plugins/page/object/src/model.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
+import { graph } from "../packages/contracts/graph/src/index.ts";
+import { operations, type OperationContext, type Operations } from "../packages/contracts/operations/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
 const SCHEMA_RAW = {
   kind: "doc.requirement",
@@ -24,7 +32,7 @@ const SCHEMA_RAW = {
   presentation: {
     version: "1.0.0",
     acceptsBlocks: true,
-    bodyFields: [{ field: "statement", format: "text" }],
+    bodyFields: [{ field: "statement", format: "markdown" }],
   },
 };
 
@@ -58,13 +66,14 @@ function makeContext(entity: Record<string, unknown>): UiComponentContext {
   } as unknown as UiComponentContext;
 }
 
-void test("requirement and rule declare separate nullable title and statement bodyField", () => {
+void test("requirement and rule declare separate nullable title, authoringGuide hints, and bodyFields", () => {
   for (const s of [requirementSchema, ruleSchema]) {
     validateSchema(s);
     assert.equal(s.titleField, "title");
     assert.deepEqual(s.fields.title, { type: "text", nullable: true });
-    assert.ok(s.authoringGuide.includes("title") && s.authoringGuide.includes("statement"));
-    assert.deepEqual(s.presentation.bodyFields, [{ field: "statement", format: "text" }]);
+    assert.ok(s.authoringGuide.locales.en.hints.title.includes("title"));
+    assert.ok(s.authoringGuide.locales.ru.hints.title.length > 0);
+    assert.equal(s.presentation.bodyFields[0].field, "statement");
     assert.equal(s.locales.en["field-title"], "Title");
     assert.equal(s.locales.ru["field-title"], "Название");
   }
@@ -98,11 +107,11 @@ void test("loadObjectModel renders distinct title and statement", async () => {
   );
   assert.equal(loaded.model.title, "Fast writes");
   assert.deepEqual(loaded.model.body, [
-    { kind: "value", id: "statement", format: "text", value: "Writes finish in under 100ms." },
+    { kind: "value", id: "statement", format: "markdown", value: "Writes finish in under 100ms." },
   ]);
 });
 
-void test("loadObjectModel deduplicates short legacy statement and shortens long legacy statement", async () => {
+void test("loadObjectModel handles legacy nodes with missing title and with title===statement from old runtime", async () => {
   const ref = { entityKind: "doc.requirement", id: "req-1" };
   const signal = new AbortController().signal;
   const shortLegacy = await loadObjectModel(
@@ -112,13 +121,92 @@ void test("loadObjectModel deduplicates short legacy statement and shortens long
   );
   assert.equal(shortLegacy.model.title, "Fast writes");
   assert.deepEqual(shortLegacy.model.body, []);
+
   const longText =
     "The system must preserve every architectural constraint across reloads, restarts, and plugin updates without losing traceability.";
-  const longLegacy = await loadObjectModel(
+  const longLegacyNoTitle = await loadObjectModel(
     makeContext({ id: "req-1", entityType: "requirement", identifier: "FR-001", statement: longText }),
     ref,
     signal,
   );
-  assert.ok(longLegacy.model.title.length <= 80 && longLegacy.model.title.endsWith("…"));
-  assert.deepEqual(longLegacy.model.body, [{ kind: "value", id: "statement", format: "text", value: longText }]);
+  assert.ok(longLegacyNoTitle.model.title.length <= 80 && longLegacyNoTitle.model.title.endsWith("…"));
+  assert.deepEqual(longLegacyNoTitle.model.body, [
+    { kind: "value", id: "statement", format: "markdown", value: longText },
+  ]);
+
+  // Node written by the old runtime where stored title equals full long statement.
+  const longLegacyMirrored = await loadObjectModel(
+    makeContext({ id: "req-1", entityType: "requirement", identifier: "FR-001", title: longText, statement: longText }),
+    ref,
+    signal,
+  );
+  assert.ok(longLegacyMirrored.model.title.length <= 80 && longLegacyMirrored.model.title.endsWith("…"));
+  assert.deepEqual(longLegacyMirrored.model.body, [
+    { kind: "value", id: "statement", format: "markdown", value: longText },
+  ]);
+});
+
+function resolveScope(context: OperationContext) {
+  return { graphId: context.workspaceId, subject: context.principal.id, revision: context.revision };
+}
+
+async function runUpsertRuntime() {
+  const harness = createMemoryGraph();
+  const reqPlugin = createEntityRequirement({ resolveScope });
+  const host = createTestHost("u1", "ws1", ["requirement.read", "requirement.write"]);
+  const kernel = createKernel({
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+    plugins: [
+      harness.plugin,
+      reqPlugin,
+      createOperations({
+        validator: createContractValidator(),
+        host,
+        providers: [{ prefix: "requirement", owner: "requirement", token: entityRequirement }],
+      }),
+    ],
+    grants: {
+      "memory-graph": { read: [], provide: [graph] },
+      [reqPlugin.manifest.id]: { read: [graph], provide: reqPlugin.manifest.provides },
+      operations: { read: [entityRequirement], provide: [operations] },
+    },
+  });
+  await kernel.start();
+  return {
+    stop: () => kernel.stop(),
+    call: <T>(name: string, input: Record<string, unknown>) =>
+      kernel.use(operations, (ops: Operations) => ops.invoke(name, input)) as Promise<T>,
+  };
+}
+
+void test("upsert preserves explicit short title when omitted and resets to fallback on explicit null", async () => {
+  const rt = await runUpsertRuntime();
+  try {
+    const longText =
+      "The system must preserve every architectural constraint across reloads, restarts, and plugin updates without losing traceability.";
+    const created = await rt.call<{ value: { entity: { title: string } } }>("requirement.upsert", {
+      requestId: "u-1",
+      identifier: "FR-100",
+      title: "Explicit title",
+      statement: longText,
+    });
+    assert.equal(created.value.entity.title, "Explicit title");
+
+    const omitted = await rt.call<{ value: { entity: { title: string; statement: string } } }>("requirement.upsert", {
+      requestId: "u-2",
+      identifier: "FR-100",
+      statement: `${longText} Updated.`,
+    });
+    assert.equal(omitted.value.entity.title, "Explicit title");
+
+    const cleared = await rt.call<{ value: { entity: { title: string } } }>("requirement.upsert", {
+      requestId: "u-3",
+      identifier: "FR-100",
+      title: null,
+      statement: longText,
+    });
+    assert.ok(cleared.value.entity.title.length <= 80 && cleared.value.entity.title.endsWith("…"));
+  } finally {
+    await rt.stop();
+  }
 });

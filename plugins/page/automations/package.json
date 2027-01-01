@@ -13,6 +13,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "page.automations"
+    "id": "page.automations",
+    "locales": {
+      "ru": {
+        "title": "Автоматизации",
+        "description": "Страница приложения «Автоматизации»."
+      },
+      "en": {
+        "title": "Automations",
+        "description": "Application page for automations."
+      }
+    }
   }
 }

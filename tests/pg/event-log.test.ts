@@ -1,16 +1,31 @@
+import {
+  eventsCatalogOperation,
+  eventsListOperation,
+  eventsTraceOperation,
+  graphOperation,
+  graphOperationsClient,
+  type ApplyInput,
+  type EventsListInput,
+  type EventsListResult,
+} from "../../packages/contracts/graph/src/operations.ts";
 import { createContractValidator } from "../../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { eventLog, type EventLogEntry } from "../../packages/contracts/event-log/src/index.ts";
+import { operationReceipts } from "../../packages/contracts/operation-receipt/src/index.ts";
+import { createPostgresOperationReceipts } from "../../plugins/storage/operation-receipts/src/index.ts";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
 import { graph, graphStorage, GRAPH_EVENTS } from "../../packages/contracts/graph/src/index.ts";
 import { operations, operationRegistry } from "../../packages/contracts/operations/src/index.ts";
-import { storage } from "../../packages/contracts/storage/src/index.ts";
+import { storage, type Storage } from "../../packages/contracts/storage/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
+import { createEventLog } from "../../plugins/storage/postgres/src/event-log.ts";
 import { createPostgresGraphStorage } from "../../plugins/storage/graph/src/index.ts";
 import { createGraph } from "../../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../../plugins/data/graph-operations/src/index.ts";
 import { createOperations } from "../../plugins/platform/operations/src/index.ts";
-import { PG_URL, withStorage } from "./pg-helpers.ts";
+import { buildReceipt } from "../../packages/operation-scope/src/index.ts";
+import { PG_URL, gate, withStorage } from "./pg-helpers.ts";
 
 const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; revision: string }) => ({
   graphId: ctx.workspaceId,
@@ -32,22 +47,50 @@ const grants = {
   "events-operations": {
     read: [graph, operationRegistry],
     provide: [],
+    observeLogs: true,
   },
   operations: {
     read: [graphOperations],
     provide: [operations, operationRegistry],
   },
 };
-function createPgEventsKernel(workspaceId: string) {
+const receipts = createPostgresOperationReceipts();
+const auditGrants = {
+  ...grants,
+  postgres: { read: [], provide: [storage, eventLog] },
+  "operation-receipts-postgres": { read: [eventLog], provide: receipts.manifest.provides },
+  operations: { ...grants.operations, read: [graphOperations, operationReceipts] },
+};
+const customEvent = {
+  topic: "fixture.changed",
+  owner: "fixture",
+  locales: { en: { title: "Fixture changed" }, ru: { title: "Данные изменились", description: "Тест" } },
+  triggerable: true,
+  eventVersion: "1.0.0",
+  payloadSchema: { type: "object", additionalProperties: false, properties: {} },
+};
+
+function eventOps(catalog: boolean) {
+  return createGraphOperations({
+    resolveScope,
+    onAccessChange: () => () => {},
+    mode: "events",
+    ...(catalog && { eventCatalog: () => [customEvent] }),
+  });
+}
+
+function createPgEventsKernel(workspaceId: string, auditReads = false, catalog = false) {
+  let canReadTrace = false;
   let ws = workspaceId;
   const signal = new AbortController().signal;
   const host = {
     setWorkspace: (next: string) => void (ws = next),
+    allowTraceRead: (allow: boolean) => void (canReadTrace = allow),
     current: () => ({
       principal: { id: "pg-alice" },
       workspaceId: ws,
       revision: "1",
-      permissions: ["graph.read", "graph.apply"],
+      permissions: ["graph.read", "graph.apply", ...(canReadTrace ? ["events.audit.read"] : [])],
       opaque: undefined,
       signal,
     }),
@@ -55,25 +98,27 @@ function createPgEventsKernel(workspaceId: string) {
   };
   const kernel = createKernel({
     plugins: [
-      createPostgres({ connectionString: PG_URL }),
+      createPostgres({ connectionString: PG_URL, eventLog: auditReads }),
+      ...(auditReads ? [receipts] : []),
       createPostgresGraphStorage(),
       createGraph(),
       createGraphOperations({ resolveScope, onAccessChange: () => () => {} }),
-      createGraphOperations({ resolveScope, onAccessChange: () => () => {}, mode: "events" }),
+      eventOps(catalog),
       createOperations({
         validator: createContractValidator(),
         host,
         providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }],
         allowRegistration: true,
+        ...(auditReads && { receiptSinkToken: operationReceipts }),
       }),
     ],
-    grants,
+    grants: auditReads ? auditGrants : grants,
   });
   return { kernel, host };
 }
 
 const nodeSupport = (id: string, entityType: string, title: string, version: number, validFrom: string) => ({
-  kind: "support",
+  kind: "support" as const,
   value: { id: `node:${id}`, fact: { kind: "node", value: { id, entityType, title, version } }, validFrom },
 });
 
@@ -100,12 +145,12 @@ async function writeAndRollback(wid: string, otherWid: string) {
   const { kernel: k1, host } = createPgEventsKernel(wid);
   await k1.start();
   try {
-    const invoke = (name: string, input: unknown) => k1.use(operations, (ops) => ops.invoke(name, input));
+    const apply = (input: ApplyInput) => k1.use(operations, (ops) => graphOperation.apply.call(ops, input));
     const c1 = nodeSupport("pg-t1", "task", "PG Task 1", 2, "2026-01-01T00:00:00Z");
     const c2 = nodeSupport("pg-a1", "adr", "100% PG_ADR", 1, "2026-01-01T00:00:01Z");
-    await invoke("graph.apply", { requestId: "pg-req-1", changes: [c1] });
-    await invoke("graph.apply", { requestId: "pg-req-1", changes: [c1] });
-    await invoke("graph.apply", { requestId: "pg-req-2", changes: [c2] });
+    await apply({ requestId: "pg-req-1", changes: [c1] });
+    await apply({ requestId: "pg-req-1", changes: [c1] });
+    await apply({ requestId: "pg-req-2", changes: [c2] });
     await k1.use(graph, (g) =>
       g.apply(
         { graphId: wid, subject: "pg-alice", revision: "1" },
@@ -115,7 +160,7 @@ async function writeAndRollback(wid: string, otherWid: string) {
       ),
     );
     host.setWorkspace(otherWid);
-    await invoke("graph.apply", {
+    await apply({
       requestId: "pg-other-1",
       changes: [nodeSupport("pg-o1", "task", "Other WS Event", 1, "2026-01-01T00:00:02Z")],
     });
@@ -126,31 +171,137 @@ async function writeAndRollback(wid: string, otherWid: string) {
   }
 }
 
-type EvPage = { items: Array<{ topic: string; summary: string; actor: string; entityId?: string }>; cursor?: string };
+type ListEvents = (input: EventsListInput) => Promise<EventsListResult>;
+
+async function assertRejectedReadIsAudited(list: ListEvents) {
+  await assert.rejects(list({ afterSnapshot: "not-a-snapshot" }));
+  const afterError = await list({ category: "errors" });
+  assert.ok(
+    afterError.items.some(
+      ({ topic, summary }) =>
+        topic === "operation.receipt" &&
+        typeof summary === "string" &&
+        summary.startsWith(`${eventsListOperation.name} (`),
+    ),
+  );
+}
+
+void test("typed catalog retains localized titles, triggerability, and event payload declarations", async () => {
+  const { kernel } = createPgEventsKernel(crypto.randomUUID(), false, true);
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      assert.deepEqual(await eventsCatalogOperation.call(ops, {}), { items: [customEvent] });
+      await assert.rejects(ops.invoke(eventsCatalogOperation.name, { topic: customEvent.topic }), /Invalid input/);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+void test("typed trace reads a PostgreSQL receipt only with audit permission in its workspace", async () => {
+  const workspaceId = crypto.randomUUID();
+  const { kernel, host } = createPgEventsKernel(workspaceId, true);
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      await assert.rejects(eventsListOperation.call(ops, { limit: 0 }), /Invalid input/);
+      const page = await eventsListOperation.call(ops, { category: "errors" });
+      const receipt = page.items.find(({ topic }) => topic === "operation.receipt");
+      assert.ok(receipt);
+      const trace = () => eventsTraceOperation.call(ops, { eventId: receipt.id });
+      const empty = { complete: false, spans: [] };
+      assert.deepEqual(await trace(), empty);
+      host.allowTraceRead(true);
+      const result = await trace();
+      assert.ok(result.spans.some(({ parentSpanId, status }) => !parentSpanId && status === "error"));
+      host.setWorkspace(crypto.randomUUID());
+      assert.deepEqual(await trace(), empty);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+void test("event feed reads do not append receipts or retrigger the journal listener", async () => {
+  const workspaceId = crypto.randomUUID();
+  const { kernel } = createPgEventsKernel(workspaceId, true);
+  const list: ListEvents = (input) => kernel.use(operations, (ops) => eventsListOperation.call(ops, input));
+  const apply = (input: ApplyInput) => kernel.use(operations, (ops) => graphOperation.apply.call(ops, input));
+  await kernel.start();
+  try {
+    const appended: string[] = [];
+    const count = () => appended.length;
+    const unsubscribe = await kernel.use(eventLog, (log) =>
+      log.subscribe((entries) => {
+        for (const entry of entries) if (entry.workspaceId === workspaceId) appended.push(entry.id);
+        return Promise.resolve();
+      }),
+    );
+    try {
+      const initial = await list({});
+      assert.deepEqual(initial.items, []);
+      assert.equal(count(), 0, "initial read must not trigger a live refresh");
+      await apply({
+        requestId: "live-change",
+        changes: [nodeSupport("live-node", "task", "Live change", 1, "2026-01-01T00:00:00Z")],
+      });
+      assert.ok(count() > 0, "a real entity change must notify the journal listener");
+      const afterWrite = count();
+      const refreshed = await list({});
+      assert.ok(refreshed.items.some(({ topic, entityId }) => topic === "entity.created" && entityId === "live-node"));
+      assert.equal(count(), afterWrite, "live refresh must not retrigger itself");
+      await assertRejectedReadIsAudited(list);
+    } finally {
+      unsubscribe();
+    }
+  } finally {
+    await kernel.stop();
+  }
+});
 
 async function assertFiltersAndIsolation(
-  invoke: (name: string, input: unknown) => Promise<unknown>,
+  list: ListEvents,
   host: ReturnType<typeof createPgEventsKernel>["host"],
   otherWid: string,
 ) {
-  const byTopic = (await invoke("events.list", { topic: "entity.updated" })) as EvPage;
+  const byTopic = await list({ topic: "entity.updated" });
   assert.equal(byTopic.items.length, 1);
   assert.equal(byTopic.items[0]?.summary, "PG Task 1 Updated");
-  const byType = (await invoke("events.list", { entityType: "adr", entityId: "pg-a1" })) as EvPage;
+  const byType = await list({ entityType: "adr", entityId: "pg-a1" });
   assert.equal(byType.items.length, 1);
-  const literalPct = (await invoke("events.list", { search: "100% PG_ADR" })) as EvPage;
+  const literalPct = await list({ search: "100% PG_ADR" });
   assert.equal(literalPct.items.length, 1);
   assert.equal(literalPct.items[0]?.entityId, "pg-a1");
-  const pctOnly = (await invoke("events.list", { search: "%" })) as EvPage;
+  const pctOnly = await list({ search: "%" });
   assert.equal(pctOnly.items.length, 1);
-  const rolledBack = (await invoke("events.list", { search: "Should not persist" })) as EvPage;
+  const rolledBack = await list({ search: "Should not persist" });
   assert.equal(rolledBack.items.length, 0);
-  await assert.rejects(() => invoke("events.list", { cursor: "99999999999999999999999999" }));
+  await assert.rejects(() => list({ cursor: "99999999999999999999999999" }));
+  await assert.rejects(() => list({ afterSnapshot: "not-a-snapshot" }));
   host.setWorkspace(otherWid);
-  const other = (await invoke("events.list", {})) as EvPage;
+  const other = await list({});
   assert.equal(other.items.length, 1);
   assert.equal(other.items[0]?.summary, "Other WS Event");
 }
+
+void test("typed graph apply preserves PostgreSQL rollback details", async () => {
+  const { kernel } = createPgEventsKernel(crypto.randomUUID());
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      const client = graphOperationsClient(ops);
+      const row = { id: "unverified", fact: { title: "Fixture" }, validFrom: "2026-01-01T00:00:00Z" };
+      const input = { requestId: "typed-rollback", changes: [{ kind: "support" as const, value: row }] };
+      const result = await client.apply(input);
+      assert.equal(result.outcome, "rolled_back");
+      assert.match(JSON.stringify(result.gaps), /unverified_evidence/);
+      assert.deepEqual((await client.read({ ids: [row.id] })).items, []);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
 
 void test("PostgreSQL event log persists, classifies, rolls back, escapes LIKE, filters, paginates, and isolates", async () => {
   const suffix = `${String(Date.now())}_${Math.random().toString(36).slice(2, 8)}`;
@@ -159,8 +310,8 @@ void test("PostgreSQL event log persists, classifies, rolls back, escapes LIKE, 
   const { kernel: k2, host } = createPgEventsKernel(wid);
   await k2.start();
   try {
-    const invoke = (name: string, input: unknown) => k2.use(operations, (ops) => ops.invoke(name, input));
-    const page1 = (await invoke("events.list", { limit: 2 })) as EvPage;
+    const list: ListEvents = (input) => k2.use(operations, (ops) => eventsListOperation.call(ops, input));
+    const page1 = await list({ limit: 2 });
     assert.equal(page1.items.length, 2);
     const [first, second] = page1.items;
     assert.ok(first && second);
@@ -168,17 +319,132 @@ void test("PostgreSQL event log persists, classifies, rolls back, escapes LIKE, 
     assert.equal(first.actor, "pg-alice");
     assert.equal(second.summary, "100% PG_ADR");
     assert.ok(page1.cursor);
-    const page2 = (await invoke("events.list", { limit: 5, cursor: page1.cursor })) as EvPage;
+    const page2 = await list({ limit: 5, cursor: page1.cursor });
     assert.equal(page2.items.length, 1);
     const [oldest] = page2.items;
     assert.ok(oldest);
     assert.equal(oldest.topic, "entity.created");
     assert.equal(oldest.summary, "PG Task 1");
     assert.equal(page2.cursor, undefined);
-    await assertFiltersAndIsolation(invoke, host, otherWid);
+    await assertFiltersAndIsolation(list, host, otherWid);
   } finally {
     await k2.stop();
   }
+});
+
+void test("PostgreSQL snapshot boundary returns late commits below newer pages", async () => {
+  await withStorage("pg-event-snapshot", 2, async (svc) => {
+    const log = svc.eventLog;
+    assert.ok(log);
+    await log.initialize();
+    const workspaceId = `snapshot-${crypto.randomUUID()}`;
+    const entry = (id: string) => ({
+      id,
+      workspaceId,
+      topic: "entity.updated",
+      payload: {},
+      occurredAt: "2026-01-01T00:00:00Z",
+    });
+    const [inserted, release] = [gate(), gate()];
+    const late = svc.transaction(new AbortController().signal, async (_tx, handle) => {
+      await log.append(handle, [entry("late")]);
+      inserted.resolve();
+      await release.promise;
+    });
+    await inserted.promise;
+    for (const id of ["new-1", "new-2", "new-3"]) await log.append(undefined, [entry(id)]);
+    const page = await log.list({ workspaceId, limit: 1 });
+    assert.ok(page.snapshot);
+    assert.equal(page.items[0]?.id, "new-3");
+    release.resolve();
+    assert.equal((await late).outcome, "committed");
+    const after = await log.list({ workspaceId, limit: 1, afterSnapshot: page.snapshot });
+    assert.deepEqual(
+      after.items.map((item) => item.id),
+      ["late"],
+    );
+  });
+});
+
+type LegacyPos = { ctid: string; relfilenode: string };
+async function setupLegacySchema(schema: string, sig: AbortSignal): Promise<LegacyPos> {
+  let before: LegacyPos = { ctid: "", relfilenode: "" };
+  await withStorage("pg-event-upgrade-setup", 1, async (svc) => {
+    const res = await svc.transaction(sig, async (tx) => {
+      const ddl = [
+        `CREATE SCHEMA ${schema}`,
+        `CREATE TABLE ${schema}.madarch_migrations (id TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`,
+        `INSERT INTO ${schema}.madarch_migrations (id, checksum) VALUES ('storage.events.1','storage.events.1'),('storage.events.2','storage.events.2'),('storage.events.3','storage.events.3')`,
+        `CREATE TABLE ${schema}.madarch_events (seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, id text NOT NULL, workspace_id text NOT NULL, topic text NOT NULL, entity_type text, entity_id text, actor text, summary text, payload jsonb NOT NULL DEFAULT '{}'::jsonb, occurred_at timestamptz NOT NULL DEFAULT now(), audit jsonb, UNIQUE (workspace_id, id))`,
+        `INSERT INTO ${schema}.madarch_events (id, workspace_id, topic, payload, occurred_at) VALUES ('historical', 'upgrade-ws', 'entity.updated', '{}'::jsonb, '2026-01-01T00:00:00Z')`,
+      ];
+      for (const sql of ddl) await tx.query(sql);
+      const rows = await tx.query(
+        `SELECT ctid::text AS ctid, (SELECT relfilenode::text FROM pg_class WHERE oid = '${schema}.madarch_events'::regclass) AS relfilenode FROM ${schema}.madarch_events WHERE id = 'historical'`,
+      );
+      return rows.rows[0] as LegacyPos;
+    });
+    if (res.outcome !== "committed") assert.fail("legacy setup did not commit");
+    before = res.value;
+  });
+  return before;
+}
+async function legacyPosition(
+  svc: Storage,
+  schema: string,
+  sig: AbortSignal,
+): Promise<LegacyPos & { xid: string | null }> {
+  const res = await svc.transaction(sig, async (tx) => {
+    const rows = await tx.query(
+      `SELECT ctid::text AS ctid, created_xid::text AS xid, (SELECT relfilenode::text FROM pg_class WHERE oid = '${schema}.madarch_events'::regclass) AS relfilenode FROM ${schema}.madarch_events WHERE id = 'historical'`,
+    );
+    return rows.rows[0] as LegacyPos & { xid: string | null };
+  });
+  if (res.outcome !== "committed") assert.fail("legacy position query did not commit");
+  return res.value;
+}
+async function verifyLegacyUpgrade(url: string, schema: string, before: LegacyPos, sig: AbortSignal) {
+  await withStorage(
+    "pg-event-upgrade",
+    1,
+    async (svc) => {
+      const log = svc.eventLog;
+      assert.ok(log);
+      assert.deepEqual(await legacyPosition(svc, schema, sig), { ...before, xid: null });
+      await log.append(undefined, [
+        {
+          id: "fresh",
+          workspaceId: "upgrade-ws",
+          topic: "entity.updated",
+          payload: {},
+          occurredAt: "2026-01-01T00:00:01Z",
+        },
+      ]);
+      const page = await log.list({ workspaceId: "upgrade-ws", limit: 5 });
+      assert.deepEqual(page.items.map((item) => item.id).sort(), ["fresh", "historical"]);
+      const res = await svc.transaction(sig, async (tx) => {
+        const rows = await tx.query(
+          `SELECT created_xid IS NOT NULL AS present FROM ${schema}.madarch_events WHERE id = 'fresh'`,
+        );
+        return rows.rows[0]?.present;
+      });
+      if (res.outcome !== "committed") assert.fail("fresh row query did not commit");
+      assert.equal(res.value, true);
+    },
+    url,
+  );
+}
+void test("PostgreSQL event snapshot upgrade is metadata-only and preserves history", async () => {
+  const schema = `snap_upgrade_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`;
+  const sig = new AbortController().signal;
+  const before = await setupLegacySchema(schema, sig);
+  const url = new URL(PG_URL);
+  url.searchParams.set("options", `-c search_path=${schema}`);
+  await verifyLegacyUpgrade(url.toString(), schema, before, sig);
+  await withStorage("pg-event-upgrade-cleanup", 1, async (svc) => {
+    const res = await svc.transaction(sig, async (tx) => void (await tx.query(`DROP SCHEMA ${schema} CASCADE`)));
+    if (res.outcome !== "committed") assert.fail("schema cleanup did not commit");
+  });
 });
 
 void test("PostgreSQL event pagination keeps the exact bigint cursor above Number.MAX_SAFE_INTEGER", async () => {
@@ -242,8 +508,8 @@ async function seedFilterHistory(kernel: ReturnType<typeof createPgEventsKernel>
   return occurredAt;
 }
 
-type ListedEvents = { items: Array<{ id: string; progress?: unknown }>; cursor?: string };
-async function checkFieldFilters(list: (input: object) => Promise<ListedEvents>, occurredAt: string) {
+type ListedEvents = EventsListResult;
+async function checkFieldFilters(list: (input: EventsListInput) => Promise<ListedEvents>, occurredAt: string) {
   assert.deepEqual(
     (
       await list({
@@ -273,8 +539,7 @@ void test("events.list filters the full history and pages one fill progress row 
   await kernel.start();
   try {
     const occurredAt = await seedFilterHistory(kernel, workspaceId);
-    const list = (input: object) =>
-      kernel.use(operations, (ops) => ops.invoke("events.list", input) as Promise<ListedEvents>);
+    const list = (input: EventsListInput) => kernel.use(operations, (ops) => eventsListOperation.call(ops, input));
     const p1 = await list({ limit: 1 });
     assert.deepEqual(
       p1.items.map(({ id }) => id),
@@ -284,7 +549,7 @@ void test("events.list filters the full history and pages one fill progress row 
     assert.ok(p1.cursor);
     assert.deepEqual(
       (await list({ cursor: p1.cursor })).items.map(({ id }) => id),
-      ["error", "event-old"],
+      ["event-old"],
     );
     assert.deepEqual(
       (await list({ category: "errors", outcome: "error" })).items.map(({ id }) => id),
@@ -347,15 +612,14 @@ void test("a completed fill receipt carries progress and replaces its chunk row 
   await kernel.start();
   try {
     await seedCompletedFill(kernel, workspaceId);
-    const page = await kernel.use(
-      operations,
-      (ops) => ops.invoke("events.list", { runId: "fill-two", outcome: "success" }) as Promise<ListedEvents>,
+    const page = await kernel.use(operations, (ops) =>
+      eventsListOperation.call(ops, { runId: "fill-two", outcome: "success" }),
     );
     assert.deepEqual(
       page.items.map(({ id, progress }) => ({ id, progress })),
       [{ id: "receipt", progress: { runId: "fill-two", processed: 90, total: 130 } }],
     );
-    const current = await kernel.use(operations, (ops) => ops.invoke("events.list", {}) as Promise<ListedEvents>);
+    const current = await kernel.use(operations, (ops) => eventsListOperation.call(ops, {}));
     assert.deepEqual(
       current.items.map(({ id }) => id),
       ["receipt"],
@@ -363,4 +627,288 @@ void test("a completed fill receipt carries progress and replaces its chunk row 
   } finally {
     await kernel.stop();
   }
+});
+
+void test("operation receipt with U+0000 in response body persists cleanly to PostgreSQL jsonb", async () => {
+  const workspaceId = `event-nul-${crypto.randomUUID()}`;
+  const built = await buildReceipt(
+    {
+      id: "receipt-nul",
+      workspaceId,
+      operation: "workspace.current",
+      mode: "read",
+      outcome: "committed",
+      safeArgs: null,
+      response: { kind: "object" },
+    },
+    { text: "a\0b", "k\0": "v\0", nestedJson: '{"x":"p\\u0000q"}' },
+  );
+  await withStorage("event-nul-test", 2, async (svc) => {
+    await svc.eventLog?.append(undefined, [
+      {
+        id: built.id,
+        workspaceId,
+        topic: "operation.receipt",
+        occurredAt: "2026-01-02T01:02:00Z",
+        payload: {
+          operation: built.operation,
+          mode: built.mode,
+          outcome: built.outcome,
+          response: built.response,
+          resultDigest: built.resultDigest,
+        },
+      },
+    ]);
+    const list = await svc.eventLog?.list({ workspaceId, id: built.id, limit: 1 });
+    assert.equal(list?.items.length, 1);
+    const payload = list.items[0]?.payload as { response?: { body?: Record<string, unknown> } };
+    assert.deepEqual(payload.response?.body, {
+      text: "a\\u0000b",
+      "k\\u0000": "v\\u0000",
+      nestedJson: '{"x":"p\\\\u0000q"}',
+    });
+  });
+});
+
+function receiptFilterEntries(workspaceId: string) {
+  const sysActor = { kind: "system" as const, id: "system", name: "System" };
+  const sysAudit = {
+    actor: sysActor,
+    effectivePrincipal: { id: "system", revision: "1", scope: { permissions: [] } },
+  };
+  const userAudit = {
+    actor: { kind: "user" as const, id: "u1", name: "Alice" },
+    via: "web" as const,
+    effectivePrincipal: { id: "u1", revision: "1", scope: { permissions: [] } },
+  };
+  const mk = (
+    id: string,
+    mode: string,
+    outcome: string,
+    at: string,
+    audit: {
+      actor: { kind: "system" | "user"; id: string; name: string };
+      via: "web" | "system";
+      effectivePrincipal: typeof sysAudit.effectivePrincipal;
+    },
+  ) => ({
+    id,
+    workspaceId,
+    topic: "operation.receipt",
+    occurredAt: at,
+    payload: { operation: "task.update", mode, outcome },
+    audit,
+  });
+  return [
+    mk("read-denied", "read", "denied", "2026-01-03T01:00:00Z", { ...sysAudit, via: "web" }),
+    mk("system-write-failed", "write", "failed", "2026-01-03T01:01:00Z", { ...sysAudit, via: "system" }),
+    mk("system-write-ok", "write", "committed", "2026-01-03T01:02:00Z", { ...sysAudit, via: "system" }),
+    mk("user-write-ok", "write", "committed", "2026-01-03T01:03:00Z", userAudit),
+    ...graphWriteReceipts(workspaceId, userAudit),
+  ];
+}
+
+function graphWriteReceipts(workspaceId: string, audit: NonNullable<EventLogEntry["audit"]>): EventLogEntry[] {
+  const common = { workspaceId, topic: "operation.receipt", audit };
+  return [
+    {
+      ...common,
+      id: "graph-write-ok",
+      occurredAt: "2026-01-03T01:04:00Z",
+      payload: { operation: "graph.write", mode: "write", outcome: "committed", durationMs: 15 },
+    },
+    {
+      ...common,
+      id: "graph-write-old",
+      occurredAt: "2026-01-03T01:05:00Z",
+      summary: "graph.write (failed)",
+      payload: null,
+    },
+  ];
+}
+
+async function checkReceiptFilterResults(list: ListEvents): Promise<void> {
+  const first = await list({ category: "changes", limit: 1 });
+  assert.equal(first.total, 2);
+  assert.ok(first.cursor);
+  assert.deepEqual(
+    first.items.map(({ id }) => id),
+    ["user-write-ok"],
+  );
+  const all = await list({ category: "changes", limit: 10 });
+  assert.equal(all.total, 2);
+  assert.deepEqual(
+    all.items.map(({ id }) => id),
+    ["user-write-ok", "system-write-failed"],
+  );
+  const page2 = await list({ category: "changes", limit: 1, cursor: first.cursor });
+  assert.equal(page2.total, undefined);
+  assert.deepEqual(
+    page2.items.map(({ id }) => id),
+    ["system-write-failed"],
+  );
+  const errors = await list({ category: "errors", limit: 10 });
+  assert.deepEqual(
+    errors.items.map(({ id }) => id),
+    ["graph-write-old", "system-write-failed", "read-denied"],
+  );
+  const technical = await list({ category: "technical", limit: 10 });
+  assert.deepEqual(
+    technical.items.map(({ id }) => id),
+    ["graph-write-old", "graph-write-ok", "system-write-ok", "system-write-failed", "read-denied"],
+  );
+}
+
+void test("changes feed excludes rejected read receipts but keeps rejected system write receipts and total", async () => {
+  const workspaceId = `event-receipt-filter-${crypto.randomUUID()}`;
+  const { kernel } = createPgEventsKernel(workspaceId);
+  await kernel.start();
+  try {
+    await kernel.use(storage, (svc) => svc.eventLog?.append(undefined, receiptFilterEntries(workspaceId)));
+    await checkReceiptFilterResults((input) => kernel.use(operations, (ops) => eventsListOperation.call(ops, input)));
+  } finally {
+    await kernel.stop();
+  }
+});
+
+async function seedPerfEvents(kernel: ReturnType<typeof createPgEventsKernel>["kernel"], workspaceId: string) {
+  await kernel.use(storage, async (svc) => {
+    const res = await svc.transaction(new AbortController().signal, (tx) =>
+      tx.query(
+        `INSERT INTO madarch_events (id, workspace_id, topic, entity_type, entity_id, actor, summary, payload, occurred_at, audit)
+         SELECT
+           'perf-ev-' || g,
+           $1,
+           CASE
+             WHEN g % 20 = 0 THEN 'operation.receipt'
+             WHEN g % 50 = 0 THEN 'fill.chunk.completed'
+             WHEN g % 3 = 0 THEN 'entity.updated'
+             WHEN g % 7 = 0 THEN 'relation.created'
+             ELSE 'entity.created'
+           END,
+           CASE WHEN g % 50 = 0 THEN NULL WHEN g % 2 = 0 THEN 'component' ELSE 'task' END,
+           CASE WHEN g % 50 = 0 THEN 'fill-run-' || (g / 500) ELSE 'ent-' || g END,
+           'alice',
+           CASE WHEN g % 20 = 0 THEN 'fill.run (committed)' ELSE 'Event summary ' || g END,
+           CASE
+             WHEN g % 20 = 0 THEN '{"operation":"fill.run","mode":"write","outcome":"committed"}'::jsonb
+             WHEN g % 50 = 0 THEN jsonb_build_object('runId', 'fill-run-' || (g / 500), 'producerId', 'p-' || (g % 3), 'processed', g % 100, 'total', 100)
+             ELSE jsonb_build_object('title', 'Node ' || g)
+           END,
+           now() - (12000 - g) * interval '1 second',
+           CASE
+             WHEN g % 50 = 0 THEN jsonb_build_object('actor', jsonb_build_object('kind', 'user', 'id', 'alice', 'name', 'Alice'), 'via', 'web', 'causedBy', jsonb_build_object('eventId', 'perf-ev-' || (g - 10), 'actor', jsonb_build_object('kind', 'user', 'id', 'alice', 'name', 'Alice'), 'via', 'web'))
+             ELSE jsonb_build_object('actor', jsonb_build_object('kind', 'user', 'id', 'alice', 'name', 'Alice'), 'via', 'web')
+           END
+         FROM generate_series(1, 12000) AS g`,
+        [workspaceId],
+      ),
+    );
+    assert.equal(res.outcome, "committed");
+    await svc.transaction(new AbortController().signal, (tx) => tx.query("ANALYZE madarch_events", []));
+  });
+}
+
+void test("events.list responds under 150ms on 12k events with exact total and cursor", async () => {
+  const workspaceId = `event-perf-12k-${crypto.randomUUID()}`;
+  const { kernel } = createPgEventsKernel(workspaceId);
+  await kernel.start();
+  try {
+    await seedPerfEvents(kernel, workspaceId);
+    const invoke = (input: EventsListInput) => kernel.use(operations, (ops) => eventsListOperation.call(ops, input));
+    // Warm up query plan cache once.
+    const warmup = await invoke({ limit: 50 });
+    assert.equal(warmup.items.length, 50);
+    const t0 = performance.now();
+    const page1 = await invoke({ limit: 50 });
+    const elapsedMs = performance.now() - t0;
+    assert.equal(page1.items.length, 50);
+    assert.ok(page1.cursor);
+    assert.equal(typeof page1.total, "number");
+    assert.equal(page1.total, 11880);
+    assert.ok(elapsedMs < 150, `events.list took ${elapsedMs.toFixed(1)}ms on 12k events (budget: 150ms)`);
+    const t1 = performance.now();
+    const page2 = await invoke({ limit: 50, cursor: page1.cursor });
+    const page2Ms = performance.now() - t1;
+    assert.equal(page2.items.length, 50);
+    assert.equal(page2.total, undefined);
+    assert.ok(page2Ms < 150, `events.list cursor page took ${page2Ms.toFixed(1)}ms (budget: 150ms)`);
+  } finally {
+    await kernel.stop();
+  }
+});
+
+function createConcurrentListWrapper(svc: Storage, log: NonNullable<Storage["eventLog"]>, workspaceId: string) {
+  let injected = false;
+  const wrapped = createEventLog(
+    {
+      transaction: (sig, work) =>
+        svc.transaction(sig, (t, handle) => {
+          const proxy = {
+            ...t,
+            async query(sql: string, values?: readonly unknown[]) {
+              const res = await t.query(sql, values);
+              if (!injected && sql.includes("ORDER BY e.seq DESC LIMIT")) {
+                injected = true;
+                await log.append(undefined, [
+                  {
+                    id: "concurrent-after-sel",
+                    workspaceId,
+                    topic: "entity.updated",
+                    payload: {},
+                    occurredAt: "2026-01-01T00:00:00Z",
+                  },
+                ]);
+              }
+              return res;
+            },
+          };
+          return work(proxy, handle);
+        }),
+    },
+    () => {
+      throw new Error("unexpected handle resolve");
+    },
+    () => Promise.resolve(),
+  );
+  return { wrapped, wasInjected: () => injected };
+}
+
+void test("eventLog.list keeps page, total, and snapshot consistent across concurrent inserts", async () => {
+  await withStorage("pg-event-concurrent-total", 2, async (svc) => {
+    const log = svc.eventLog;
+    assert.ok(log);
+    await log.initialize();
+    const workspaceId = `concurrent-${crypto.randomUUID()}`;
+    const entry = (id: string) => ({
+      id,
+      workspaceId,
+      topic: "entity.updated",
+      payload: {},
+      occurredAt: "2026-01-01T00:00:00Z",
+    });
+    for (const id of ["e1", "e2", "e3", "e4", "e5"]) await log.append(undefined, [entry(id)]);
+    const { wrapped, wasInjected } = createConcurrentListWrapper(svc, log, workspaceId);
+    const page1 = await wrapped.list({ workspaceId, limit: 2 });
+    assert.equal(wasInjected(), true);
+    assert.equal(page1.items.length, 2);
+    assert.ok(!page1.items.some((item) => item.id === "concurrent-after-sel"));
+    assert.equal(page1.total, 5);
+    assert.ok(page1.cursor);
+    assert.ok(page1.snapshot);
+    const page2 = await log.list({ workspaceId, limit: 2, cursor: page1.cursor });
+    assert.equal(page2.total, undefined);
+    assert.deepEqual(
+      page2.items.map((item) => item.id),
+      ["e3", "e2"],
+    );
+    const delta = await log.list({ workspaceId, limit: 5, afterSnapshot: page1.snapshot });
+    assert.deepEqual(
+      delta.items.map((item) => item.id),
+      ["concurrent-after-sel"],
+    );
+    const fresh = await log.list({ workspaceId, limit: 2 });
+    assert.equal(fresh.total, 6);
+    assert.equal(fresh.items[0]?.id, "concurrent-after-sel");
+  });
 });

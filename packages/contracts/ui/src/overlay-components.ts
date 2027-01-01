@@ -31,6 +31,7 @@ export interface UiDropdownMenuItem {
 }
 
 export interface UiDropdownMenuProps extends UiHtmlProps {
+  readonly compact?: boolean;
   readonly label: string;
   readonly items: readonly UiDropdownMenuItem[];
   readonly value?: string;
