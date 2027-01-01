@@ -30,7 +30,7 @@ import {
 } from "./event-row.tsx";
 import { EventDetail, EventTrace } from "./event-detail.tsx";
 import { EventFiltersPanel, eventCategories } from "./event-filters.tsx";
-import type { EventFilters } from "./feed-types.ts";
+import type { EventFilters, FeedState } from "./feed-types.ts";
 import { t } from "./messages.ts";
 import { useEventFeed, type Names } from "./feed-data.ts";
 import { liveCollectionProps } from "./live-feed.ts";
@@ -62,7 +62,7 @@ function useEventCatalog(ctx: UiComponentContext): EventCatalog | undefined {
       )
       .then(
         (raw) => {
-          if (!signal.aborted) setCatalog({ signal: lifetime, catalog: parseEventCatalog(raw) });
+          if (!signal.aborted) setCatalog({ signal: lifetime, catalog: raw ? parseEventCatalog(raw) : {} });
         },
         () => {
           if (!signal.aborted) setCatalog({ signal: lifetime, catalog: {} });
@@ -348,8 +348,7 @@ function EventsAbout({
   );
 }
 
-const feedCount = (state: { readonly items: readonly unknown[]; readonly total?: number }) =>
-  state.total ?? state.items.length;
+const feedCount = (state: Pick<FeedState, "items" | "total">) => state.total ?? state.items.length;
 const isInitialLoading = (state: { readonly loaded?: boolean; readonly status: string }) =>
   !state.loaded && state.status === "loading";
 
