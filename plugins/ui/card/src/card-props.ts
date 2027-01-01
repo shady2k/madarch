@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import {
   hashHref,
-  record,
+  jsonObject,
   type UiBadgeVariant,
   type UiReactComponentProps,
   type JsonObject,
@@ -60,7 +60,7 @@ function resolvePathHref(raw: JsonObject | undefined): string | undefined {
 
 function parseBadge(raw: JsonValue | undefined): CardBadgeItem | undefined {
   if (typeof raw === "string" && raw.trim()) return { label: raw.trim() };
-  const row = record(raw);
+  const row = jsonObject(raw);
   const label = str(row?.label);
   if (!row || !label) return undefined;
   const href = resolvePathHref(row);
@@ -79,14 +79,14 @@ function pickItemOptionals(row: JsonObject): Omit<CardListItem, "label"> {
 }
 
 function parseItem(raw: JsonValue | undefined): CardListItem | undefined {
-  const row = record(raw);
+  const row = jsonObject(raw);
   const label = str(row?.label);
   if (!row || !label) return undefined;
   return { label, ...pickItemOptionals(row) };
 }
 
 function parseRow(raw: JsonValue | undefined): CardRowItem | undefined {
-  const row = record(raw);
+  const row = jsonObject(raw);
   const key = str(row?.key);
   if (!row || !key || row.content === undefined) return undefined;
   const className = str(row.className);
@@ -100,7 +100,11 @@ function parseList<T>(
   return Array.isArray(raw) ? raw.map(parse).filter((item): item is T => item !== undefined) : undefined;
 }
 
-function isDomElement(value: JsonValue | undefined): value is HTMLElement {
+function isJsonObject(value: unknown): value is JsonObject {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isDomElement(value: JsonValue | HTMLElement | undefined): value is HTMLElement {
   return (
     typeof value === "object" &&
     value !== null &&
@@ -121,7 +125,7 @@ function readStrFields(
   return out;
 }
 
-function assignOpt<K extends keyof CardProps>(target: Record<string, JsonValue>, key: K, val: CardProps[K]): void {
+function assignOpt<K extends keyof CardProps>(target: Partial<CardProps>, key: K, val: CardProps[K]): void {
   if (val !== undefined) target[key] = val;
 }
 
@@ -149,7 +153,7 @@ function readRichFields(props: JsonObject, data: JsonObject): Omit<CardProps, (t
 }
 
 export function readCardProps(context: UiReactComponentProps["context"]): CardProps {
-  const props = context.props ?? {};
-  const data = record(context.data) ?? {};
+  const props = isJsonObject(context.props) ? context.props : {};
+  const data = isJsonObject(context.data) ? context.data : {};
   return { ...readStrFields(props, data), ...readRichFields(props, data) };
 }
