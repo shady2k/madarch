@@ -8,6 +8,7 @@ import manifest from "../../design/doop-manifest.json";
 import { callApp, withAppServer } from "../../test-support/app-server.ts";
 import { snapshot, verifyCapture, verifyRuntime } from "./screen-checks.ts";
 import { seedScreens, substituteIds } from "./screen-fixtures.ts";
+import { evaluateGeometryInvariants, formatViolationSummary } from "./screen-geometry.ts";
 import type { Action, Fixture, ScreenContract, ScreenIndex, Viewport, Violation } from "./screen-model.ts";
 
 const viewports = [
@@ -100,6 +101,22 @@ async function keepScreenshot(
   }
 }
 
+async function verifyObservedGeometry(
+  page: Page,
+  fixture: Fixture,
+  mode: Mode,
+  reference: ScreenContract["frames"][number] | undefined,
+): Promise<Violation[]> {
+  const captured = await snapshot(page);
+  const violations = reference
+    ? verifyCapture(reference, captured, aliases)
+    : [{ check: "reference", path: fixture.route, expected: mode.viewport, actual: null }, ...verifyRuntime(captured)];
+  if (fixture.geometry?.length) {
+    violations.push(...(await evaluateGeometryInvariants(page, fixture.geometry, mode.viewport)));
+  }
+  return violations;
+}
+
 async function observe(
   page: Page,
   fixture: Fixture,
@@ -120,13 +137,7 @@ async function observe(
   if (fixture.ready) await page.locator(fixture.ready).first().waitFor({ timeout: 15_000 });
   for (const action of fixture.setup ?? []) await interact(page, action, suite);
   await page.waitForFunction(() => document.fonts.status === "loaded");
-  const captured = await snapshot(page);
-  if (reference) violations.push(...verifyCapture(reference, captured, aliases));
-  else
-    violations.push(
-      { check: "reference", path: fixture.route, expected: mode.viewport, actual: null },
-      ...verifyRuntime(captured),
-    );
+  violations.push(...(await verifyObservedGeometry(page, fixture, mode, reference)));
   violations.push(...(await keepScreenshot(page, suite, fixture, mode, "ready")));
   for (const action of fixture.actions ?? []) {
     violations.push(...(await verifyAction(page, action, suite)));
@@ -245,7 +256,24 @@ function readContracts(dir: string, requested: string | undefined): ScreenContra
   });
 }
 
-async function runMatrix(launch: () => Promise<Browser>, contracts: ScreenContract[], screenshots?: string) {
+function reportMatrix(screens: { screenId: string; results: Result[] }[], summary: boolean): number {
+  const unbound = screens.filter((screen) => screen.results.length === 0).map((screen) => screen.screenId);
+  const passed =
+    unbound.length === 0 && screens.every((screen) => screen.results.every((result) => result.violations.length === 0));
+  console.log(JSON.stringify({ passed, unbound, screens }, null, 2));
+  if (summary && !passed) {
+    const text = formatViolationSummary(screens);
+    if (text) console.error(text);
+  }
+  return passed ? 0 : 1;
+}
+
+async function runMatrix(
+  launch: () => Promise<Browser>,
+  contracts: ScreenContract[],
+  screenshots?: string,
+  summary = false,
+) {
   const pg = process.env.MADARCH_TEST_PG_URL;
   if (!pg) throw new Error("Set MADARCH_TEST_PG_URL to a disposable PostgreSQL database");
   if (screenshots) mkdirSync(screenshots, { recursive: true });
@@ -274,11 +302,7 @@ async function runMatrix(launch: () => Promise<Browser>, contracts: ScreenContra
   ).finally(() => {
     rmSync(sourceRoot, { recursive: true, force: true });
   });
-  const unbound = screens.filter((screen) => screen.results.length === 0).map((screen) => screen.screenId);
-  const passed =
-    unbound.length === 0 && screens.every((screen) => screen.results.every((result) => result.violations.length === 0));
-  console.log(JSON.stringify({ passed, unbound, screens }, null, 2));
-  return passed ? 0 : 1;
+  return reportMatrix(screens, summary);
 }
 
 async function main(): Promise<number> {
@@ -288,20 +312,21 @@ async function main(): Promise<number> {
       screenshots: { type: "string" },
       screen: { type: "string" },
       contracts: { type: "string", default: "design/doop-spec" },
+      summary: { type: "boolean" },
       "self-test": { type: "boolean" },
       help: { type: "boolean", short: "h" },
     },
   });
   if (values.help) {
     console.log(
-      "Usage: bun tools/doop-sync/verify-screens.ts [--screen ID] [--contracts DIR] [--chromium PATH] [--screenshots DIR] [--self-test]",
+      "Usage: bun tools/doop-sync/verify-screens.ts [--screen ID] [--contracts DIR] [--chromium PATH] [--screenshots DIR] [--summary] [--self-test]",
     );
     return 0;
   }
   const executablePath = values.chromium ?? process.env.CHROMIUM_PATH ?? Bun.which("chromium");
   const launch = () => chromium.launch(executablePath ? { executablePath } : {});
   if (!values["self-test"])
-    return runMatrix(launch, readContracts(values.contracts, values.screen), values.screenshots);
+    return runMatrix(launch, readContracts(values.contracts, values.screen), values.screenshots, values.summary);
   const browser = await launch();
   try {
     const { selfTest } = await import("./screen-negative.ts");

@@ -44,6 +44,75 @@ export const fixturePrepareSchema = z
   })
   .strict();
 
+export const viewportWidthSchema = z.number().int().positive();
+
+const geometryBase = {
+  label: z.string().min(1).optional(),
+  viewports: z.array(viewportWidthSchema).min(1).optional(),
+  tolerance: z.number().nonnegative().optional(),
+};
+
+export const geometryInvariantSchema = z.discriminatedUnion("kind", [
+  z
+    .object({
+      kind: z.literal("visible"),
+      selector: z.string().min(1),
+      minWidth: z.number().nonnegative().optional(),
+      minHeight: z.number().nonnegative().optional(),
+      ...geometryBase,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("position"),
+      selector: z.string().min(1),
+      relativeTo: z.string().min(1),
+      relation: z.enum(["right-of", "left-of", "below", "above"]),
+      ...geometryBase,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("columns"),
+      container: z.string().min(1),
+      item: z.string().min(1),
+      expected: z.number().int().positive(),
+      ...geometryBase,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("direction"),
+      container: z.string().min(1),
+      item: z.string().min(1),
+      expected: z.enum(["row", "column"]),
+      ...geometryBase,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("order"),
+      selectors: z.array(z.string().min(1)).min(2),
+      axis: z.enum(["x", "y"]),
+      ...geometryBase,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("no-overlap"),
+      selectors: z.array(z.string().min(1)).min(2),
+      ...geometryBase,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal("no-overflow"),
+      selector: z.string().min(1).optional(),
+      ...geometryBase,
+    })
+    .strict(),
+]);
+
 export const fixtureSchema = z
   .object({
     id: z.string().min(1),
@@ -53,6 +122,7 @@ export const fixtureSchema = z
     ready: z.string().optional(),
     setup: z.array(actionSchema).optional(),
     actions: z.array(actionSchema).optional(),
+    geometry: z.array(geometryInvariantSchema).optional(),
     anonymous: z.boolean().optional(),
   })
   .strict();
@@ -68,6 +138,8 @@ export const routesSchema = z.array(routeSchema);
 
 export type Viewport = { width: number; height: number };
 export type Box = { x: number; y: number; w: number; h: number };
+export type BoxDelta = { dx: number; dy: number; dw: number; dh: number };
+export type GeometryInvariant = z.infer<typeof geometryInvariantSchema>;
 export type Props = Readonly<Record<string, JsonValue | undefined>>;
 export interface Instance {
   componentId: string;
