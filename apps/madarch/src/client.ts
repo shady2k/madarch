@@ -38,9 +38,9 @@ function pairBody(previousToken?: string, name?: string) {
   return body;
 }
 
-const post = (body: unknown) => ({
+const postJson = (body: string) => ({
   method: "POST",
-  body: JSON.stringify(body),
+  body,
   headers: { "content-type": "application/json" },
 });
 async function fetchApi(origin: string, path: string, init?: RequestInit) {
@@ -55,7 +55,7 @@ async function connect(explicit?: string, adapter: Adapter = "cli", name?: strin
   const started = await fetchApi(
     origin,
     adapter === "mcp" ? "/api/pairing/mcp/requests" : "/api/pairing/requests",
-    post(pairBody(previousToken, name)),
+    postJson(JSON.stringify(pairBody(previousToken, name))),
   );
   if (!started.ok)
     throw new Error("Pairing unavailable. Ask the server operator to enable pairing and activate a workspace.");
@@ -65,7 +65,7 @@ async function connect(explicit?: string, adapter: Adapter = "cli", name?: strin
   const decision = await awaitPairing(origin, claim, signal);
   if (decision === "rejected") throw new Error("Pairing rejected.");
   if (decision !== "approved") throw new Error("Pairing timed out. Run madarch connect again.");
-  const response = await fetchApi(origin, "/api/pairing/claim", { ...post({ claim }), signal });
+  const response = await fetchApi(origin, "/api/pairing/claim", { ...postJson(JSON.stringify({ claim })), signal });
   if (!response.ok) throw new Error("Pairing claim failed");
   const { token, expiresAt } = (await response.json()) as { token: string; expiresAt: string };
   await saveProfile({ origin, token, expiresAt }, adapter);
@@ -75,7 +75,10 @@ async function connect(explicit?: string, adapter: Adapter = "cli", name?: strin
 // The server sends one terminal SSE frame and closes; reconnect once after interruption.
 async function awaitPairing(origin: string, claim: string, signal: AbortSignal) {
   for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await fetchApi(origin, "/api/pairing/wait", { ...post({ claim }), signal }).catch(() => undefined);
+    const response = await fetchApi(origin, "/api/pairing/wait", {
+      ...postJson(JSON.stringify({ claim })),
+      signal,
+    }).catch(() => undefined);
     if (!response) continue;
     if (!response.ok) throw new Error(`Pairing decision unavailable (HTTP ${String(response.status)}).`);
     try {
@@ -122,7 +125,7 @@ function client(explicit?: string, adapter: Adapter = "cli") {
   const list = async () =>
     (await (await request("/api/operations?include=descriptors")).json()) as OperationDescriptor[];
   const invoke = async (name: string, input: unknown, signal?: AbortSignal) => {
-    const init = post(input);
+    const init = postJson(JSON.stringify(input));
     const r = await request(`/api/operations/invoke?name=${encodeURIComponent(name)}`, {
       ...init,
       headers: { ...init.headers, "x-madarch-request": "invoke" },
