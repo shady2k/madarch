@@ -1,5 +1,6 @@
 import type { NodeListFilter, NodeListQuery, NodeListRelation, NodeListSort } from "@madarch/contract-graph";
 import type { OperationSchema } from "@madarch/contract-operations";
+import { isRecord as isRec, type RecordData } from "./graph.ts";
 import { closed, nonBlank, text } from "./input-schema.ts";
 
 const LEAF_OPS = ["eq", "neq", "in", "contains", "is-empty", "not-empty"] as const;
@@ -10,7 +11,7 @@ const scalarValue: OperationSchema = {
 };
 
 const filterValue: OperationSchema = {
-  anyOf: [...(scalarValue.anyOf ?? []), { type: "array", items: scalarValue }],
+  anyOf: [...scalarValue.anyOf, { type: "array", items: scalarValue }],
 };
 
 const filterRef = (name: string) => ({ $ref: `#/definitions/${name}` }) as unknown as OperationSchema;
@@ -78,40 +79,50 @@ export const closedListSchema = (
   definitions: listFilterDefinitions,
 });
 
-const isRec = (v: unknown): v is Readonly<Record<string, unknown>> =>
-  typeof v === "object" && v !== null && !Array.isArray(v);
-
-function parseIntBound(raw: unknown, fallback: number, min: number, max: number): number {
+function parseIntBound(input: RecordData, field: "offset" | "limit", fallback: number, min: number, max: number) {
+  const raw = input[field];
   return typeof raw === "number" && Number.isInteger(raw) && raw >= min ? Math.min(raw, max) : fallback;
 }
 
-export function buildNodeListQuery(
-  nodeType: string,
-  input: Readonly<Record<string, unknown>>,
-  extraFilter?: NodeListFilter,
-): NodeListQuery {
-  const offset = parseIntBound(input["offset"], 0, 0, Number.MAX_SAFE_INTEGER);
-  const limit = parseIntBound(input["limit"], 100, 1, 500);
-  const whereRaw = input["where"];
-  const where = isRec(whereRaw) && Object.keys(whereRaw).length > 0 ? whereRaw : undefined;
-  const searchRaw = typeof input["search"] === "string" ? input["search"].trim() : "";
-  const search = searchRaw || undefined;
-  const sortRaw = input["sort"];
-  const sort =
-    isRec(sortRaw) &&
-    typeof sortRaw["field"] === "string" &&
-    sortRaw["field"].trim() &&
-    (sortRaw["direction"] === "asc" || sortRaw["direction"] === "desc")
-      ? (sortRaw as unknown as NodeListSort)
-      : undefined;
+function listSort(input: RecordData): NodeListSort | undefined {
+  const raw = input["sort"];
+  if (!isRec(raw)) return undefined;
+  const { field, direction } = raw;
+  return typeof field === "string" && field.trim() && (direction === "asc" || direction === "desc")
+    ? { field, direction }
+    : undefined;
+}
+
+function listWhere(input: RecordData): RecordData | undefined {
+  const raw = input["where"];
+  return isRec(raw) && Object.keys(raw).length > 0 ? raw : undefined;
+}
+
+function listSearch(input: RecordData): string | undefined {
+  const raw = input["search"];
+  return typeof raw === "string" ? raw.trim() || undefined : undefined;
+}
+
+function listFilter(input: RecordData, extraFilter?: NodeListFilter): NodeListFilter | undefined {
   const inputFilter = isRec(input["filter"]) ? (input["filter"] as unknown as NodeListFilter) : undefined;
-  const filter =
-    inputFilter && extraFilter
-      ? { op: "and" as const, items: [extraFilter, inputFilter] }
-      : (inputFilter ?? extraFilter);
+  return inputFilter && extraFilter ? { op: "and", items: [extraFilter, inputFilter] } : (inputFilter ?? extraFilter);
+}
+
+function listRelations(input: RecordData): readonly NodeListRelation[] | undefined {
   const relsRaw = input["relations"];
   const relations =
     Array.isArray(relsRaw) && relsRaw.length > 0 ? (relsRaw as unknown as readonly NodeListRelation[]) : undefined;
+  return relations;
+}
+
+export function buildNodeListQuery(nodeType: string, input: RecordData, extraFilter?: NodeListFilter): NodeListQuery {
+  const offset = parseIntBound(input, "offset", 0, 0, Number.MAX_SAFE_INTEGER);
+  const limit = parseIntBound(input, "limit", 100, 1, 500);
+  const where = listWhere(input);
+  const search = listSearch(input);
+  const sort = listSort(input);
+  const filter = listFilter(input, extraFilter);
+  const relations = listRelations(input);
   return {
     nodeType,
     offset,
