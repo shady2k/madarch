@@ -1,3 +1,4 @@
+import { browserWorkspaceCalls, browserWorkspaceOps as ops } from "../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
@@ -25,11 +26,11 @@ interface NetCounts {
 
 async function createTaskCause(server: Awaited<ReturnType<typeof startMemoryWebServer>>): Promise<string> {
   return (
-    (await server.invoke("requirement.create", {
+    await browserWorkspaceCalls(server)(ops.requirement.create, {
       requestId: "task-cause",
       identifier: "FR-TASK-CAUSE",
       statement: "Task fixture requirement",
-    })) as { value: { entity: { id: string } } }
+    })
   ).value.entity.id;
 }
 
@@ -37,7 +38,7 @@ async function createEmptyCardTask(
   server: Awaited<ReturnType<typeof startMemoryWebServer>>,
   causeId: string,
 ): Promise<void> {
-  await server.invoke("task.create", {
+  await browserWorkspaceCalls(server)(ops.task.create, {
     causeId,
     requestId: "t-card-empty",
     id: "tsk-empty-tags",
@@ -49,16 +50,20 @@ async function createEmptyCardTask(
 }
 
 async function seedWorkspace(server: Awaited<ReturnType<typeof startMemoryWebServer>>) {
-  await server.invoke("workspace.create", { name: "Card Perf", template: "product-management", language: "ru" });
-  const ms = await server.invoke("milestone.create", {
+  await browserWorkspaceCalls(server)(ops.create, {
+    name: "Card Perf",
+    template: "product-management",
+    language: "ru",
+  });
+  const ms = await browserWorkspaceCalls(server)(ops.milestone.create, {
     requestId: "m-card-1",
     identifier: "M-CARD",
     name: "Release 1.0",
     status: "active",
   });
-  const msId = (ms.value as { entity?: { id?: string } } | undefined)?.entity?.id ?? "";
+  const msId = ms.value.entity.id;
   const causeId = await createTaskCause(server);
-  const task = await server.invoke("task.create", {
+  const task = await browserWorkspaceCalls(server)(ops.task.create, {
     causeId,
     requestId: "t-card-1",
     id: "tsk-4eff885d-card",
@@ -70,9 +75,9 @@ async function seedWorkspace(server: Awaited<ReturnType<typeof startMemoryWebSer
     tags: ["backend", "ux-fix", LONG_TAG],
     assignee: "alex",
   });
-  const taskId = (task.value as { entity?: { id?: string } } | undefined)?.entity?.id ?? "";
+  const taskId = task.value.entity.id;
   await createEmptyCardTask(server, causeId);
-  await server.invoke("task.relation.link", {
+  await browserWorkspaceCalls(server)(ops.task.link, {
     requestId: "r-card-1",
     fromId: taskId,
     toId: msId,
@@ -204,7 +209,7 @@ async function assertDetailSheet(page: CdpPage, msId: string, layout: "desktop" 
   const after = await readNetCounts(page);
   assert.equal(after.describeCalls, 0, `${layout}: 0 describe calls after opening detail sheet`);
   assert.equal(after.descriptorCalls, 1, `${layout}: still 1 descriptor batch call after opening detail sheet`);
-  assert.ok(after.getCalls.includes("milestone.get"), `${layout}: sheet relation resolved via milestone.get`);
+  assert.ok(after.getCalls.includes(ops.milestoneDetail.name), `${layout}: sheet relation resolved via milestone.get`);
   assert.equal(after.listCalls.length, before.listCalls.length, `${layout}: sheet must trigger 0 *.list calls`);
   const sheet = await readSheetSnapshot(page);
   assert.equal(sheet.table, layout === "desktop", `${layout}: unexpected desktop table visibility`);
