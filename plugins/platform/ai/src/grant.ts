@@ -1,6 +1,5 @@
 import { AiError, type AiOpenInput, type AiTool, type AiToolGateway, type RunPrincipal } from "@madarch/contract-ai";
 import { isAccessValid, type AccessSnapshot, type AiHost } from "./access.ts";
-type Rec = Readonly<Record<string, unknown>>;
 const nonEmpty = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
 function principalMismatch(p: RunPrincipal, i: AiOpenInput, snap: AccessSnapshot): string[] {
   const checks: readonly [string, boolean][] = [
@@ -27,10 +26,6 @@ export function validatePrincipal(i: AiOpenInput, snap: AccessSnapshot): RunPrin
 const deny = (msg: string, onDenied?: (reason: string) => void): never => {
   onDenied?.(msg);
   throw new AiError("forbidden", msg);
-};
-const catchForbidden = (err: unknown, onDenied?: (reason: string) => void): never => {
-  if (err instanceof AiError && err.code === "forbidden" && err.message.trim()) onDenied?.(err.message);
-  throw err;
 };
 const checkToolAccess = (
   byName: ReadonlyMap<string, AiTool>,
@@ -65,9 +60,14 @@ export function createToolGateway(
   const call: AiToolGateway["call"] = async (name, args, sig) => {
     if (!alive(sig)) throw new AiError("access_revoked", "Tool grant revoked");
     const run = checkToolAccess(byName, allowed, writes, exec, name, onDenied);
-    const output = await run({ runId: pr.runId, tool: name, args: args as Rec }, sig).catch((e: unknown) =>
-      catchForbidden(e, onDenied),
-    );
+    const pending = run({ runId: pr.runId, tool: name, args }, sig);
+    let output;
+    try {
+      output = await pending;
+    } catch (err) {
+      if (err instanceof AiError && err.code === "forbidden" && err.message.trim()) onDenied?.(err.message);
+      throw err;
+    }
     if (!alive(sig)) throw new AiError("access_revoked", "Tool grant revoked");
     return { output };
   };
