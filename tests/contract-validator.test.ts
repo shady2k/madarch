@@ -10,7 +10,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import ts from "typescript";
-import { parseQueryFilter } from "../packages/contracts/object/src/index.ts";
+import { parseQueryFilter, type JsonValue } from "../packages/contracts/object/src/index.ts";
 import { entityInputs } from "../packages/entity-runtime/src/entity-inputs.ts";
 import { searchSchema } from "../packages/graph-query/src/graph-query.operation-schemas.ts";
 import { schema as useCaseSchema } from "../plugins/entity/use-case/src/schema.ts";
@@ -45,8 +45,14 @@ const payloadSchema = {
   },
 };
 
+async function loadStandaloneValidators(source: string) {
+  const url = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
+  const { validators } = (await import(url)) as { validators: ReadonlyMap<string, (input: JsonValue) => boolean> };
+  return validators;
+}
+
 const valid = { name: "abc", items: [2] };
-const fixtures: readonly [string, unknown, boolean][] = [
+const fixtures: readonly [string, JsonValue, boolean][] = [
   ["valid", valid, true],
   ["required", { name: "abc" }, false],
   ["minLength", { ...valid, name: "" }, false],
@@ -70,8 +76,7 @@ const fixtures: readonly [string, unknown, boolean][] = [
 
 test("standalone Ajv evaluates the closed profile without coercion or mutation", async () => {
   const bundled = await bundleSchemas([{ location: "test inputs", schema: payloadSchema }]);
-  const url = `data:text/javascript;base64,${Buffer.from(bundled).toString("base64")}`;
-  const { validators } = (await import(url)) as { validators: ReadonlyMap<string, (input: unknown) => boolean> };
+  const validators = await loadStandaloneValidators(bundled);
   const validate = validators.get(schemaKey(payloadSchema));
   expect(validate).toBeDefined();
   for (const [label, input, matches] of fixtures) {
@@ -252,10 +257,9 @@ function filterAt(depth: number): object {
 test("closed recursive filter structure fits standalone with the saved-view depth budget", async () => {
   const schema = filterAt(8);
   const js = await bundleSchemas([{ location: "bounded filter fixture", schema }]);
-  const module = `data:text/javascript;base64,${Buffer.from(js).toString("base64")}`;
-  const { validators } = (await import(module)) as { validators: ReadonlyMap<string, (input: unknown) => boolean> };
+  const validators = await loadStandaloneValidators(js);
   const validator = validators.get(schemaKey(schema));
-  let input: unknown = { op: "is-empty", field: "status" };
+  let input: JsonValue = { op: "is-empty", field: "status" };
   for (let i = 0; i < 8; i++) input = { op: "and", items: [input] };
   const oneTooDeep = { op: "and", items: [input] };
   expect(parseQueryFilter(input)).toBeDefined();
@@ -265,8 +269,8 @@ test("closed recursive filter structure fits standalone with the saved-view dept
   expect(validator?.({ op: "and", items: [input], field: "status" })).toBe(false);
 });
 
-function nestedArrays(depth: number): unknown {
-  return Array.from({ length: depth }).reduce<unknown>((value) => [value], "leaf");
+function nestedArrays(depth: number): JsonValue {
+  return Array.from({ length: depth }).reduce<JsonValue>((value) => [value], "leaf");
 }
 
 test("standalone declarations share JSON levels without changing local reference scope", async () => {
@@ -289,8 +293,7 @@ test("standalone declarations share JSON levels without changing local reference
       schema: local(type as "string" | "number"),
     })),
   );
-  const url = `data:text/javascript;base64,${Buffer.from(localBundle).toString("base64")}`;
-  const { validators } = (await import(url)) as { validators: ReadonlyMap<string, (input: unknown) => boolean> };
+  const validators = await loadStandaloneValidators(localBundle);
   expect(validators.get(schemaKey(local("string")))?.({ value: 3 })).toBe(false);
   expect(validators.get(schemaKey(local("number")))?.({ value: 3 })).toBe(true);
 });
@@ -299,8 +302,7 @@ test("standalone declarations enforce the operation-root JSON budget", async () 
   const graph = makeApplySchema();
   const schemas = [graph, dispatchSchema];
   const source = await bundleSchemas(schemas.map((schema, index) => ({ location: String(index), schema })));
-  const url = `data:text/javascript;base64,${Buffer.from(source).toString("base64")}`;
-  const { validators } = (await import(url)) as { validators: ReadonlyMap<string, (input: unknown) => boolean> };
+  const validators = await loadStandaloneValidators(source);
   const graphInput = (depth: number) => ({
     requestId: "r",
     changes: [{ kind: "support", value: { id: "n", validFrom: "2026-01-01T00:00:00Z", fact: nestedArrays(depth) } }],

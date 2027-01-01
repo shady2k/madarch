@@ -1,8 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { isJsonValue, type JsonValue } from "../packages/contracts/object/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { compileSpec } from "../packages/operation-spec/src/index.ts";
 import {
+  defineOperation,
   operations,
   PublicOperationError,
   readOperationValidationIssues,
@@ -19,6 +21,20 @@ import { updateSchema as automationUpdateSchema } from "../plugins/platform/auto
 
 const createUseCase = entityInputs(useCaseSchema).create;
 const contract = createContractValidator();
+const validationOperation = defineOperation<JsonValue, { id: string }>("use-case.create", (raw) => {
+  assert.ok(raw && typeof raw === "object" && "id" in raw && typeof raw.id === "string");
+  return { id: raw.id };
+});
+
+function validationFailure(check: () => void): Error {
+  try {
+    check();
+  } catch (error) {
+    assert.ok(error instanceof Error);
+    return error;
+  }
+  assert.fail("Expected input validation to throw");
+}
 
 void test("validation errors list concrete field paths, types and fixes without values", () => {
   const assertInput = contract.compile(createUseCase);
@@ -32,13 +48,9 @@ void test("validation errors list concrete field paths, types and fixes without 
     token_test_123: "should-not-leak",
     [huge]: huge,
   };
-  let failure: unknown;
-  try {
+  const failure = validationFailure(() => {
     assertInput(input);
-  } catch (error) {
-    failure = error;
-  }
-  assert.ok(failure instanceof Error);
+  });
   assert.match(failure.message, /^Invalid input: missing required field "name"/);
   const issues = readOperationValidationIssues(failure);
   assert.ok(issues && issues.length > 0);
@@ -57,7 +69,7 @@ void test("validation errors list concrete field paths, types and fixes without 
 
 void test("validation bounds diagnostics on wide objects with thousands of unknown keys", () => {
   const assertInput = contract.compile(createUseCase);
-  const wide: Record<string, unknown> = {
+  const wide: Record<string, string | number> = {
     requestId: "req-wide",
     name: "Wide",
     ownerId: "owner",
@@ -65,13 +77,9 @@ void test("validation bounds diagnostics on wide objects with thousands of unkno
   for (let i = 0; i < 5000; i += 1) {
     wide[`tok_key_${String(i)}`] = i;
   }
-  let failure: unknown;
-  try {
+  const failure = validationFailure(() => {
     assertInput(wide);
-  } catch (error) {
-    failure = error;
-  }
-  assert.ok(failure instanceof Error);
+  });
   const issues = readOperationValidationIssues(failure);
   assert.ok(issues && issues.length > 0 && issues.length <= 20);
   assert.ok(issues.some((issue) => issue.path === '$["<field>"]' && issue.code === "additionalProperties"));
@@ -80,7 +88,7 @@ void test("validation bounds diagnostics on wide objects with thousands of unkno
 
 void test("validation rejects inputs exceeding the JSON node budget before Ajv runs", () => {
   const assertInput = contract.compile(createUseCase);
-  const huge: Record<string, unknown> = {
+  const huge: Record<string, string> = {
     requestId: "req-too-large",
     name: "Too many keys",
     ownerId: "owner",
@@ -88,13 +96,9 @@ void test("validation rejects inputs exceeding the JSON node budget before Ajv r
   for (let i = 0; i < 10_500; i += 1) {
     huge[`arbitrary_key_${String(i)}`] = `val_${String(i)}`;
   }
-  let failure: unknown;
-  try {
+  const failure = validationFailure(() => {
     assertInput(huge);
-  } catch (error) {
-    failure = error;
-  }
-  assert.ok(failure instanceof Error);
+  });
   const issues = readOperationValidationIssues(failure);
   assert.ok(issues);
   assert.equal(issues.length, 1);
@@ -120,13 +124,9 @@ void test("validation rejects getters and non-JSON values without invoking gette
     assertInput(accessor);
   }, /Invalid input: input must be plain JSON data/);
   assert.equal(getterCalls, 0);
-  let invalid: unknown;
-  try {
+  const invalid = validationFailure(() => {
     contract.assertInput({ payload: undefined });
-  } catch (error) {
-    invalid = error;
-  }
-  assert.ok(invalid instanceof Error);
+  });
   assert.match(invalid.message, /^Invalid input: input must be plain JSON data$/);
   assert.equal(readOperationValidationIssues(invalid)?.[0]?.code, "json");
 });
@@ -176,18 +176,21 @@ function validationProvider(token: ServiceToken<OperationProvider>, onCall: () =
     owner: "validation",
     prefix: "use-case",
     operations: [
-      {
-        name: "use-case.create",
+      validationOperation.implement({
         description: "Create use case",
         locales: { en: { title: "Create use case" }, ru: { title: "Создать сценарий" } },
         permission: "use-case.create",
         mode: "write",
         inputSchema: createUseCase,
+        parseInput: (raw) => {
+          assert.ok(isJsonValue(raw));
+          return raw;
+        },
         handler: () => {
           onCall();
           return Promise.resolve({ id: "unexpected" });
         },
-      },
+      }),
     ],
   };
   const plugin: Plugin = {
@@ -234,7 +237,7 @@ function validationKernel(
 
 async function expectRejectedInvocation(ops: Pick<Operations, "invoke">, huge: string): Promise<void> {
   await assert.rejects(
-    ops.invoke("use-case.create", {
+    validationOperation.call(ops, {
       requestId: 7,
       name: "Missing fields",
       ownerId: "owner",
@@ -243,7 +246,7 @@ async function expectRejectedInvocation(ops: Pick<Operations, "invoke">, huge: s
       payload: huge,
       customUnknownKey: "custom-unknown-value-999",
     }),
-    (error: unknown) => {
+    (error: Error) => {
       assert.ok(error instanceof PublicOperationError);
       assert.equal(error.code, "validation");
       assert.match(error.message, /^Invalid input: /);
@@ -341,8 +344,8 @@ function unauthorizedKernel(token: ServiceToken<OperationProvider>, plugin: Plug
 
 async function expectDeniedInvocation(ops: Pick<Operations, "invoke">): Promise<void> {
   await assert.rejects(
-    ops.invoke("use-case.create", { customUnknownKey: "custom-unknown-value-999" }),
-    (error: unknown) => {
+    validationOperation.call(ops, { customUnknownKey: "custom-unknown-value-999" }),
+    (error: Error) => {
       assert.ok(error instanceof Error);
       assert.equal(error.message, "Operation not found");
       assert.equal(readOperationValidationIssues(error), undefined);

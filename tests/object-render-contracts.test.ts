@@ -117,12 +117,12 @@ const resolveOperation = {
 
 describe("resolveCardReference", () => {
   test("shares exact lookups on a route, without sharing across owners or routes", async () => {
-    const requests: unknown[] = [];
+    let requests = 0;
     const context = {
       operations: [...makeOps(), resolveOperation],
       signal: new AbortController().signal,
-      invoke: (_name: string, input: unknown) => {
-        requests.push(input);
+      invoke: () => {
+        requests += 1;
         return Promise.resolve({ entity: { id: "result" } });
       },
     };
@@ -131,7 +131,7 @@ describe("resolveCardReference", () => {
     expect(resolveCardReference(context, "milestone", { ownerId: "first", name: "file" })).toBe(first);
     await resolveCardReference(context, "milestone", { ...key, ownerId: "second" });
     await resolveCardReference({ ...context, signal: new AbortController().signal }, "milestone", key);
-    expect(requests).toHaveLength(3);
+    expect(requests).toBe(3);
   });
 });
 
@@ -139,7 +139,7 @@ test("looks up registered types without a type-specific operation and rejects am
   const signal = new AbortController().signal;
   const key = { name: "Sample" };
   const operations = makeOps().map((op) => ({ ...op, entityType: "milestone" }));
-  const invoke = (name: string, input: unknown) => {
+  const invoke: Parameters<typeof resolveGraphReference>[0]["invoke"] = (name, input) => {
     expect(name).toBe("graph.search");
     expect(input).toEqual({ type: "milestone", fields: key, limit: 2 });
     return Promise.resolve({ items: [{ id: "one" }, { id: "two" }] });
@@ -151,7 +151,7 @@ describe("resolveGraphReference", () => {
   test("passes the exact key and owner and uses the returned card ID", async () => {
     const signal = new AbortController().signal;
     const key = { name: "Sample", ownerId: "workspace-owner" };
-    const invoke = (name: string, input: unknown, actualSignal: AbortSignal) => {
+    const invoke: Parameters<typeof resolveGraphReference>[0]["invoke"] = (name, input, actualSignal) => {
       expect(name).toBe(resolveOperation.name);
       expect(input).toEqual(key);
       expect(actualSignal).toBe(signal);
@@ -259,8 +259,9 @@ test("validateLayout rejects invalid version, unknown field, empty group, and un
 });
 
 test("validateLayout rejects cycles, unsafe props/binding keys, and excessive depth", () => {
-  const cyc: Record<string, unknown> = { kind: "group", instanceId: "c1", axis: "column", children: [] };
-  (cyc.children as unknown[]).push(cyc);
+  const children: LayoutNode[] = [];
+  const cyc: LayoutNode = { kind: "group", instanceId: "c1", axis: "column", children };
+  children.push(cyc);
   const cycRes = validateLayout({ version: "1.0.0", root: cyc }, SCHEMA, AVAILABLE);
   expect(cycRes.ok).toBe(false);
   if (!cycRes.ok) expect(cycRes.reason.code).toBe("cycle");
