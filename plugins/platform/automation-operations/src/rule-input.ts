@@ -1,16 +1,18 @@
+import type { OperationSpec } from "@madarch/contract-operations";
 import type { AutomationRule } from "@madarch/contract-automation";
 import { isJsonValue } from "@madarch/contract-object";
 import { CronExpressionParser } from "cron-parser";
 import { payloadDepth } from "./automation.operation-schemas.ts";
-function object(value: unknown): object {
+type RawInput = Parameters<OperationSpec["handler"]>[0];
+function object(value: RawInput): object {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Expected an object");
   return value;
 }
-function text(value: unknown): string {
+function text(value: RawInput): string {
   if (typeof value !== "string" || !value.trim()) throw new Error("Expected a non-empty string");
   return value.trim();
 }
-export function parseId(value: unknown) {
+export function parseId(value: RawInput) {
   const raw = object(value);
   return { id: text("id" in raw ? raw.id : undefined) };
 }
@@ -19,39 +21,43 @@ function optionalInput(raw: object) {
   if (input !== undefined && !isJsonValue(input, payloadDepth)) throw new Error("Expected a JSON value");
   return input;
 }
-export function parseDispatch(value: unknown) {
+export function parseDispatch(value: RawInput) {
   const input = optionalInput(object(value));
   return { ...parseRevision(value), ...(input === undefined ? {} : { dispatch: { input } }) };
 }
-export function parseRevision(value: unknown) {
+export function parseRevision(value: RawInput) {
   const raw = object(value);
   return { ...parseId(raw), revision: text("revision" in raw ? raw.revision : undefined) };
 }
 type RuleInput = Pick<AutomationRule, "name" | "enabled" | "trigger" | "operation" | "input">;
-function normalizeTrigger(trigger: AutomationRule["trigger"]): AutomationRule["trigger"] {
-  if ("manual" in trigger) return trigger;
-  if ("topic" in trigger) return { topic: trigger.topic.trim() };
-  return { cron: trigger.cron.trim(), timeZone: trigger.timeZone.trim() };
+function normalizeTrigger(value: RawInput): AutomationRule["trigger"] {
+  const trigger = object(value);
+  if ("manual" in trigger && trigger.manual === true) return { manual: true };
+  if ("topic" in trigger) return { topic: text(trigger.topic) };
+  return {
+    cron: text("cron" in trigger ? trigger.cron : undefined),
+    timeZone: text("timeZone" in trigger ? trigger.timeZone : undefined),
+  };
 }
-export function validateRule(raw: unknown): boolean {
-  const rule = raw as RuleInput;
-  const trigger = normalizeTrigger(rule.trigger);
+export function validateRule(raw: RawInput): boolean {
+  const rule = parseRule(raw);
+  const { trigger } = rule;
   if ("cron" in trigger) CronExpressionParser.parse(trigger.cron, { tz: trigger.timeZone }).next();
   return !rule.operation.trim().startsWith("automation.");
 }
-export function parseRule(value: unknown): RuleInput {
+export function parseRule(value: RawInput): RuleInput {
   const raw = object(value);
-  const { name, enabled, trigger, operation } = raw as Omit<RuleInput, "input">;
+  if (!("enabled" in raw) || typeof raw.enabled !== "boolean") throw new Error("Expected enabled flag");
   const input = optionalInput(raw);
   return {
-    name: name.trim(),
-    enabled,
-    trigger: normalizeTrigger(trigger),
-    operation: operation.trim(),
+    name: text("name" in raw ? raw.name : undefined),
+    enabled: raw.enabled,
+    trigger: normalizeTrigger("trigger" in raw ? raw.trigger : undefined),
+    operation: text("operation" in raw ? raw.operation : undefined),
     ...(input === undefined ? {} : { input }),
   };
 }
-export function parseUpdate(value: unknown) {
+export function parseUpdate(value: RawInput) {
   const rule = object(value);
   const rev = parseRevision(value);
   const isToggle = Object.keys(rule).every((key) => key === "id" || key === "revision" || key === "enabled");
@@ -67,7 +73,7 @@ function scheduleCount(raw: object): number {
   if (!Number.isInteger(count) || count < 1 || count > 10) throw new Error("Expected count between 1 and 10");
   return count;
 }
-export function parseSchedulePreview(value: unknown) {
+export function parseSchedulePreview(value: RawInput) {
   const raw = object(value);
   const count = scheduleCount(raw);
   return {
@@ -76,7 +82,7 @@ export function parseSchedulePreview(value: unknown) {
     count,
   };
 }
-export function parseEmpty(value: unknown) {
+export function parseEmpty(value: RawInput) {
   if (value !== undefined && Object.keys(object(value)).length !== 0) throw new Error("Expected no arguments");
   return {};
 }

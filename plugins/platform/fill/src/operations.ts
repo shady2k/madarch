@@ -11,37 +11,43 @@ import {
   runConfiguredSchema,
 } from "./fill.operation-schemas.ts";
 import type { createFillService } from "./orchestrator.ts";
-type Rec = Record<string, unknown>;
-const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
+type RawInput = Parameters<O.OperationSpec["handler"]>[0];
+const isRec = (v: RawInput): v is object => typeof v === "object" && v !== null && !Array.isArray(v);
 const bad = (k: string): never => {
   throw new Error(`Invalid ${k}`);
 };
-const cStr = (v: unknown, k: string) => (typeof v === "string" && v.trim() ? v.trim() : bad(k));
-const cList = (v: unknown, k: string) => (Array.isArray(v) ? v.map((item) => cStr(item, k)) : bad(k));
-const cPos = (v: unknown, k: string) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : bad(k));
-function pick<K extends string, T>(o: Rec, keys: readonly K[], parse: (v: Rec[K], k: K) => T) {
+const cStr = (v: RawInput, k: string) => (typeof v === "string" && v.trim() ? v.trim() : bad(k));
+const cList = (v: RawInput, k: string) => (Array.isArray(v) ? v.map((item) => cStr(item, k)) : bad(k));
+const cPos = (v: RawInput, k: string) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : bad(k));
+function pick<K extends string, T>(o: object, keys: readonly K[], parse: (v: RawInput, k: K) => T) {
   const picked: Partial<Record<K, T>> = {};
   for (const key of keys) {
-    const value = o[key];
+    const value: RawInput = Reflect.get(o, key);
     if (value !== undefined) picked[key] = parse(value, key);
   }
   return picked;
 }
-function parseAssignments({ assignments }: Rec): { assignments?: Readonly<Record<string, string>> } {
+function assignment(entry: RawInput): readonly [string, string] {
+  if (!isRec(entry)) return bad("assignments");
+  return [
+    cStr("kind" in entry ? entry.kind : undefined, "assignments"),
+    cStr("producerId" in entry ? entry.producerId : undefined, "assignments"),
+  ];
+}
+function parseAssignments(raw: object): { assignments?: Readonly<Record<string, string>> } {
+  const assignments = "assignments" in raw ? raw.assignments : undefined;
   if (assignments === undefined) return {};
   if (!Array.isArray(assignments)) return bad("assignments");
   const out: Record<string, string> = {};
   for (const entry of assignments) {
-    if (!isRec(entry)) return bad("assignments");
-    const kind = cStr(entry.kind, "assignments");
-    const producerId = cStr(entry.producerId, "assignments");
+    const [kind, producerId] = assignment(entry);
     if (out[kind] !== undefined) return bad("assignments");
     out[kind] = producerId;
   }
   return { assignments: out };
 }
 const parsePlan = (
-  r: Rec | undefined,
+  r: object | undefined,
   sourceRoot?: string,
 ): {
   producers?: readonly string[];
@@ -53,11 +59,11 @@ const parsePlan = (
   return {
     ...pick(r, ["producers", "kinds"], cList),
     ...parseAssignments(r),
-    ...(r.source !== undefined ? { source: parseSource(r.source, sourceRoot) } : {}),
+    ...("source" in r && r.source !== undefined ? { source: parseSource(r.source, sourceRoot) } : {}),
   };
 };
-function parseSource(source: unknown, root?: string): F.FillSource {
-  if (!isRec(source) || source.id === undefined) return sourceInput(source, root);
+function parseSource(source: RawInput, root?: string): F.FillSource {
+  if (!isRec(source) || !("id" in source) || source.id === undefined) return sourceInput(source, root);
   return {
     kind: "git-repo",
     path: "",
@@ -66,13 +72,13 @@ function parseSource(source: unknown, root?: string): F.FillSource {
     ...pick(source, ["include", "exclude"], cList),
   };
 }
-const parseRun = (r: Rec, sourceRoot?: string): Omit<F.FillRunInput, "scope"> => {
-  const { budget } = r;
+const parseRun = (r: object, sourceRoot?: string): Omit<F.FillRunInput, "scope"> => {
+  const budget = "budget" in r ? r.budget : undefined;
   if (budget !== undefined && !isRec(budget)) return bad("input");
   const b: F.FillBudget | undefined =
     budget === undefined ? undefined : pick(budget, ["maxTurns", "maxTokens", "timeoutMs"], cPos);
   return {
-    source: parseSource(r.source, sourceRoot),
+    source: parseSource("source" in r ? r.source : undefined, sourceRoot),
     ...pick(r, ["producers", "kinds"], cList),
     ...parseAssignments(r),
     ...(b ? { budget: b } : {}),
