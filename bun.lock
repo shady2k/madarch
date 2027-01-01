@@ -1470,6 +1470,7 @@
     "plugins/renderer/archify": {
       "name": "@madarch/plugin-archify",
       "dependencies": {
+        "@madarch/contract-object": "workspace:*",
         "@madarch/contract-renderer": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "@madarch/plugin-api": "workspace:*",

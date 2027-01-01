@@ -1,3 +1,6 @@
+import type { JsonValue } from "@madarch/contract-object";
+type JsonObject = { readonly [key: string]: JsonValue };
+type MutableJsonObject = Record<string, JsonValue>;
 // Mirrors vendor/archify/renderers/shared/utils.mjs textUnits(),
 // vendor/archify/renderers/shared/brand-marks.mjs brandLabelFitWidth()/brandTopRailProblem(),
 // and render-architecture.mjs overflow checks so generated and user-supplied
@@ -78,22 +81,22 @@ export function truncateArchifyText(raw: string, maxUnits: number): string {
   return `${trimAtWordBoundary(chars.slice(0, end).join(""))}${ELLIPSIS}`;
 }
 
-function explicitComponentWidth(component: Record<string, unknown>): number | undefined {
+function explicitComponentWidth(component: JsonObject): number | undefined {
   const size = component["size"];
   if (!Array.isArray(size) || size.length < 1) return undefined;
-  const width: unknown = size[0];
+  const width = size.at(0) as JsonValue | undefined;
   return typeof width === "number" && Number.isFinite(width) && width > 0 ? width : undefined;
 }
 
-function hasComponentBrand(component: Record<string, unknown>): boolean {
+function hasComponentBrand(component: JsonObject): boolean {
   const brand = component["brand"];
   if (typeof brand === "string") return brand.trim().length > 0;
   return typeof brand === "object" && brand !== null && !Array.isArray(brand);
 }
 
-function isAutoLayout(document: Record<string, unknown>): boolean {
+function isAutoLayout(document: JsonObject): boolean {
   const layout = document["layout"];
-  return typeof layout === "object" && layout !== null && (layout as Record<string, unknown>)["mode"] === "auto";
+  return typeof layout === "object" && layout !== null && (layout as JsonObject)["mode"] === "auto";
 }
 
 function labelUnitLimit(width: number | undefined, hasBrand: boolean, autoLayout: boolean): number {
@@ -113,11 +116,7 @@ function metaUnitLimit(width: number | undefined, autoLayout: boolean): number {
   return Math.max(0, Math.floor((effectiveWidth - NODE_HORIZONTAL_PADDING_PX) / MIN_META_PX_PER_UNIT));
 }
 
-function applyFieldLimits(
-  next: Record<string, unknown>,
-  component: Record<string, unknown>,
-  maxMetaUnits: number,
-): boolean {
+function applyFieldLimits(next: MutableJsonObject, component: JsonObject, maxMetaUnits: number): boolean {
   let changed = false;
   for (const field of ["sublabel", "tag"] as const) {
     const value = component[field];
@@ -136,11 +135,7 @@ function applyFieldLimits(
   return changed;
 }
 
-function applyLabelLimit(
-  next: Record<string, unknown>,
-  component: Record<string, unknown>,
-  maxLabelUnits: number,
-): boolean {
+function applyLabelLimit(next: MutableJsonObject, component: JsonObject, maxLabelUnits: number): boolean {
   const label = component["label"];
   if (typeof label !== "string") return false;
   const cleanLabel = normalizeArchifyText(label);
@@ -153,25 +148,25 @@ function applyLabelLimit(
   return true;
 }
 
-function normalizeComponent(raw: unknown, autoLayout: boolean): unknown {
+function normalizeComponent(raw: JsonValue | undefined, autoLayout: boolean): JsonValue | undefined {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
-  const component = raw as Record<string, unknown>;
+  const component = raw as JsonObject;
   const width = explicitComponentWidth(component);
   const hasBrand = hasComponentBrand(component);
   const maxLabelUnits = labelUnitLimit(width, hasBrand, autoLayout);
   const maxMetaUnits = metaUnitLimit(width, autoLayout);
-  const next: Record<string, unknown> = { ...component };
+  const next: MutableJsonObject = { ...component };
   const metaChanged = applyFieldLimits(next, component, maxMetaUnits);
   const labelChanged = applyLabelLimit(next, component, maxLabelUnits);
   return metaChanged || labelChanged ? next : raw;
 }
 
-export function normalizeArchifyDocument(document: Record<string, unknown>): Record<string, unknown> {
+export function normalizeArchifyDocument(document: JsonObject): JsonObject {
   if (document["diagram_type"] !== "architecture") return document;
   const components = document["components"];
   if (!Array.isArray(components)) return document;
   const autoLayout = isAutoLayout(document);
-  const normalized = components.map((component) => normalizeComponent(component, autoLayout));
+  const normalized = components.map((component) => normalizeComponent(component as JsonValue, autoLayout));
   if (normalized.every((component, index) => component === components[index])) return document;
-  return { ...document, components: normalized };
+  return { ...document, components: normalized.filter((component): component is JsonValue => component !== undefined) };
 }
