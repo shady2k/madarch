@@ -103,17 +103,20 @@ export interface EntitySchema extends Pick<Collection, "locales" | "summaryField
   readonly grounding?: GroundingPolicy;
   readonly template?: { readonly format: "markdown"; readonly source: string };
 }
+const nonEmptyText = z.string().min(1);
+const safeInteger = z.number().int();
+const recordList = z.array(z.custom<RecordData>(isRecord));
 const types = {
-  text: (v: unknown) => typeof v === "string",
-  path: (v: unknown) => typeof v === "string" && v.length > 0,
-  timestamp: (v: unknown) => typeof v === "string" && Number.isFinite(Date.parse(v)),
-  "git-remote": (v: unknown) => typeof v === "string" && v.length > 0,
-  "value-set-value": (v: unknown) => typeof v === "string" && v.length > 0,
-  integer: (v: unknown) => Number.isSafeInteger(v),
-  bigint: (v: unknown) => Number.isSafeInteger(v) || (typeof v === "string" && /^-?\d+$/.test(v)),
-  boolean: (v: unknown) => typeof v === "boolean",
-  "record-list": (v: unknown) => Array.isArray(v) && v.every(isRecord),
-  "text-list": (v: unknown) => Array.isArray(v) && v.every((i: unknown) => typeof i === "string"),
+  text: z.string(),
+  path: nonEmptyText,
+  timestamp: z.string().refine((value) => Number.isFinite(Date.parse(value))),
+  "git-remote": nonEmptyText,
+  "value-set-value": nonEmptyText,
+  integer: safeInteger,
+  bigint: z.union([safeInteger, z.string().regex(/^-?\d+$/)]),
+  boolean: z.boolean(),
+  "record-list": recordList,
+  "text-list": z.array(z.string()),
 };
 export const record = (v: unknown): RecordData => {
   if (!isRecord(v)) throw new Error("Expected object");
@@ -165,7 +168,8 @@ export const parseEvidence = (v: Parameters<typeof evidenceRecord.safeParse>[0])
 const PROV = new Set(["evidence", "validFrom", "verifiedAt", "commitSha", "producerId", "fillMode"]);
 const parseProv = (k: string, v: unknown): Evidence => {
   if (k === "evidence") return parseEvidence(v);
-  if ((k === "validFrom" || k === "verifiedAt") && !types.timestamp(v)) throw new Error(`Invalid ${k}`);
+  if ((k === "validFrom" || k === "verifiedAt") && !types.timestamp.safeParse(v).success)
+    throw new Error(`Invalid ${k}`);
   if (k === "fillMode" && v !== "deterministic" && v !== "agent") throw new Error("Invalid fillMode");
   return string(v);
 };
@@ -186,21 +190,26 @@ const comparableField = (row: RecordData, field: string): string | undefined => 
 };
 export const sameProps = (a: RecordData, b: RecordData, ks: readonly string[]) =>
   ks.every((k) => k === "validFrom" || k === "verifiedAt" || comparableField(a, k) === comparableField(b, k));
-const validVal = (f: Field, v: unknown): boolean =>
-  v === null
-    ? f.nullable === true
-    : (!f.values || (typeof v === "string" && f.values.includes(v))) &&
-      types[f.type](v) &&
-      (!f.recordFields ||
-        (Array.isArray(v) &&
-          v.every(
-            (row: unknown) =>
-              isRecord(row) &&
-              Object.keys(row).every((key) => Object.hasOwn(f.recordFields ?? {}, key)) &&
-              Object.entries(f.recordFields ?? {}).every(([key, field]) =>
-                row[key] === undefined ? field.nullable === true : validVal(field, row[key]),
-              ),
-          )));
+type RawField = Parameters<typeof recordList.safeParse>[0];
+function validRecordFields(row: RecordData, fields: Readonly<Record<string, Field>>): boolean {
+  return (
+    Object.keys(row).every((key) => Object.hasOwn(fields, key)) &&
+    Object.entries(fields).every(([key, field]) =>
+      row[key] === undefined ? field.nullable === true : validVal(field, row[key]),
+    )
+  );
+}
+function validVal(f: Field, v: RawField): boolean {
+  if (v === null) return f.nullable === true;
+  if (f.values && (typeof v !== "string" || !f.values.includes(v))) return false;
+  const { recordFields } = f;
+  if (!types[f.type].safeParse(v).success) return false;
+  return !recordFields || validRecordList(v, recordFields);
+}
+function validRecordList(v: RawField, fields: Readonly<Record<string, Field>>): boolean {
+  const parsed = recordList.safeParse(v);
+  return parsed.success && parsed.data.every((row) => validRecordFields(row, fields));
+}
 function requireFields({ fields: rules, key, idPrefix }: EntitySchema, fields: RecordData): RecordData {
   const missing = Object.keys(rules).find(
     (n) => !rules[n]?.nullable && !(n === "identifier" && idPrefix !== undefined) && !Object.hasOwn(fields, n),
@@ -209,7 +218,7 @@ function requireFields({ fields: rules, key, idPrefix }: EntitySchema, fields: R
   for (const n of key) string(fields[n]);
   return fields;
 }
-export function validateField(s: EntitySchema, n: string, v: unknown): void {
+export function validateField(s: EntitySchema, n: string, v: RawField): void {
   const f = Object.hasOwn(s.fields, n) ? s.fields[n] : undefined;
   if (!f || !validVal(f, v)) throw new Error(`Invalid field: ${n}`);
 }
