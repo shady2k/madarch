@@ -6,6 +6,7 @@ import * as G from "./graph.ts";
 import { preparePatch, readNode, resolveWithLegacy } from "./legacy-key.ts";
 import { relationBatch, relationOpHandler, touching } from "./relations.ts";
 import * as S from "./schema.ts";
+import { assertHumanTitle } from "./title.ts";
 import { writeBatch, writeHandler } from "./writes.ts";
 type Direct = (i: G.RecordData, a: G.Access, c: OperationContext) => Promise<unknown>;
 export type EntityQuery = (snapshot: G.Snapshot, id: string) => unknown;
@@ -85,6 +86,7 @@ async function update(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Ac
   if (!cur) throw new Error("Entity not found");
   const { fields, prov } = S.splitProvenance(patch, s);
   const patched = s.legacyKey ? await preparePatch(rt, a, s, cur, fields) : S.validateFields(s, fields, true);
+  if (Object.hasOwn(patched, s.titleField)) assertHumanTitle(s, patched[s.titleField]);
   const next: G.RecordData = { ...cur, ...patched, ...prov };
   const meta = { updatedAt: rt.now(), updatedBy: c.principal.id, version: Number(cur["version"]) + 1 };
   const entity = { ...next, ...meta, title: S.string(next[s.titleField]) };

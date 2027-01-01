@@ -130,7 +130,7 @@ void test("rewrites the same key and keeps the three judgments independent", asy
   );
   const key = { id: after.id, expectedVersion: after.version, requestId: "review" };
   const review = { ...key, patch: { acceptance: "accepted" } };
-  await assert.rejects(upsert("agent-accept", { acceptance: "accepted" }), /operation failed/i);
+  await assert.rejects(upsert("Agent accept", { acceptance: "accepted" }), /operation failed/i);
   await assert.rejects(invoke("statement.update", { ...key, patch: { fillMode: "agent", acceptance: "accepted" } }));
   await invoke("statement.update", review);
   assert.equal((await get(after.id)).entity.acceptance, "accepted");
