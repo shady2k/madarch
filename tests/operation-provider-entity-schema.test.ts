@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { OperationProvider, OperationSpec } from "../packages/contracts/operations/src/index.ts";
-import { operationWriteTransaction, operations, type Operations } from "../packages/contracts/operations/src/index.ts";
-import { graph } from "../packages/contracts/graph/src/index.ts";
+import { z } from "zod";
+import { graph, type Graph } from "../packages/contracts/graph/src/index.ts";
+import {
+  operationWriteTransaction,
+  operations,
+  type OperationProvider,
+  type OperationSpec,
+} from "../packages/contracts/operations/src/index.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
@@ -13,6 +18,7 @@ import { TASK_TYPE_RULE } from "../plugins/entity/task/src/spec.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { buildTable, registryApi, type OperationTable } from "../plugins/platform/operations/src/registry.ts";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
 const emptySchema = { type: "object", additionalProperties: false, properties: {} } as const;
@@ -27,6 +33,30 @@ const noopSpec = (name: string, extra?: Partial<OperationSpec>): OperationSpec =
   handler: () => Promise.resolve({ ok: true }),
   ...extra,
 });
+
+const graphTypesOp = defineEntityTestOperation(
+  "graph.types",
+  z.object({ types: z.array(z.object({ type: z.string() })) }),
+);
+const graphWriteOp = defineEntityTestOperation(
+  "graph.write",
+  z.object({
+    outcome: z.string(),
+    written: z.boolean(),
+    problems: z.array(z.object({ code: z.string() })).default([]),
+  }),
+);
+const taskListOp = defineEntityTestOperation(
+  "task.list",
+  z.object({ items: z.array(z.object({ id: z.string(), entityType: z.string(), title: z.string() })) }),
+);
+const taskGetOp = defineEntityTestOperation(
+  "task.get",
+  z.object({
+    entity: z.object({ id: z.string(), entityType: z.string(), title: z.string() }),
+    outgoing: z.array(z.object({ relationType: z.string(), toId: z.string() })),
+  }),
+);
 
 const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; revision: string }) => ({
   graphId: ctx.workspaceId,
@@ -55,6 +85,8 @@ function makeGrants() {
   };
 }
 
+type AtomicArgs = Parameters<NonNullable<Graph["atomic"]>>;
+
 function withAtomicGraph(plugin: ReturnType<typeof createMemoryGraph>["plugin"]) {
   return {
     ...plugin,
@@ -65,7 +97,7 @@ function withAtomicGraph(plugin: ReturnType<typeof createMemoryGraph>["plugin"])
           if (token.name !== graph.name || !value || typeof value !== "object") return ctx.provide(token, value);
           const wrapped = {
             ...value,
-            atomic: async (_scope: unknown, _signal: unknown, work: () => Promise<void>) => {
+            atomic: async (_scope: AtomicArgs[0], _signal: AtomicArgs[1], work: AtomicArgs[2]) => {
               await work();
               return { outcome: "committed" as const };
             },
@@ -105,15 +137,10 @@ async function bootWithTaskAndComponent() {
 }
 
 async function verifyCreatedTask(kernel: Awaited<ReturnType<typeof bootWithTaskAndComponent>>) {
-  const list = (await kernel.use(operations, (ops: Operations) => ops.invoke("task.list", {}))) as {
-    items: { id: string; entityType: string; title: string }[];
-  };
+  const list = await kernel.use(operations, (ops) => taskListOp.call(ops, {}));
   const created = list.items.find((item) => item.title === "Demo");
   assert.ok(created, `Expected created task in task.list, got: ${JSON.stringify(list)}`);
-  const detail = (await kernel.use(operations, (ops: Operations) => ops.invoke("task.get", { id: created.id }))) as {
-    entity: { id: string; entityType: string; title: string };
-    outgoing: { relationType: string; toId: string }[];
-  };
+  const detail = await kernel.use(operations, (ops) => taskGetOp.call(ops, { id: created.id }));
   assert.equal(detail.entity.entityType, "task");
   assert.equal(detail.entity.title, "Demo");
   assert.ok(
@@ -125,9 +152,7 @@ async function verifyCreatedTask(kernel: Awaited<ReturnType<typeof bootWithTaskA
 void test("registers task and component in graph.types and exposes task in graph.write", async () => {
   const kernel = await bootWithTaskAndComponent();
   try {
-    const typesResult = (await kernel.use(operations, (ops: Operations) => ops.invoke("graph.types", {}))) as {
-      types: { type: string }[];
-    };
+    const typesResult = await kernel.use(operations, (ops) => graphTypesOp.call(ops, {}));
     const typeNames = typesResult.types.map((item) => item.type);
     assert.ok(typeNames.includes("task"), `Expected task in graph.types, got: ${typeNames.join(", ")}`);
     assert.ok(typeNames.includes("component"), `Expected component in graph.types, got: ${typeNames.join(", ")}`);
@@ -141,15 +166,15 @@ void test("registers task and component in graph.types and exposes task in graph
       ),
     );
 
-    const writeResult = (await kernel.use(operations, (ops: Operations) =>
-      ops.invoke("graph.write", {
+    const writeResult = await kernel.use(operations, (ops) =>
+      graphWriteOp.call(ops, {
         key: "check-task-write",
         writes: [{ type: "task", action: "create", input: { title: "Demo", causeId: "req-1" } }],
       }),
-    )) as { outcome: string; written: boolean; problems?: { code: string }[] };
+    );
     assert.equal(writeResult.outcome, "committed", JSON.stringify(writeResult));
     assert.equal(writeResult.written, true, JSON.stringify(writeResult));
-    assert.equal((writeResult.problems ?? []).length, 0, JSON.stringify(writeResult));
+    assert.equal(writeResult.problems.length, 0, JSON.stringify(writeResult));
     await verifyCreatedTask(kernel);
   } finally {
     await kernel.stop();
@@ -164,9 +189,16 @@ void test("throws immediately when a provider declares entityType without entity
     prefix: "widget",
     entityType: "widget",
     operations: [noopSpec("widget.schema")],
-  } as unknown as OperationProvider;
+  };
 
-  assert.throws(() => api.register(badProvider, { owner: "widget", prefix: "widget" }), /without entitySchema/);
+  assert.throws(
+    () =>
+      Reflect.apply((p: OperationProvider, b: { owner: string; prefix: string }) => api.register(p, b), api, [
+        badProvider,
+        { owner: "widget", prefix: "widget" },
+      ]),
+    /without entitySchema/,
+  );
   assert.equal(table.size, 0);
 });
 
