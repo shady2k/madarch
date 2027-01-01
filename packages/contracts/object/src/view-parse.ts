@@ -10,8 +10,10 @@ import type {
 import { DENSITIES, DISPLAY_MODES, LEAF_OPS, MAX_FILTER_DEPTH } from "./view.ts";
 import { isJsonValue, isPlainRecord, nonEmptyString } from "./validate.ts";
 
-function includes<T extends string>(values: readonly T[], value: unknown): value is T {
-  return (values as readonly unknown[]).includes(value);
+type ViewValue = string | number | boolean | null | undefined | object;
+type ViewRecord = Readonly<Record<string, ViewValue>>;
+function includes<T extends string>(values: readonly T[], value: ViewValue): value is T {
+  return (values as readonly ViewValue[]).includes(value);
 }
 
 export function parseQuerySort(raw: unknown): QuerySort | undefined {
@@ -22,10 +24,10 @@ export function parseQuerySort(raw: unknown): QuerySort | undefined {
   return { field, direction };
 }
 
-function parseFilterGroup(op: "and" | "or", rawItems: unknown, depth: number): QueryFilterGroup | undefined {
+function parseFilterGroup(op: "and" | "or", rawItems: ViewValue, depth: number): QueryFilterGroup | undefined {
   if (!Array.isArray(rawItems)) return undefined;
   const items: QueryFilter[] = [];
-  for (const entry of rawItems) {
+  for (const entry of rawItems as readonly ViewValue[]) {
     const parsed = parseQueryFilter(entry, depth - 1);
     if (!parsed) return undefined;
     items.push(parsed);
@@ -33,7 +35,7 @@ function parseFilterGroup(op: "and" | "or", rawItems: unknown, depth: number): Q
   return { op, items };
 }
 
-function parseFilterLeaf(op: string, raw: Readonly<Record<string, unknown>>): QueryFilterLeaf | undefined {
+function parseFilterLeaf(op: string, raw: ViewRecord): QueryFilterLeaf | undefined {
   if (!includes(LEAF_OPS, op)) return undefined;
   const field = nonEmptyString(raw.field);
   if (!field) return undefined;
@@ -43,29 +45,29 @@ function parseFilterLeaf(op: string, raw: Readonly<Record<string, unknown>>): Qu
 
 export function parseQueryFilter(raw: unknown, depth = MAX_FILTER_DEPTH): QueryFilter | undefined {
   if (depth < 0 || !isPlainRecord(raw) || typeof raw.op !== "string") return undefined;
-  if (raw.op === "and" || raw.op === "or") return parseFilterGroup(raw.op, raw.items, depth);
-  return parseFilterLeaf(raw.op, raw);
+  if (raw.op === "and" || raw.op === "or") return parseFilterGroup(raw.op, raw.items as ViewValue, depth);
+  return parseFilterLeaf(raw.op, raw as ViewRecord);
 }
 
-function parseStringList(raw: unknown): readonly string[] | undefined {
+function parseStringList(raw: ViewValue): readonly string[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   const out = raw.filter((v): v is string => typeof v === "string" && v.trim().length > 0);
   return out.length === raw.length ? out : undefined;
 }
 
 function parseOptional<T>(
-  raw: unknown,
-  parse: (v: unknown) => T | undefined,
+  raw: ViewValue,
+  parse: (v: ViewValue) => T | undefined,
 ): { readonly ok: boolean; readonly val?: T } {
   if (raw === undefined) return { ok: true };
   const val = parse(raw);
   return val !== undefined ? { ok: true, val } : { ok: false };
 }
 
-const parseMode = (v: unknown): ViewDisplayMode | undefined => (includes(DISPLAY_MODES, v) ? v : undefined);
-const parseDensity = (v: unknown): ViewDensity | undefined => (includes(DENSITIES, v) ? v : undefined);
+const parseMode = (v: ViewValue): ViewDisplayMode | undefined => (includes(DISPLAY_MODES, v) ? v : undefined);
+const parseDensity = (v: ViewValue): ViewDensity | undefined => (includes(DENSITIES, v) ? v : undefined);
 
-const VIEW_SPEC_PARSERS: readonly (readonly [keyof ViewSpec, (v: unknown) => unknown])[] = [
+const VIEW_SPEC_PARSERS: readonly (readonly [keyof ViewSpec, (v: ViewValue) => ViewValue])[] = [
   ["display", parseMode],
   ["density", parseDensity],
   ["columns", parseStringList],
@@ -77,9 +79,9 @@ const VIEW_SPEC_PARSERS: readonly (readonly [keyof ViewSpec, (v: unknown) => unk
 
 export function parseViewSpec(raw: unknown): ViewSpec | undefined {
   if (!isPlainRecord(raw)) return undefined;
-  const out: Record<string, unknown> = {};
+  const out: Record<string, ViewValue> = {};
   for (const [key, parse] of VIEW_SPEC_PARSERS) {
-    const res = parseOptional(raw[key], parse);
+    const res = parseOptional(raw[key] as ViewValue, parse);
     if (!res.ok) return undefined;
     if (res.val !== undefined) out[key] = res.val;
   }
