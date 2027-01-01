@@ -143,8 +143,8 @@
       "author": "madarch-product-agent",
       "authorKind": "agent",
       "availability": "available",
-      "support": "supported",
-      "acceptance": "accepted",
+      "support": "unverified",
+      "acceptance": "proposed",
       "freshness": "fresh"
     },
     "fact": {
@@ -165,7 +165,8 @@
   {
     "input": {
       "fromId": "{fr-001-statement}",
-      "toId": "{fr-001-quote}"
+      "toId": "{fr-001-quote}",
+      "evidence": "quote"
     },
     "fact": {
       "kind": "edge",

@@ -118,12 +118,14 @@ void test("verifyRuntime detects document horizontal overflow and verifyCapture 
   const violations = verifyCapture(ref, live, new Map());
   const bbox = violations.find((v) => v.check === "bbox");
   assert.ok(bbox);
+  assert.equal(bbox.frameId, ref.frameId);
   assert.equal((bbox.actual as { diff?: string }).diff, "dx=+24 dy=+0 dw=+0 dh=+0");
 
   const summary = formatViolationSummary([
     { screenId: "entity-page", results: [{ fixture: "record", viewport: ref.viewport, theme: "dark", violations }] },
   ]);
   assert.match(summary, /FAIL entity-page\/record 1440x900 dark/);
+  assert.ok(summary.includes("[bbox] [" + ref.frameId + "]"));
   assert.match(summary, /dx=\+24/);
 });
 

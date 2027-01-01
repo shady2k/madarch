@@ -181,6 +181,7 @@ export interface ScreenContract extends Route {
 }
 export type ScreenIndex = Record<string, { fixtures: Fixture[]; frames: Omit<Reference, "instances">[] }>;
 export interface Violation {
+  frameId?: string;
   check: string;
   path: string;
   expected: JsonValue | undefined;

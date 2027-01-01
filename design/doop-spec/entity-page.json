@@ -6,7 +6,7 @@
       "id": "record",
       "route": "/#object/doc.requirement/{fr-001}",
       "frameIds": ["kAJrdI824u", "CRAStcKCkw"],
-      "ready": "[data-region='title-actions'] [data-testid='entity-action-more']",
+      "ready": "body:has([data-region='title-actions'] [data-testid='entity-action-more']):has([data-groundable-field='statement'] :is(button, [role='button'])) [data-region='title'] h1:has-text('Основания для ответа ИИ')",
       "geometry": [
         {
           "kind": "no-overflow",
@@ -97,10 +97,17 @@
           "role": "button",
           "prefix": true,
           "selector": "[data-groundable-field='statement'] :is(button, [role='button']):has-text('Каждое слово')",
-          "waitFor": "[data-region='fragment-inspector'] [data-verification-status]"
+          "waitFor": "[data-region='fragment-inspector'] [data-source-kind='quote'] blockquote:has-text('ИИ не должен выдумывать')"
         }
       ],
       "ready": "[data-groundable-field='statement'] :is(button, [role='button']):has-text('Каждое слово')",
+      "actions": [
+        {
+          "name": "Открыть цитату",
+          "selector": "[data-region='fragment-inspector'] [data-source-kind='quote'] a[href^='#object/doc.quote/']",
+          "waitFor": "[data-region='title'] h1:has-text('Александр')"
+        }
+      ],
       "state": "evidence",
       "htmlFixtures": [
         {
