@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { archifyPreviewInput } from "./archify-preview.operation-schemas.ts";
 import {
   OperationDiagnosticError,
@@ -85,35 +86,30 @@ export function classifyArchifyRenderFailure(diagnostic?: {
   return summaryFor("render_failed");
 }
 
-function parsePreviewModel(source: string): {
-  meta?: { repository?: unknown };
-  entities?: unknown;
-  components?: unknown;
-} {
-  let parsed: unknown;
+const previewValueSchema = z.custom<string | number | boolean | null | object>(() => true);
+const previewNodeSchema = z.object({ sources: previewValueSchema.optional() });
+const previewModelSchema = z.object({
+  meta: z.object({ repository: previewValueSchema.optional() }).optional(),
+  entities: z.array(previewNodeSchema).optional(),
+  components: z.array(previewNodeSchema).optional(),
+});
+type PreviewModel = z.infer<typeof previewModelSchema>;
+
+function parsePreviewModel(source: string): PreviewModel {
   try {
-    parsed = JSON.parse(source);
+    const parsed = previewModelSchema.safeParse(JSON.parse(source) as unknown);
+    if (parsed.success) return parsed.data;
   } catch {
-    throw new OperationDiagnosticError("preview_invalid_source");
+    // fall through to diagnostic error
   }
-  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
-    throw new OperationDiagnosticError("preview_invalid_source");
-  }
-  return parsed as {
-    meta?: { repository?: unknown };
-    entities?: unknown;
-    components?: unknown;
-  };
+  throw new OperationDiagnosticError("preview_invalid_source");
 }
 
 function validatePreviewSource(source: string): void {
   const model = parsePreviewModel(source);
   if (
     model.meta?.repository ||
-    [model.entities, model.components].some(
-      (nodes) =>
-        Array.isArray(nodes) && nodes.some((node: unknown) => node && typeof node === "object" && "sources" in node),
-    )
+    [model.entities, model.components].some((nodes) => nodes?.some((node) => "sources" in node))
   ) {
     throw new OperationDiagnosticError("preview_repo_evidence_rejected");
   }

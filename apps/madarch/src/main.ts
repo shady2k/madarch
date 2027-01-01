@@ -256,7 +256,7 @@ function memorySeed(host: Host, graphMode: GraphMode) {
     run: async () => {
       try {
         if (!enabled || !host.current().workspaceId) return;
-        const result = (await invoke?.("dev.seed", { requestId: "startup" })) as { outcome?: unknown } | undefined;
+        const result = (await invoke?.("dev.seed", { requestId: "startup" })) as { outcome?: string } | undefined;
         if (result?.outcome !== "committed") throw new Error("Dev workspace seed did not complete");
       } finally {
         lifetime.abort();

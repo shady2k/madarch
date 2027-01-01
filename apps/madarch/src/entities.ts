@@ -373,7 +373,9 @@ export function registeredEntityKind(prefix: string) {
   const entry = [...registrations].find(([id]) => id === prefix)?.[1];
   return entry && declaredEntitySchema(entry.token)?.kind;
 }
-export function entityReferencePolicy(node: Readonly<Record<string, unknown>>) {
+export function entityReferencePolicy(
+  node: Readonly<Record<string, string | number | boolean | null | undefined | object>>,
+) {
   const type = node["entityType"];
   const entry = [...registrations].find(([id]) => id === type)?.[1];
   const schema = entry && declaredEntitySchema(entry.token);
