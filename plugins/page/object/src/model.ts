@@ -132,6 +132,9 @@ function extractProperties(
   return props;
 }
 
+const asNonEmpty = (value: unknown): string | undefined =>
+  typeof value === "string" && value.trim() ? value : undefined;
+
 async function loadBlocks(
   context: UiComponentContext,
   ref: ObjectRef,
@@ -236,6 +239,15 @@ function selfEmbed(
   ];
 }
 
+function defaultQuerySourceOperation(
+  schema: UiObjectSchema,
+  rawSchema: Readonly<Record<string, unknown>>,
+  entity: Readonly<Record<string, unknown>>,
+): string | undefined {
+  const field = schema.selfEmbed && rawSchema["systemConfig"] === true ? schema.navigationSourceField : undefined;
+  return entity["isDefault"] === true && field ? asNonEmpty(entity[field]) : undefined;
+}
+
 function resolveDisplayTitle(
   context: UiComponentContext,
   sourceOperation: unknown,
@@ -245,7 +257,7 @@ function resolveDisplayTitle(
 ): string {
   const source = context.operations.find((op) => op.name === sourceOperation);
   const collection = source?.collection;
-  const localized = source ? lookupLabel(source.owner, collection?.locales, "menu") : undefined;
+  const localized = source ? lookupLabel(`entity.${source.owner}`, collection?.locales, "menu") : undefined;
   return localized ?? collection?.label ?? extractTitle(entity, schema.titleField, schema.bodyFields, fallback);
 }
 
@@ -261,8 +273,9 @@ function buildObjectModel(
   dObj: Readonly<Record<string, unknown>>,
   blocks: Awaited<ReturnType<typeof loadBlocks>>,
   displayEntity: Readonly<Record<string, unknown>>,
+  titleSourceOperation?: unknown,
 ): UiObjectModel {
-  const title = resolveDisplayTitle(context, dObj["titleSourceOperation"], displayEntity, schema, ref.id);
+  const title = resolveDisplayTitle(context, titleSourceOperation, displayEntity, schema, ref.id);
   return {
     ref,
     owner: binding.owner,
@@ -293,6 +306,7 @@ function assembleModel(
   },
   blocks: Awaited<ReturnType<typeof loadBlocks>>,
   tr: { displayEntity: Readonly<Record<string, unknown>>; translation: ObjectTranslationState },
+  titleSourceOperation?: unknown,
 ): LoadedObjectModel {
   const { schema, entity, rawSchema, dObj } = parsed;
   const source = schema.navigationSourceField ? entity[schema.navigationSourceField] : undefined;
@@ -306,7 +320,17 @@ function assembleModel(
     incoming: binding.detail.incomingField ? dObj[binding.detail.incomingField] : undefined,
     hasMissingDependencies: hasMissingDependencies(dObj["missingDependencies"]),
     translation: tr.translation,
-    model: buildObjectModel(context, binding, ref, schema, entity, dObj, blocks, tr.displayEntity),
+    model: buildObjectModel(
+      context,
+      binding,
+      ref,
+      schema,
+      entity,
+      dObj,
+      blocks,
+      tr.displayEntity,
+      titleSourceOperation,
+    ),
   };
 }
 
@@ -425,5 +449,7 @@ export async function loadObjectModel(
     parsed.schema.acceptsBlocks ? loadBlocks(context, ref, signal) : Promise.resolve({ items: [], statements: [] }),
     loadObjectTranslation(context, prefix, ref.id, parsed.entity, parsed.rawSchema, readingLang, signal),
   ]);
-  return assembleModel(context, binding, ref, parsed, blocks, tr);
+  const titleSource =
+    parsed.dObj["titleSourceOperation"] ?? defaultQuerySourceOperation(parsed.schema, parsed.rawSchema, parsed.entity);
+  return assembleModel(context, binding, ref, parsed, blocks, tr, titleSource);
 }
