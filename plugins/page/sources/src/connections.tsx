@@ -1,3 +1,4 @@
+import { connectionsListOperation, connectionsTypesOperation } from "@madarch/contract-fill";
 import { useEffect, useState } from "react";
 import {
   fillTarget,
@@ -5,6 +6,7 @@ import {
   resolveSourceReferences,
   showToast,
   staticCollection,
+  type JsonObject,
   type UiCollectionViewProps,
   type UiAlertProps,
   type UiButtonProps,
@@ -24,8 +26,6 @@ import { t } from "./messages.ts";
 import { ServerFolderPicker } from "./folder-picker.tsx";
 
 const actions = {
-  list: "connections.list",
-  types: "connections.types",
   connect: "connections.connect",
   remove: "connections.remove",
   folders: "connections.folders",
@@ -36,10 +36,6 @@ const translated = (v: unknown) => {
   const labels = record(v);
   const lang = localization()?.language().split("-")[0] ?? "en";
   return text(labels?.[lang] ?? labels?.en);
-};
-const items = (v: unknown) => {
-  const rows = record(v)?.items;
-  return Array.isArray(rows) ? (rows as unknown[]).map(record).filter((item) => item !== undefined) : [];
 };
 function reportWriteFailure(op: string, failure: unknown, fieldError: (message: string) => void) {
   const code = readOperationErrorCode(failure);
@@ -59,17 +55,20 @@ function readFailure(signal: AbortSignal) {
 
 function useLoadConnections(
   context: UiComponentContext,
-  setRows: (rows: ReturnType<typeof items>) => void,
-  setTypes: (types: ReturnType<typeof items>) => void,
+  setRows: (rows: readonly JsonObject[]) => void,
+  setTypes: (types: readonly JsonObject[]) => void,
 ) {
   useEffect(() => {
     const ac = new AbortController();
     const signal = AbortSignal.any([ac.signal, context.signal]);
-    void Promise.all([context.invoke(actions.list, {}, signal), context.invoke(actions.types, {}, signal)]).then(
+    const ops = {
+      invoke: (name: string, input: Parameters<UiComponentContext["invoke"]>[1]) => context.invoke(name, input, signal),
+    };
+    void Promise.all([connectionsListOperation.call(ops, {}), connectionsTypesOperation.call(ops, {})]).then(
       ([list, kinds]) => {
         if (!signal.aborted) {
-          setRows(items(list));
-          setTypes(items(kinds));
+          setRows(list.items);
+          setTypes(kinds.items);
         }
       },
       () => {
@@ -83,8 +82,8 @@ function useLoadConnections(
 }
 
 function useConnections(context: UiComponentContext, afterWrite: () => void) {
-  const [rows, setRows] = useState<ReturnType<typeof items>>();
-  const [types, setTypes] = useState<ReturnType<typeof items>>([]);
+  const [rows, setRows] = useState<readonly JsonObject[]>();
+  const [types, setTypes] = useState<readonly JsonObject[]>([]);
   const [fieldError, setFieldError] = useState<string>();
   const [busy, setBusy] = useState(false);
   useLoadConnections(context, setRows, setTypes);
@@ -96,9 +95,9 @@ function useConnections(context: UiComponentContext, afterWrite: () => void) {
       const result = record(await context.invoke(op, params, signal));
       if (result?.outcome !== "committed") throw new Error("Source change failed");
       afterWrite();
-      await context.invoke(actions.list, {}, signal).then(
+      await connectionsListOperation.call({ invoke: (name, input) => context.invoke(name, input, signal) }, {}).then(
         (list) => {
-          setRows(items(list));
+          setRows(list.items);
         },
         () => {
           readFailure(signal);

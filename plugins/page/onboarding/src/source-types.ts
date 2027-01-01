@@ -1,3 +1,4 @@
+import { connectionsTypesOperation } from "@madarch/contract-fill";
 import { useEffect, useState } from "react";
 import { localization } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
@@ -36,24 +37,14 @@ function parseType(raw: JsonObject): SourceTypeOption | undefined {
   };
 }
 
-function parseTypes(value: unknown): readonly SourceTypeOption[] {
-  const items = jsonObject(value as Json)?.items;
-  return Array.isArray(items)
-    ? items
-        .map(jsonObject)
-        .filter((item): item is JsonObject => item !== undefined)
-        .flatMap((item) => parseType(item) ?? [])
-    : [];
-}
-
 export function useSourceTypes(context: UiComponentContext): SourceTypesState {
   const [state, setState] = useState<SourceTypesState>({ failed: false });
   useEffect(() => {
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, context.signal]);
-    void context.invoke("connections.types", {}, signal).then(
-      (reply) => {
-        if (!signal.aborted) setState({ types: parseTypes(reply), failed: false });
+    void connectionsTypesOperation.call({ invoke: (name, input) => context.invoke(name, input, signal) }, {}).then(
+      ({ items }) => {
+        if (!signal.aborted) setState({ types: items.flatMap((item) => parseType(item) ?? []), failed: false });
       },
       () => {
         if (!signal.aborted) {

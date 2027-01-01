@@ -1,4 +1,8 @@
-import { connectionsConnectOperation, connectionsListOperation } from "@madarch/contract-fill";
+import {
+  connectionsConnectOperation,
+  connectionsListOperation,
+  connectionsTypesOperation,
+} from "@madarch/contract-fill";
 import {
   PublicOperationError,
   type OperationContext,
@@ -194,24 +198,33 @@ function providerFor(
     prefix: "connections",
     operations: [
       listOperation(options, connectors),
-      op("connections.types", "List source types", "Список типов источников", emptySchema, "read", (_input, ctx) =>
-        Promise.resolve({
-          items: [...connectors]
-            .filter(([id]) => options.enabled(ctx.workspaceId, id))
-            .map(([id, { type, supportsRemote }]) => ({
-              id,
-              displayNames: type.title,
-              locationLabels: type.field,
-              supportsRemote: supportsRemote === true,
-            })),
-        }),
-      ),
+      typesOperation(options, connectors),
       connectOperation(connect),
       removeOperation(remove),
       previewOperation(available),
       foldersOperation(options),
     ],
   };
+}
+function typesOperation(options: ConnectionOptions, connectors: ReadonlyMap<string, SourceConnector>): OperationSpec {
+  return op(
+    connectionsTypesOperation.name,
+    "List source types",
+    "Список типов источников",
+    emptySchema,
+    "read",
+    (_input, ctx) =>
+      Promise.resolve({
+        items: [...connectors]
+          .filter(([id]) => options.enabled(ctx.workspaceId, id))
+          .map(([id, { type, supportsRemote }]) => ({
+            id,
+            displayNames: type.title,
+            locationLabels: type.field,
+            supportsRemote: supportsRemote === true,
+          })),
+      }),
+  );
 }
 function connectOperation(connect: Connect): OperationSpec {
   return op(
