@@ -252,7 +252,7 @@ void test("translation staging honors node and batch hints without dropping auto
     broker,
     Symbol("tx"),
     [
-      { ...entity, id: "a", payload: target, changedTextFields: ["title"] },
+      { ...entity, id: "a", payload: target, translationFields: ["title"] },
       { ...entity, id: "edge", payload: { kind: "edge" } },
       { ...entity, id: "scalar", payload: "node" },
       { ...batch, id: "disabled", payload: { hasTranslationTargets: false } },

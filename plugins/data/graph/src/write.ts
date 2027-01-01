@@ -617,16 +617,17 @@ function topic(k: string | undefined, r: boolean, e: boolean) {
   if (k === "edge") return r ? "relation.deleted" : "relation.created";
   return r ? "graph.revoked" : "graph.supported";
 }
-function translationHint(kind: string | undefined, row: J, value: Rec, prior?: J) {
-  if (kind !== "node") return {};
-  const previous = obj(obj(prior?.fact).value);
-  const changedTextFields = row.revokedAt
-    ? []
-    : Object.keys(value).filter((field) => {
-        const text = value[field];
-        return typeof text === "string" && text.trim() !== "" && text !== previous[field];
-      });
-  return { translationChanged: changedTextFields.length > 0, changedTextFields };
+function changedNodeFields(value: Rec, previous: Rec): readonly string[] {
+  return [...new Set([...Object.keys(value), ...Object.keys(previous)])].filter((field) => {
+    const before = previous[field];
+    const after = value[field];
+    return before !== after && (before === undefined || after === undefined || canonical(before) !== canonical(after));
+  });
+}
+function nodeEventFields(row: J, value: Rec, previous?: J) {
+  const fields = row.revokedAt ? [] : changedNodeFields(value, previous ? bodyOf(previous) : {});
+  const translationFields = fields.filter((field) => nonBlank(value[field]));
+  return { fields, hints: { translationChanged: translationFields.length > 0, translationFields } };
 }
 function edgeEventFields(value: Rec) {
   return {
@@ -641,7 +642,7 @@ function eventPayloadFields(
   v: Rec,
   revokedAt: string | undefined,
   entityType: string | undefined,
-  changedTextFields: readonly string[] | undefined,
+  changedFields: readonly string[] | undefined,
 ) {
   const kind = str(fact.kind) || undefined;
   const edgeFields = kind === "edge" ? edgeEventFields(v) : undefined;
@@ -653,7 +654,7 @@ function eventPayloadFields(
     entityType,
     version: v.version,
     revokedAt,
-    changedTextFields: changedTextFields?.length ? changedTextFields : undefined,
+    ...(changedFields?.length ? ({ changedFields } satisfies G.GraphEntityEventPayload) : {}),
     ...edgeFields,
   };
   return Object.fromEntries(Object.entries(raw).filter(([, x]) => x !== undefined));
@@ -661,9 +662,8 @@ function eventPayloadFields(
 function eventTopicName(kind: string | undefined, row: J, exists: boolean, act?: string) {
   return act === "move" ? "relation.updated" : topic(kind, !!row.revokedAt || act === "unlink", exists);
 }
-type EventBase =
-  | { workspaceId: string; occurredAt: string; audit: NonNullable<G.Scope["audit"]> }
-  | { workspaceId: string; occurredAt: string; actor: string };
+type EventBase = Pick<NonNullable<Parameters<Tx["record"]>[2]>[number], "workspaceId" | "occurredAt" | "purpose"> &
+  ({ audit: NonNullable<G.Scope["audit"]> } | { actor: string });
 function eventEntry(base: EventBase, req: string, i: number, row: J, live: Map<string, J>, act?: string) {
   const { id, revokedAt } = row;
   const fact = obj(row.fact);
@@ -673,15 +673,24 @@ function eventEntry(base: EventBase, req: string, i: number, row: J, live: Map<s
   const entityId = str(v.id) || id;
   const name = eventTopicName(kind, row, live.has(id), act);
   const summary = [v.title, v.name].map(str).find(Boolean) ?? entityId;
-  const hint = entityType ? translationHint(kind, row, v, live.get(id)) : undefined;
-  const payload = eventPayloadFields(id, fact, v, revokedAt, entityType, hint?.changedTextFields);
-  const entry = { ...base, id: `${req}:${String(i)}`, topic: name, entityId, summary, payload };
-  return entityType ? { ...entry, entityType, ...hint } : entry;
+  const node = kind === "node" ? nodeEventFields(row, v, live.get(id)) : undefined;
+  const payload = eventPayloadFields(id, fact, v, revokedAt, entityType, node?.fields);
+  return {
+    ...base,
+    id: `${req}:${String(i)}`,
+    topic: name,
+    entityId,
+    summary,
+    payload,
+    ...node?.hints,
+    ...(entityType && { entityType }),
+  };
 }
 function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[], act?: string) {
   const live = new Map(prior.filter((r) => !r.revokedAt).map((r) => [r.id, r]));
   const base = {
     workspaceId: sc.graphId,
+    ...(sc.eventPurpose && { purpose: sc.eventPurpose }),
     ...(sc.audit ? { audit: sc.audit } : { actor: sc.subject }),
     occurredAt: new Date().toISOString(),
   };

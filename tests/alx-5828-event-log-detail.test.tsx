@@ -71,6 +71,16 @@ const UI_OPS: UiComponentContext["operations"] = [
       locales: { en: { label: "Tables" }, ru: { label: "Таблицы" } },
     },
   },
+  ...[
+    { type: "data-query", en: "Queries", ru: "Запросы" },
+    { type: "saved-view", en: "Views", ru: "Представления" },
+  ].map(({ type, en, ru }) => ({
+    name: `${type}.list`,
+    owner: `entity.${type}`,
+    entityType: type,
+    description: en,
+    collection: { space: "Entities", label: en, columns: ["title"], locales: { en: { label: en }, ru: { label: ru } } },
+  })),
   {
     name: "data-query.ensure-defaults",
     owner: "entity.data-query",
@@ -118,24 +128,29 @@ const mkInitEvent = (
 
 const SYSTEM_INIT_EVENTS = [
   mkInitEvent("dq-sys", "entity.updated", "2027-01-01T10:00:00Z", systemAudit, {
+    purpose: "system-initialization" as const,
     entityType: "data-query",
     entityId: "qdef-1",
     summary: "Tables",
   }),
   mkInitEvent("sv-sys", "entity.created", "2027-01-01T10:00:01Z", systemAudit, {
+    purpose: "system-initialization" as const,
     entityType: "saved-view",
     entityId: "sv-1",
     summary: "Tables",
   }),
   mkInitEvent("op-dq-web", "operation.receipt", "2027-01-01T10:00:02Z", userAudit, {
+    purpose: "system-initialization" as const,
     summary: "data-query.ensure-defaults (committed)",
     payload: { operation: "data-query.ensure-defaults", mode: "write", outcome: "committed" },
   }),
   mkInitEvent("op-auto-web", "operation.receipt", "2027-01-01T10:00:03Z", userAudit, {
+    purpose: "system-initialization" as const,
     summary: "automation.rule.ensure-defaults (committed)",
     payload: { operation: "automation.rule.ensure-defaults", mode: "write", outcome: "committed" },
   }),
   mkInitEvent("op-dq-err", "operation.receipt", "2027-01-01T10:00:04Z", systemAudit, {
+    purpose: "system-initialization" as const,
     summary: "data-query.ensure-defaults (failed)",
     payload: { operation: "data-query.ensure-defaults", mode: "write", outcome: "failed" },
   }),
@@ -152,6 +167,17 @@ const SYSTEM_INIT_EVENTS = [
   mkInitEvent("op-no-type", "operation.receipt", "2027-01-01T10:00:07Z", userAudit, {
     summary: "task.update (committed)",
     payload: { operation: "task.update", mode: "write", outcome: "committed" },
+  }),
+  mkInitEvent("sv-system-edit", "entity.updated", "2027-01-01T10:00:08Z", systemAudit, {
+    entityType: "saved-view",
+    entityId: "sv-edited",
+    summary: "Edited by a system operation",
+  }),
+  mkInitEvent("rule-init", "entity.created", "2027-01-01T10:00:09Z", systemAudit, {
+    purpose: "system-initialization" as const,
+    entityType: "automation.rule",
+    entityId: "rule",
+    summary: "Default rule",
   }),
   {
     id: "sv-no-via",
@@ -172,12 +198,12 @@ async function assertMemoryCategories(store: import("../packages/contracts/graph
   const changes = await store.listEvents?.(scope, { category: "changes", limit: 20 }, sig);
   assert.deepEqual(
     changes?.items.map((e) => e.id),
-    ["sv-no-via", "op-no-type", "table-user", "sv-user", "op-dq-err"],
+    ["sv-no-via", "sv-system-edit", "op-no-type", "table-user", "sv-user", "op-dq-err"],
   );
   const technical = await store.listEvents?.(scope, { category: "technical", limit: 20 }, sig);
   assert.deepEqual(
     technical?.items.map((e) => e.id),
-    ["op-dq-err", "op-auto-web", "op-dq-web", "sv-sys", "dq-sys"],
+    ["rule-init", "op-dq-err", "op-auto-web", "op-dq-web", "sv-sys", "dq-sys"],
   );
   const errors = await store.listEvents?.(scope, { category: "errors", limit: 20 }, sig);
   assert.deepEqual(
@@ -204,6 +230,7 @@ const SAMPLE_HEADING_EVENTS: readonly EventItem[] = [
     seq: 1,
     id: "dq-1",
     topic: "entity.updated",
+    purpose: "system-initialization",
     entityType: "data-query",
     entityId: "q-1",
     summary: "Таблицы",
@@ -214,6 +241,7 @@ const SAMPLE_HEADING_EVENTS: readonly EventItem[] = [
     seq: 2,
     id: "sv-1",
     topic: "entity.created",
+    purpose: "system-initialization",
     entityType: "saved-view",
     entityId: "s-1",
     summary: "Таблицы",
@@ -239,19 +267,16 @@ void test("eventHeading formats system initialization and domain events clearly 
   try {
     installLocalization(makeLocale("ru"));
     const ruCat = { "entity.updated": "Изменено", "entity.created": "Создано" };
+    assert.equal(eventHeading(toFeedItem(ctx, dq, undefined, ruCat)), "Системная инициализация: Запросы — Таблицы");
     assert.equal(
-      eventHeading(toFeedItem(ctx, dq, undefined, ruCat)),
-      "Системная инициализация запроса по умолчанию: Таблицы",
+      eventHeading(toFeedItem(ctx, sv, undefined, ruCat)),
+      "Системная инициализация: Представления — Таблицы",
     );
-    assert.equal(eventHeading(toFeedItem(ctx, sv, undefined, ruCat)), "Системная инициализация представления: Таблицы");
     assert.equal(eventHeading(toFeedItem(ctx, tbl, undefined, ruCat)), "Изменено: Таблицы — users");
     installLocalization(makeLocale("en"));
     const enCat = { "entity.updated": "Updated", "entity.created": "Created" };
-    assert.equal(
-      eventHeading(toFeedItem(ctx, dq, undefined, enCat)),
-      "System initialization of default query: Таблицы",
-    );
-    assert.equal(eventHeading(toFeedItem(ctx, sv, undefined, enCat)), "System initialization of default view: Таблицы");
+    assert.equal(eventHeading(toFeedItem(ctx, dq, undefined, enCat)), "System initialization: Queries — Таблицы");
+    assert.equal(eventHeading(toFeedItem(ctx, sv, undefined, enCat)), "System initialization: Views — Таблицы");
     assert.equal(eventHeading(toFeedItem(ctx, tbl, undefined, enCat)), "Updated: Tables — users");
   } finally {
     installLocalization(prev);
@@ -272,7 +297,7 @@ const DOMAIN_DETAIL_EVENT: EventItem = {
     entityType: "table",
     version: 3,
     schema: "public",
-    changedTextFields: ["title", "description"],
+    changedFields: ["title", "description", "isDefault"],
   },
   occurredAt: "2027-01-01T12:00:00Z",
   audit: systemAudit,
@@ -283,7 +308,9 @@ function assertDomainDetailMarkup(el: HTMLElement) {
   const text = el.textContent;
   assert.ok(html.includes("event-domain-change"), "expected DomainChangeCard");
   assert.ok(text.indexOf("Что изменилось") < text.indexOf("Контекст"), "What changed must appear before Context");
-  assert.ok(text.includes("title") && text.includes("description") && text.includes("public"));
+  assert.ok(
+    text.includes("title") && text.includes("description") && text.includes("isDefault") && text.includes("public"),
+  );
   assert.ok(el.querySelector('a[href*="tbl-42"]'), "expected clickable link to entity");
   const perm = [...el.querySelectorAll("details")].find((d) =>
     d.querySelector("summary")?.textContent.includes("Права (3)"),

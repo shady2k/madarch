@@ -2,11 +2,11 @@ import type { Audit } from "@madarch/contract-audit";
 import type { Storage, StorageTransaction } from "@madarch/contract-storage";
 type EventLog = NonNullable<Storage["eventLog"]>;
 const INS =
-  "INSERT INTO madarch_events (id,workspace_id,topic,entity_type,entity_id,actor,summary,payload,occurred_at,audit) SELECT t.id,t.ws,t.topic,t.et,t.eid,t.actor,t.summary,t.payload::jsonb,t.at::timestamptz,t.audit::jsonb FROM unnest($1::text[],$2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[],$9::text[],$10::text[]) AS t(id,ws,topic,et,eid,actor,summary,payload,at,audit) ON CONFLICT (workspace_id,id) DO NOTHING";
+  "INSERT INTO madarch_events (id,workspace_id,topic,entity_type,entity_id,actor,summary,payload,occurred_at,audit,purpose) SELECT t.id,t.ws,t.topic,t.et,t.eid,t.actor,t.summary,t.payload::jsonb,t.at::timestamptz,t.audit::jsonb,t.purpose FROM unnest($1::text[],$2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[],$9::text[],$10::text[],$11::text[]) AS t(id,ws,topic,et,eid,actor,summary,payload,at,audit,purpose) ON CONFLICT (workspace_id,id) DO NOTHING";
 const SEL_HEAD = `
   SELECT e.seq::text AS seq, e.id, e.workspace_id AS "workspaceId", e.topic,
          e.entity_type AS "entityType", e.entity_id AS "entityId", e.actor, e.summary,
-         e.payload, e.audit, progress.value AS progress, e.occurred_at AS "occurredAt"`;
+         e.payload, e.audit, e.purpose, progress.value AS progress, e.occurred_at AS "occurredAt"`;
 const STATE_STATUS_LATERAL = `
   CROSS JOIN LATERAL (
     SELECT COALESCE(NULLIF(e.payload->>'outcome', ''),
@@ -17,12 +17,7 @@ const STATE_STATUS_LATERAL = `
       (e.topic = 'operation.receipt' AND COALESCE(NULLIF(e.payload->>'operation', ''),
         substring(e.summary FROM '^([a-zA-Z][a-zA-Z0-9_.-]*)[[:space:]]*[(][a-zA-Z_]+[)]$'), '') = 'graph.write')
         AS graph_write,
-      COALESCE(e.topic = 'operation.receipt' AND COALESCE(NULLIF(e.payload->>'operation', ''),
-        substring(e.summary FROM '^([a-zA-Z][a-zA-Z0-9_.-]*)[[:space:]]*[(][a-zA-Z_]+[)]$'), '')
-        IN ('data-query.ensure-defaults', 'automation.rule.ensure-defaults'), FALSE)
-        AS system_default_op,
-      COALESCE(e.entity_type IN ('data-query', 'saved-view') AND e.audit->>'via' = 'system', FALSE)
-        AS system_ui_state
+      COALESCE(e.purpose = 'system-initialization', FALSE) AS initialization
   ) state
   CROSS JOIN LATERAL (
     SELECT CASE
@@ -67,12 +62,12 @@ const categoryFilter = (withProgress: boolean) => `
       WHEN 'errors' THEN status.result = 'error'
       WHEN 'technical' THEN state.reading OR state.graph_write OR e.topic = 'fill.chunk.completed'
         OR (e.topic = 'operation.receipt' AND e.audit->>'via' = 'system')
-        OR state.system_default_op OR state.system_ui_state
+        OR state.initialization
       WHEN 'changes' THEN
         NOT state.reading AND NOT state.graph_write
-        AND (NOT state.system_ui_state OR status.result = 'error')
+        AND (NOT state.initialization OR status.result = 'error')
         AND ((e.topic <> 'operation.receipt'
-          OR (e.audit->>'via' IS DISTINCT FROM 'system' AND NOT state.system_default_op))
+          OR e.audit->>'via' IS DISTINCT FROM 'system')
           OR status.result = 'error')
         AND (e.topic <> 'fill.chunk.completed' OR (NOT EXISTS (
           SELECT 1 FROM madarch_events receipt
@@ -132,9 +127,30 @@ export const fillReceiptIndex = `
   CREATE INDEX IF NOT EXISTS madarch_events_fill_receipt
     ON madarch_events (workspace_id, id) WHERE topic = 'operation.receipt' AND payload->>'operation' = 'fill.run'
 `;
+// Historical receipts identify the initializer. Its nested writes carry that receipt as their cause.
+// The old direct query writer used qdef-<uuid>:<owner>[:default]:<index> at startup.
+export const eventPurposeMigration = `
+  ALTER TABLE madarch_events ADD COLUMN purpose text;
+  UPDATE madarch_events SET purpose = 'system-initialization'
+  WHERE topic = 'operation.receipt'
+    AND COALESCE(payload->>'operation', split_part(summary, ' (', 1))
+      IN ('data-query.ensure-defaults', 'automation.rule.ensure-defaults');
+  UPDATE madarch_events e SET purpose = 'system-initialization'
+  WHERE purpose IS NULL AND (
+    (e.topic IN ('entity.created', 'entity.updated') AND e.entity_type = 'data-query' AND e.audit->>'via' = 'system'
+      AND e.id ~ '^qdef-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[^:]+(:default)?:[0-9]+$')
+    OR (e.topic IN ('entity.created', 'entity.updated', 'operation.receipt')
+      AND COALESCE(e.payload->>'mode', '') <> 'read'
+      AND EXISTS (
+        SELECT 1 FROM madarch_events parent
+        WHERE parent.workspace_id = e.workspace_id AND parent.id = e.audit#>>'{causedBy,eventId}'
+          AND parent.purpose = 'system-initialization'
+      ))
+  )
+`;
 type EvIn = Parameters<EventLog["append"]>[1][number];
 type EvOut = Awaited<ReturnType<EventLog["list"]>>["items"][number];
-const COLS = "id,workspaceId,topic,entityType,entityId,actor,summary,payload,occurredAt,audit".split(
+const COLS = "id,workspaceId,topic,entityType,entityId,actor,summary,payload,occurredAt,audit,purpose".split(
   ",",
 ) as (keyof EvIn)[];
 const batch = (es: readonly EvIn[]) =>
@@ -150,6 +166,7 @@ const batch = (es: readonly EvIn[]) =>
     ),
   );
 const asTimestamp = (value: unknown) => (value instanceof Date ? value.toISOString() : String(value));
+const readPurpose = (value: unknown): Pick<EvOut, "purpose"> => (value === "system-initialization" ? { purpose: value } : {});
 const toRow = (r: Readonly<Record<string, unknown>>): EvOut => {
   const { id, workspaceId, topic, payload, occurredAt, audit } = r;
   if (typeof id !== "string" || typeof workspaceId !== "string" || typeof topic !== "string")
@@ -167,6 +184,7 @@ const toRow = (r: Readonly<Record<string, unknown>>): EvOut => {
     payload,
     ...(r.progress && typeof r.progress === "object" ? { progress: r.progress } : {}),
     ...(audit && typeof audit === "object" ? { audit: audit as Audit } : {}),
+    ...readPurpose(r.purpose),
     seq: Number(r.seq),
     occurredAt: asTimestamp(occurredAt),
   };

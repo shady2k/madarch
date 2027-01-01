@@ -1,4 +1,4 @@
-import { localization, lookupRecordTitle } from "@madarch/contract-i18n";
+import { localization, lookupLabel, lookupRecordTitle } from "@madarch/contract-i18n";
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import {
   hashHref,
@@ -459,6 +459,7 @@ const SKIP_PAYLOAD_KEYS = new Set([
   "toId",
   "ownerApproval",
   "coverageGap",
+  "changedFields",
   "changedTextFields",
   "translationChanged",
 ]);
@@ -477,11 +478,11 @@ function formatPayloadScalar(value: unknown): string | undefined {
   return Array.isArray(value) ? formatPayloadArray(value) : undefined;
 }
 
-function changedFieldsOf(event: EventItem, payload: Record<string, unknown> | undefined): readonly string[] {
-  const fromPayload = payload?.changedTextFields;
-  const fromEvent = record(event)?.changedTextFields;
-  const raw = Array.isArray(fromPayload) ? fromPayload : Array.isArray(fromEvent) ? fromEvent : [];
-  return raw.filter((field): field is string => typeof field === "string" && field.trim().length > 0);
+function changedFieldsOf(payload: Record<string, unknown> | undefined): readonly string[] {
+  const raw = payload?.changedFields ?? payload?.changedTextFields;
+  return Array.isArray(raw)
+    ? raw.filter((field): field is string => typeof field === "string" && field.trim().length > 0)
+    : [];
 }
 
 function relatedPayloadRow(
@@ -565,8 +566,15 @@ function domainRecordRow(context: UiComponentContext, item: FeedItem, event: Eve
   };
 }
 
-function changedFieldsRow(context: UiComponentContext, fields: readonly string[]): DefinitionRow | undefined {
+function changedFieldsRow(
+  context: UiComponentContext,
+  fields: readonly string[],
+  type: string | undefined,
+): DefinitionRow | undefined {
   if (fields.length === 0) return undefined;
+  const op = context.operations.find((entry) => entry.entityType === type && entry.collection);
+  const fieldLabel = (field: string) =>
+    (op && lookupLabel(op.owner, op.collection?.locales, `field-${encodeURIComponent(field)}`)) ?? field;
   const Badge = context.component<UiBadgeProps>("ui.badge");
   return {
     id: "changed-fields",
@@ -575,7 +583,7 @@ function changedFieldsRow(context: UiComponentContext, fields: readonly string[]
       <span className="flex flex-wrap gap-1">
         {fields.map((field) => (
           <Badge key={field} variant="neutral">
-            {field}
+            {fieldLabel(field)}
           </Badge>
         ))}
       </span>
@@ -597,7 +605,7 @@ function domainChangeRows(
   if (entityType) rows.push({ id: "entity-type", label: t("change-entity-type"), value: entityType });
   const action = item.badge.label || item.result;
   if (action) rows.push({ id: "action", label: t("change-action"), value: action });
-  const changed = changedFieldsRow(context, changedFieldsOf(event, payload));
+  const changed = changedFieldsRow(context, changedFieldsOf(payload), event.entityType);
   if (changed) rows.push(changed);
   if (payload)
     rows.push(...knownPayloadRows(context, payload, names), ...boolFlagRows(payload), ...extraPayloadRows(payload));

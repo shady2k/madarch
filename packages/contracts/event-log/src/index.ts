@@ -1,7 +1,11 @@
 import type { Audit } from "@madarch/contract-audit";
 import type { ExtensionDeclaration, ServiceToken } from "@madarch/plugin-api";
 
+export type EventPurpose = "system-initialization";
+
 export interface EventLogEntry {
+  /** Set by the producer. Omitted for ordinary events and unclassified history. */
+  readonly purpose?: EventPurpose;
   readonly id: string;
   readonly workspaceId: string;
   readonly topic: string;

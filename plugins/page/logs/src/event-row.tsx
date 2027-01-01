@@ -1,3 +1,4 @@
+import type { EventPurpose } from "@madarch/contract-event-log";
 import type { Audit } from "@madarch/contract-audit";
 import {
   localization,
@@ -32,6 +33,7 @@ export type EventItem = {
   records?: unknown;
   progress?: unknown;
   audit?: Audit;
+  purpose?: EventPurpose;
   workspaceId?: string;
 } & Partial<Record<"entityType" | "entityId" | "actor" | "summary", string>>;
 export function isEventItem(row: Record<string, unknown> | undefined): row is Record<string, unknown> & EventItem {
@@ -232,41 +234,6 @@ function receiptTitle(ctx: UiComponentContext, i: EventItem, catalog?: EventCata
   const operation = parseReceipt(i)?.operation;
   return operation ? operationTitle(ctx, operation) : topicTitle(i.topic, catalog);
 }
-const SYSTEM_INIT_OPS = new Set(["data-query.ensure-defaults", "automation.rule.ensure-defaults"]);
-const SYSTEM_INIT_ENTITY_KEYS = {
-  "data-query": ["system-init-data-query", "system-init-data-query-unnamed"],
-  "saved-view": ["system-init-saved-view", "system-init-saved-view-unnamed"],
-  "automation.rule": ["system-init-automation-rule", "system-init-automation-rule-unnamed"],
-} as const;
-const SYSTEM_INIT_OP_KEYS = {
-  "data-query.ensure-defaults": "system-init-data-query-unnamed",
-  "automation.rule.ensure-defaults": "system-init-automation-rule-unnamed",
-} as const;
-function systemInitReceiptTitle(i: EventItem): string | undefined {
-  const op = parseReceipt(i)?.operation;
-  return op && Object.hasOwn(SYSTEM_INIT_OP_KEYS, op)
-    ? t(SYSTEM_INIT_OP_KEYS[op as keyof typeof SYSTEM_INIT_OP_KEYS])
-    : undefined;
-}
-function systemInitEntityTitle(i: EventItem, names?: Names): string | undefined {
-  const entityType = i.entityType;
-  if (i.audit?.via !== "system" || !entityType || !Object.hasOwn(SYSTEM_INIT_ENTITY_KEYS, entityType)) {
-    return undefined;
-  }
-  const [namedKey, unnamedKey] = SYSTEM_INIT_ENTITY_KEYS[entityType as keyof typeof SYSTEM_INIT_ENTITY_KEYS];
-  const name = i.entityId ? eventRecordTitle(i.entityId, i.summary, names) : nonEmpty(i.summary);
-  return name ? t(namedKey, { name }) : t(unnamedKey);
-}
-function systemInitTitle(i: EventItem, names?: Names): string | undefined {
-  return i.topic === "operation.receipt" ? systemInitReceiptTitle(i) : systemInitEntityTitle(i, names);
-}
-function isSystemInitEvent(i: EventItem): boolean {
-  if (i.topic === "operation.receipt") {
-    const op = parseReceipt(i)?.operation;
-    return op !== undefined && SYSTEM_INIT_OPS.has(op);
-  }
-  return i.audit?.via === "system" && Boolean(i.entityType && Object.hasOwn(SYSTEM_INIT_ENTITY_KEYS, i.entityType));
-}
 function isDomainEntityEvent(i: EventItem): boolean {
   if (i.topic === "operation.receipt" || i.topic.startsWith("auth.") || i.topic === "fill.chunk.completed") {
     return false;
@@ -286,7 +253,6 @@ function entityTitle(
 ) {
   if (i.topic.startsWith("auth.")) return topicTitle(i.topic, catalog);
   return (
-    systemInitTitle(i, names) ??
     receiptTitle(ctx, i, catalog) ??
     edgeTitle(ctx, i, catalog) ??
     automationRunTitle(i, automations) ??
@@ -511,7 +477,7 @@ export function toFeedItem(
     tag,
     code: item.entityId ? nonEmpty(eventRecord(item, item.entityId)?.code) : undefined,
     endpoints: relationEndpoints(ctx, item, names),
-    systemInit: isSystemInitEvent(item),
+    systemInit: item.purpose === "system-initialization",
     domain: isDomainEntityEvent(item),
   };
 }
@@ -520,10 +486,14 @@ function formatDomainActionHeading(action: string, type: string | undefined, tit
   return type ? t("domain-heading-typed", { action, type, title }) : t("domain-heading-plain", { action, title });
 }
 function domainHeading(item: FeedItem): string | undefined {
-  if (item.systemInit) return item.title;
+  if (item.systemInit) {
+    return item.tag
+      ? t("system-init-typed", { type: item.tag, title: item.title })
+      : t("system-init-heading", { title: item.title });
+  }
   if (!item.domain) return undefined;
   const action = item.badge.label || item.result;
-  const subject = item.code ?? item.title;
+  const subject = item.title;
   return action && subject && subject !== action ? formatDomainActionHeading(action, item.tag, subject) : undefined;
 }
 export const eventHeading = (item: FeedItem): string => {
@@ -533,8 +503,8 @@ export const eventHeading = (item: FeedItem): string => {
   return code && tag ? `${tag} · ${code}` : (code ?? title);
 };
 export const eventCaption = ({ code, title, tag, domain, systemInit }: FeedItem): string | undefined => {
-  if (code && code !== title) return title;
   if (domain || systemInit) return undefined;
+  if (code && code !== title) return title;
   return tag;
 };
 const opt = (value: string, label: string) => ({ value, label });

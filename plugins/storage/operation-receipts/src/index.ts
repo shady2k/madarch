@@ -16,6 +16,7 @@ const toEvent = (r: OperationReceipt) => ({
   id: r.id,
   workspaceId: r.workspaceId,
   topic: "operation.receipt",
+  ...(r.purpose && { purpose: r.purpose }),
   ...(r.runId && { entityType: "automation.run", entityId: r.runId }),
   ...(r.audit && { audit: r.audit }),
   summary: `${r.operation} (${r.outcome})`,

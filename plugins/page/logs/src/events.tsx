@@ -169,6 +169,7 @@ function eventControls(ctx: UiComponentContext, item?: FeedItem): UiCollectionRo
   return {
     testId: "event-row",
     href: detail,
+    activateOnRowClick: true,
     subtitle: eventSubtitle(ctx, item),
   };
 }
@@ -266,7 +267,7 @@ function eventTableRows(entries: readonly FeedItem[], settings: ViewSpec) {
       author: item.author,
       causedBy: item.causedBy,
       via: item.via,
-      duration: item.duration ?? t("not-measured"),
+      duration: item.duration ?? "—",
     })),
     settings,
   );

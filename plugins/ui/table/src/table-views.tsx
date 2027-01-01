@@ -576,17 +576,35 @@ function MobileRowBody(p: MobileRowProps & { readonly controls?: UiCollectionRow
   );
 }
 
+export const rowHighlight = "transition-colors hover:bg-[var(--surface-hover)] focus-within:bg-[var(--surface-hover)]";
+
+export function collectionRowClick(controls: UiCollectionRowControls | undefined) {
+  if (!controls?.activateOnRowClick || !controls.href) return undefined;
+  return (event: MouseEvent<HTMLElement>) => {
+    if (event.defaultPrevented || [event.altKey, event.ctrlKey, event.metaKey, event.shiftKey].some(Boolean)) return;
+    if (event.target instanceof Element && event.target.closest("a, button, input, select, textarea, summary")) return;
+    if (event.currentTarget.ownerDocument.getSelection()?.isCollapsed === false) return;
+    Array.from(event.currentTarget.querySelectorAll<HTMLAnchorElement>("a[href]"))
+      .find((link) => link.getAttribute("href") === controls.href)
+      ?.click();
+  };
+}
+
 function MobileRecordRow(p: MobileRowProps): ReactElement {
   const controls = p.rowControls?.(p.row as Readonly<Record<string, JsonValue>>);
+  const onClick = collectionRowClick(controls);
   return (
     <div
       className={cn(
-        "min-w-0 gap-1.5 transition-colors hover:bg-[var(--surface-hover)] focus-within:bg-[var(--surface-hover)]",
+        "min-w-0 gap-1.5",
+        rowHighlight,
+        onClick && "cursor-pointer",
         p.summary
           ? "grid grid-cols-[minmax(0,1fr)_fit-content(8rem)] items-center gap-x-3 border-b border-line px-1 py-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,20.25rem)_5.75rem] lg:px-2"
           : "flex flex-col rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3",
       )}
       data-testid={controls?.testId ?? "mobile-record-row"}
+      onClick={onClick}
     >
       <MobileRowBody {...p} controls={controls} />
     </div>

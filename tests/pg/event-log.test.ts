@@ -8,6 +8,7 @@ import {
   type EventsListInput,
   type EventsListResult,
 } from "../../packages/contracts/graph/src/operations.ts";
+import type { OperationContext } from "../../packages/contracts/operations/src/index.ts";
 import { createContractValidator } from "../../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -27,10 +28,11 @@ import { createOperations } from "../../plugins/platform/operations/src/index.ts
 import { buildReceipt } from "../../packages/operation-scope/src/index.ts";
 import { PG_URL, gate, withStorage } from "./pg-helpers.ts";
 
-const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; revision: string }) => ({
+const resolveScope = (ctx: Pick<OperationContext, "workspaceId" | "principal" | "revision" | "audit">) => ({
   graphId: ctx.workspaceId,
   subject: ctx.principal.id,
   revision: ctx.revision,
+  ...(ctx.audit && { audit: ctx.audit }),
 });
 
 const grants = {
@@ -88,6 +90,7 @@ function createPgEventsKernel(workspaceId: string, auditReads = false, catalog =
     allowTraceRead: (allow: boolean) => void (canReadTrace = allow),
     current: () => ({
       principal: { id: "pg-alice" },
+      via: "web" as const,
       workspaceId: ws,
       revision: "1",
       permissions: ["graph.read", "graph.apply", ...(canReadTrace ? ["events.audit.read"] : [])],
@@ -148,17 +151,23 @@ async function writeAndRollback(wid: string, otherWid: string) {
     const apply = (input: ApplyInput) => k1.use(operations, (ops) => graphOperation.apply.call(ops, input));
     const c1 = nodeSupport("pg-t1", "task", "PG Task 1", 2, "2026-01-01T00:00:00Z");
     const c2 = nodeSupport("pg-a1", "adr", "100% PG_ADR", 1, "2026-01-01T00:00:01Z");
-    await apply({ requestId: "pg-req-1", changes: [c1] });
-    await apply({ requestId: "pg-req-1", changes: [c1] });
-    await apply({ requestId: "pg-req-2", changes: [c2] });
-    await k1.use(graph, (g) =>
+    assert.equal((await apply({ requestId: "pg-req-1", changes: [c1] })).outcome, "committed");
+    assert.equal((await apply({ requestId: "pg-req-1", changes: [c1] })).outcome, "committed");
+    assert.equal((await apply({ requestId: "pg-req-2", changes: [c2] })).outcome, "committed");
+    const updated = await k1.use(graph, (g) =>
       g.apply(
-        { graphId: wid, subject: "pg-alice", revision: "1" },
+        {
+          graphId: wid,
+          subject: "pg-alice",
+          revision: "1",
+          audit: { ...INIT_USER_AUDIT, actor: { kind: "user", id: "pg-alice", name: "pg-alice" } },
+        },
         "pg-req-3",
         [{ kind: "node", value: { id: "pg-t1", entityType: "task", title: "PG Task 1 Updated" } }],
         new AbortController().signal,
       ),
     );
+    assert.equal(updated.outcome, "committed");
     host.setWorkspace(otherWid);
     await apply({
       requestId: "pg-other-1",
@@ -242,10 +251,11 @@ void test("event feed reads do not append receipts or retrigger the journal list
       const initial = await list({});
       assert.deepEqual(initial.items, []);
       assert.equal(count(), 0, "initial read must not trigger a live refresh");
-      await apply({
+      const written = await apply({
         requestId: "live-change",
         changes: [nodeSupport("live-node", "task", "Live change", 1, "2026-01-01T00:00:00Z")],
       });
+      assert.equal(written.outcome, "committed");
       assert.ok(count() > 0, "a real entity change must notify the journal listener");
       const afterWrite = count();
       const refreshed = await list({});
@@ -291,7 +301,11 @@ void test("typed graph apply preserves PostgreSQL rollback details", async () =>
   try {
     await kernel.use(operations, async (ops) => {
       const client = graphOperationsClient(ops);
-      const row = { id: "unverified", fact: { title: "Fixture" }, validFrom: "2026-01-01T00:00:00Z" };
+      const row = {
+        id: "node:unverified",
+        fact: { kind: "node", value: { id: "unverified", entityType: "task", title: "Fixture", fillMode: "agent" } },
+        validFrom: "2026-01-01T00:00:00Z",
+      };
       const input = { requestId: "typed-rollback", changes: [{ kind: "support" as const, value: row }] };
       const result = await client.apply(input);
       assert.equal(result.outcome, "rolled_back");
@@ -316,7 +330,7 @@ void test("PostgreSQL event log persists, classifies, rolls back, escapes LIKE, 
     const [first, second] = page1.items;
     assert.ok(first && second);
     assert.equal(first.topic, "entity.updated");
-    assert.equal(first.actor, "pg-alice");
+    assert.deepEqual(first["audit"], { actor: { kind: "user", id: "pg-alice", name: "pg-alice" }, via: "web" });
     assert.equal(second.summary, "100% PG_ADR");
     assert.ok(page1.cursor);
     const page2 = await list({ limit: 5, cursor: page1.cursor });
@@ -377,6 +391,16 @@ async function setupLegacySchema(schema: string, sig: AbortSignal): Promise<Lega
         `INSERT INTO ${schema}.madarch_migrations (id, checksum) VALUES ('storage.events.1','storage.events.1'),('storage.events.2','storage.events.2'),('storage.events.3','storage.events.3')`,
         `CREATE TABLE ${schema}.madarch_events (seq bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, id text NOT NULL, workspace_id text NOT NULL, topic text NOT NULL, entity_type text, entity_id text, actor text, summary text, payload jsonb NOT NULL DEFAULT '{}'::jsonb, occurred_at timestamptz NOT NULL DEFAULT now(), audit jsonb, UNIQUE (workspace_id, id))`,
         `INSERT INTO ${schema}.madarch_events (id, workspace_id, topic, payload, occurred_at) VALUES ('historical', 'upgrade-ws', 'entity.updated', '{}'::jsonb, '2026-01-01T00:00:00Z')`,
+        `INSERT INTO ${schema}.madarch_events (id, workspace_id, topic, entity_type, payload, audit) VALUES
+          ('defaults', 'legacy-init', 'operation.receipt', NULL,
+            '{"operation":"data-query.ensure-defaults","mode":"write"}', NULL),
+          ('nested-view', 'legacy-init', 'entity.created', 'saved-view',
+            '{}', '{"via":"system","causedBy":{"eventId":"defaults"}}'),
+          ('qdef-00000000-0000-4000-8000-000000000000:table:0', 'legacy-init', 'entity.created', 'data-query',
+            '{}', '{"via":"system"}'),
+          ('ordinary-view', 'legacy-init', 'entity.updated', 'saved-view', '{}', '{"via":"system"}'),
+          ('other-workspace-view', 'legacy-other', 'entity.created', 'saved-view',
+            '{}', '{"via":"system","causedBy":{"eventId":"defaults"}}')`,
       ];
       for (const sql of ddl) await tx.query(sql);
       const rows = await tx.query(
@@ -403,6 +427,25 @@ async function legacyPosition(
   if (res.outcome !== "committed") assert.fail("legacy position query did not commit");
   return res.value;
 }
+async function assertLegacyInitialization(log: NonNullable<Storage["eventLog"]>) {
+  const technical = await log.list({ workspaceId: "legacy-init", category: "technical", limit: 10 });
+  assert.deepEqual(technical.items.map(({ id }) => id).sort(), [
+    "defaults",
+    "nested-view",
+    "qdef-00000000-0000-4000-8000-000000000000:table:0",
+  ]);
+  assert.ok(technical.items.every(({ purpose }) => purpose === "system-initialization"));
+  const changes = await log.list({ workspaceId: "legacy-init", category: "changes", limit: 10 });
+  assert.deepEqual(
+    changes.items.map(({ id }) => id),
+    ["ordinary-view"],
+  );
+  const other = await log.list({ workspaceId: "legacy-other", category: "changes", limit: 10 });
+  assert.deepEqual(
+    other.items.map(({ id }) => id),
+    ["other-workspace-view"],
+  );
+}
 async function verifyLegacyUpgrade(url: string, schema: string, before: LegacyPos, sig: AbortSignal) {
   await withStorage(
     "pg-event-upgrade",
@@ -422,6 +465,7 @@ async function verifyLegacyUpgrade(url: string, schema: string, before: LegacyPo
       ]);
       const page = await log.list({ workspaceId: "upgrade-ws", limit: 5 });
       assert.deepEqual(page.items.map((item) => item.id).sort(), ["fresh", "historical"]);
+      await assertLegacyInitialization(log);
       const res = await svc.transaction(sig, async (tx) => {
         const rows = await tx.query(
           `SELECT created_xid IS NOT NULL AS present FROM ${schema}.madarch_events WHERE id = 'fresh'`,
@@ -434,7 +478,7 @@ async function verifyLegacyUpgrade(url: string, schema: string, before: LegacyPo
     url,
   );
 }
-void test("PostgreSQL event snapshot upgrade is metadata-only and preserves history", async () => {
+void test("PostgreSQL upgrade preserves snapshot history and classifies identifiable legacy initialization", async () => {
   const schema = `snap_upgrade_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`;
   const sig = new AbortController().signal;
   const before = await setupLegacySchema(schema, sig);
@@ -799,14 +843,14 @@ const INIT_FIXTURES: ReadonlyArray<
     "entity.updated",
     "2027-01-01T10:00:00Z",
     INIT_SYS_AUDIT,
-    { entityType: "data-query", entityId: "qdef-1", summary: "Tables" },
+    { purpose: "system-initialization", entityType: "data-query", entityId: "qdef-1", summary: "Tables" },
   ],
   [
     "sv-sys",
     "entity.created",
     "2027-01-01T10:00:01Z",
     INIT_SYS_AUDIT,
-    { entityType: "saved-view", entityId: "sv-1", summary: "Tables" },
+    { purpose: "system-initialization", entityType: "saved-view", entityId: "sv-1", summary: "Tables" },
   ],
   [
     "op-dq-web",
@@ -814,6 +858,7 @@ const INIT_FIXTURES: ReadonlyArray<
     "2027-01-01T10:00:02Z",
     INIT_USER_AUDIT,
     {
+      purpose: "system-initialization",
       summary: "data-query.ensure-defaults (committed)",
       payload: { operation: "data-query.ensure-defaults", mode: "write", outcome: "committed" },
     },
@@ -824,6 +869,7 @@ const INIT_FIXTURES: ReadonlyArray<
     "2027-01-01T10:00:03Z",
     INIT_SYS_AUDIT,
     {
+      purpose: "system-initialization",
       summary: "data-query.ensure-defaults (failed)",
       payload: { operation: "data-query.ensure-defaults", mode: "write", outcome: "failed" },
     },
@@ -853,6 +899,20 @@ const INIT_FIXTURES: ReadonlyArray<
     },
   ],
   [
+    "sv-system-edit",
+    "entity.updated",
+    "2027-01-01T10:00:08Z",
+    INIT_SYS_AUDIT,
+    { entityType: "saved-view", entityId: "sv-edited", summary: "Edited by a system operation" },
+  ],
+  [
+    "rule-init",
+    "entity.created",
+    "2027-01-01T10:00:09Z",
+    INIT_SYS_AUDIT,
+    { purpose: "system-initialization", entityType: "automation.rule", entityId: "rule", summary: "Default rule" },
+  ],
+  [
     "sv-no-via",
     "entity.updated",
     "2027-01-01T10:00:07Z",
@@ -874,18 +934,49 @@ void test("changes feed classifies system init data-query, saved-view, and ensur
     const changes = await list({ category: "changes", limit: 20 });
     assert.deepEqual(
       changes.items.map(({ id }) => id),
-      ["sv-no-via", "op-no-type", "table-user", "sv-user", "op-dq-err"],
+      ["sv-no-via", "sv-system-edit", "op-no-type", "table-user", "sv-user", "op-dq-err"],
     );
     const technical = await list({ category: "technical", limit: 20 });
     assert.deepEqual(
       technical.items.map(({ id }) => id),
-      ["op-dq-err", "op-dq-web", "sv-sys", "dq-sys"],
+      ["rule-init", "op-dq-err", "op-dq-web", "sv-sys", "dq-sys"],
     );
+    assert.ok(technical.items.every((item) => item["purpose"] === "system-initialization"));
     const errors = await list({ category: "errors", limit: 20 });
     assert.deepEqual(
       errors.items.map(({ id }) => id),
       ["op-dq-err"],
     );
+  } finally {
+    await kernel.stop();
+  }
+});
+
+void test("events.list returns boolean and numeric field changes written through the PostgreSQL graph", async () => {
+  const workspaceId = `event-field-diff-${crypto.randomUUID()}`;
+  const { kernel } = createPgEventsKernel(workspaceId);
+  await kernel.start();
+  try {
+    const scope = { graphId: workspaceId, subject: "pg-alice", revision: "1", audit: INIT_USER_AUDIT };
+    const signal = new AbortController().signal;
+    const initial = { id: "view", entityType: "saved-view", title: "View", version: 1, isDefault: false, order: 1 };
+    await kernel.use(graph, async (g) => {
+      const created = await g.apply(scope, "create-view", [{ kind: "node", value: initial }], signal);
+      assert.equal(created.outcome, "committed", JSON.stringify(created));
+      const updated = { ...initial, isDefault: true, order: 2 };
+      const changed = await g.apply(scope, "update-view", [{ kind: "node", value: updated }], signal);
+      assert.equal(changed.outcome, "committed", JSON.stringify(changed));
+    });
+    const result = await kernel.use(operations, (ops) => eventsListOperation.call(ops, { id: "update-view:0" }));
+    const [event] = result.items;
+    assert.equal(event?.topic, "entity.updated");
+    assert.deepEqual(event["payload"], {
+      id: "node:view",
+      kind: "node",
+      entityType: "saved-view",
+      version: 1,
+      changedFields: ["isDefault", "order"],
+    });
   } finally {
     await kernel.stop();
   }

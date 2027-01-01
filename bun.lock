@@ -349,6 +349,7 @@
       "name": "@madarch/contract-graph",
       "dependencies": {
         "@madarch/contract-audit": "workspace:*",
+        "@madarch/contract-event-log": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "zod": "4.6.7",
@@ -399,6 +400,7 @@
       "name": "@madarch/contract-operation-receipt",
       "dependencies": {
         "@madarch/contract-audit": "workspace:*",
+        "@madarch/contract-event-log": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -406,6 +408,7 @@
       "name": "@madarch/contract-operations",
       "dependencies": {
         "@madarch/contract-audit": "workspace:*",
+        "@madarch/contract-event-log": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },

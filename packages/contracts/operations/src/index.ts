@@ -15,6 +15,7 @@ export {
   type OperationErrorCode,
   type OperationValidationIssue,
 } from "./refusal.ts";
+import type { EventPurpose } from "@madarch/contract-event-log";
 import type { Audit, SafeJson } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
 export type OperationScope = "app" | "workspace";
@@ -74,6 +75,7 @@ export interface EntitySchemaMetadata {
 }
 
 export interface OperationContext {
+  readonly eventPurpose?: EventPurpose | undefined;
   readonly readEntityList?: (type: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
   readonly visibleEntitySchemas?: () => ReadonlyMap<string, EntitySchemaMetadata>;
   readonly principal: Principal;
@@ -209,6 +211,8 @@ export type EntityWritePrimitive = Readonly<{
   write: OperationSpec["handler"];
 }>;
 export interface OperationSpec extends OperationMetadata {
+  /** Purpose for this operation and nested writes, declared by its owner. */
+  readonly eventPurpose?: EventPurpose;
   /** Opt-in to the universal write engine; both surfaces share this primitive. */
   readonly universalWrite?: EntityWriteAction;
   readonly entitySchema?: () => EntitySchemaMetadata;
