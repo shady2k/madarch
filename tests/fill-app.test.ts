@@ -1,3 +1,4 @@
+import type { GraphValue } from "../packages/contracts/graph/src/index.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -99,7 +100,7 @@ serveTest("ALX-5452: fill.run with kinds=[code.directory, code.file] retains own
   assert.equal(ran.status, 0);
   const report = ran.output as {
     outcome: string;
-    value: { status: string; nodesWritten: number; edgesWritten: number; problems: unknown[] };
+    value: { status: string; nodesWritten: number; edgesWritten: number; problems: GraphValue[] };
   };
   assert.deepEqual([report.outcome, report.value.status, report.value.problems], ["committed", "completed", []]);
   for (const key of ["repository.list", "directory.list", "file.list"])
@@ -121,7 +122,7 @@ serveTest("ALX-5452: fill.run with subset kinds expands only required owners", a
     });
     const { ran, counts } = await runFillAndCount(env, payload);
     assert.equal(ran.status, 0);
-    const report = ran.output as { outcome: string; value: { status: string; problems: unknown[] } };
+    const report = ran.output as { outcome: string; value: { status: string; problems: GraphValue[] } };
     assert.deepEqual([report.outcome, report.value.status, report.value.problems], ["committed", "completed", []]);
     for (const key of item.present)
       assert.ok((counts[key] ?? 0) > 0, `${item.tag}: expected ${key} > 0 (${JSON.stringify(counts)})`);

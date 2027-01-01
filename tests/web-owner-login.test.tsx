@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { graphValue } from "../packages/contracts/graph/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -126,13 +128,14 @@ function installFetch(handlers: readonly FetchHandler[]): {
   const original = globalThis.fetch;
   const calls: FetchCall[] = [];
   let index = 0;
-  globalThis.fetch = ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+  const mock = (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     calls.push({ url, init });
     const handler = handlers[index];
     index += 1;
     return handler ? handler() : Promise.resolve(new Response(null, { status: 204 }));
-  }) as unknown as typeof fetch;
+  };
+  globalThis.fetch = Object.assign(mock, { preconnect: original.preconnect.bind(original) });
   return {
     calls,
     restore: () => {
@@ -141,17 +144,17 @@ function installFetch(handlers: readonly FetchHandler[]): {
   };
 }
 
-function requestJson(call: FetchCall): unknown {
+function requestJson(call: FetchCall) {
   const body = call.init?.body;
   if (typeof body !== "string") throw new Error("expected JSON request body");
-  return JSON.parse(body) as unknown;
+  return graphValue.parse(JSON.parse(body));
 }
 
 type InputChange = (event: { target: { value: string }; currentTarget: { value: string } }) => void;
+const reactInputProps = z.object({ onChange: z.custom<InputChange>((raw) => typeof raw === "function").optional() });
 async function typeInput(input: HTMLInputElement, value: string): Promise<void> {
   const key = Object.keys(input).find((item) => item.startsWith("__reactProps$"));
-  const raw = key ? (input as unknown as Record<string, unknown>)[key] : undefined;
-  const onChange = raw && typeof raw === "object" ? (raw as { readonly onChange?: InputChange }).onChange : undefined;
+  const onChange = key ? reactInputProps.safeParse(Reflect.get(input, key)).data?.onChange : undefined;
   await act(async () => {
     input.value = value;
     onChange?.({ target: { value }, currentTarget: { value } });
