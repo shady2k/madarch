@@ -1,8 +1,6 @@
 import { useEffect, useState, type ReactElement } from "react";
 import { lookupLabel } from "@madarch/contract-i18n";
 import {
-  createRequestId,
-  invokeFormWrite,
   record,
   type UiAlertProps,
   type UiButtonProps,
@@ -18,13 +16,22 @@ import {
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { EditFields } from "./object-edit.tsx";
+import { usePendingWrite, usePendingWriteStore, type PendingWriteStore } from "./pending-write.ts";
 import { PAGE_SIZE, useTargetOptions } from "./relation-add.tsx";
 import { buildCreateFields, parseCreateSchema } from "./schema-edit.ts";
+
+interface CreateDraft {
+  readonly fields: Readonly<Record<string, string>>;
+  readonly ownerId: string;
+}
+
+export type PendingCreateStore = PendingWriteStore<CreateDraft>;
 
 interface CreateProps {
   readonly context: UiComponentContext;
   readonly binding: UiObjectBinding;
   readonly operation: string;
+  readonly pendingCreates?: PendingCreateStore;
   readonly onCancel: () => void;
   readonly onSaved: () => void;
 }
@@ -316,60 +323,95 @@ function useAutoSelectSingleOwner(
   }, [owner, ownerId, setOwnerId, setOwnerError]);
 }
 
+async function submitCreate(
+  p: {
+    readonly operation: string;
+    readonly schema: ReturnType<typeof parseCreateSchema> | undefined;
+    readonly owner: OwnerState;
+    readonly ownerId: string;
+    readonly draft: Readonly<Record<string, string>>;
+    readonly setOwnerError: (msg: string | undefined) => void;
+    readonly setFailed: (failed: boolean) => void;
+    readonly onSaved: () => void;
+  },
+  write: ReturnType<typeof usePendingWrite<CreateDraft>>,
+) {
+  if (write.busy) return;
+  const outcome = write.unknown ? await write.submit() : await submitNewCreate(p, write.submit);
+  if (!outcome) return;
+  p.setFailed(outcome !== "committed" && outcome !== "unknown");
+  if (outcome === "committed") p.onSaved();
+}
+
+function submitNewCreate(
+  { schema, owner, ownerId, draft, operation, setOwnerError }: Parameters<typeof submitCreate>[0],
+  submit: ReturnType<typeof usePendingWrite<CreateDraft>>["submit"],
+) {
+  if (!schema) return;
+  if (owner.requiredType && !ownerId) {
+    setOwnerError(t("owner-required", { owner: owner.label ?? owner.requiredType }));
+    return;
+  }
+  setOwnerError(undefined);
+  return submit({
+    draft: { fields: { ...draft }, ownerId },
+    prepare: () => ({
+      type: operation.replace(/\.create$/, ""),
+      action: "create",
+      input: { ...buildCreateFields(schema, draft), ...(owner.requiredType ? { ownerId } : {}) },
+    }),
+  });
+}
+
 function useCreateRecord(p: CreateProps) {
   const { context } = p;
-  const { invoke, signal } = context;
   const { schema, requiredType, failed, setFailed } = useCreateSchema(p);
-  const [ownerId, setOwnerId] = useState("");
+  const local = usePendingWriteStore<CreateDraft>();
+  const write = usePendingWrite(p.pendingCreates ?? local, p.operation, context);
+  const [ownerId, setOwnerId] = useState(write.pending?.draft.ownerId ?? "");
   const [ownerError, setOwnerError] = useState<string>();
   const owner = useRequiredOwner(context, requiredType, () => {
     setOwnerId("");
   });
   useAutoSelectSingleOwner(owner, ownerId, setOwnerId, setOwnerError);
-  const [draft, setDraft] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-  const submit = async () => {
-    if (!schema || busy) return;
-    if (owner.requiredType && !ownerId) {
-      setOwnerError(t("owner-required", { owner: owner.label ?? owner.requiredType }));
-      return;
-    }
-    setOwnerError(undefined);
-    setBusy(true);
-    setFailed(false);
-    const input = {
-      ...buildCreateFields(schema, draft),
-      ...(owner.requiredType ? { ownerId } : {}),
-    };
-    const result = await invokeFormWrite(() =>
-      invoke(
-        "graph.write",
-        { key: createRequestId(), writes: [{ type: p.operation.replace(/\.create$/, ""), action: "create", input }] },
-        signal,
-      ),
-    );
-    setBusy(false);
-    if (result === "committed") p.onSaved();
-    else setFailed(true);
+  const [draft, setDraft] = useState<Record<string, string>>(() => ({ ...write.pending?.draft.fields }));
+  return {
+    schema,
+    owner,
+    ownerId: write.pending?.draft.ownerId ?? ownerId,
+    setOwnerId,
+    ownerError,
+    setOwnerError,
+    draft: write.pending?.draft.fields ?? draft,
+    busy: write.busy,
+    unknown: write.unknown,
+    failed,
+    submit: () => submitCreate({ ...p, schema, owner, ownerId, draft, setOwnerError, setFailed }, write),
+    setDraft,
   };
-  return { schema, owner, ownerId, setOwnerId, ownerError, setOwnerError, draft, busy, failed, submit, setDraft };
+}
+
+function createOwnerField({ context, state }: CreateProps & { readonly state: ReturnType<typeof useCreateRecord> }) {
+  if (!state.owner.requiredType) return null;
+  return (
+    <div inert={state.busy || state.unknown}>
+      <RequiredOwnerField
+        context={context}
+        owner={state.owner}
+        value={state.ownerId}
+        error={state.ownerError}
+        onChange={(next) => {
+          state.setOwnerId(next);
+          if (next) state.setOwnerError(undefined);
+        }}
+      />
+    </div>
+  );
 }
 
 function CreateRecordBody(p: CreateProps & { readonly state: ReturnType<typeof useCreateRecord> }): ReactElement {
   const { state } = p;
   const Form = p.context.component<UiFormProps>("ui.form");
-  const leading = (
-    <RequiredOwnerField
-      context={p.context}
-      owner={state.owner}
-      value={state.ownerId}
-      error={state.ownerError}
-      onChange={(next) => {
-        state.setOwnerId(next);
-        if (next) state.setOwnerError(undefined);
-      }}
-    />
-  );
   return (
     <Form
       dialog
@@ -382,14 +424,15 @@ function CreateRecordBody(p: CreateProps & { readonly state: ReturnType<typeof u
         dialog
         context={p.context}
         binding={p.binding}
-        leading={leading}
+        leading={createOwnerField(p)}
         fields={state.schema?.fields ?? []}
         draft={state.draft}
         busy={state.busy}
+        locked={state.unknown}
         onField={(key, value) => {
           state.setDraft((previous) => ({ ...previous, [key]: value }));
         }}
-        submitLabel={t("create")}
+        submitLabel={state.unknown ? t("retry-save") : t("create")}
         onCancel={p.onCancel}
       />
     </Form>
@@ -400,11 +443,22 @@ export function CreateRecordForm(p: CreateProps): ReactElement {
   const state = useCreateRecord(p);
   const Alert = p.context.component<UiAlertProps>("ui.alert");
   const PageLoading = p.context.component<UiPageLoadingProps>("ui.page-loading");
+  const Button = p.context.component<UiButtonProps>("ui.button");
   return (
     <>
-      {state.failed ? <Alert variant="problem">{t("create-failed")}</Alert> : null}
+      {state.unknown ? <Alert variant="warning">{t("update-unknown")}</Alert> : null}
+      {state.failed && !state.unknown ? <Alert variant="problem">{t("create-failed")}</Alert> : null}
       {state.schema ? (
         <CreateRecordBody {...p} state={state} />
+      ) : state.unknown ? (
+        <Button
+          type="button"
+          onClick={() => {
+            void state.submit();
+          }}
+        >
+          {t("retry-save")}
+        </Button>
       ) : !state.failed ? (
         <div className="relative min-h-2">
           <PageLoading label={t("loading")} variant="strip" />
