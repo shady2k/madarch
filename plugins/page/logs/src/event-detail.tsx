@@ -359,12 +359,22 @@ function stringField(values: Record<string, unknown>, key: string): string | und
   return typeof value === "string" ? value : undefined;
 }
 
-function payloadRows(event: EventItem, payload: Record<string, unknown>): DefinitionRow[] {
+function receiptContextFields(payload: Parameters<typeof stringField>[0]) {
+  return {
+    runId: stringField(payload, "runId"),
+    traceId: stringField(payload, "traceId"),
+    spanId: stringField(payload, "spanId"),
+    parentSpanId: stringField(payload, "parentSpanId"),
+  };
+}
+type ReceiptContextFields = ReturnType<typeof receiptContextFields>;
+
+function payloadRows(event: EventItem, payload: ReceiptContextFields): DefinitionRow[] {
   const entries: Array<[string, string, string | undefined]> = [
-    ["run-id", t("run-id"), event.audit?.runId ?? stringField(payload, "runId")],
-    ["trace", t("trace"), stringField(payload, "traceId")],
-    ["span", t("span"), stringField(payload, "spanId")],
-    ["parent-span", t("parent-span"), stringField(payload, "parentSpanId")],
+    ["run-id", t("run-id"), event.audit?.runId ?? payload.runId],
+    ["trace", t("trace"), payload.traceId],
+    ["span", t("span"), payload.spanId],
+    ["parent-span", t("parent-span"), payload.parentSpanId],
   ];
   return entries.flatMap(([id, label, value]) => (value ? [{ id, label, value }] : []));
 }
@@ -378,7 +388,7 @@ function ReceiptContext({
   context: UiComponentContext;
   event: EventItem;
   item: FeedItem;
-  payload: Record<string, unknown>;
+  payload: ReceiptContextFields;
 }) {
   const List = context.component<UiDefinitionListProps>("ui.definition-list");
   const Button = context.component<UiButtonProps>("ui.button");
@@ -433,7 +443,7 @@ function ContextCard({
   context: UiComponentContext;
   event: EventItem;
   item: FeedItem;
-  payload: Record<string, unknown>;
+  payload: ReceiptContextFields;
 }) {
   const Card = context.component("ui.card");
   return (
@@ -859,7 +869,7 @@ function ReceiptSections({ context, event, item }: { context: UiComponentContext
         args={args.formatted}
         argsCopy={args.raw}
       />
-      <ContextCard context={context} event={event} item={item} payload={payload} />
+      <ContextCard context={context} event={event} item={item} payload={receiptContextFields(payload)} />
       <ReceiptResponseCard
         context={context}
         event={event}
