@@ -455,6 +455,7 @@
     "packages/contracts/workspace-state": {
       "name": "@madarch/contract-workspace-state",
       "dependencies": {
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -1240,6 +1241,7 @@
         "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
+        "@madarch/contract-workspace-state": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "react": "19.3.0",
       },

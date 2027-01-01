@@ -1,3 +1,4 @@
+import { defineOperation } from "@madarch/contract-operations";
 import type { ServiceToken } from "@madarch/plugin-api";
 
 export interface WorkspaceNavigationView {
@@ -98,3 +99,19 @@ export const workspaceState: ServiceToken<WorkspaceStateStore> = {
   name: "workspace.state",
   version: "1.0.0",
 };
+
+function unwrapWorkspace(raw: object) {
+  return "workspace" in raw ? (raw.workspace ?? raw) : raw;
+}
+
+/** Read the time zone projection from the workspace response. */
+export const workspaceCurrentOperation = defineOperation<Record<string, never>, { readonly timeZone?: string }>(
+  "workspace.current",
+  (raw) => {
+    if (raw === null || typeof raw !== "object") return {};
+    const workspace = unwrapWorkspace(raw);
+    if (typeof workspace !== "object" || !("timeZone" in workspace)) return {};
+    const { timeZone } = workspace;
+    return typeof timeZone === "string" && timeZone.trim() ? { timeZone } : {};
+  },
+);
