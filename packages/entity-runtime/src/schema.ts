@@ -271,13 +271,15 @@ function checkIdPrefix(s: EntitySchema): void {
   if (!/^[A-Z][A-Z0-9]*$/.test(s.idPrefix)) throw new Error(`Invalid idPrefix: ${s.idPrefix}`);
   if (s.fields.identifier?.type !== "text") throw new Error("idPrefix requires a text identifier field");
 }
-const hasSnapshotValue = (value: unknown): boolean => {
+const hasSnapshotValue = (row: RecordData, field: string): boolean => {
+  const value = row[field];
   if (value === null || value === undefined) return false;
   if (typeof value === "string") return value.trim().length > 0;
   if (Array.isArray(value)) return value.length > 0 && value.every((item) => typeof item === "string" && item.trim());
   return true;
 };
-function assertSnapshotTransition(prefix: string, rule: StatusSnapshotRule, from: string, to: unknown): void {
+function assertSnapshotTransition(prefix: string, rule: StatusSnapshotRule, from: string, next: RecordData): void {
+  const to = next[rule.statusField];
   if (to === from) return;
   const allowed = rule.allowTransitions?.[from] ?? [];
   if (typeof to !== "string" || !allowed.includes(to)) {
@@ -292,10 +294,11 @@ function assertSnapshotFieldsUnchanged(s: EntitySchema, statusField: string, cur
     }
   }
 }
-function assertSnapshotRequired(rule: StatusSnapshotRule, status: unknown, next: RecordData): void {
+function assertSnapshotRequired(rule: StatusSnapshotRule, next: RecordData): void {
+  const status = next[rule.statusField];
   if (typeof status !== "string" || !rule.requireOn.includes(status)) return;
   for (const field of rule.requiredFields) {
-    if (!hasSnapshotValue(next[field])) throw new Error(`Status "${status}" requires non-empty field "${field}"`);
+    if (!hasSnapshotValue(next, field)) throw new Error(`Status "${status}" requires non-empty field "${field}"`);
   }
 }
 export function checkStatusSnapshot(s: EntitySchema, next: RecordData, cur?: RecordData): void {
@@ -303,10 +306,10 @@ export function checkStatusSnapshot(s: EntitySchema, next: RecordData, cur?: Rec
   if (!rule) return;
   const curStatus = cur?.[rule.statusField];
   if (cur && typeof curStatus === "string" && rule.immutableIn.includes(curStatus)) {
-    assertSnapshotTransition(s.prefix, rule, curStatus, next[rule.statusField]);
+    assertSnapshotTransition(s.prefix, rule, curStatus, next);
     assertSnapshotFieldsUnchanged(s, rule.statusField, cur, next);
   }
-  assertSnapshotRequired(rule, next[rule.statusField], next);
+  assertSnapshotRequired(rule, next);
 }
 function checkTransitions(allowed: ReadonlySet<string>, transitions: StatusSnapshotRule["allowTransitions"]): void {
   for (const [from, tos] of Object.entries(transitions ?? {})) {
