@@ -1146,6 +1146,7 @@
       "name": "@madarch/plugin-fill-db-schema",
       "dependencies": {
         "@madarch/contract-fill": "workspace:*",
+        "@madarch/contract-object": "workspace:*",
         "@madarch/contract-source": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
         "node-sql-parser": "5.4.0",
