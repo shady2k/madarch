@@ -4,7 +4,7 @@ import type { OperationContext } from "../packages/contracts/operations/src/inde
 import { seedWikiStatements } from "./statement-seed.ts";
 import { graph, graphStorage, GRAPH_EVENTS, graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import { isJsonValue, type JsonValue } from "../packages/contracts/object/src/index.ts";
-import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
+import { operations, operationWriteTransaction, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -14,6 +14,7 @@ import { createContractValidator } from "../plugins/platform/contract-validator/
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { allowsEntityRelation } from "../apps/madarch/src/entities.ts";
+import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
 import {
   statementEdges,
   statementEntity,
@@ -83,6 +84,14 @@ const sourceStorage = (graphId: string) =>
         id: "node:task-1",
         validFrom: "2026-01-01",
         fact: { kind: "node" as const, value: { id: "task-1", title: "Task", entityType: "task" } },
+      },
+      {
+        id: "node:adr-1",
+        validFrom: "2026-01-01",
+        fact: {
+          kind: "node" as const,
+          value: { id: "adr-1", title: "Use exact relations", status: "accepted", entityType: "adr" },
+        },
       },
     ],
   });
@@ -362,7 +371,7 @@ void test("enriches statement.get outgoing and incoming edges with readable peer
   assert.equal(toDetail.incoming[0]?.label, "from-stmt");
 });
 
-void test("rejects grounded-in targets that are account, person, or non-evidence types", async ({
+void test("restricts grounded-in via relations.exact, allows ADR, rejects account/person/non-source", async ({
   kernel,
   upsert,
   link,
@@ -372,13 +381,23 @@ void test("rejects grounded-in targets that are account, person, or non-evidence
   await assert.rejects(link(row.id, "person-bob"), { code: "statement_evidence_target_person_or_account" });
   await assert.rejects(link(row.id, "task-1"), { code: "statement_evidence_target_invalid" });
   await link(row.id, source);
-  assert.equal(allowsEntityRelation("grounded-in", "statement", "file"), true);
-  assert.equal(allowsEntityRelation("grounded-in", "statement", "quote"), true);
-  assert.equal(allowsEntityRelation("grounded-in", "statement", "document"), true);
-  assert.equal(allowsEntityRelation("grounded-in", "statement", "symbol"), true);
-  assert.equal(allowsEntityRelation("grounded-in", "statement", "commit"), true);
-  assert.equal(allowsEntityRelation("grounded-in", "statement", "test-result"), true);
-  assert.equal(allowsEntityRelation("grounded-in", "statement", "statement"), true);
+  await link(row.id, "adr-1");
+  for (const allowed of [
+    "quote",
+    "document",
+    "file",
+    "symbol",
+    "commit",
+    "test-result",
+    "statement",
+    "adr",
+    "external-system",
+    "research",
+    "note",
+    "known-issue",
+  ]) {
+    assert.equal(allowsEntityRelation("grounded-in", "statement", allowed), true, `expected ${allowed} allowed`);
+  }
   assert.equal(allowsEntityRelation("grounded-in", "statement", "account"), false);
   assert.equal(allowsEntityRelation("grounded-in", "statement", "person"), false);
   assert.equal(allowsEntityRelation("grounded-in", "statement", "task"), false);
@@ -396,5 +415,99 @@ void test("rejects grounded-in targets that are account, person, or non-evidence
   assert.equal((await direct("direct-account", "account-alice")).outcome, "rolled_back");
   assert.equal((await direct("direct-person", "person-bob")).outcome, "rolled_back");
   assert.equal((await direct("direct-task", "task-1")).outcome, "rolled_back");
+  assert.equal((await direct("direct-adr", "adr-1")).outcome, "committed");
   assert.equal((await direct("direct-file", source)).outcome, "committed");
+});
+void test("graph.write rejects grounded-in -> account/person with quote hint and creates no edge", async () => {
+  const workspace = "statement-graph-write-test";
+  const perms = [
+    "statement.read",
+    "statement.write",
+    "file.read",
+    "account.read",
+    "person.read",
+    "graph.write",
+    "workspace.owner",
+  ];
+  const host = createTestHost("fixture", workspace, perms);
+  const providers = [entityStatement, entityFile].map((token) => ({
+    token,
+    owner: token.name.slice(7),
+    prefix: token.name.slice(7),
+  }));
+  const storage = sourceStorage(workspace);
+  const entities = [createEntityStatement(opts), createEntityFile(opts)];
+  const gOps = createGraphOperations({
+    resolveScope: opts.resolveScope,
+    atomicWrites: true,
+    onAccessChange: () => () => undefined,
+  });
+  const registry = createOperations({
+    host,
+    providers: [...providers, { token: graphOperations, owner: "graph-operations", prefix: "graph" }],
+    validator: createContractValidator(),
+  });
+  const k = createKernel({
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+    plugins: [storage, createGraph(allowsEntityRelation), ...entities, gOps, registry],
+    grants: {
+      "graph-storage-memory": { read: [], provide: [graphStorage] },
+      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
+      ...Object.fromEntries(
+        entities.map((plugin) => [plugin.manifest.id, { read: [graph], provide: plugin.manifest.provides }]),
+      ),
+      "graph-operations": { read: [graph, operations], provide: [graphOperations, operationWriteTransaction] },
+      operations: { read: [...providers.map(({ token }) => token), graphOperations], provide: [operations] },
+    },
+  });
+  await k.start();
+  try {
+    const call = statementKernelCalls((run) => k.use(operations, run));
+    const stmtRow = (await call(stmt.upsert, { ...draft("gw-stmt"), requestId: crypto.randomUUID() })).value.entity;
+    const rawWrite = (input: unknown) =>
+      k.use(operations, (o) => o.invoke("graph.write", input)) as Promise<{
+        outcome: string;
+        problems?: { code: string; message: string; nextAction: string }[];
+      }>;
+    for (const [label, toId] of [
+      ["account", "account-alice"],
+      ["person", "person-bob"],
+    ] as const) {
+      const res = await rawWrite({
+        key: `gw-${label}`,
+        writes: [
+          {
+            type: "statement",
+            action: "relation.link",
+            input: { relationType: "grounded-in", fromId: stmtRow.id, toId, evidence },
+          },
+        ],
+      });
+      assert.equal(res.outcome, "rolled_back");
+      assert.equal(res.problems?.[0]?.code, "statement_evidence_target_person_or_account");
+      assert.match(res.problems?.[0]?.nextAction ?? "", /quote/i);
+      const edges = await k.use(graph, (g) =>
+        g.read(
+          { graphId: workspace, subject: "fixture", revision: "r1", audit: ownerAudit },
+          { edgeEndpointId: stmtRow.id },
+          new AbortController().signal,
+        ),
+      );
+      assert.equal(
+        edges.items.some((item) => {
+          const f = item as { kind?: string; value?: { relationType?: string; toId?: string; active?: boolean } };
+          return (
+            f.kind === "edge" &&
+            f.value?.relationType === "grounded-in" &&
+            f.value?.toId === toId &&
+            f.value?.active !== false
+          );
+        }),
+        false,
+        `expected no grounded-in edge to ${toId}`,
+      );
+    }
+  } finally {
+    await k.stop();
+  }
 });

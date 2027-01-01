@@ -32,7 +32,7 @@
   "rel-milestone-product:forward": "Продукт",
   "rel-milestone-product:inverse": "Вехи",
   "rel-appliesTo:forward": "Применимо к",
-  "rel-appliesTo:inverse": "Применимо к",
+  "rel-appliesTo:inverse": "Входящая: Применимо к",
   "rel-affects:forward": "Затрагивает",
   "rel-affects:inverse": "Затронут",
   "rel-known-issue-scope:forward": "Относится к",

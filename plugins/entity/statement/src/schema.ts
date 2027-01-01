@@ -11,7 +11,16 @@ export const GROUNDED_IN_TARGETS = [
   "commit",
   "test-result",
   "statement",
+  "adr",
+  "external-system",
+  "research",
+  "note",
+  "known-issue",
 ] as const;
+const GROUNDED_IN_LABELS = {
+  en: ["Grounded in", "Grounds"],
+  ru: ["Основано на", "Обосновывает"],
+} as const;
 export const schema = {
   dag: "root",
   prefix: "statement",
@@ -47,11 +56,13 @@ export const schema = {
   deletable: true,
   stampsRelationEvidence: true,
   relations: {
+    exact: GROUNDED_IN_TARGETS.map((to) => ({
+      relation: "grounded-in",
+      to,
+      labels: GROUNDED_IN_LABELS,
+    })),
     out: ["grounded-in", "about"],
     in: ["verifies", "grounded-in", "has-statement"],
-    endpoints: {
-      "grounded-in": [["statement"], GROUNDED_IN_TARGETS],
-    },
   },
   presentation: {
     version: "1.0.0",

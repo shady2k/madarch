@@ -1,7 +1,7 @@
 {
   "rel-verifies:inverse": "Verified by",
   "rel-verifies:forward": "Verifies",
-  "rel-affects:inverse": "Affects",
+  "rel-affects:inverse": "Incoming: Affects",
   "rel-affects:forward": "Affects",
   "description": "System parts and their responsibilities",
   "field-body": "Body",
@@ -19,7 +19,7 @@
   "rel-component.implemented-by:forward": "Implemented by module",
   "rel-component.implemented-by:inverse": "Implements",
   "rel-container.contains-component:forward": "Contains component",
-  "rel-container.contains-component:inverse": "Contains component",
+  "rel-container.contains-component:inverse": "Incoming: Contains component",
   "rel-decides:forward": "Decides",
   "rel-decides:inverse": "Decided by",
   "rel-depends_on:forward": "Depends on",

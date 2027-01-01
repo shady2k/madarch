@@ -18,7 +18,7 @@
   "loading": "Загрузка…",
   "menu": "Учётные записи",
   "no-people": "Нет людей для привязки.",
-  "rel-authoredBy:forward": "Автор",
+  "rel-authoredBy:forward": "Исходящая: Автор",
   "rel-authoredBy:inverse": "Автор",
   "rel-belongsTo:forward": "Принадлежит",
   "rel-belongsTo:inverse": "Учётная запись",
