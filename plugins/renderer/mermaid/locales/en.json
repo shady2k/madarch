@@ -1,4 +1,5 @@
 {
   "diagram-source": "Diagram source",
+  "loading": "Rendering diagram…",
   "render-error": "Diagram could not be rendered."
 }

@@ -140,7 +140,7 @@ async function drawDiagram(
     notice.setAttribute("data-diagram-error", "1");
     const detail = error instanceof Error ? error.message.trim() : "";
     if (detail) notice.setAttribute("data-diagram-error-detail", detail.slice(0, 240));
-    node.prepend(notice);
+    node.replaceChildren(notice, el("pre", source));
   }
 }
 export default ((format, source, _dispatch, options) => {
@@ -148,7 +148,10 @@ export default ((format, source, _dispatch, options) => {
   const node = Object.assign(document.createElement("div"), { className: "diagram diagram-mermaid-browser" });
   const erd = format === "mermaid-erd" ? (JSON.parse(source) as RenderInput["erd"]) : undefined;
   const code = sequence ? sequenceMermaid(sequence) : erd ? erdMermaid(erd) : source;
-  node.append(el("pre", code));
+  const loading = el("p", t("loading"));
+  loading.className = "diagram-loading";
+  loading.setAttribute("data-diagram-loading", "1");
+  node.append(loading);
   const input = sequence
     ? { format: "mermaid" as const, sequence }
     : erd
