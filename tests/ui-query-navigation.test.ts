@@ -1,3 +1,4 @@
+import { entityTestOperations } from "../test-support/entity-test-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
@@ -11,6 +12,9 @@ function rowOperations(owner: string, entityKind: string): readonly OperationDes
   ];
 }
 
+const dataQuery = entityTestOperations("data-query");
+const dataCollection = entityTestOperations("data-collection");
+
 const operations = [
   ...rowOperations("data-collection", "view.collection"),
   ...rowOperations("data-query", "view.query"),
@@ -21,7 +25,7 @@ void test("query links use later row sources even when the first collection is e
     operations,
     (name) =>
       Promise.resolve({
-        items: name === "data-query.list" ? [{ id: "q-people", sourceOperation: "person.list" }] : [],
+        items: name === dataQuery.list.name ? [{ id: "q-people", sourceOperation: "person.list" }] : [],
       }),
     new AbortController().signal,
   );
@@ -32,7 +36,7 @@ void test("a failed row collection does not hide links from another collection",
   const hrefs = await loadQueryHrefs(
     operations,
     (name) =>
-      name === "data-collection.list"
+      name === dataCollection.list.name
         ? Promise.reject(new Error("collection unavailable"))
         : Promise.resolve({ items: [{ id: "q-task", sourceOperation: "task.list" }] }),
     new AbortController().signal,

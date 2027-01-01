@@ -1,9 +1,14 @@
 {
+  "rel-partOf:inverse": "Содержит часть",
+  "rel-partOf:forward": "Является частью",
+  "rel-affects:inverse": "Входящая: Влияет на",
+  "rel-affects:forward": "Влияет на",
   "description": "Что должна обеспечивать система",
   "field-identifier": "Идентификатор",
   "field-priority": "Приоритет",
   "field-statement": "Формулировка",
   "field-status": "Статус",
+  "field-title": "Название",
   "field-type": "Тип",
   "menu": "Требования",
   "rel-documents:forward": "Документирует",
@@ -17,5 +22,15 @@
   "rel-verifies:forward": "Проверяет",
   "rel-verifies:inverse": "Входящая: Проверяет",
   "space": "Сущности",
-  "title": "Требование"
+  "title": "Требование",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для",
+  "value-draft": "Черновик",
+  "value-active": "Действует",
+  "value-retired": "Выведено из действия",
+  "field-identifier-purpose": "Уникальный код требования в проекте.",
+  "field-priority-purpose": "Приоритет реализации требования.",
+  "field-statement-purpose": "Проверяемая формулировка того, что должна обеспечивать система.",
+  "field-status-purpose": "Текущий статус жизненного цикла требования.",
+  "field-type-purpose": "Тип требования (функциональное, нефункциональное и т. п.)."
 }

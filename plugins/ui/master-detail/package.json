@@ -12,6 +12,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "master-detail"
+    "id": "master-detail",
+    "locales": {
+      "ru": {
+        "title": "Список с панелью подробностей",
+        "description": "Компонент интерфейса «Список с панелью подробностей»."
+      },
+      "en": {
+        "title": "Master detail",
+        "description": "Interface component for master detail."
+      }
+    }
   }
 }

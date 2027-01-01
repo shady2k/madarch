@@ -1,3 +1,4 @@
+import { localization } from "@madarch/contract-i18n";
 import { readProvenance, record, type UiComponentContext } from "@madarch/contract-ui";
 
 interface ProvenanceInfo {
@@ -81,7 +82,7 @@ export function formatVerifiedAt(value: string): string {
   if (!value) return "";
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(date);
+  return new Intl.DateTimeFormat(localization()?.language(), { dateStyle: "medium", timeStyle: "short" }).format(date);
 }
 
 function rowMatches(row: Record<string, unknown>, term: string, titleField: string | undefined, idField: string) {
@@ -112,7 +113,10 @@ export async function lookupGlossaryTerm(
   if (!op) return "";
   const { titleField, idField } = glossaryFields(op);
   try {
-    return findDefinition(await ctx.invoke(operationName, {}, ctx.signal), term, titleField, idField);
+    const response = op.entityType
+      ? await ctx.invoke("graph.search", { type: op.entityType, query: term, offset: 0 }, ctx.signal)
+      : await ctx.invoke(operationName, {}, ctx.signal);
+    return findDefinition(response, term, titleField, idField);
   } catch {
     return "";
   }

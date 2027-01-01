@@ -12,6 +12,16 @@
     "@madarch/contract-i18n": "workspace:*"
   },
   "madarch": {
-    "id": "ui.evidence-panel"
+    "id": "ui.evidence-panel",
+    "locales": {
+      "ru": {
+        "title": "Панель оснований",
+        "description": "Компонент интерфейса «Панель оснований»."
+      },
+      "en": {
+        "title": "Evidence panel",
+        "description": "Interface component for evidence panel."
+      }
+    }
   }
 }

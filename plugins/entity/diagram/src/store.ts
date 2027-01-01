@@ -1,5 +1,12 @@
-import { readSnapshot, type Edge } from "@madarch/entity-runtime";
-import type { ApplyOutcome, Graph, Query, Scope } from "@madarch/contract-graph";
+import { readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
+import {
+  graphRow,
+  type ApplyOutcome,
+  type Graph,
+  type GraphRow,
+  type Query,
+  type Scope,
+} from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
 export { safeApply } from "@madarch/entity-runtime";
 export const RELATION_RULES = Object.freeze({
@@ -47,13 +54,10 @@ interface MutableSnapshot<T extends EntityBase> {
   readonly entities: Map<string, T>;
   readonly edges: Map<string, RelationEdge>;
 }
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 function shouldReplace(current: { readonly version: number } | undefined, next: { readonly version: number }): boolean {
   return !current || next.version >= current.version;
 }
-function isRelationEdge(val: Record<string, unknown>): val is Record<string, unknown> & RelationEdge {
+function isRelationEdge(val: GraphRow | Edge): val is RelationEdge {
   const relationType = val["relationType"];
   return (
     typeof val["id"] === "string" &&
@@ -65,22 +69,28 @@ function isRelationEdge(val: Record<string, unknown>): val is Record<string, unk
     typeof val["version"] === "number"
   );
 }
-function isEntity<T extends EntityBase>(
-  val: Record<string, unknown>,
+export function isEntity<T extends EntityBase>(
+  val: GraphRow | Node,
   kind: T["entityType"],
-): val is Record<string, unknown> & T {
+): val is T & (GraphRow | Node) {
   return val["entityType"] === kind && typeof val["version"] === "number";
 }
-function foldNode<T extends EntityBase>(state: MutableSnapshot<T>, val: Record<string, unknown>, kind: string): void {
+function foldNode<T extends EntityBase>(state: MutableSnapshot<T>, val: GraphRow, kind: string): void {
   const id = val["id"];
   if (typeof id !== "string") return;
   state.nodeIds.add(id);
   if (!isEntity<T>(val, kind)) return;
   if (shouldReplace(state.entities.get(id), val)) state.entities.set(id, val);
 }
-function foldItem<T extends EntityBase>(state: MutableSnapshot<T>, item: unknown, expectedType: string): void {
-  if (!isRecord(item) || !isRecord(item["value"])) return;
-  const val = item["value"];
+function foldItem<T extends EntityBase>(
+  state: MutableSnapshot<T>,
+  raw: Parameters<typeof graphRow.safeParse>[0],
+  expectedType: string,
+): void {
+  const item = graphRow.safeParse(raw).data;
+  const value = graphRow.safeParse(item?.["value"]).data;
+  if (!item || !value) return;
+  const val = value;
   if (item["kind"] === "node") foldNode(state, val, expectedType);
   else if (item["kind"] === "edge" && isRelationEdge(val) && shouldReplace(state.edges.get(val.id), val)) {
     state.edges.set(val.id, val);
@@ -94,9 +104,9 @@ export function checkedScope(rt: EntityRuntime, context: OperationContext): { sc
   if (!rawScope.graphId || !rawScope.subject || !rawScope.revision) throw new Error("Forbidden");
   return { scope: { graphId: rawScope.graphId, subject: rawScope.subject, revision: rawScope.revision }, signal };
 }
-function snapshotQuery(type: string, filter: boolean | Query, maxPages: number, pageSize: number): Query {
+function snapshotQuery(type: string, filter: boolean | Query, pageSize: number): Query {
   if (filter === false) return { limit: pageSize };
-  return filter === true ? { nodeType: type, limit: maxPages * pageSize } : { ...filter, limit: maxPages * pageSize };
+  return filter === true ? { nodeType: type, limit: pageSize } : { ...filter, limit: pageSize };
 }
 export async function loadSnapshot<T extends EntityBase>(
   rt: EntityRuntime,
@@ -105,15 +115,8 @@ export async function loadSnapshot<T extends EntityBase>(
   filter: boolean | Query = false,
 ): Promise<{ readonly scope: Scope; readonly signal: AbortSignal; readonly snapshot: EntitySnapshot<T> }> {
   const { scope, signal } = checkedScope(rt, context);
-  const query = snapshotQuery(expectedType, filter, rt.maxPages, rt.pageSize);
-  const raw = await readSnapshot(
-    rt.backend,
-    scope,
-    signal,
-    filter === false ? rt.maxPages : 1,
-    query,
-    context.principal.types,
-  );
+  const query = snapshotQuery(expectedType, filter, rt.pageSize);
+  const raw = await readSnapshot(rt.backend, scope, signal, rt.maxPages, query, context.principal.types);
   const state: MutableSnapshot<T> = { nodeIds: raw.nodeIds, entities: new Map(), edges: new Map() };
   for (const n of raw.nodes.values()) if (isEntity<T>(n, expectedType)) state.entities.set(n.id, n);
   for (const e of raw.edges.values()) if (isRelationEdge(e)) state.edges.set(e.id, e);
@@ -134,7 +137,7 @@ export async function loadByIds<T extends EntityBase>(
   rt.assertActive();
   return { scope, signal, snapshot: state };
 }
-export function settle(outcome: ApplyOutcome["outcome"], value: unknown) {
+export function settle<T>(outcome: ApplyOutcome["outcome"], value: T) {
   return outcome === "committed" ? Object.freeze({ outcome, value }) : Object.freeze({ outcome });
 }
 export function initCounts<T extends string>(keys: readonly T[]): Record<T, number> {

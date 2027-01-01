@@ -18,6 +18,16 @@
         "name": "ui.tooltip",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Подсказка",
+        "description": "Компонент интерфейса «Подсказка»."
+      },
+      "en": {
+        "title": "Tooltip",
+        "description": "Interface component for tooltip."
+      }
+    }
   }
 }

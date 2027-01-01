@@ -12,6 +12,16 @@
     "@madarch/contract-i18n": "workspace:*"
   },
   "madarch": {
-    "id": "ui.statement-link"
+    "id": "ui.statement-link",
+    "locales": {
+      "ru": {
+        "title": "Ссылка на утверждение",
+        "description": "Компонент интерфейса «Ссылка на утверждение»."
+      },
+      "en": {
+        "title": "Statement link",
+        "description": "Interface component for statement link."
+      }
+    }
   }
 }

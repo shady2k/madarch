@@ -1,5 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
+  graphCountTopic,
+  graphCountVersion,
+  loadCollectionCounts,
   loadQueryHrefs,
   orderByRole,
   record,
@@ -56,27 +59,11 @@ function collectCountTargets(
   operations: UiComponentContext["operations"],
   config: SidebarConfig,
 ): readonly string[] {
-  const names = new Set(
-    groups.flatMap((group) => group.items.map((item) => item.name)).filter((name) => name.endsWith(".list")),
-  );
+  const names = new Set(groups.flatMap((group) => group.items.map((item) => item.name)));
   for (const op of Object.values(config.pageCountOps)) {
     if (operations.some(({ name }) => name === op)) names.add(op);
   }
   return [...names];
-}
-
-async function fetchSectionCounts(
-  collections: readonly string[],
-  invoke: UiComponentContext["invoke"],
-  signal: AbortSignal,
-): Promise<ReadonlyMap<string, number>> {
-  const value = record(await invoke("graph.counts", { collections }, signal));
-  const counts = new Map<string, number>();
-  for (const name of collections) {
-    const count = value?.[name];
-    if (typeof count === "number") counts.set(name, count);
-  }
-  return counts;
 }
 
 function getSharedCounts(
@@ -93,7 +80,8 @@ function getSharedCounts(
   let pending = byInvoke.get(invoke);
   if (!pending) {
     const cache = byInvoke;
-    pending = fetchSectionCounts(collections, invoke, signal).catch(() => {
+    const counts = loadCollectionCounts({ operations, invoke, signal }, collections);
+    pending = counts.catch(() => {
       cache.delete(invoke);
       return new Map<string, number>();
     });
@@ -106,6 +94,56 @@ function getSharedCounts(
   return pending;
 }
 
+const LIVE_DEBOUNCE_MS = 200;
+
+function hasCompleteCounts(payload: unknown, collections: readonly string[]): boolean {
+  const live = record(record(payload)?.counts);
+  return Boolean(live && collections.length > 0 && collections.every((name) => typeof live[name] === "number"));
+}
+
+function useLiveRefreshTick(
+  subscribeEvent: UiComponentContext["subscribeEvent"],
+  collectionsKey: string,
+  signal: AbortSignal,
+): number {
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    if (!subscribeEvent) return;
+    const collections = collectionsKey ? collectionsKey.split("\0") : [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (signal.aborted) return;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (!signal.aborted) setTick((n) => n + 1);
+      }, LIVE_DEBOUNCE_MS);
+    };
+    const offCounts = subscribeEvent("graph.counts.live", "1.0.0", (payload) => {
+      const data = record(payload);
+      if (typeof data?.revision === "string" && !hasCompleteCounts(payload, collections)) schedule();
+    });
+    const offFill = subscribeEvent("fill.changed", "1.0.0", schedule);
+    return () => {
+      if (timer !== undefined) clearTimeout(timer);
+      offFill();
+      offCounts();
+    };
+  }, [subscribeEvent, collectionsKey, signal]);
+  return tick;
+}
+
+function readLiveCounts(payload: unknown, collections: readonly string[]): ReadonlyMap<string, number> | undefined {
+  const live = record(record(payload)?.counts);
+  if (!live) return undefined;
+  const counts = new Map<string, number>();
+  for (const name of collections) {
+    const count = live[name];
+    if (typeof count === "number") counts.set(name, count);
+  }
+  return counts.size > 0 ? counts : undefined;
+}
+
 export function useSectionCounts(
   context: UiComponentContext,
   groups: readonly SpaceGroup[],
@@ -115,19 +153,36 @@ export function useSectionCounts(
     operations: UiComponentContext["operations"];
     counts: ReadonlyMap<string, number>;
   }>();
-  const { operations, invoke, signal } = context;
+  const { operations, invoke, signal, subscribeEvent } = context;
+  const collections = useMemo(() => collectCountTargets(groups, operations, config), [groups, operations, config]);
+  const collectionsKey = collections.join("\0");
+  const liveTick = useLiveRefreshTick(subscribeEvent, collectionsKey, signal);
 
   useEffect(() => {
-    const collections = collectCountTargets(groups, operations, config);
-    if (!collections.length || !operations.some(({ name }) => name === "graph.counts")) return;
+    const canCount = operations.some(({ name }) => name === "graph.counts");
+    if (!collections.length || !canCount) return;
     let active = true;
+    let receivedLive = false;
+    const off = subscribeEvent?.(graphCountTopic, graphCountVersion, (payload) => {
+      if (!active || signal.aborted) return;
+      const counts = readLiveCounts(payload, collections);
+      if (!counts) return;
+      if (hasCompleteCounts(payload, collections)) receivedLive = true;
+      setResult((prev) => {
+        if (!prev || prev.operations !== operations || hasCompleteCounts(payload, collections)) {
+          return { operations, counts };
+        }
+        return { operations, counts: new Map([...prev.counts, ...counts]) };
+      });
+    });
     void getSharedCounts(operations, invoke, collections, signal).then((next) => {
-      if (active) setResult({ operations, counts: next });
+      if (active && !signal.aborted && !receivedLive) setResult({ operations, counts: next });
     });
     return () => {
       active = false;
+      off?.();
     };
-  }, [operations, invoke, groups, config, signal, context.route]);
+  }, [operations, invoke, collections, signal, subscribeEvent, context.route, liveTick]);
 
   return result?.operations === operations ? result.counts : new Map();
 }

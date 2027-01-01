@@ -6,8 +6,6 @@
   "rel-code.contains:inverse": "Contained in",
   "rel-code.directory-repository:forward": "Directory in repository",
   "rel-code.directory-repository:inverse": "Incoming: Directory in repository",
-  "rel-code.directory.contains:forward": "Directory contains",
-  "rel-code.directory.contains:inverse": "Incoming: Directory contains",
   "rel-code.module-folder:forward": "Module folder",
   "rel-code.module-folder:inverse": "Incoming: Module folder",
   "rel-contains:forward": "Contains",
@@ -15,5 +13,6 @@
   "rel-partOf:forward": "Part of",
   "rel-partOf:inverse": "Contains part",
   "space": "Entities",
-  "title": "Directory"
+  "title": "Directory",
+  "field-path-purpose": "Relative path of the directory in the repository."
 }

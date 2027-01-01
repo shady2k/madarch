@@ -27,12 +27,17 @@ export interface AiUsageSample extends Tokens {
   readonly mode: AiUsageMode;
   readonly totalTokens: number;
 }
+export interface AiContextWindow {
+  readonly used: number;
+  readonly size: number;
+}
 export interface AiUsage extends Tokens {
   readonly status: AiUsageStatus;
   readonly totalTokens: number | null;
   readonly samples?: readonly AiUsageSample[];
   readonly invalidUpdates?: number;
   readonly overshoot?: number;
+  readonly contextWindow?: AiContextWindow;
 }
 export type AiRunOutcome = "completed" | "failed" | "cancelled";
 type ProgKind = "started" | "message" | "thought" | "tool-call" | "tool-update" | "usage";
@@ -43,7 +48,13 @@ export type AiAuditReceipt = { readonly runId: string; readonly actorId: string;
   readonly timestamp: string;
 };
 type EvBody = Opt<{ text: string; callId: string; tool: string; status: string; input: unknown; output: unknown }>;
-type EvMeta = Opt<{ usage: AiUsageSample; outcome: AiRunOutcome; reason: string; receipt: AiAuditReceipt }>;
+type EvMeta = Opt<{
+  usage: AiUsageSample;
+  contextWindow: AiContextWindow;
+  outcome: AiRunOutcome;
+  reason: string;
+  receipt: AiAuditReceipt;
+}>;
 export type AiRunEvent = {
   readonly runId: string;
   readonly sequence: number;
@@ -99,10 +110,12 @@ export type AiOpenInput = RunBase &
     budget: Partial<AiBudget>;
     principal: RunPrincipal;
     executeTool: AiToolExecutor;
+    onToolDenied: (reason: string) => void;
     recordThoughts: boolean;
   }>;
 export interface AiProviderSession {
   run(observer: AiRunObserver, signal: AbortSignal): Promise<AiRunResult>;
+  notify?(message: string): Promise<void>;
   cancel(reason?: string): Promise<void>;
   close(): Promise<void>;
 }
@@ -115,20 +128,60 @@ export interface Ai {
   isAvailable?(workspaceId: string, signal: AbortSignal): Promise<boolean>;
 }
 export type AiProviderOpenInput = RunBase & { readonly profileId: string; readonly context: Rec } & Opt<{
+    model: string;
+    thoughtLevel: string;
     budget: AiBudget;
     mcpGrant: AiToolGateway;
   }>;
 export interface AiProvider {
   readonly driverId: string;
+  listProfiles?(signal: AbortSignal, refresh?: boolean): Promise<readonly AiProfile[]>;
+  getConfigOptions?(profileId: string, signal: AbortSignal): Promise<AiConfigOptions>;
   open(input: AiProviderOpenInput, signal: AbortSignal): Promise<AiProviderSession>;
 }
 export type AiPolicy = { readonly workspaceId: string; readonly enabled: boolean } & Opt<{
   profileId: string;
   driverId: string;
+  presetId: string;
+  model: string;
+  thoughtLevel: string;
   maxTurns: number;
   maxTokens: number;
   timeoutMs: number;
 }>;
+export type AiConfigOption = Readonly<{ readonly value: string; readonly label?: string }>;
+export type AiConfigOptions = Readonly<{
+  readonly profileId: string;
+  readonly model: readonly AiConfigOption[];
+  readonly thoughtLevel: readonly AiConfigOption[];
+}>;
+export type AiProviderStatus = "connected" | "not_installed" | "unavailable";
+export type AiProfileSource = "env" | "auto";
+export interface AiProfile {
+  readonly id: string;
+  readonly label: string;
+  /** Diagnostic command only; never includes environment variables or secrets. */
+  readonly command: string;
+  readonly status?: AiProviderStatus;
+  readonly source?: AiProfileSource;
+}
+export interface AiPreset {
+  readonly id: string;
+  readonly workspaceId: string;
+  readonly name: string;
+  readonly profileId: string;
+  readonly model?: string;
+  readonly thoughtLevel?: string;
+  readonly timeoutMs: number;
+  readonly maxTurns?: number;
+}
+export interface AiSettingsService {
+  listProfiles(signal: AbortSignal): Promise<readonly AiProfile[]>;
+  getConfigOptions(profileId: string, signal: AbortSignal): Promise<AiConfigOptions>;
+  checkConnection(profileId: string, signal: AbortSignal): Promise<boolean>;
+  loadPolicy(workspaceId: string, signal: AbortSignal): Promise<AiPolicy | undefined>;
+  savePolicy(policy: AiPolicy, signal: AbortSignal): Promise<void>;
+}
 export type AiReserveInput = {
   readonly workspaceId: string;
   readonly consumerId: string;
@@ -141,6 +194,10 @@ export type AiReserveResult = { readonly outcome: "reserved" | "exceeded"; reado
 export type AiSettleInput = { readonly workspaceId: string; readonly reservationId: string; readonly usage: AiUsage };
 export interface AiStore {
   loadPolicy(ws: string, s: AbortSignal): Promise<AiPolicy | undefined>;
+  savePolicy?(policy: AiPolicy, s: AbortSignal): Promise<void>;
+  listPresets?(ws: string, s: AbortSignal): Promise<readonly AiPreset[]>;
+  savePreset?(preset: AiPreset, s: AbortSignal): Promise<void>;
+  deletePreset?(ws: string, presetId: string, s: AbortSignal): Promise<void>;
   reserve(i: AiReserveInput, s: AbortSignal): Promise<AiReserveResult>;
   settle(i: AiSettleInput, s: AbortSignal): Promise<void>;
 }

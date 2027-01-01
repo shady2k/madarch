@@ -1,3 +1,8 @@
+import {
+  browserWorkspaceCalls,
+  browserWorkspaceOps as ops,
+  browserAutomationOps as automation,
+} from "../../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startBrowserServer, type CdpPage } from "../ui-browser-cdp.test.ts";
@@ -103,18 +108,16 @@ void test(
   async () => {
     const server = await startBrowserServer(PG_URL);
     try {
-      await server.invoke("workspace.create", {
+      await browserWorkspaceCalls(server)(ops.create, {
         name: "Workflow test",
         id: `flow-${crypto.randomUUID()}`,
         template: "product-management",
       });
-      await server.invoke("automation.rule.ensure-defaults", {});
-      const rules = (await server.invoke("automation.rule.list", {})) as {
-        items: readonly { ruleId: string; revision: string }[];
-      };
+      await browserWorkspaceCalls(server)(automation.ensureDefaults, {});
+      const rules = await browserWorkspaceCalls(server)(automation.rules, {});
       const rule = rules.items.find((item) => item.ruleId === "fill-from-sources");
       assert.ok(rule);
-      await server.invoke("automation.run.start", {
+      await browserWorkspaceCalls(server)(automation.startRun, {
         id: rule.ruleId,
         revision: rule.revision,
         input: { source: {} },

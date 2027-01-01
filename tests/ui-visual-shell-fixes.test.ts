@@ -1,3 +1,6 @@
+import type { GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
+import { captureFixtureUi } from "../test-support/ui-fixture-component.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -20,7 +23,7 @@ import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import HomePlugin from "../plugins/page/home/src/browser.tsx";
-import { createLogs } from "../plugins/page/logs/src/index.ts";
+import { createLogs, logsUi } from "../plugins/page/logs/src/index.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -56,7 +59,7 @@ const SIDEBAR_OPS: OperationDescriptor[] = [
   },
   { name: "events.list", owner: "events", description: "Events" },
   { name: "automation.rule.list", owner: "auto", description: "Automations" },
-  { name: "graph.counts", owner: "graph", description: "Counts" },
+  { name: graphOperation.counts.name, owner: "graph", description: "Counts" },
 ];
 
 const navPage = (
@@ -114,7 +117,8 @@ void test("sidebar renders single non-sticky bottom block in order and deduplica
   const el = await mountAsync(SidebarPlugin, {
     operations: SIDEBAR_OPS,
     pages: SIDEBAR_PAGES,
-    invoke: (op) => Promise.resolve(op === "graph.counts" ? { "glossary-term.list": 13, "requirement.list": 4 } : {}),
+    invoke: (op) =>
+      Promise.resolve(op === graphOperation.counts.name ? { "glossary-term.list": 13, "requirement.list": 4 } : {}),
   });
   assert.equal(el.querySelectorAll(`a[href="#collection/glossary-term.list"]`).length, 0);
   const glossaryBadge = el.querySelector(`a[href="#glossary"] .nav-count`);
@@ -132,17 +136,9 @@ void test("sidebar renders single non-sticky bottom block in order and deduplica
     bottomLinks.some((a) => a.className.includes("sticky")),
     false,
   );
-  let logsModules: readonly {
-    readonly slot: string;
-    readonly pageId?: string;
-    readonly page?: { readonly nav?: { readonly section?: string } };
-  }[] = [];
-  await createLogs().setup({
-    provide: (_t: unknown, v: unknown) => {
-      logsModules = Array.isArray(v) ? (v as typeof logsModules) : [];
-    },
-  } as never);
-  assert.equal(logsModules.find((m) => m.slot === "page" && m.pageId === "events")?.page?.nav?.section, "bottom");
+  const logsModules = captureFixtureUi(createLogs(), logsUi.name);
+  const eventsPage = logsModules.find((module) => module.slot === "page" && module.pageId === "events");
+  assert.equal(eventsPage?.slot === "page" && eventsPage.page.nav?.section, "bottom");
 });
 
 function assertGlobe(trigger: HTMLButtonElement | null | undefined): asserts trigger is HTMLButtonElement {
@@ -201,7 +197,7 @@ void test("home badge uses madarch · sha and reading card uses sans-serif headi
       collection: { space: "S", label: "Files", columns: ["path"] },
     },
   ];
-  const replies: Readonly<Record<string, unknown>> = {
+  const replies: Readonly<Record<string, GraphRow>> = {
     "workspace.current": { workspace: { name: "madarch kernel-v2 stand" } },
     "repository.list": { items: [{ tree_snapshot: "ec082c0123456" }] },
     "file.list": { items: [{ id: "f-1", path: "src/index.ts" }] },

@@ -1,41 +1,69 @@
+import { graphRow, type GraphRow } from "@madarch/contract-graph";
+import { assertHumanTitle } from "@madarch/entity-runtime";
 import type { EntityBase } from "./store.ts";
 import { optString, optStringArray, reqString, type JsonRecord } from "./validators.ts";
+
+const TITLE_SCHEMA = {
+  kind: "c4.component",
+  titleField: "title",
+  idPrefix: "cmp-",
+  fields: { title: { type: "text" } },
+} as const;
 const PROV_KEYS = ["evidence", "validFrom", "verifiedAt", "commitSha", "producerId", "fillMode"] as const;
 const EV_KEYS = ["source", "path", "commitSha", "digest", "verifiedAt"] as const;
-const isEv = (v: JsonRecord) =>
-  EV_KEYS.every((k) => typeof v[k] === "string" && v[k].trim()) &&
-  Number.isSafeInteger(v["lineStart"]) &&
-  Number.isSafeInteger(v["lineEnd"]);
-const parseEv = (v: unknown): unknown => {
-  if (typeof v === "string" && v.trim()) return v;
-  if (typeof v === "object" && v !== null && !Array.isArray(v) && isEv(v as JsonRecord)) return structuredClone(v);
-  throw new Error("Invalid evidence");
+type RawField = JsonRecord[string];
+type ProvenanceKey = (typeof PROV_KEYS)[number];
+type EvidenceAnchor = Readonly<Record<(typeof EV_KEYS)[number], string>> & {
+  readonly lineStart: number;
+  readonly lineEnd: number;
 };
-const parseTs = (k: string, v: unknown): string => {
-  if (typeof v !== "string" || !Number.isFinite(Date.parse(v))) throw new Error(`Invalid ${k}`);
-  return v;
-};
-const parseStrPV = (k: string, v: unknown): string => {
-  if (typeof v !== "string" || !v.trim()) throw new Error(`Invalid ${k}`);
-  if (k === "fillMode" && v !== "deterministic" && v !== "agent") throw new Error("Invalid fillMode");
-  return v;
-};
-const parseProv = (k: string, v: unknown): unknown =>
-  k === "evidence" ? parseEv(v) : k === "validFrom" || k === "verifiedAt" ? parseTs(k, v) : parseStrPV(k, v);
-export function pickProv(data: JsonRecord): JsonRecord {
-  const out: Record<string, unknown> = {};
-  for (const k of PROV_KEYS) if (Object.hasOwn(data, k) && data[k] !== undefined) out[k] = parseProv(k, data[k]);
+type Evidence = string | (GraphRow & EvidenceAnchor);
+type Provenance = Readonly<Partial<Record<ProvenanceKey, Evidence>>>;
+
+const isEvidence = (value: GraphRow): value is GraphRow & EvidenceAnchor =>
+  EV_KEYS.every((key) => typeof value[key] === "string" && value[key].trim()) &&
+  Number.isSafeInteger(value["lineStart"]) &&
+  Number.isSafeInteger(value["lineEnd"]);
+
+function parseEvidence(value: RawField): Evidence {
+  if (typeof value === "string" && value.trim()) return value;
+  const parsed = graphRow.safeParse(value);
+  if (!parsed.success || !isEvidence(parsed.data)) throw new Error("Invalid evidence");
+  return parsed.data;
+}
+function timestamp(key: "validFrom" | "verifiedAt", value: RawField): string {
+  if (typeof value !== "string" || !Number.isFinite(Date.parse(value))) throw new Error(`Invalid ${key}`);
+  return value;
+}
+function provenanceText(key: "commitSha" | "producerId" | "fillMode", value: RawField): string {
+  if (typeof value !== "string" || !value.trim()) throw new Error(`Invalid ${key}`);
+  if (key === "fillMode" && value !== "deterministic" && value !== "agent") throw new Error("Invalid fillMode");
+  return value;
+}
+function parseProvenance(key: ProvenanceKey, value: RawField): Evidence {
+  if (key === "evidence") return parseEvidence(value);
+  if (key === "validFrom" || key === "verifiedAt") return timestamp(key, value);
+  return provenanceText(key, value);
+}
+export function pickProv(data: JsonRecord): Provenance {
+  const out: Partial<Record<ProvenanceKey, Evidence>> = {};
+  for (const key of PROV_KEYS) {
+    const value = data[key];
+    if (Object.hasOwn(data, key) && value !== undefined) out[key] = parseProvenance(key, value);
+  }
   return out;
 }
 export const stripProv = (data: JsonRecord): JsonRecord =>
   Object.fromEntries(Object.entries(data).filter(([k]) => !(PROV_KEYS as readonly string[]).includes(k)));
 export function makeMeta(id: string, entityType: string, data: JsonRecord, actor: string, now: string): EntityBase {
+  const title = reqString(data, "title");
+  assertHumanTitle(TITLE_SCHEMA, title);
   const summary = optString(data, "summary", true);
   const body = optString(data, "body", true);
   return {
     id,
     entityType,
-    title: reqString(data, "title"),
+    title,
     ...(summary !== undefined ? { summary } : {}),
     ...(body !== undefined ? { body } : {}),
     ...pickProv(data),
@@ -47,12 +75,14 @@ export function makeMeta(id: string, entityType: string, data: JsonRecord, actor
   };
 }
 export function patchMeta(existing: EntityBase, patch: JsonRecord, actor: string, now: string): EntityBase {
+  const nextTitle = optString(patch, "title");
+  if (nextTitle !== undefined) assertHumanTitle(TITLE_SCHEMA, nextTitle);
   const summary = optString(patch, "summary", true) ?? existing.summary;
   const body = optString(patch, "body", true) ?? existing.body;
   return {
     id: existing.id,
     entityType: existing.entityType,
-    title: optString(patch, "title") ?? existing.title,
+    title: nextTitle ?? existing.title,
     ...(summary !== undefined ? { summary } : {}),
     ...(body !== undefined ? { body } : {}),
     ...pickProv({ ...existing }),

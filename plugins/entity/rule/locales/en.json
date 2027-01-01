@@ -1,9 +1,12 @@
 {
+  "rel-verifies:inverse": "Verified by",
+  "rel-verifies:forward": "Verifies",
   "description": "Constraints and their rationale",
   "field-identifier": "Identifier",
   "field-rationale": "Rationale",
   "field-statement": "Statement",
   "field-status": "Status",
+  "field-title": "Title",
   "menu": "Architectural Rules",
   "rel-appliesTo:forward": "Applies to",
   "rel-appliesTo:inverse": "Incoming: Applies to",
@@ -24,5 +27,12 @@
   "space": "Entities",
   "title": "Architectural Rule",
   "value-active": "Active",
-  "value-retired": "Retired"
+  "value-retired": "Retired",
+  "value-needs-review": "Needs review",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for",
+  "field-identifier-purpose": "Unique code of the rule.",
+  "field-rationale-purpose": "Reason why the rule exists.",
+  "field-statement-purpose": "Exact requirement or constraint enforced by the rule.",
+  "field-status-purpose": "Enforcement status of the rule."
 }
