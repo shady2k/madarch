@@ -16,8 +16,9 @@ import { results } from "./operation-results.ts";
 type Scalar = string | number | boolean | null;
 type Direction = "in" | "out" | "both";
 export type TypesInput =
-  | { readonly type?: string; readonly query?: never }
-  | { readonly query?: string; readonly type?: never };
+  | { readonly type?: string; readonly types?: never; readonly query?: never }
+  | { readonly types: readonly string[]; readonly type?: never; readonly query?: never }
+  | { readonly query?: string; readonly type?: never; readonly types?: never };
 type SearchFilter =
   | { readonly op: "and" | "or"; readonly items: readonly SearchFilter[] }
   | {
@@ -55,6 +56,7 @@ const readId = z.string().min(1);
 export const graphSchemaInput = z.strictObject({});
 export const graphTypesInput = z.union([
   z.strictObject({ type: readId }),
+  z.strictObject({ types: readId.array().min(1).max(20) }),
   z.strictObject({ query: readId }),
   z.strictObject({}),
 ]);

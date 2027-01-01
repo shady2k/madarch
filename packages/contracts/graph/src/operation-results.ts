@@ -41,28 +41,38 @@ const typeDetail = z.object({
   prerequisites: prerequisite.array(),
   relations: relation.array(),
 });
+const compactTypeDetail = typeDetail.extend({
+  title: string,
+  idPrefix: string.optional(),
+  fields: z
+    .object({
+      name: string,
+      type: string,
+      required: z.boolean(),
+      generatedOnCreate: z.literal(true).optional(),
+      nullable: z.literal(true).optional(),
+      values: string.array().optional(),
+    })
+    .array(),
+  writeExample: graphGroundedWriteInput.optional(),
+  examples: z.object({ cli: string }).optional(),
+});
+const typeUnavailable = z.object({
+  status: z.literal("unavailable"),
+  hint: z.object({ code: z.literal("check_grant"), commands: string.array() }).optional(),
+  reason: string.optional(),
+  nextAction: string.optional(),
+});
 const types = z.union([
   z.object({ types: typeEntry.array(), next: string.optional() }),
-  typeDetail.extend({
-    title: string,
-    idPrefix: string.optional(),
-    fields: z
-      .object({
-        name: string,
-        type: string,
-        required: z.boolean(),
-        generatedOnCreate: z.literal(true).optional(),
-        nullable: z.literal(true).optional(),
-        values: string.array().optional(),
-      })
-      .array(),
-    writeExample: graphGroundedWriteInput.optional(),
-    examples: z.object({ cli: string }).optional(),
-  }),
+  compactTypeDetail,
   typeDetail.extend({ schema: jsonObject }),
+  typeUnavailable,
   z.object({
-    status: z.literal("unavailable"),
-    hint: z.object({ code: z.literal("check_grant"), commands: string.array() }).optional(),
+    results: z
+      .union([compactTypeDetail, typeDetail.extend({ schema: jsonObject }), typeUnavailable.extend({ type: string })])
+      .array(),
+    next: string.optional(),
   }),
 ]);
 const search = z.union([

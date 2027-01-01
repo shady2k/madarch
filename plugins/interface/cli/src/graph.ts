@@ -10,9 +10,32 @@ import {
   graphNeighborsInput,
   graphBatchInput,
 } from "@madarch/contract-graph/operations";
-import type { TypedOperation } from "@madarch/contract-operations";
+import {
+  PublicOperationError,
+  type OperationValidationIssue,
+  type TypedOperation,
+} from "@madarch/contract-operations";
 
 type Invoke = <In, Out>(operation: TypedOperation<In, Out>, input: NoInfer<In>, json: boolean) => Promise<void>;
+type ParseResult<T> =
+  | { success: true; data: T }
+  | { success: false; error: { issues: readonly { path: PropertyKey[]; code: string; message: string }[] } };
+
+function parseWithIssues<T>(
+  schema: { safeParse: (raw: unknown) => ParseResult<T> },
+  raw: unknown,
+  fix: string,
+): T {
+  const parsed = schema.safeParse(raw);
+  if (parsed.success) return parsed.data;
+  const issues: OperationValidationIssue[] = parsed.error.issues.map((issue) => ({
+    path: issue.path.length ? `/${issue.path.map(String).join("/")}` : "/",
+    code: issue.code,
+    message: issue.message,
+    fix,
+  }));
+  throw new PublicOperationError("validation", "Invalid input", issues);
+}
 function positive(raw: string) {
   const value = Number(raw);
   if (!/^\d+$/.test(raw) || !Number.isSafeInteger(value) || value < 1) {
@@ -33,15 +56,16 @@ function lines(raw: string) {
 export function addGraphCommands(program: Command, invoke: Invoke): void {
   const command = (name: string, description: string) =>
     program.command(name).description(description).option("--json", "Write JSON to stdout");
-  command("types", "List or describe enabled types (example: madarch types --query design)")
-    .argument("[type]")
+  command("types", "List or describe enabled types (example: madarch types requirement defect)")
+    .argument("[types...]")
     .option("--query <query>", "Filter by type identifier, ID prefix, or name")
-    .action((type: string | undefined, { json, query }: { json?: boolean; query?: string }) => {
-      if (type !== undefined && query !== undefined)
-        throw new InvalidArgumentError("Choose a type or --query, not both");
+    .action((types: string[], { json, query }: { json?: boolean; query?: string }) => {
+      if (types.length && query !== undefined)
+        throw new InvalidArgumentError("Choose one or more types or --query, not both");
+      const raw = types.length === 1 ? { type: types[0] } : types.length > 1 ? { types } : query !== undefined ? { query } : {};
       return invoke(
         graphOperation.types,
-        graphTypesInput.parse(type !== undefined ? { type } : query !== undefined ? { query } : {}),
+        parseWithIssues(graphTypesInput, raw, "Run madarch types to list enabled types."),
         !!json,
       );
     });
@@ -57,7 +81,11 @@ export function addGraphCommands(program: Command, invoke: Invoke): void {
   addBatchGet(program, invoke);
 }
 function parseShowOptions(raw: Parameters<typeof graphShowInput.parse>[0]) {
-  const { id, include, direction, depth, limit } = graphShowInput.parse(raw);
+  const { id, include, direction, depth, limit } = parseWithIssues(
+    graphShowInput,
+    raw,
+    "Run madarch show --help for valid options.",
+  );
   return {
     id,
     ...(include !== undefined ? { include } : {}),
@@ -67,7 +95,11 @@ function parseShowOptions(raw: Parameters<typeof graphShowInput.parse>[0]) {
   };
 }
 function parseTextOptions(raw: Parameters<typeof graphTextInput.parse>[0]) {
-  const { id, field, lineStart, lineEnd, columnStart } = graphTextInput.parse(raw);
+  const { id, field, lineStart, lineEnd, columnStart } = parseWithIssues(
+    graphTextInput,
+    raw,
+    "Run madarch text --help for valid options.",
+  );
   return {
     id,
     ...(field !== undefined ? { field } : {}),
@@ -77,7 +109,11 @@ function parseTextOptions(raw: Parameters<typeof graphTextInput.parse>[0]) {
   };
 }
 function parseImpactOptions(raw: Parameters<typeof graphImpactInput.parse>[0]) {
-  const { id, to, direction, depth, edgeTypes, entityTypes, limit, cursor } = graphImpactInput.parse(raw);
+  const { id, to, direction, depth, edgeTypes, entityTypes, limit, cursor } = parseWithIssues(
+    graphImpactInput,
+    raw,
+    "Run madarch impact --help for valid options.",
+  );
   return {
     id,
     ...(to !== undefined ? { to } : {}),
@@ -90,7 +126,11 @@ function parseImpactOptions(raw: Parameters<typeof graphImpactInput.parse>[0]) {
   };
 }
 function parseNeighborsOptions(raw: Parameters<typeof graphNeighborsInput.parse>[0]) {
-  const { id, direction, relationTypes, nodeTypes, limit, cursor, evidence } = graphNeighborsInput.parse(raw);
+  const { id, direction, relationTypes, nodeTypes, limit, cursor, evidence } = parseWithIssues(
+    graphNeighborsInput,
+    raw,
+    "Run madarch neighbors --help for valid options.",
+  );
   return {
     id,
     ...(direction !== undefined ? { direction } : {}),
@@ -160,7 +200,11 @@ function addWriteCommand(command: (name: string, description: string) => Command
       `\nUse madarch types <type> --json for input fields and a grounded write example.\n\nBatch references:\n  label: unique name on an entity create or update in this batch.\n  @local:<label>:<type>: refers to an earlier labeled entity in supported ID/evidence fields.\n  binding: {target, field, id} on a proposed statement derives its fragment digest from a labeled entity write. Include the has-statement link.\n\nExamples:\n  madarch write --stdin --json < change.json\n  madarch write --key capture-1 --dry-run --writes '[{"type":"quote","action":"create","input":{"text":"Example","author":"Reporter","context":"Interview"}}]' --json`,
     )
     .action(async (options: WriteOptions) =>
-      invoke(graphOperation.write, graphWriteInput.parse(await readWriteInput(options)), !!options.json),
+      invoke(
+        graphOperation.write,
+        parseWithIssues(graphWriteInput, await readWriteInput(options), "Run madarch types <type> --json for input fields."),
+        !!options.json,
+      ),
     );
 }
 function addText(command: (name: string, description: string) => Command, invoke: Invoke) {
@@ -231,15 +275,32 @@ function addBatchGet(program: Command, invoke: Invoke) {
     .option("--fields <names>", "Comma-separated field names to include", commaList)
     .addHelpText("after", "\nExample: madarch batch-get NODE1 NODE2 --fields name,path --json")
     .action((ids: string[], { json, ...input }: { json?: boolean }) =>
-      invoke(graphOperation.batch, graphBatchInput.parse({ ids, ...input }), !!json),
+      invoke(
+        graphOperation.batch,
+        parseWithIssues(graphBatchInput, { ids, ...input }, "Run madarch batch-get --help for valid options."),
+        !!json,
+      ),
     );
 }
 type Row = GraphRow;
 function asRow(value: GraphValue | undefined): Row {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
+function formatCellObject(value: GraphValue): string {
+  const obj = asRow(value);
+  for (const key of ["title", "name", "id"]) {
+    if (typeof obj[key] === "string") return obj[key];
+  }
+  return Object.entries(obj)
+    .filter(([, entry]) => entry !== undefined && entry !== null)
+    .map(([key, entry]) => `${key}=${cell(entry)}`)
+    .join(" ");
+}
 function cell(value: GraphValue | undefined): string {
-  return typeof value === "string" ? value : JSON.stringify(value ?? "");
+  if (value === null || value === undefined) return "";
+  if (typeof value === "string") return value;
+  if (typeof value === "number" || typeof value === "boolean") return String(value);
+  return Array.isArray(value) ? value.map(cell).filter(Boolean).join(", ") : formatCellObject(value);
 }
 function table(rows: GraphValue[], columns: string[]): string[] {
   return rows.map(asRow).map((row) => columns.map((column) => cell(row[column])).join("\t"));
@@ -283,7 +344,7 @@ function showLines(row: Row): string[] {
   ]);
   const lines = Object.entries(row)
     .filter(([key]) => !sections.has(key))
-    .map(([key, value]) => `${key}\t${cell(value)}`);
+    .flatMap(([key, value]) => formatKeyValue(key, value));
   if (Array.isArray(edges)) lines.push(...relations("edges", edges, edgesTotal, "→"));
   if (Array.isArray(backlinks)) lines.push(...relations("backlinks", backlinks, backlinksTotal, "←"));
   if (traversal && typeof traversal === "object") {
@@ -318,13 +379,22 @@ function typeSection(title: string, rows: GraphValue | undefined, render: (row: 
   return Array.isArray(rows) && rows.length ? ["", title, ...rows.map(asRow).map(render)] : [];
 }
 
-function formatTypes(row: Row): string {
-  if (Array.isArray(row.types)) {
-    const lines = table(row.types, ["type", "title"]);
-    if (!lines.length) lines.push("No matching types.");
-    if (typeof row.next === "string") lines.push(`Next: ${row.next}`);
-    return lines.join("\n");
+function formatUnavailableType(row: Row): string {
+  const header = typeof row.type === "string" ? `${row.type}: unavailable` : "unavailable";
+  if (typeof row.reason === "string") {
+    const next = typeof row.nextAction === "string" ? `\nNext: ${row.nextAction}` : "";
+    return `${header} — ${row.reason}${next}`;
   }
+  const hint = asRow(row.hint);
+  if (hint.code === "check_grant") {
+    const commands = Array.isArray(hint.commands) ? hint.commands.map(cell).filter(Boolean).join(" / ") : "madarch connect";
+    return `${header} — not enabled or outside current grant\nNext: check enabled types with madarch types, or refresh grant with ${commands}`;
+  }
+  return `${header}\nNext: run madarch types to list enabled types.`;
+}
+
+function formatTypeDetail(row: Row): string {
+  if (row.status === "unavailable") return formatUnavailableType(row);
   if (!Array.isArray(row.fields)) return formatRows(row);
   const example = asRow(row.examples).cli;
   return [
@@ -336,9 +406,78 @@ function formatTypes(row: Row): string {
   ].join("\n");
 }
 
+function formatTypes(row: Row): string {
+  if (Array.isArray(row.results)) {
+    const blocks = row.results.map(asRow).map(formatTypeDetail);
+    if (!blocks.length) return "No matching types.\nNext: madarch types";
+    if (typeof row.next === "string") blocks.push(`Next: ${row.next}`);
+    return blocks.join("\n\n");
+  }
+  if (Array.isArray(row.types)) {
+    const lines = table(row.types, ["type", "title"]);
+    if (!lines.length) lines.push("No matching types.");
+    const next = typeof row.next === "string" ? row.next : "madarch types <type>";
+    lines.push(`Next: ${next}`);
+    return lines.join("\n");
+  }
+  return formatTypeDetail(row);
+}
+
+function formatKeyValue(key: string, value: GraphValue | undefined): string[] {
+  if (value === undefined || value === null) return [];
+  if (Array.isArray(value)) {
+    if (!value.length) return [];
+    if (value.every((item) => item === null || typeof item !== "object")) return [`${key}\t${value.map(cell).join(", ")}`];
+    return [
+      key,
+      ...value.map(asRow).map((item) => `  ${Object.entries(item).map(([k, v]) => `${k}=${cell(v)}`).join("\t")}`),
+    ];
+  }
+  if (typeof value === "object") {
+    const entries = Object.entries(asRow(value)).filter(([, entry]) => entry !== undefined && entry !== null);
+    if (!entries.length) return [];
+    return [key, ...entries.map(([k, v]) => `  ${k}\t${cell(v)}`)];
+  }
+  return [`${key}\t${String(value)}`];
+}
+
+function formatReceiptItem(item: Row): string {
+  return [item.status, item.action, item.id, item.version !== undefined ? `v${cell(item.version)}` : ""]
+    .filter(Boolean)
+    .map(cell)
+    .join("\t");
+}
+function formatReceiptProblem(problem: Row): string[] {
+  const head = `${cell(problem.path)}\t${cell(problem.code)}\t${cell(problem.reason)}`;
+  return typeof problem.nextAction === "string" ? [head, `  Next: ${problem.nextAction}`] : [head];
+}
+function formatWriteReceipt(row: Row): string {
+  const lines = [
+    `outcome\t${cell(row.outcome)}`,
+    ...(row.written !== undefined ? [`written\t${cell(row.written)}`] : []),
+    ...(row.replayed === true ? ["replayed\ttrue"] : []),
+    ...(row.dryRun === true && row.valid === true ? ["dryRun\tvalid"] : []),
+  ];
+  if (Array.isArray(row.results)) lines.push(...row.results.map(asRow).map(formatReceiptItem));
+  if (Array.isArray(row.problems)) lines.push(...row.problems.map(asRow).flatMap(formatReceiptProblem));
+  return lines.join("\n");
+}
+
+function formatContinuation(value: GraphValue | undefined): string {
+  const cont = asRow(value);
+  const flags = [
+    ...(typeof cont.lineStart === "number" ? [`--line-start ${String(cont.lineStart)}`] : []),
+    ...(typeof cont.columnStart === "number" ? [`--column-start ${String(cont.columnStart)}`] : []),
+  ];
+  return flags.length ? `[truncated; next: ${flags.join(" ")}]` : "[truncated]";
+}
+
 function formatRows(row: Row): string {
+  if (typeof row.outcome === "string" && (Array.isArray(row.results) || Array.isArray(row.problems) || row.dryRun === true)) {
+    return formatWriteReceipt(row);
+  }
   return Object.entries(row)
-    .map(([key, value]) => `${key}\t${typeof value === "string" ? value : JSON.stringify(value)}`)
+    .flatMap(([key, value]) => formatKeyValue(key, value))
     .join("\n");
 }
 
@@ -346,8 +485,7 @@ export function formatGraph(output: Row, operation?: string): string {
   const row = output;
   if (operation === graphOperation.types.name) return formatTypes(row);
   if (row.status === "unknown") return "unknown";
-  if (typeof row.text === "string")
-    return row.truncated ? `${row.text}\n[truncated; continuation: ${JSON.stringify(row.continuation)}]` : row.text;
+  if (typeof row.text === "string") return row.truncated ? `${row.text}\n${formatContinuation(row.continuation)}` : row.text;
   if (Array.isArray(row.types)) return table(row.types, ["type", "count"]).join("\n");
   if (Array.isArray(row.items)) {
     return formatItems(row, row.items, operation);

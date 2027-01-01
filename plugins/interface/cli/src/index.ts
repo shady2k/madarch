@@ -32,11 +32,36 @@ const SAFE_ERRORS = new Set([
   "Aborted",
   "CLI plugin stopped",
 ]);
+function toProblems(issues: readonly OperationValidationIssue[]) {
+  return issues.map((issue) => ({
+    code: issue.code,
+    field: issue.path,
+    path: issue.path,
+    reason: issue.message,
+    nextAction: issue.fix,
+    ...(issue.expected !== undefined && { expected: issue.expected }),
+  }));
+}
+function isRolledBackFailure(row: Record<string, unknown>): boolean {
+  return row.outcome === "rolled_back" && !(row.dryRun === true && row.valid === true);
+}
+function isUnavailableItem(item: unknown): boolean {
+  return Boolean(item && typeof item === "object" && (item as Record<string, unknown>).status === "unavailable");
+}
+function failedGraphOutcome(output: unknown): boolean {
+  if (!output || typeof output !== "object" || Array.isArray(output)) return false;
+  const row = output as Record<string, unknown>;
+  if (isRolledBackFailure(row) || row.status === "unavailable") return true;
+  return Array.isArray(row.results) && row.results.some(isUnavailableItem);
+}
 const ok = (output: unknown): CliResult => ({ exitCode: 0, output });
 const textOk = (output: string): CliResult => ({ exitCode: 0, format: "text", output });
 const fail = (error: string, issues?: readonly OperationValidationIssue[]): CliResult => ({
   exitCode: 1,
-  output: { error, ...(issues?.length && { issues }) },
+  output: {
+    error,
+    ...(issues?.length && { issues, problems: toProblems(issues) }),
+  },
 });
 function validationError(issues: readonly OperationValidationIssue[] | undefined): string | undefined {
   return issues?.length ? `Invalid input: ${[...new Set(issues.map((issue) => issue.message))].join("; ")}` : undefined;
@@ -78,7 +103,7 @@ async function handleInvoke(
   locale = operationLocale(""),
 ): Promise<CliResult> {
   const output = localizeWriteRefusal(await ops.invoke(name, parseJsonInput(rawJson), signal), locale);
-  return isWriteVersionConflict(output) || (name === "fill.run" && failedFill(output))
+  return isWriteVersionConflict(output) || failedGraphOutcome(output) || (name === "fill.run" && failedFill(output))
     ? { exitCode: 1, output }
     : ok(output);
 }
@@ -178,7 +203,8 @@ function addCommands(program: Command, rt: CliRuntime, sink: ParseSink, signal?:
   }
   addGraphCommands(program, async (operation, input, json) => {
     const result = await operation.call(ops(), input, signal);
-    sink.result = json ? ok(result) : textOk(formatGraph(graphRow.parse(result), operation.name));
+    const exitCode = failedGraphOutcome(result) ? 1 : 0;
+    sink.result = json ? { exitCode, output: result } : { exitCode, format: "text", output: formatGraph(graphRow.parse(result), operation.name) };
   });
 }
 const commanderResult = (error: CommanderError, sink: ParseSink) =>
@@ -189,7 +215,15 @@ function commandFailure(error: unknown, runtime: CliRuntime, command: string, si
   const issues = readOperationValidationIssues(error);
   const message = publicFailure?.error ?? safeError(error, issues);
   if (runtime.observability) logEvent(runtime.observability, "cli.error", { command, error: message });
-  return publicFailure ? { exitCode: 1, output: publicFailure } : fail(message, issues);
+  return publicFailure
+    ? {
+        exitCode: 1,
+        output: {
+          ...publicFailure,
+          ...(publicFailure.issues?.length && { problems: toProblems(publicFailure.issues) }),
+        },
+      }
+    : fail(message, issues);
 }
 
 export async function runCli(args: readonly string[], runtime: CliRuntime, signal?: AbortSignal): Promise<CliResult> {
