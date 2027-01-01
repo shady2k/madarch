@@ -131,7 +131,7 @@ async function bindingInput(entry: Entry, writes: readonly Entry[], backend: Gra
   return { fragmentField: binding.field, fragmentId: binding.id, fragmentDigest: digest };
 }
 
-function issuesFor(error: unknown, path: string): Problem[] {
+function issuesFor(error: object | null, path: string): Problem[] {
   if (error instanceof EvidenceReferenceError)
     return [
       problem(
@@ -307,7 +307,7 @@ async function buildPlan(
   try {
     parse(previewPayload(payload));
   } catch (error) {
-    problems.push(...issuesFor(error, `${path}/input`));
+    problems.push(...issuesFor(typeof error === "object" ? error : null, `${path}/input`));
   }
   const planned: Planned = { type, action, path, payload, label, fragments };
   return problems.length ? { problems } : { planned };
@@ -363,6 +363,12 @@ async function checkFragments(
   ];
 }
 
+function resolveWriteOutcome(write: Planned, result: ApplyOutcome) {
+  return result.outcome === "committed"
+    ? { entity: writtenEntity(result), result: itemResult(write, result) }
+    : { problems: refusalFor(result, `${write.path}/input`) };
+}
+
 async function executeWrite(
   write: Planned,
   context: OperationContext,
@@ -382,11 +388,9 @@ async function executeWrite(
       if (conflicts.length) return { problems: conflicts };
     }
     const result = (await primitive.write(input, context)) as ApplyOutcome;
-    return result.outcome === "committed"
-      ? { entity: writtenEntity(result), result: itemResult(write, result) }
-      : { problems: refusalFor(result, `${path}/input`) };
+    return resolveWriteOutcome(write, result);
   } catch (error) {
-    return { problems: issuesFor(error, `${path}/input`) };
+    return { problems: issuesFor(typeof error === "object" ? error : null, `${path}/input`) };
   }
 }
 
