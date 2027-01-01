@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode } from "./runtime.ts";
 import type { UiHtmlProps, UiBreadcrumbItem, UiDiagramFrameProps } from "./components.ts";
 import type { UiTabItem } from "./form-components.ts";
 

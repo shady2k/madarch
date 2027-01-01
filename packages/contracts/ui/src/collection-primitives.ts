@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode } from "./runtime.ts";
 import type { UiButtonSize, UiButtonVariant, UiHtmlProps } from "./components.ts";
 
 export type UiCollectionMessageKind = "count" | "filter" | "empty" | "message";

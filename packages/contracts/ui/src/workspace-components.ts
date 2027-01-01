@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactNode } from "./runtime.ts";
 import type { UiHtmlProps } from "./components.ts";
 import type { UiCollectionViewProps } from "./collection-view.ts";
 
