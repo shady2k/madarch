@@ -328,7 +328,9 @@
       "name": "@madarch/contract-automation",
       "dependencies": {
         "@madarch/contract-audit": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
+        "zod": "4.6.7",
       },
     },
     "packages/contracts/event-log": {
@@ -1261,6 +1263,7 @@
       "version": "0.1.0",
       "dependencies": {
         "@madarch/contract-audit": "workspace:*",
+        "@madarch/contract-automation": "workspace:*",
         "@madarch/contract-event-log": "workspace:*",
         "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-i18n": "workspace:*",
