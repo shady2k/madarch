@@ -1,3 +1,72 @@
+import { defineOperation } from "@madarch/contract-operations";
+import { isJsonValue, type JsonValue } from "@madarch/contract-object";
+
+type JsonObject = Extract<JsonValue, { readonly [key: string]: JsonValue }>;
+
+function jsonArray(value: JsonValue): value is readonly JsonValue[] {
+  return Array.isArray(value);
+}
+
+function objectArray(value: readonly object[] | object | null | undefined): value is readonly object[] {
+  return Array.isArray(value);
+}
+
+function checkedObject(raw: object | undefined): JsonObject | undefined {
+  if (!raw || !isJsonValue(raw) || jsonArray(raw)) return undefined;
+  return raw;
+}
+
+function connectionRows(raw: object | undefined): { readonly items: readonly JsonObject[] } {
+  const items = raw && "items" in raw ? raw.items : undefined;
+  return {
+    items:
+      items && typeof items === "object" && objectArray(items)
+        ? items.flatMap((item) => {
+            const row = checkedObject(item);
+            return row ? [row] : [];
+          })
+        : [],
+  };
+}
+
+export const connectionsListOperation = defineOperation<Record<string, never>, ReturnType<typeof connectionRows>>(
+  "connections.list",
+  (raw) => connectionRows(raw && typeof raw === "object" ? raw : undefined),
+);
+
+export const connectionsTypesOperation = defineOperation<Record<string, never>, ReturnType<typeof connectionRows>>(
+  "connections.types",
+  (raw) => connectionRows(raw && typeof raw === "object" ? raw : undefined),
+);
+
+export const connectionsConnectOperation = defineOperation<
+  { readonly type: string; readonly location: string; readonly name?: string; readonly branch?: string },
+  JsonObject | undefined
+>("connections.connect", (raw) => {
+  if (!raw || typeof raw !== "object" || !("outcome" in raw) || raw.outcome !== "committed") return undefined;
+  const value = "value" in raw ? raw.value : undefined;
+  return value && typeof value === "object" ? checkedObject(value) : undefined;
+});
+
+export const fillProducersOperation = defineOperation<Record<string, never>, { readonly items: readonly JsonValue[] }>(
+  "fill.producers",
+  (raw) => {
+    const items = raw && typeof raw === "object" && "items" in raw ? raw.items : undefined;
+    return { items: Array.isArray(items) ? items.filter((item) => isJsonValue(item)) : [] };
+  },
+);
+
+/** Read the report projection used by run details. */
+export const fillStatusOperation = defineOperation<
+  { readonly runId?: string },
+  { readonly running: boolean; readonly report?: JsonValue }
+>("fill.status", (raw) => {
+  if (!raw || typeof raw !== "object") return { running: false };
+  const report = "report" in raw ? raw.report : undefined;
+  const running = "running" in raw && raw.running === true;
+  return { running, ...(isJsonValue(report) ? { report } : {}) };
+});
+
 import type { SourceSnapshot } from "@madarch/contract-source";
 import type { ServiceToken } from "@madarch/plugin-api";
 export type FillCoverage = "full" | "gaps";
@@ -22,6 +91,7 @@ export interface FillSource {
   readonly exclude?: Ss;
 }
 export type FillEvidence = {
+  readonly sourceId?: string;
   readonly source: string;
   readonly path: string;
   readonly lineStart: number;
@@ -74,6 +144,7 @@ export type FillEntityIntent = Ev & {
   readonly ownerRef?: string;
   readonly ownerKind?: string;
   readonly ownerWhere?: Row;
+  readonly requiredRelations?: Readonly<Record<string, readonly FillOwnerRef[]>>;
 };
 export type FillRelationIntent = Ev & {
   readonly intent: "relation";
@@ -100,6 +171,8 @@ export type FillBatch = {
   readonly commitSha: string;
   readonly intents: readonly FillIntent[];
   readonly problems?: readonly FillProblem[];
+  readonly handoff?: string;
+  readonly completedKinds?: readonly string[];
 };
 export interface FillProducerInput {
   readonly source: FillSource;
@@ -113,17 +186,63 @@ export type FillAgentCitation = { readonly id: string; readonly lineStart: numbe
 export type FillAgentFact = Omit<FillEntityIntent, keyof Ev> | Omit<FillRelationIntent, keyof Ev>;
 export type FillAgentProposal = { readonly fact: FillAgentFact; readonly citation: FillAgentCitation };
 export type FillAgentTask = { readonly instructions: string; readonly initialMessage: string };
+export type FillHandoffReason =
+  | "context_warn_70"
+  | "context_limit_80"
+  | "timeout"
+  | "max_turns"
+  | "token_budget_exceeded"
+  | "partial"
+  | "continue";
+export type FillFrontierHandoff = {
+  readonly runId: string;
+  readonly producerId: string;
+  readonly sessionNumber: number;
+  readonly completedKinds: readonly string[];
+  readonly remainingKinds: readonly string[];
+  readonly frontierKinds: readonly string[];
+  readonly reason: FillHandoffReason;
+  readonly notes: string;
+  readonly commitSha: string;
+  readonly updatedAt: string;
+  readonly contextRatio?: number;
+  readonly totalTokens?: number | null;
+  readonly turnsUsed?: number;
+};
+export interface FillHandoffStore {
+  save(scope: FillScope, handoff: FillFrontierHandoff, signal: AbortSignal): Promise<void>;
+  load(
+    scope: FillScope,
+    runId: string,
+    producerId: string,
+    signal: AbortSignal,
+  ): Promise<FillFrontierHandoff | undefined>;
+}
+export const fillHandoffStore: ServiceToken<FillHandoffStore> = {
+  name: "fill.handoff-store",
+  version: "1.0.0",
+  contract: { requiredMethods: ["save", "load"], controls: { save: { 2: "signal" }, load: { 3: "signal" } } },
+};
 export type FillAgentParseResult =
-  | { readonly ok: true; readonly status: "continue" | "complete" | "partial"; readonly proposals: readonly unknown[] }
+  | {
+      readonly ok: true;
+      readonly status: "continue" | "complete" | "partial";
+      readonly proposals: readonly unknown[];
+      readonly handoff?: string;
+      readonly completedKinds?: readonly string[];
+    }
   | { readonly ok: false; readonly error: string };
 export type FillAgentSessionInput = {
   readonly schemas: readonly (readonly [string, string, unknown])[];
   readonly contentLanguage: string;
+  readonly committedParents?: readonly { readonly kind: string; readonly ref: string; readonly id: string }[];
   readonly input: FillProducerInput;
   readonly allowedKinds: ReadonlySet<string>;
   readonly now: () => string;
   readonly readTool: (name: string, args: unknown, signal: AbortSignal) => Promise<unknown>;
   readonly signal: AbortSignal;
+  readonly frontier?: readonly string[];
+  readonly handoff?: FillFrontierHandoff;
 };
 export type FillAgentSession = {
   readonly task: FillAgentTask;
@@ -142,9 +261,11 @@ export type FillProducerContext = {
     create: (input: FillAgentSessionInput) => Promise<FillAgentSession>,
   ) => Promise<FillBatch>;
 };
+type LogLocales = Readonly<Record<"en" | "ru", Readonly<{ title: string }>>>;
 type ProducerBase = {
   readonly id: string;
   readonly name: string;
+  readonly locales?: LogLocales | undefined;
   readonly coverage: FillCoverage;
   readonly produces: Ss | "*";
   readonly reads?: Ss;
@@ -164,6 +285,8 @@ export type FillPlanNode = {
   readonly pluginId: string;
   readonly pluginName: string;
   readonly dependsOn: Ss;
+  /** Each group needs one successful producer; distinct groups are mandatory. */
+  readonly dependsOnAny?: readonly Ss[];
   readonly parentId?: string;
   readonly reason: FillPlanNodeReason;
   readonly status: FillPlanNodeStatus;
@@ -177,6 +300,7 @@ export type FillPlanDiagnostic = {
   readonly code:
     | "cycle"
     | "unknown_dependency"
+    | "missing_parent"
     | "coverage_conflict"
     | "requires_ai"
     | "unsupported_kind"
@@ -194,6 +318,7 @@ export type FillPlan = Ks & {
   readonly skipped: Ss;
   readonly diagnostics: readonly FillPlanDiagnostic[];
   readonly blockedByAi?: FillAiBlock;
+  readonly aiAvailable?: boolean;
 };
 export type FillLogEntry = {
   readonly id: string;
@@ -204,6 +329,9 @@ export type FillLogEntry = {
   readonly level: FillLogLevel;
   readonly source: string;
   readonly message: string;
+  readonly locales?: LogLocales;
+  readonly sourceLocales?: LogLocales;
+  readonly code?: string;
   readonly detail?: unknown;
 };
 export type FillPlanEvent =
@@ -269,7 +397,7 @@ export interface FillService {
     producerIds?: Ss,
     workspaceId?: string,
     kinds?: Ss,
-    requiredOwners?: Readonly<Record<string, string>>,
+    requiredOwners?: Readonly<Record<string, string | readonly string[]>>,
     assignments?: Readonly<Record<string, string>>,
   ): FillPlan;
   run(input: FillRunInput, signal: AbortSignal): Promise<FillRunReport>;

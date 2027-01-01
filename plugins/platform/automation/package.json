@@ -20,6 +20,16 @@
         "name": "automation.runtime",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Исполнение автоматизаций",
+        "description": "Модуль приложения «Исполнение автоматизаций»."
+      },
+      "en": {
+        "title": "Automation",
+        "description": "Application plugin for automation."
+      }
+    }
   }
 }

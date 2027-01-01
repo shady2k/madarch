@@ -1,16 +1,25 @@
 #!/usr/bin/env bun
+import { platformEvents } from "@madarch/contract-queue";
 import { uiExtensions, type UiModule } from "@madarch/contract-ui";
 import { entityExtensions } from "@madarch/entity-runtime";
 import { network } from "@madarch/contract-network";
 import { eventLog } from "@madarch/contract-event-log";
 import { mcp } from "@madarch/contract-mcp";
-import { auth, authStore } from "@madarch/contract-auth";
-import { operations, type Operations } from "@madarch/contract-operations";
-import { DEV_WORKSPACE_PRESET } from "@madarch/plugin-dev-workspace";
+import {
+  auth,
+  authStore,
+  pairingRequested,
+  pairingResolved,
+  requestRejected,
+  tokenRejected,
+  tokensChanged,
+} from "@madarch/contract-auth";
+import { defineOperation, operations, type Operations } from "@madarch/contract-operations";
+import { TRACKER_PRESET } from "@madarch/plugin-tracker";
 import { marketplaceCatalog } from "@madarch/contract-marketplace";
 import { rendererGrants, rendererPlugins } from "./renderers.ts";
+import { catalogDependenciesGrants, createCatalogDependenciesPlugin } from "./catalog-dependencies.ts";
 import { collectPrebuiltUi, webForServe } from "./web.ts";
-import { uiPluginIds } from "./web-plugins.ts";
 import { builtinCatalogOption } from "./catalog-macro.ts" with { type: "macro" };
 import { prebuiltWebOption } from "./ui-bundle-macro.ts" with { type: "macro" };
 import { createKernel } from "@madarch/kernel";
@@ -23,6 +32,7 @@ import { createPostgres, storageGrant } from "@madarch/plugin-postgres";
 import { buildAiWiring } from "./ai.ts";
 import { createWebhooks, webhooks } from "@madarch/plugin-webhooks";
 import { buildRuntimeWiring, restoreWorkspace } from "./graph-wiring.ts";
+import { purgeWorkspaceRowsInTx, type WorkspaceSqlTx } from "./workspace-cleanup.ts";
 import { readHost, type Host } from "./host.ts";
 import { isServeInvocation, openBrowser, parseServeArgs, resolveServerUrl } from "./start-flow.ts";
 import { telemetryWiring } from "./telemetry.ts";
@@ -71,22 +81,48 @@ function optionalWiring(
 async function verifyWebhooks(kernel: AppKernel, enabled: boolean): Promise<void> {
   if (enabled && kernel.health().ready) await kernel.use(webhooks, () => undefined);
 }
-const postgresGrants = {
-  postgres: { read: [], provide: [storageGrant, eventLog] },
-  "auth-storage-postgres": { read: [storageGrant], provide: [authStore] },
-  "auth-local": { read: [authStore], provide: [auth, authOperations] },
-};
-const postgresPlugins = (pgUrl: string | undefined) =>
+const postgresGrants = (live: boolean) =>
+  live
+    ? {
+        grants: {
+          postgres: { read: [], provide: [storageGrant, eventLog] },
+          "auth-storage-postgres": {
+            read: [platformEvents, storageGrant],
+            provide: [
+              {
+                ...authStore,
+                extensions: [pairingRequested, pairingResolved, tokensChanged, tokenRejected, requestRejected],
+              },
+            ],
+          },
+          "auth-local": { read: [authStore], provide: [auth, authOperations] },
+        },
+      }
+    : {
+        grants: {
+          postgres: { read: [], provide: [storageGrant, eventLog] },
+          "auth-storage-postgres": { read: [storageGrant], provide: [authStore] },
+          "auth-local": { read: [authStore], provide: [auth, authOperations] },
+        },
+      };
+const postgresPlugins = (pgUrl: string | undefined, live: boolean) =>
   pgUrl
-    ? [createPostgres({ connectionString: pgUrl, eventLog: true }), createPostgresAuthStorage(), createLocalAuth()]
+    ? [createPostgres({ connectionString: pgUrl, eventLog: true }), createPostgresAuthStorage(live), createLocalAuth()]
     : [];
-async function ensureWorkspaceDefaults(kernel: AppKernel): Promise<void> {
+const ensureDefaultsOperations = [
+  defineOperation<Record<string, never>, undefined>("data-query.ensure-defaults", () => undefined),
+  defineOperation<Record<string, never>, undefined>("automation.rule.ensure-defaults", () => undefined),
+] as const;
+const trackerSeedOperation = defineOperation<{ requestId: string }, { outcome?: string }>("tracker.seed", (raw) =>
+  raw && typeof raw === "object" ? (raw as { outcome?: string }) : {},
+);
+export async function ensureWorkspaceDefaults(kernel: AppKernel): Promise<void> {
   try {
     await kernel.use(operations, async (api) => {
-      for (const name of ["data-query.ensure-defaults", "automation.rule.ensure-defaults"]) {
-        if (api.describe(name))
-          await api.invoke(name, {}).catch((error: unknown) => {
-            console.warn(`Could not run ${name}`, error);
+      for (const op of ensureDefaultsOperations) {
+        if (api.describe(op.name))
+          await op.call(api, {}).catch((error: unknown) => {
+            console.warn(`Could not run ${op.name}`, error);
           });
       }
     });
@@ -108,30 +144,27 @@ function runtimePlugins(
     runtime.validator,
     ...rendererPlugins(),
     ...(serve ? [createMcp()] : []),
-    ...postgresPlugins(pgUrl),
+    ...postgresPlugins(pgUrl, serve),
   ];
 }
 function composeWeb(
   serve: boolean,
   getKernel: () => AppKernel,
   host: Host,
-  enabled: (workspace: string, id: string) => boolean,
+  composition: ReturnType<typeof buildRuntimeWiring>["composition"],
   pg: boolean,
+  activeTemplate: () => string | undefined,
 ) {
-  const isUiSlotEnabled = (owner: string): boolean => {
-    const id = uiPluginIds.get(owner);
-    const ws = host.current().workspaceId;
-    return !id || !ws || enabled(ws, id);
-  };
   return webForServe(
     serve,
     COMPILED_WEB,
     getKernel,
     (l) => host.subscribe(l),
-    isUiSlotEnabled,
+    (slotOwner) => composition.web.isUiSlotEnabled(slotOwner),
     host,
     pg,
-    () => enabled(host.current().workspaceId, "mcp"),
+    () => composition.web.isMcpEnabled(),
+    () => composition.web.activeTemplate(activeTemplate()),
   );
 }
 function buildExtensionInspector(
@@ -145,24 +178,56 @@ function buildExtensionInspector(
     return entityNames.has(name) ? entityExtensions : undefined;
   };
 }
-function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode) {
+const authProviderOption = (enabled: boolean) =>
+  enabled ? { authProvider: { token: authOperations, owner: "auth-local", prefix: "auth" } } : {};
+const deleteWorkspaceOption = (graphMode: GraphMode) =>
+  graphMode === "postgres"
+    ? {
+        onBeforeDeleteWorkspace: async (tx: WorkspaceSqlTx, removedIds: readonly string[]) => {
+          for (const id of removedIds) await purgeWorkspaceRowsInTx(tx, id);
+        },
+      }
+    : {};
+
+const buildRuntimeOptions = (
+  seedOpts: ReturnType<typeof memorySeed>["options"],
+  pgUrl: string | undefined,
+  serve: boolean,
+  graphMode: GraphMode,
+  getKernel: () => AppKernel,
+) => ({
+  ...BUILTIN_CATALOG_OPT,
+  ...seedOpts,
+  ...authProviderOption(Boolean(pgUrl) && serve),
+  initializeWorkspace: () => ensureWorkspaceDefaults(getKernel()),
+  ...deleteWorkspaceOption(graphMode),
+  eventRegistry: () => getKernel().events(),
+  admitSelection: (ids: ReadonlySet<string>) => {
+    getKernel().validateSelection(ids);
+  },
+});
+function entityAdmission(validate: ReturnType<typeof buildRuntimeWiring>["validateEntitySelection"]) {
+  return (ids: readonly string[]) => {
+    validate?.(new Set(ids.map((id) => (id.startsWith("system.entity.") ? id.slice("system.entity.".length) : id))));
+  };
+}
+export function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMode: GraphMode) {
   const holder: { kernel?: AppKernel } = {};
   const getKernel = (): AppKernel => requireKernel(holder.kernel);
   const seed = memorySeed(host, graphMode);
-  const runtimeOptions = {
-    ...BUILTIN_CATALOG_OPT,
-    ...seed.options,
-    initializeWorkspace: () => ensureWorkspaceDefaults(getKernel()),
-    eventRegistry: () => getKernel().events(),
-  };
+  const runtimeOptions = buildRuntimeOptions(seed.options, pgUrl, serve, graphMode, getKernel);
   const runtime = buildRuntimeWiring(host, graphMode, serve, runtimeOptions);
   const { g, start, opProvides } = runtime;
   const extra = optionalWiring(host, pgUrl, process.env, (id) => runtime.pluginEnabled(id, "webhooks"));
-  const plugins = runtimePlugins(runtime, extra, serve, pgUrl);
-  const web = composeWeb(serve, getKernel, host, runtime.pluginEnabled, Boolean(pgUrl));
-  plugins.push(...(web?.plugins ?? []));
+  const tpl = () => start.workspace.template(host.current().workspaceId);
+  const plugins = [
+    ...runtimePlugins(runtime, extra, serve, pgUrl),
+    createCatalogDependenciesPlugin(() => runtime.composition.web.activeTemplate(tpl())),
+  ];
+  const web = composeWeb(serve, getKernel, host, runtime.composition, Boolean(pgUrl), tpl);
   const kernel = createKernel({
-    plugins,
+    plugins: [...plugins, ...(web?.plugins ?? [])],
+    admissionValidators: [entityAdmission(runtime.validateEntitySelection)],
     interceptServiceCall: runtime.validator.interceptServiceCall,
     inspectExtensions: buildExtensionInspector(web, g.providers),
     grants: {
@@ -172,19 +237,20 @@ function compose(host: Host, pgUrl: string | undefined, serve: boolean, graphMod
       ...start.grants,
       ...web?.grants,
       ...rendererGrants,
+      ...catalogDependenciesGrants,
       ...(serve ? { mcp: { read: [], provide: [mcp] } } : {}),
       operations: {
-        read: [...g.opReads, ...start.opReads],
+        read: [...g.opReads, ...start.opReads, ...(runtimeOptions.authProvider ? [authOperations] : [])],
         provide: opProvides,
       },
-      ...(pgUrl ? postgresGrants : {}),
+      ...(pgUrl ? postgresGrants(serve).grants : {}),
     },
   });
   holder.kernel = kernel;
   return { kernel, seed: seed.run, webhooksEnabled: extra.webhooksEnabled, start };
 }
 function memorySeed(host: Host, graphMode: GraphMode) {
-  const enabled = graphMode === "memory" && process.env.MADARCH_SEED?.trim().toLowerCase() === "dev-workspace";
+  const enabled = graphMode === "memory" && process.env.MADARCH_SEED?.trim().toLowerCase() === "tracker";
   const lifetime = new AbortController();
   let invoke: Operations["invoke"] | undefined;
   const startup = {
@@ -192,8 +258,8 @@ function memorySeed(host: Host, graphMode: GraphMode) {
       subscribe: (listener: Parameters<Host["subscribe"]>[0]) => host.subscribe(listener),
       current: () => ({
         ...host.current(),
-        principal: { id: "system:dev-seed" },
-        permissions: DEV_WORKSPACE_PRESET.permissions,
+        principal: { id: "system:tracker-seed" },
+        permissions: TRACKER_PRESET.permissions,
         signal: lifetime.signal,
       }),
     },
@@ -206,8 +272,8 @@ function memorySeed(host: Host, graphMode: GraphMode) {
     run: async () => {
       try {
         if (!enabled || !host.current().workspaceId) return;
-        const result = (await invoke?.("dev.seed", { requestId: "startup" })) as { outcome?: unknown } | undefined;
-        if (result?.outcome !== "committed") throw new Error("Dev workspace seed did not complete");
+        const result = invoke ? await trackerSeedOperation.call({ invoke }, { requestId: "startup" }) : undefined;
+        if (result?.outcome !== "committed") throw new Error("Tracker seed did not complete");
       } finally {
         lifetime.abort();
       }
@@ -229,7 +295,7 @@ async function serveApp(args: readonly string[], pgUrl: string | undefined, grap
     restoreWorkspace(host, start.workspace);
     await kernel.use(marketplaceCatalog, (catalog) => catalog.catalog(host.current().signal));
     await seed();
-    await ensureWorkspaceDefaults(kernel);
+    if (host.current().workspaceId) await ensureWorkspaceDefaults(kernel);
     await verifyWebhooks(kernel, webhooksEnabled);
     const url = resolveServerUrl(process.env);
     console.log(`madarch listening at ${url}`);
@@ -241,16 +307,23 @@ async function serveApp(args: readonly string[], pgUrl: string | undefined, grap
 }
 async function runApp(args: readonly string[]): Promise<void> {
   if (!isServeInvocation(args)) return runClient(args);
+  if (args.includes("--json")) {
+    console.error("serve does not support --json. Run madarch serve --help for usage.");
+    process.exitCode = 1;
+    return;
+  }
   const pgUrl = process.env.MADARCH_PG_URL?.trim() || undefined;
   let graphMode: GraphMode;
   try {
     graphMode = resolveGraphMode(pgUrl, process.env.MADARCH_GRAPH?.trim());
   } catch (error) {
-    console.log(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
+    console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
     return;
   }
   return serveApp(args, pgUrl, graphMode);
 }
-const cliArgs = process.argv.slice(2);
-await (isCollectUi(cliArgs) ? collectPrebuiltUi() : runApp(cliArgs));
+if (import.meta.main) {
+  const cliArgs = process.argv.slice(2);
+  await (isCollectUi(cliArgs) ? collectPrebuiltUi() : runApp(cliArgs));
+}

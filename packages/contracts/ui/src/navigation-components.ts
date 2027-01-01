@@ -1,3 +1,4 @@
+import type { ReactNode } from "./runtime.ts";
 import type { UiBadgeVariant, UiButtonSize, UiButtonVariant, UiHtmlProps } from "./components.ts";
 import type { UiFacet } from "./helpers.ts";
 
@@ -6,7 +7,7 @@ export type UiNavigationDepth = 0 | 1 | 2;
 export interface UiNavigationProps extends UiHtmlProps {
   readonly label?: string;
   readonly text?: string;
-  readonly children?: unknown;
+  readonly children?: ReactNode;
   readonly icon?: string;
   readonly iconTone?: "default" | "muted";
   readonly href?: string;
@@ -19,7 +20,7 @@ export interface UiNavigationProps extends UiHtmlProps {
   readonly countVariant?: UiBadgeVariant;
   readonly facet?: UiFacet;
   readonly pending?: string;
-  readonly trailing?: unknown;
+  readonly trailing?: ReactNode;
   readonly size?: UiButtonSize;
   readonly variant?: UiButtonVariant;
   readonly target?: string;
@@ -40,8 +41,8 @@ export interface UiNavigationProps extends UiHtmlProps {
 
 export interface UiNavigationHeadingProps extends UiHtmlProps {
   readonly label?: string;
-  readonly children?: unknown;
-  readonly action?: unknown;
+  readonly children?: ReactNode;
+  readonly action?: ReactNode;
   readonly level?: 2 | 3 | 4 | 5 | 6;
 }
 
@@ -72,9 +73,9 @@ export interface UiProjectNavigationGroup {
 
 export interface UiProjectNavigationProps extends UiHtmlProps {
   readonly label?: string;
-  readonly children?: unknown;
-  readonly top?: unknown;
-  readonly bottom?: unknown;
+  readonly children?: ReactNode;
+  readonly top?: ReactNode;
+  readonly bottom?: ReactNode;
   readonly scrollClassName?: string;
   readonly items?: readonly UiProjectNavigationItem[];
   readonly groups?: readonly UiProjectNavigationGroup[];

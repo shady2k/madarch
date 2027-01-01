@@ -198,7 +198,7 @@ void test("redactValue scrubs nested JSON initialMessage, goal, bare token, and 
     "bare-secret",
   ])
     assert.equal(out.includes(leaked), false, `leaked ${leaked}: ${out}`);
-  const parsed = JSON.parse(red.context.initialMessage) as Record<string, unknown>;
+  const parsed = JSON.parse(red.context.initialMessage) as Record<string, number>;
   assert.deepEqual(
     [parsed.totalTokens, parsed.inputTokens, parsed.outputTokens, parsed.maxTokens, parsed.protectedTokens],
     [42, 10, 32, 100, 5],

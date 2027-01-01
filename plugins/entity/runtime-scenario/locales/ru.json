@@ -8,6 +8,8 @@
   "rel-defines:inverse": "Определяется",
   "rel-documents:forward": "Документирует",
   "rel-documents:inverse": "Документируется",
+  "rel-arc42.runtime-scenario-system:forward": "Принадлежит программной системе",
+  "rel-arc42.runtime-scenario-system:inverse": "Содержит сценарий выполнения",
   "rel-hasPart:forward": "Содержит часть",
   "rel-hasPart:inverse": "Является частью",
   "rel-implements:forward": "Реализует",
@@ -17,5 +19,10 @@
   "rel-scenario-step-scenario:forward": "Сценарий выполнения",
   "rel-scenario-step-scenario:inverse": "Содержит шаг",
   "space": "Сущности",
-  "title": "Сценарий выполнения"
+  "title": "Сценарий выполнения",
+  "field-description-purpose": "Описание сценария взаимодействия во время выполнения.",
+  "field-name-purpose": "Название сценария выполнения.",
+  "field-trigger-purpose": "Событие, запускающее сценарий.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

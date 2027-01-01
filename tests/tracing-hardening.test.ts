@@ -1,3 +1,4 @@
+import type { KernelValue } from "../packages/kernel/src/observability.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -46,7 +47,7 @@ void test("wrapped service tracks replaced methods and preserves object transpar
 
 void test("observability isolates journal and subscribers from nested record mutation", () => {
   const kernel = createKernel();
-  const seen: Array<{ message: string; fields: Readonly<Record<string, unknown>> }> = [];
+  const seen: Array<{ message: string; fields: Readonly<Record<string, KernelValue>> }> = [];
   kernel.observability.logs.subscribe((entry) => {
     entry.message = "tampered";
     const fields = entry.fields as { nested: { tag: string }; items: string[]; when: Date };

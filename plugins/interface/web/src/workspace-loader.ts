@@ -155,6 +155,11 @@ function bootBuildShaArg(raw: string | undefined): string {
   return sha ? `, undefined, ${JSON.stringify(sha)}` : "";
 }
 
+const BUILD_URL_LINES = [
+  `const build = new URL(import.meta.url).searchParams.get("build");`,
+  `const buildUrl = (path) => { if (!build) return path; const url = new URL(path, location.origin); url.searchParams.set("build", build); return url.href; };`,
+];
+
 export function workspaceLoaderScript(
   items: readonly unknown[],
   rootComponentId?: string,
@@ -163,29 +168,35 @@ export function workspaceLoaderScript(
 ): string {
   const bootExtra = bootBuildShaArg(buildSha);
   return [
-    `import { boot } from "/web.js";`,
+    `import { boot, deferReactComponent } from "/web.js";`,
     localization ? `import { startLocalization } from "@madarch/contract-localization";` : "",
     localization
       ? `await startLocalization(await fetch("/api/locales").then((r) => r.ok ? r.json() : {}).catch(() => ({}))).catch(() => undefined);`
       : "",
+    ...BUILD_URL_LINES,
     `const items = ${JSON.stringify(items)};`,
     `const rootId = ${JSON.stringify(rootComponentId ?? null)};`,
-    `const lazyLoader = (url) => { let attempt = 0; return () => { const suffix = attempt === 0 ? "" : (url.includes("?") ? "&" : "?") + "retry=" + String(attempt); attempt += 1; return import(url + suffix).then((mod) => mod.default); }; };`,
+    `const lazyLoader = (url) => { let attempt = 0; return () => { const suffix = attempt === 0 ? "" : (url.includes("?") ? "&" : "?") + "retry=" + String(attempt); attempt += 1; return import(buildUrl(url + suffix)).then((mod) => mod.default); }; };`,
     `const badExport = (it, mod) => it.slot === "component" ? typeof mod.default !== "function" : mod.default !== undefined && typeof mod.default !== "function";`,
-    `const loadItem = async (item) => {
+    `const loadItem = async (item, validateReplacement = false) => {
       try {
         if (item.slot === "theme") {
-          if (item.runtimeUrl) await import(item.runtimeUrl);
+          if (item.runtimeUrl) await import(buildUrl(item.runtimeUrl));
           return { ok: true, source: item, skip: true };
         }
         if (item.slot === "object-extension") return { ok: true, source: item, item };
         if (item.slot === "renderer") return { ok: true, source: item, item: { slot: "renderer", declaration: item, handler: { load: lazyLoader(item.url) } } };
-        const mod = await import(item.url);
+        const deferred = item.slot === "component" && item.framework === "react" && item.componentId !== rootId;
+        if (deferred && !validateReplacement)
+          return { ok: true, source: item, item: { ...item, render: deferReactComponent(item.componentId, lazyLoader(item.url)) } };
+        const mod = await import(buildUrl(item.url));
         if (badExport(item, mod)) throw new Error("Invalid UI module export");
-        return { ok: true, source: item, item: { ...item, render: mod.default } };
+        // Keep each validated revision in its own React tree so hook order can change.
+        const render = deferred ? deferReactComponent(item.componentId, () => Promise.resolve(mod.default)) : mod.default;
+        return { ok: true, source: item, item: { ...item, render } };
       } catch (err) { return { ok: false, source: item, item, err }; }
     };`,
     ...HOT_RELOAD_LINES,
-    `Promise.all(items.map(loadItem)).then((res) => { const rootFail = res.find((r) => !r.ok && rootId && r.item.slot === "component" && r.item.componentId === rootId); const themeFail = res.find((r) => !r.ok && r.item.slot === "theme"); const fail = rootFail ?? themeFail; if (fail) { const msg = fail.err instanceof Error ? fail.err.message : (rootFail ? "Root UI module failed to load" : "Theme runtime failed to load"); boot([], rootId, msg); return; } const loaded = res.filter((r) => r.ok && !r.skip); attachLiveReload(boot(loaded.map((r) => r.item), rootId${bootExtra}), loaded.map((r) => r.source)); }, (err) => { boot([], rootId, err instanceof Error ? err.message : "Workspace load failed"); });`,
+    `Promise.all(items.map((item) => loadItem(item))).then((res) => { const rootFail = res.find((r) => !r.ok && rootId && r.item.slot === "component" && r.item.componentId === rootId); const themeFail = res.find((r) => !r.ok && r.item.slot === "theme"); const fail = rootFail ?? themeFail; if (fail) { const msg = fail.err instanceof Error ? fail.err.message : (rootFail ? "Root UI module failed to load" : "Theme runtime failed to load"); boot([], rootId, msg); return; } const loaded = res.filter((r) => r.ok && !r.skip); attachLiveReload(boot(loaded.map((r) => r.item), rootId${bootExtra}), loaded.map((r) => r.source)); }, (err) => { boot([], rootId, err instanceof Error ? err.message : "Workspace load failed"); });`,
   ].join("\n");
 }

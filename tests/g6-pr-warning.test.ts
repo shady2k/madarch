@@ -8,7 +8,7 @@ import * as H from "./harness.ts";
 
 const GATE_SCOPE = {
   ...Object.fromEntries(
-    ["preset/dev-workspace", "fill/repo", "fill/markdown", "fill/db-schema"].map((plugin) => [
+    ["preset/tracker", "fill/repo", "fill/markdown", "fill/db-schema"].map((plugin) => [
       `plugins/${plugin}/src/index.ts`,
       "export {};\n",
     ]),

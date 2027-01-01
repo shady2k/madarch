@@ -1,7 +1,7 @@
 import { readSnapshot, type Access, type Edge, type RecordData, type Runtime, type Snapshot } from "./graph.ts";
 import { edgeId, requiredEdgeId } from "./identity.ts";
 import { checkId } from "./relations.ts";
-import { sameProps, type EntitySchema } from "./schema.ts";
+import { sameProps, string, type EntitySchema } from "./schema.ts";
 
 type Meta = { updatedAt: string; updatedBy: string };
 type RequiredRules = NonNullable<EntitySchema["relations"]["required"]>;
@@ -16,7 +16,7 @@ function parseTargets(input: RecordData, rules: RequiredRules) {
     if (raw === undefined) throw new Error(`Missing required relation: ${type}`);
     if (!Array.isArray(raw) || raw.length !== rule.count)
       throw new Error(`Expected ${String(rule.count)} target(s) for ${type}`);
-    const ids = Array.from(raw, checkId);
+    const ids = Array.from(raw, (target) => checkId(string(target)));
     if (new Set(ids).size !== ids.length) throw new Error(`Duplicate targets for ${type}`);
     return ids.map((toId, slot) => ({ type, rule, toId, slot }));
   });

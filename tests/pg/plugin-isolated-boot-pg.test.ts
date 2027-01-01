@@ -42,11 +42,11 @@ async function verifyActiveDisposed(): Promise<void> {
   assert.deepEqual(statesOf(kernel, "postgres"), ["loading", "active", "unloading", "disposed"]);
 }
 
-async function cycleConsumer<T>(
+async function cycleConsumer<T, R>(
   dep: ServiceToken<T>,
   live: T,
   consumer: Plugin,
-  provided: ServiceToken<unknown>,
+  provided: ServiceToken<R>,
   label: string,
 ): Promise<void> {
   let gateCtx: PluginContext | undefined;

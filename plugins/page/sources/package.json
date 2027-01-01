@@ -8,11 +8,22 @@
   },
   "dependencies": {
     "@madarch/contract-operations": "workspace:*",
+    "@madarch/contract-fill": "workspace:*",
     "@madarch/contract-i18n": "workspace:*",
     "@madarch/contract-ui": "workspace:*",
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "page.sources"
+    "id": "page.sources",
+    "locales": {
+      "ru": {
+        "title": "Источники",
+        "description": "Страница приложения «Источники»."
+      },
+      "en": {
+        "title": "Sources",
+        "description": "Application page for sources."
+      }
+    }
   }
 }

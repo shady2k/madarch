@@ -14,25 +14,49 @@ const hasOp = (ctx: UiComponentContext, name: string) => ctx.operations.some((o)
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const labelOf = (r: Row) => str(r.name) || str(r.title) || str(r.id);
 
+const STAGE_PAGE_LIMIT = 100;
+
+async function readStagesForMilestone(
+  ctx: UiComponentContext,
+  milestoneId: string,
+  signal: AbortSignal,
+): Promise<Row[]> {
+  const items: Row[] = [];
+  for (let offset = 0; ; ) {
+    const res = record(
+      await ctx.invoke(
+        "graph.search",
+        {
+          type: "stage",
+          relations: [{ originId: milestoneId, key: "partOf", direction: "in" }],
+          limit: STAGE_PAGE_LIMIT,
+          offset,
+        },
+        signal,
+      ),
+    );
+    const page = Array.isArray(res?.items) ? res.items.map(record).filter((x): x is Row => Boolean(x)) : [];
+    items.push(...page);
+    offset += page.length;
+    const total = typeof res?.total === "number" ? res.total : offset;
+    if (!page.length || offset >= total) return items;
+  }
+}
+
 async function loadStages(ctx: UiComponentContext, id: string, signal: AbortSignal) {
-  const detail = record(await ctx.invoke("task.get", { id }, signal));
-  const out = Array.isArray(detail?.outgoing) ? detail.outgoing.map(record) : [];
-  const ids = [
-    ...new Set(
-      out
-        .filter((e) => e?.relationType === "partOf" && e.active !== false)
-        .map((e) => str(e?.toId))
-        .filter(Boolean),
+  const nb = record(
+    await ctx.invoke(
+      "graph.neighbors",
+      { id, direction: "out", relationTypes: ["partOf"], nodeTypes: ["milestone"] },
+      signal,
     ),
-  ];
-  const hits = (
-    await Promise.all(
-      ids.map(async (m) => ((await ctx.invoke("milestone.get", { id: m }, signal).catch(() => null)) ? m : "")),
-    )
-  ).filter(Boolean);
+  );
+  const out = Array.isArray(nb?.items) ? nb.items.map(record) : [];
+  const hits = [...new Set(out.map((e) => str(e?.toId) || str(e?.id)).filter(Boolean))];
   if (hits.length !== 1) return null;
-  const res = record(await ctx.invoke("stage.list", { partOf: hits[0], limit: 500 }, signal));
-  const items = Array.isArray(res?.items) ? res.items.map(record).filter((x): x is Row => Boolean(x)) : [];
+  const milestoneId = hits[0];
+  if (!milestoneId) return null;
+  const items = await readStagesForMilestone(ctx, milestoneId, signal);
   const ord = (r: Row) => (typeof r.order === "number" ? r.order : Number.MAX_SAFE_INTEGER);
   return [...items].sort((a, b) => ord(a) - ord(b) || labelOf(a).localeCompare(labelOf(b)));
 }
@@ -87,7 +111,7 @@ function StagePickerBody({
 export default function MoveStageAction({ context }: UiReactComponentProps): ReactElement | null {
   const card = context.objectCard;
   const [stages, setStages] = useState<readonly Row[] | null>(null);
-  const ok = Boolean(card && hasOp(context, "task.move-stage") && hasOp(context, "stage.list"));
+  const ok = Boolean(card && hasOp(context, "task.move-stage") && hasOp(context, "graph.search"));
   useEffect(() => {
     if (!ok || !card) return;
     const ctrl = new AbortController();

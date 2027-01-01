@@ -13,67 +13,67 @@ export interface FieldTranslationEntry {
   readonly sourceLang?: string;
 }
 
-const isPositiveInt = (v: unknown): v is number => typeof v === "number" && Number.isInteger(v) && v >= 1;
-const nonNegInt = (v: unknown): number => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : 0);
-const isStatus = (v: unknown): v is "fresh" | "stale" => v === "fresh" || v === "stale";
-const optStr = (v: unknown): string | undefined => (typeof v === "string" ? v : undefined);
-
-export function readTranslatableFields(rawSchema: Readonly<Record<string, unknown>>): readonly string[] {
-  const raw = rawSchema["translatableFields"];
+export function readTranslatableFields(rawSchema: object): readonly string[] {
+  const raw = record(rawSchema)?.translatableFields;
   return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === "string" && v.length > 0) : [];
 }
 
-function validEntryFields(obj: Readonly<Record<string, unknown>>):
-  | {
-      value: string;
-      sourceDigest: string;
-      sourceVersion: number;
-      freshness: "fresh" | "stale";
-    }
-  | undefined {
-  const value = optStr(obj["value"]);
-  const sourceDigest = optStr(obj["sourceDigest"]);
-  const sourceVersion = obj["sourceVersion"];
-  const entryLike = obj as Partial<Record<keyof FieldTranslationEntry, unknown>>;
-  const freshness = entryLike.status;
-  if (value === undefined || !sourceDigest || !isPositiveInt(sourceVersion) || !isStatus(freshness)) return undefined;
-  return { value, sourceDigest, sourceVersion, freshness };
+function readFreshness(row: object): FieldTranslationEntry["status"] | undefined {
+  const status = record(row)?.status;
+  return status === "fresh" || status === "stale" ? status : undefined;
 }
 
-function parseEntry(raw: unknown, fallbackLang: string): FieldTranslationEntry | undefined {
-  const obj = record(raw);
-  const core = obj ? validEntryFields(obj) : undefined;
-  if (!obj || !core) return undefined;
-  const sourceLang = optStr(obj["sourceLang"]);
+const isPositiveInt = (value: number): boolean => Number.isInteger(value) && value >= 1;
+
+function validEntryFields(row: object) {
+  const { value, sourceDigest, sourceVersion } = record(row) ?? {};
+  const status = readFreshness(row);
+  if (typeof value !== "string" || typeof sourceDigest !== "string" || !sourceDigest) return undefined;
+  if (typeof sourceVersion !== "number" || !isPositiveInt(sourceVersion)) return undefined;
+  if (!status) return undefined;
+  return { value, sourceDigest, sourceVersion, freshness: status } as const;
+}
+
+function parseEntry(obj: object, fallbackLang: string): FieldTranslationEntry | undefined {
+  const core = validEntryFields(obj);
+  if (!core) return undefined;
+  const { lang, sourceLang, origin, updatedAt } = record(obj) ?? {};
   const entry: FieldTranslationEntry = {
-    lang: optStr(obj["lang"]) ?? fallbackLang,
+    lang: typeof lang === "string" ? lang : fallbackLang,
     value: core.value,
     sourceVersion: core.sourceVersion,
     sourceDigest: core.sourceDigest,
     status: core.freshness,
-    origin: obj["origin"] === "manual" ? "manual" : "ai",
-    updatedAt: optStr(obj["updatedAt"]) ?? "",
-    ...(sourceLang ? { sourceLang } : {}),
+    origin: origin === "manual" ? "manual" : "ai",
+    updatedAt: typeof updatedAt === "string" ? updatedAt : "",
+    ...(typeof sourceLang === "string" && sourceLang ? { sourceLang } : {}),
   };
   return entry;
 }
 
-export function parseOverlay(raw: unknown, lang: string) {
+function overlayRevision(obj: object): number {
+  const revision = record(obj)?.revision;
+  return typeof revision === "number" && Number.isInteger(revision) && revision >= 0 ? revision : 0;
+}
+
+export function parseOverlay(raw: object | undefined, lang: string) {
   const obj = record(raw);
   const fieldsObj = obj ? record(obj["fields"]) : undefined;
   if (!obj || !fieldsObj) return undefined;
-  const revision = nonNegInt(obj["revision"]);
+  const revision = overlayRevision(obj);
   const entries: Record<string, FieldTranslationEntry> = {};
   for (const [key, val] of Object.entries(fieldsObj)) {
-    const parsed = parseEntry(val, lang);
+    const row = record(val);
+    const parsed = row && parseEntry(row, lang);
     if (parsed) entries[key] = parsed;
   }
   return { revision, entries };
 }
 
-export function parseSettings(raw: unknown) {
+export function parseSettings(raw: object | undefined) {
   const obj = record(raw);
-  const contentLanguage = optStr(obj?.["contentLanguage"])?.trim();
+  const language = obj?.contentLanguage;
+  const contentLanguage = typeof language === "string" ? language.trim() : undefined;
   if (!obj || !contentLanguage) return undefined;
   const list = obj["translationLanguages"];
   const translationLanguages = Array.isArray(list) ? list.filter((v): v is string => typeof v === "string") : [];
