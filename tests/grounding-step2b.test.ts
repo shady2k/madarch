@@ -125,6 +125,28 @@ test("diagram reference validation distinguishes absent, malformed, and valid ta
   }
 });
 
+test("missing fragment evidence names each stored step ID", async () => {
+  const policy: NodeWritePolicy = () => ({
+    fragmentField: "steps",
+    referenceFields: [],
+    requiredRelations: [],
+    registeredTarget: () => true,
+  });
+  const items = [{ id: "first" }, { id: "second" }];
+  for (const steps of [items, JSON.stringify(items)]) {
+    const owner = nodeRow("owner-1", "scenario", { steps });
+    const gaps = await validateReferences(memTx([]), [owner], policy);
+    assert.deepEqual(
+      gaps.map(({ code }) => code),
+      ["unverified_evidence", "unverified_evidence"],
+    );
+    assert.deepEqual(
+      gaps.map(({ fix }) => fix.split(" to ").at(-1)),
+      ["steps step first.", "steps step second."],
+    );
+  }
+});
+
 const agentAudit = {
   actor: { id: "agent-1", kind: "agent" },
   effectivePrincipal: { id: "agent-1", kind: "agent", scope: { permissions: [] } },
