@@ -544,7 +544,7 @@ function boolFlagRows(payload: Record<string, unknown>): DefinitionRow[] {
   return rows;
 }
 
-function extraPayloadRows(payload: Record<string, unknown>): DefinitionRow[] {
+function extraPayloadRows(payload: object): DefinitionRow[] {
   const extras: DefinitionRow[] = [];
   for (const [key, value] of Object.entries(payload)) {
     if (SKIP_PAYLOAD_KEYS.has(key)) continue;

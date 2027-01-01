@@ -421,7 +421,6 @@ plugins/page/logs/src/event-detail.tsx	strict-typing/string-operation-filter	3d2
 plugins/page/logs/src/event-detail.tsx	strict-typing/string-operation-filter	b4f6f82bd30b5821e5146391
 plugins/page/logs/src/event-detail.tsx	strict-typing/string-operation-filter	f03a2ef3ef04b6dfe08d2695
 plugins/page/logs/src/event-detail.tsx	strict-typing/unknown	322d851c6260da35e61b501f
-plugins/page/logs/src/event-detail.tsx	strict-typing/unknown	322d851c6260da35e61b501f
 plugins/page/logs/src/event-detail.tsx	strict-typing/unknown	3fa920a39281b446b81865c8
 plugins/page/logs/src/event-detail.tsx	strict-typing/unknown	3fa920a39281b446b81865c8
 plugins/page/logs/src/event-detail.tsx	strict-typing/unknown	c94c74fb4f078d2b2b96f5b5
