@@ -166,7 +166,8 @@ const batch = (es: readonly EvIn[]) =>
     ),
   );
 const asTimestamp = (value: unknown) => (value instanceof Date ? value.toISOString() : String(value));
-const readPurpose = (value: unknown): Pick<EvOut, "purpose"> => (value === "system-initialization" ? { purpose: value } : {});
+const readPurpose = (value: unknown): Pick<EvOut, "purpose"> =>
+  value === "system-initialization" ? { purpose: value } : {};
 const toRow = (r: Readonly<Record<string, unknown>>): EvOut => {
   const { id, workspaceId, topic, payload, occurredAt, audit } = r;
   if (typeof id !== "string" || typeof workspaceId !== "string" || typeof topic !== "string")
