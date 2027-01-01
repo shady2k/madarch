@@ -1,3 +1,4 @@
+import { eventsTraceOperation, type EventTraceSpan } from "@madarch/contract-graph/operations";
 import { localization, lookupLabel, lookupRecordTitle } from "@madarch/contract-i18n";
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import {
@@ -393,7 +394,7 @@ function ReceiptContext({
   const List = context.component<UiDefinitionListProps>("ui.definition-list");
   const Button = context.component<UiButtonProps>("ui.button");
   const rows = [...identityRows(event, context, item), ...payloadRows(event, payload)];
-  const showSpan = typeof payload.spanId === "string" && context.operations.some(({ name }) => name === "events.trace");
+  const showSpan = typeof payload.spanId === "string" && traceAvailable(context);
   return (
     <>
       <List variant="rows" items={rows} />
@@ -883,25 +884,36 @@ function ReceiptSections({ context, event, item }: { context: UiComponentContext
   );
 }
 
+function toTraceTreeSpan({ parentSpanId, errorType, errorCode, plugin, ...span }: EventTraceSpan) {
+  return {
+    ...span,
+    ...(parentSpanId !== undefined ? { parentSpanId } : {}),
+    ...(errorType !== undefined ? { errorType } : {}),
+    ...(errorCode !== undefined ? { errorCode } : {}),
+    ...(plugin !== undefined ? { plugin } : {}),
+  };
+}
+
 function useTrace(context: UiComponentContext, id: string) {
   const [trace, setTrace] = useState<Pick<TraceTreeProps, "spans" | "complete">>();
   useEffect(() => {
     const abort = new AbortController();
     const signal = AbortSignal.any([context.signal, abort.signal]);
     const empty = { spans: [], complete: false };
-    if (!context.operations.some(({ name }) => name === "events.trace")) {
+    if (!traceAvailable(context)) {
       setTrace(empty);
       return;
     }
-    void context.invoke("events.trace", { eventId: id }, signal).then(
-      (result) => {
-        if (!signal.aborted)
-          setTrace(record(result) && Array.isArray(record(result)?.spans) ? (result as typeof trace) : empty);
-      },
-      () => {
-        if (!signal.aborted) setTrace(empty);
-      },
-    );
+    void eventsTraceOperation
+      .call({ invoke: (name, input) => context.invoke(name, input, signal) }, { eventId: id })
+      .then(
+        (result) => {
+          if (!signal.aborted) setTrace({ ...result, spans: result.spans.map(toTraceTreeSpan) });
+        },
+        () => {
+          if (!signal.aborted) setTrace(empty);
+        },
+      );
     return () => {
       abort.abort();
     };
@@ -1181,7 +1193,7 @@ function traceSpans(trace: Pick<TraceTreeProps, "spans" | "complete"> | undefine
   return trace?.spans ?? [];
 }
 function traceAvailable(context: UiComponentContext): boolean {
-  return context.operations.some(({ name }) => name === "events.trace");
+  return context.operations.some(({ name }) => name === eventsTraceOperation.name);
 }
 function traceOperationId(event: EventItem | undefined): string | undefined {
   return event ? operationIdOf(event) : undefined;
