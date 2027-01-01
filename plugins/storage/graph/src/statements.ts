@@ -307,7 +307,7 @@ function compileFilter(params: Params, rowValExpr: string, filter: NodeListFilte
   return compileLeaf(params, rowValExpr, filter);
 }
 
-function compileWhere(params: Params, rowValExpr: string, where: Readonly<Record<string, unknown>>): string[] {
+function compileWhere(params: Params, rowValExpr: string, where: NonNullable<NodeListQuery["where"]>): string[] {
   const conds: string[] = [];
   for (const [k, v] of Object.entries(where)) {
     if (v !== null && typeof v === "object") {
