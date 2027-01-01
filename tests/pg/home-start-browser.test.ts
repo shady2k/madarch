@@ -1,3 +1,4 @@
+import { browserWorkspaceCalls, browserWorkspaceOps as ops } from "../../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PG_URL } from "./pg-helpers.ts";
@@ -65,7 +66,7 @@ async function verifySearch(page: Awaited<ReturnType<typeof launchCdpPage>>) {
 void test("empty workspace guide and pinned empty type on desktop and mobile", { timeout: 60_000 }, async () => {
   const server = await startBrowserServer(PG_URL);
   try {
-    await server.invoke("workspace.create", {
+    await browserWorkspaceCalls(server)(ops.create, {
       name: "Empty workspace",
       template: "product-management",
       plugins: ["person"],
@@ -88,7 +89,11 @@ void test("empty workspace guide and pinned empty type on desktop and mobile", {
       assert.equal(await page.evalJs(`Boolean((${people}).querySelector('.nav-count'))`), false);
       await page.evalJs(`location.hash = ""`);
       await page.waitFor(`Boolean(${guide})`);
-      await server.invoke("person.create", { uid: "ada", name: "Ada Example", requestId: "person-first" });
+      await browserWorkspaceCalls(server)(ops.person.create, {
+        uid: "ada",
+        name: "Ada Example",
+        requestId: "person-first",
+      });
       await page.waitFor(`!(${guide})`);
     } finally {
       await page.close();
@@ -101,7 +106,7 @@ void test("empty workspace guide and pinned empty type on desktop and mobile", {
 void test("two PostgreSQL home tabs stay idle and receive the first record", { timeout: 120_000 }, async () => {
   const server = await startBrowserServer(PG_URL);
   try {
-    await server.invoke("workspace.create", {
+    await browserWorkspaceCalls(server)(ops.create, {
       name: "Live workspace",
       template: "product-management",
       plugins: ["person"],
@@ -136,6 +141,10 @@ async function verifyLiveTabs(
   const before = await Promise.all(tabs.map((tab) => tab.evalJs<number>(reads)));
   await new Promise((resolve) => setTimeout(resolve, 60_000));
   assert.deepEqual(await Promise.all(tabs.map((tab) => tab.evalJs<number>(reads))), before);
-  await server.invoke("person.create", { uid: "first", name: "First Person", requestId: "live-first" });
+  await browserWorkspaceCalls(server)(ops.person.create, {
+    uid: "first",
+    name: "First Person",
+    requestId: "live-first",
+  });
   await Promise.all(tabs.map((tab) => tab.waitFor(`!(${guide})`)));
 }

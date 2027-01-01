@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { defineEntityTestOperation } from "../../test-support/entity-test-operations.ts";
+import { browserWorkspaceCalls, browserWorkspaceOps as ops } from "../../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startBrowserServer, type CdpPage } from "../ui-browser-cdp.test.ts";
@@ -92,16 +95,21 @@ async function login(page: CdpPage): Promise<void> {
   await page.evalJs(`setTimeout(() => location.reload(), 0); true`);
 }
 
+const requirementGet = defineEntityTestOperation(
+  "requirement.get",
+  z.object({ entity: z.object({ statement: z.string() }) }),
+);
+
 void test("ALX-5467 object card edit opens a modal and ⓘ opens the full type page", { timeout: 45_000 }, async () => {
   const server = await startBrowserServer(PG_URL);
   const page = await launchCdpPage();
   try {
-    await server.invoke("workspace.create", {
+    await browserWorkspaceCalls(server)(ops.create, {
       name: "Object modal",
       template: "product-management",
       contentLanguage: "en",
     });
-    const created = await server.invoke("requirement.create", {
+    const created = await browserWorkspaceCalls(server)(ops.requirement.create, {
       requestId: "req-modal-1",
       identifier: "REQ-MODAL",
       statement: "Original statement",
@@ -109,7 +117,7 @@ void test("ALX-5467 object card edit opens a modal and ⓘ opens the full type p
       priority: "must",
       status: "draft",
     });
-    const entity = (created.value as { readonly entity?: { readonly id?: string } }).entity ?? {};
+    const entity = created.value.entity;
     assert.ok(entity.id, "created requirement must have an id");
     await page.navigate(
       `${server.url}/?testLanguage=en#object/${encodeURIComponent("doc.requirement")}/${encodeURIComponent(entity.id)}`,
@@ -131,12 +139,12 @@ void test("ALX-5467 object card edit opens a modal and ⓘ opens the full type p
 });
 
 async function seedConcurrentEditor(server: Awaited<ReturnType<typeof startBrowserServer>>) {
-  await server.invoke("workspace.create", {
+  await browserWorkspaceCalls(server)(ops.create, {
     name: "Concurrent editors",
     template: "product-management",
     contentLanguage: "en",
   });
-  const created = await server.invoke("requirement.create", {
+  const created = await browserWorkspaceCalls(server)(ops.requirement.create, {
     requestId: "concurrent-create",
     identifier: "REQ-CONCURRENT",
     statement: "Original statement",
@@ -144,7 +152,7 @@ async function seedConcurrentEditor(server: Awaited<ReturnType<typeof startBrows
     priority: "must",
     status: "draft",
   });
-  const { id } = (created.value as { entity: { id: string } }).entity;
+  const { id } = created.value.entity;
   const url = `${server.url}/?testLanguage=en#object/${encodeURIComponent("doc.requirement")}/${encodeURIComponent(id)}`;
   return { url, id };
 }
@@ -194,8 +202,8 @@ void test("ALX-5532 second editor receives HTTP 409 and keeps its draft", { time
     await clickCenter(second, buttonByText("Save changes"));
     await second.waitFor(`document.querySelector("[role=dialog] [role=alert]")`);
     await assertVersionConflict(second, writeStatus);
-    const persisted = await server.invoke("requirement.get", { id });
-    assert.equal((persisted.entity as { statement: string }).statement, "First edit wins");
+    const persisted = await browserWorkspaceCalls(server)(requirementGet, { id });
+    assert.equal(persisted.entity.statement, "First edit wins");
   } finally {
     await Promise.all(pages.map((page) => page.close()));
     await server.stop();
