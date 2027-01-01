@@ -1,3 +1,7 @@
+import { defineEntityTestOperation } from "../../test-support/entity-test-operations.ts";
+import { browserWorkspaceOps } from "../../test-support/browser-workspace-operations.ts";
+import { automationTestOps as automation } from "../../test-support/automation-test-operations.ts";
+import { fixtureFillRun as fill } from "../../test-support/fill-test-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { AutomationRun } from "../../packages/contracts/automation/src/index.ts";
@@ -13,13 +17,13 @@ import {
 import { seedDoc, withRoot } from "../ai-acp-accept-fx.ts";
 import { prodKernel } from "./operation-receipts-fx.ts";
 
+const startRunWithExtraFields = defineEntityTestOperation(startAutomationRun.name, graphRow);
+const serviceBatch = defineEntityTestOperation("service.upsert-batch", graphRow);
+
 async function waitForRun(ops: Operations, runId: string) {
   const deadline = Date.now() + 8000;
   while (Date.now() < deadline) {
-    const detail = (await ops.invoke("automation.run.get", { id: runId })) as {
-      run: AutomationRun;
-      progress: ReadonlyArray<{ kind: string; value: unknown }>;
-    };
+    const detail = await automation.getRun.call(ops, { id: runId });
     if (detail.run.finishedAt) return detail;
     await Bun.sleep(50);
   }
@@ -31,11 +35,11 @@ async function queueFill(ops: Operations) {
     name: "Fill",
     trigger: { manual: true },
     enabled: true,
-    operation: "fill.run",
+    operation: fill.dispatch.name,
     input: { source: { kind: "git-repo", revision: "HEAD" }, producers: ["agent"] },
   });
   const input = { id: rule.ruleId, revision: rule.revision };
-  await assert.rejects(() => ops.invoke(startAutomationRun.name, { ...input, actor: { id: "forged" }, via: "mcp" }));
+  await assert.rejects(() => startRunWithExtraFields.call(ops, { ...input, actor: { id: "forged" }, via: "mcp" }));
   const { value } = await startAutomationRun.call(ops, input);
   assert.equal(value.status, "queued");
   return { ...value, ruleId: input.id };
@@ -101,18 +105,16 @@ void test(
           await verifyManualAudit(ops, run);
           const detail = await waitForRun(ops, run.runId);
           assert.equal(detail.run.status, "completed");
-          assert.deepEqual(detail.progress.find((event) => event.kind === "usage")?.value, {
+          assert.deepEqual(detail.progress?.find((event) => event.kind === "usage")?.value, {
             status: "complete",
             totalTokens: 12,
           });
-          const status = (await ops.invoke("fill.status", { runId: run.runId })) as {
-            report?: { status?: string };
-          };
-          assert.equal(status.report?.status, "completed");
+          const status = await fill.status.call(ops, { runId: run.runId });
+          assert.equal(graphRow.safeParse(status.report).data?.status, "completed");
           const { items } = await eventsListOperation.call(ops, { topic: "operation.receipt" });
           const writes = items.map(({ payload }) => graphRow.parse(payload)).filter(({ runId }) => runId === run.runId);
-          assert.ok(writes.some((item) => item.operation === "fill.run" && item.automationId === run.ruleId));
-          assert.ok(writes.some((item) => item.operation === "service.upsert-batch" && item.outcome === "committed"));
+          assert.ok(writes.some((item) => item.operation === fill.dispatch.name && item.automationId === run.ruleId));
+          assert.ok(writes.some((item) => item.operation === serviceBatch.name && item.outcome === "committed"));
         });
       } finally {
         await k.stop();
@@ -123,11 +125,11 @@ void test(
 async function waitForRuleRuns(ops: Operations, ids: readonly string[]) {
   const deadline = Date.now() + 20000;
   while (Date.now() < deadline) {
-    const { items } = (await ops.invoke("automation.run.list", {})) as { items: AutomationRun[] };
+    const { items } = await automation.listRuns.call(ops, {});
     if (ids.every((id) => items.some((run) => run.ruleId === id && run.status === "completed"))) return items;
     await Bun.sleep(50);
   }
-  assert.fail(JSON.stringify({ ids, runs: await ops.invoke("automation.run.list", {}) }));
+  assert.fail(JSON.stringify({ ids, runs: await automation.listRuns.call(ops, {}) }));
 }
 
 void test("PostgreSQL rules react to committed graph events and cron without a manual start", { timeout: 30000 }, () =>
@@ -137,27 +139,32 @@ void test("PostgreSQL rules react to committed graph events and cron without a m
     try {
       await k.start();
       await k.use(operations, async (ops) => {
-        await ops.invoke("workspace.create", { name: `Auto Fill ${ws.slice(0, 8)}`, plugins: ["graph", "service"] });
+        await browserWorkspaceOps.create.call(ops, {
+          name: `Auto Fill ${ws.slice(0, 8)}`,
+          plugins: ["graph", "service"],
+        });
         const ids: string[] = [];
         for (const trigger of [{ topic: "entity.created" }, { cron: "*/2 * * * * *", timeZone: "UTC" }]) {
           const result = await createAutomationRule.call(ops, {
             name: "Check fill status",
             trigger,
             enabled: true,
-            operation: "fill.status",
+            operation: fill.status.name,
             input: {},
           });
           ids.push(result.value.ruleId);
         }
-        await ops.invoke("service.upsert", { name: "Trigger fixture", requestId: "trigger-fixture" });
+        await fill.upsertService.call(ops, { name: "Trigger fixture", requestId: "trigger-fixture" });
         const results = await waitForRuleRuns(ops, ids);
         assert.ok(results.every((run) => ids.includes(run.ruleId)));
         const scheduled = results.find((run) => run.trigger?.kind === "schedule");
         assert.ok(scheduled?.trigger?.kind === "schedule");
         assert.equal(scheduled.trigger.timeZone, "UTC");
-        assert.ok(Date.parse(scheduled.startedAt) >= Date.parse(scheduled.trigger.scheduledAt));
+        const scheduledAt = scheduled.trigger.scheduledAt;
+        assert.ok(typeof scheduledAt === "string");
+        assert.ok(Date.parse(scheduled.startedAt) >= Date.parse(scheduledAt));
         for (const id of ids) {
-          const { rule } = (await ops.invoke("automation.rule.get", { id })) as { rule: { revision: string } };
+          const { rule } = await automation.getRule.call(ops, { id });
           await deleteAutomationRule.call(ops, { id, revision: rule.revision });
         }
       });

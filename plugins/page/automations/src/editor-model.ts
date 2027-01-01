@@ -1,6 +1,8 @@
 import { useState } from "react";
-import { record, type UiComponentContext } from "@madarch/contract-ui";
+import { type UiComponentContext, jsonObject, type JsonValue } from "@madarch/contract-ui";
 import { available, fText, type Bindings, type Row } from "./rows.tsx";
+
+type Json = JsonValue | undefined;
 
 export interface Props {
   readonly context: UiComponentContext;
@@ -9,9 +11,9 @@ export interface Props {
   readonly close: () => void;
   readonly saved: () => void;
 }
-const trigOf = (r: Row, b: Bindings) => (b.ruleFields ? record(r[b.ruleFields.trigger]) : undefined);
+const trigOf = (r: Row, b: Bindings) => (b.ruleFields ? jsonObject(r[b.ruleFields.trigger]) : undefined);
 const initialInput = (rule: Row, b: Bindings) => jsonInput(b.ruleFields ? rule[b.ruleFields.input] : undefined);
-const jsonInput = (v: unknown) => (v === undefined ? "" : JSON.stringify(v));
+const jsonInput = (v: Json) => (v === undefined ? "" : JSON.stringify(v));
 function initialTrigger(rule: Row, b: Bindings) {
   const trig = trigOf(rule, b);
   const tf = b.triggerFields;
@@ -40,7 +42,7 @@ const bodyOf = (f: ReturnType<typeof initial>, b: Bindings) => ({
   operation: f.operation,
   enabled: f.enabled,
   trigger: triggerOf(f, b.triggerFields),
-  ...(f.input.trim() ? { input: JSON.parse(f.input) as unknown } : {}),
+  ...(f.input.trim() ? { input: JSON.parse(f.input) as Json } : {}),
 });
 function writeOp(remove: boolean, id: string, b: Bindings) {
   const ops = b.operations?.rule;

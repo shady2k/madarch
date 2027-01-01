@@ -1,7 +1,13 @@
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import type { UiButtonProps, UiComponentContext, UiReactComponent } from "../packages/contracts/ui/src/index.ts";
+import type {
+  UiButtonProps,
+  UiComponentContext,
+  UiDialogProps,
+  UiReactComponent,
+  UiRenderOptions,
+} from "../packages/contracts/ui/src/index.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import { bindDiagram } from "../plugins/renderer/mermaid/src/bindings.ts";
@@ -20,7 +26,7 @@ void it("preserves the typed ER node ID through Mermaid's SVG prefix and browser
     format: "mermaid",
     erd: { entities: [{ id: "T2", label: "parent", attributes: [] }], relationships: [] },
   });
-  const activated: unknown[] = [];
+  const activated: Parameters<NonNullable<UiRenderOptions["onActivate"]>>[0][] = [];
   const fragment = sanitizeDiagram(bound, {
     onActivate: (event) => {
       activated.push(event);
@@ -52,7 +58,7 @@ const MockReading: UiReactComponent<{ readonly format?: string }> = ({ props }) 
     SharedReact.createElement("svg", { width: "2000", height: "300", viewBox: "0 0 2000 300" }),
   );
 
-const MockDialog: UiReactComponent<{ readonly trigger?: unknown; readonly children?: unknown }> = ({ props }) =>
+const MockDialog: UiReactComponent<UiDialogProps> = ({ props }) =>
   SharedReact.createElement(
     "div",
     { className: "mock-dialog" },
@@ -69,13 +75,14 @@ function makeContext(): UiComponentContext {
       ]),
     ),
     invoke: () => Promise.resolve({}),
-    navigate: () => undefined,
     renderBlock: () => document.createElement("div"),
     operations: [],
     route: [],
-    theme: "light",
     signal: new AbortController().signal,
-  } as unknown as UiComponentContext;
+    instanceId: "diagram-frame-test",
+    componentId: "ui.diagram-frame",
+    renderComponent: () => Promise.resolve(document.createElement("div")),
+  };
 }
 
 async function mountFrame(extraProps: { readonly defaultZoom?: "fit" | "actual" } = {}): Promise<HTMLDivElement> {

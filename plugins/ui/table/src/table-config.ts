@@ -1,6 +1,5 @@
 import { declaredValueLabel, localization, lookupLabel, missingLabel } from "@madarch/contract-i18n";
 import {
-  record,
   schemaPresentation,
   text,
   type JsonValue,
@@ -21,7 +20,14 @@ const VARIANTS: Readonly<Record<string, UiBadgeVariant>> = {
   key: "key",
   attention: "attention",
 };
-const isBadgeVariant = (v: unknown): v is UiBadgeVariant => typeof v === "string" && Object.hasOwn(VARIANTS, v);
+type TableProp = JsonValue | ((...args: never[]) => void) | undefined;
+type TableProps = Readonly<Record<string, TableProp>>;
+export type TableRow = { readonly [key: string]: JsonValue };
+
+function asRow(value: TableProp): TableRow | undefined {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as TableRow) : undefined;
+}
+const isBadgeVariant = (v: TableProp): v is UiBadgeVariant => typeof v === "string" && Object.hasOwn(VARIANTS, v);
 const EMPTY_SET: ReadonlySet<string> = new Set();
 
 export interface TablePresentation {
@@ -48,9 +54,9 @@ export function cellVisibility(column: string, colIdx: number, mobileColumns: Re
 }
 
 export interface TableInspectEvent {
-  readonly row: Record<string, unknown>;
+  readonly row: TableRow;
   readonly column: string;
-  readonly value: unknown;
+  readonly value: JsonValue | undefined;
 }
 
 export interface TableSort {
@@ -63,8 +69,8 @@ export interface TableRowActions {
   readonly onOpen?: (id: string) => void;
 }
 
-function itemDisplayLabel(item: unknown): string | undefined {
-  const obj = record(item);
+function itemDisplayLabel(item: JsonValue): string | undefined {
+  const obj = asRow(item);
   if (!obj) return undefined;
   for (const key of ["label", "name", "title"] as const) {
     const val = obj[key];
@@ -89,9 +95,9 @@ function parseLabelList(raw: string): string | undefined {
   const trimmed = raw.trim();
   if (!trimmed.startsWith("[") || !trimmed.endsWith("]")) return undefined;
   try {
-    const parsed: unknown = JSON.parse(trimmed);
+    const parsed = JSON.parse(trimmed) as JsonValue;
     if (!Array.isArray(parsed)) return undefined;
-    const labels = parsed.map(itemDisplayLabel);
+    const labels = (parsed as readonly JsonValue[]).map(itemDisplayLabel);
     return labels.every((label): label is string => label !== undefined) ? labels.join(", ") : undefined;
   } catch {
     return undefined;
@@ -110,13 +116,13 @@ function formatIsoDate(raw: string): string | undefined {
   }).format(ms);
 }
 
-export function formatCellValue(value: unknown, formatLabels = false): string {
+export function formatCellValue(value: JsonValue | undefined, formatLabels = false): string {
   const raw = text(value);
   if (formatLabels) return parseLabelList(raw) ?? raw;
   return formatIsoDate(raw) ?? raw;
 }
 
-export function recordId(row: Record<string, unknown>, idField?: string): string | undefined {
+export function recordId(row: TableRow, idField?: string): string | undefined {
   const id = idField ? row[idField] : undefined;
   return typeof id === "string" && id ? id : undefined;
 }
@@ -124,9 +130,9 @@ export function recordId(row: Record<string, unknown>, idField?: string): string
 interface TableConfig extends TableRowActions {
   readonly columns: readonly string[];
   readonly columnLabels?: Readonly<Record<string, string>>;
-  readonly rows: readonly Record<string, unknown>[];
+  readonly rows: readonly TableRow[];
   readonly hideRecordCount: boolean;
-  readonly separators: readonly unknown[];
+  readonly separators: readonly JsonValue[];
   readonly operation?: string;
   readonly idField?: string;
   readonly keyColumn?: string;
@@ -143,28 +149,32 @@ interface TableConfig extends TableRowActions {
   readonly actionsLabel?: string;
 }
 
-const optStr = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
+const optStr = (v: TableProp): string | undefined => (typeof v === "string" && v ? v : undefined);
 
-function parseStringSet(raw: unknown): ReadonlySet<string> {
+function parseStringSet(raw: TableProp): ReadonlySet<string> {
   if (!Array.isArray(raw)) return EMPTY_SET;
-  return new Set(raw.filter((v): v is string => typeof v === "string" && v.length > 0).map((v) => v.toLowerCase()));
+  return new Set(
+    (raw as readonly JsonValue[])
+      .filter((v): v is string => typeof v === "string" && v.length > 0)
+      .map((v) => v.toLowerCase()),
+  );
 }
 
-function parseVariants(raw: unknown): Readonly<Record<string, UiBadgeVariant>> {
-  const map = record(raw);
+function parseVariants(raw: TableProp): Readonly<Record<string, UiBadgeVariant>> {
+  const map = asRow(raw);
   if (!map) return {};
   const entries = Object.entries(map).filter((entry): entry is [string, UiBadgeVariant] => isBadgeVariant(entry[1]));
   return Object.fromEntries(entries.map(([k, v]) => [k.toLowerCase(), v]));
 }
 
-function parseWidths(raw: unknown): Readonly<Record<string, string>> {
-  const map = record(raw);
+function parseWidths(raw: TableProp): Readonly<Record<string, string>> {
+  const map = asRow(raw);
   if (!map) return {};
   const entries = Object.entries(map).filter((entry): entry is [string, string] => typeof entry[1] === "string");
   return entries.length ? Object.fromEntries(entries) : {};
 }
 
-function parsePresentation(props: Readonly<Record<string, unknown>>): TablePresentation {
+function parsePresentation(props: TableProps): TablePresentation {
   const titleField = optStr(props.titleField);
   return {
     badgeColumns: parseStringSet(props.badgeColumns),
@@ -181,24 +191,26 @@ function parsePresentation(props: Readonly<Record<string, unknown>>): TablePrese
   };
 }
 
-function parseRows(raw: unknown): readonly Record<string, unknown>[] {
-  const list: unknown = record(raw)?.items ?? raw;
-  return Array.isArray(list) ? list.map((item) => record(item) ?? { value: item }) : [];
+function parseRows(raw: TableProp): readonly TableRow[] {
+  const list: TableProp = asRow(raw)?.items ?? raw;
+  return Array.isArray(list) ? (list as readonly JsonValue[]).map((item) => asRow(item) ?? { value: item }) : [];
 }
 
-function parseColumns(raw: unknown, rows: readonly Record<string, unknown>[]): readonly string[] {
-  const cols = Array.isArray(raw) ? raw.filter((c): c is string => typeof c === "string" && c.length > 0) : [];
+function parseColumns(raw: TableProp, rows: readonly TableRow[]): readonly string[] {
+  const cols = Array.isArray(raw)
+    ? (raw as readonly JsonValue[]).filter((c): c is string => typeof c === "string" && c.length > 0)
+    : [];
   return cols.length ? cols : rows[0] ? Object.keys(rows[0]) : [];
 }
 
-function parseLabels(raw: unknown): Readonly<Record<string, string>> | undefined {
-  const map = record(raw);
+function parseLabels(raw: TableProp): Readonly<Record<string, string>> | undefined {
+  const map = asRow(raw);
   if (!map) return undefined;
   const entries = Object.entries(map).filter((entry): entry is [string, string] => typeof entry[1] === "string");
   return entries.length ? Object.fromEntries(entries) : undefined;
 }
 
-const optField = (key: "operation" | "idField", val: unknown) => {
+const optField = (key: "operation" | "idField", val: TableProp) => {
   const s = optStr(val);
   return s ? { [key]: s } : {};
 };
@@ -231,14 +243,14 @@ export function displayValue(
   return declaredValueLabel(descriptor.owner, descriptor.collection.locales, value);
 }
 
-function parseSort(raw: unknown): TableSort | undefined {
-  const obj = record(raw);
+function parseSort(raw: TableProp): TableSort | undefined {
+  const obj = asRow(raw);
   const field = optStr(obj?.field);
   const dir = obj?.direction;
   return field && (dir === "asc" || dir === "desc") ? { field, direction: dir } : undefined;
 }
 
-function parseSortProps(props: Readonly<Record<string, unknown>>) {
+function parseSortProps(props: TableProps) {
   const sort = parseSort(props.sort);
   const sortableColumns = Array.isArray(props.sortableColumns) ? parseStringSet(props.sortableColumns) : undefined;
   const onSort = typeof props.onSort === "function" ? (props.onSort as TableConfig["onSort"]) : undefined;
@@ -249,7 +261,7 @@ function parseSortProps(props: Readonly<Record<string, unknown>>) {
   };
 }
 
-function parseControlProps(props: Readonly<Record<string, unknown>>) {
+function parseControlProps(props: TableProps) {
   const rowControls =
     typeof props.rowControls === "function" ? (props.rowControls as TableConfig["rowControls"]) : undefined;
   const actionsLabel = optStr(props.actionsLabel);
@@ -261,7 +273,7 @@ function parseControlProps(props: Readonly<Record<string, unknown>>) {
   };
 }
 
-function parseExtraProps(props: Readonly<Record<string, unknown>>) {
+function parseExtraProps(props: TableProps) {
   const columnLabels = parseLabels(props.columnLabels);
   const onInspect = typeof props.onInspect === "function" ? (props.onInspect as TableConfig["onInspect"]) : undefined;
   const onOpen = typeof props.onOpen === "function" ? (props.onOpen as TableConfig["onOpen"]) : undefined;
@@ -277,13 +289,13 @@ function parseExtraProps(props: Readonly<Record<string, unknown>>) {
 }
 
 export function readConfig(context: UiReactComponentProps["context"]): TableConfig {
-  const props = context.props ?? {};
-  const rows = parseRows(props.rows ?? context.data);
+  const props = (context.props ?? {}) as TableProps;
+  const rows = parseRows((props.rows ?? context.data) as TableProp);
   return {
     columns: parseColumns(props.columns, rows),
     rows,
     hideRecordCount: props.hideRecordCount === true,
-    separators: Array.isArray(props.separators) ? props.separators : [],
+    separators: Array.isArray(props.separators) ? (props.separators as readonly JsonValue[]) : [],
     ...optField("operation", props.operation),
     ...optField("idField", props.idField),
     ...parseExtraProps(props),

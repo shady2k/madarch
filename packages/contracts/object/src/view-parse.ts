@@ -10,7 +10,14 @@ import type {
 import { DENSITIES, DISPLAY_MODES, LEAF_OPS, MAX_FILTER_DEPTH } from "./view.ts";
 import { isJsonValue, isPlainRecord, nonEmptyString } from "./validate.ts";
 
-type ViewValue = string | number | boolean | null | undefined | object;
+type ViewValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly ViewValue[]
+  | { readonly [key: string]: ViewValue };
 type ViewRecord = Readonly<Record<string, ViewValue>>;
 function includes<T extends string>(values: readonly T[], value: ViewValue): value is T {
   return (values as readonly ViewValue[]).includes(value);
@@ -67,7 +74,8 @@ function parseOptional<T>(
 const parseMode = (v: ViewValue): ViewDisplayMode | undefined => (includes(DISPLAY_MODES, v) ? v : undefined);
 const parseDensity = (v: ViewValue): ViewDensity | undefined => (includes(DENSITIES, v) ? v : undefined);
 
-const VIEW_SPEC_PARSERS: readonly (readonly [keyof ViewSpec, (v: ViewValue) => ViewValue])[] = [
+type ViewParsed = ViewValue | QuerySort | QueryFilter;
+const VIEW_SPEC_PARSERS: readonly (readonly [keyof ViewSpec, (v: ViewValue) => ViewParsed])[] = [
   ["display", parseMode],
   ["density", parseDensity],
   ["columns", parseStringList],
@@ -79,7 +87,7 @@ const VIEW_SPEC_PARSERS: readonly (readonly [keyof ViewSpec, (v: ViewValue) => V
 
 export function parseViewSpec(raw: unknown): ViewSpec | undefined {
   if (!isPlainRecord(raw)) return undefined;
-  const out: Record<string, ViewValue> = {};
+  const out: Record<string, ViewParsed> = {};
   for (const [key, parse] of VIEW_SPEC_PARSERS) {
     const res = parseOptional(raw[key] as ViewValue, parse);
     if (!res.ok) return undefined;

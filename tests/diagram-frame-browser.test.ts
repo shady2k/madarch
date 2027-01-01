@@ -1,3 +1,6 @@
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { browserWorkspaceCalls, browserWorkspaceOps as ops } from "../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
@@ -195,6 +198,8 @@ async function verifyViewportAndThemes(page: CdpPage, url: string, width: number
   }
 }
 
+const diagramCreate = defineEntityTestOperation("diagram.create", graphRow);
+
 void test(
   "diagram-frame separates 100% actual size and fit mode across desktop/mobile and light/dark",
   { timeout: 90_000 },
@@ -203,8 +208,12 @@ void test(
     let page: CdpPage | undefined;
     try {
       page = await launchCdpPage();
-      await srv.invoke("workspace.create", { name: "Diagram Test", template: "product-management", language: "ru" });
-      await srv.invoke("diagram.create", {
+      await browserWorkspaceCalls(srv)(ops.create, {
+        name: "Diagram Test",
+        template: "product-management",
+        language: "ru",
+      });
+      await browserWorkspaceCalls(srv)(diagramCreate, {
         requestId: "r-pipe",
         id: "dgm-pipe",
         title: "Build pipeline",
@@ -212,14 +221,14 @@ void test(
         format: "mermaid",
         content: PIPELINE,
       });
-      await srv.invoke("diagram.create", {
+      await browserWorkspaceCalls(srv)(diagramCreate, {
         requestId: "r-seq",
         id: "dgm-seq",
         title: "Request sequence",
         format: "mermaid",
         content: SEQUENCE,
       });
-      await srv.invoke("diagram.create", {
+      await browserWorkspaceCalls(srv)(diagramCreate, {
         requestId: "r-tall",
         id: "dgm-tall",
         title: "Vertical flow",

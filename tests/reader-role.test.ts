@@ -1,9 +1,16 @@
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import type { ReactElement } from "react";
+import { fixtureComponent, fixtureProps, fixtureUiContext } from "../test-support/ui-fixture-component.ts";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
-import type { UiComponentType, UiObjectBinding, UiObjectModel } from "../packages/contracts/ui/src/index.ts";
+import type {
+  UiObjectBinding,
+  UiObjectModel,
+  UiDefinitionListProps,
+  UiDisclosureProps,
+  UiEntityPageProps,
+  UiPageHeaderProps,
+} from "../packages/contracts/ui/src/index.ts";
 import {
   readerRole,
   resolveRole,
@@ -27,15 +34,15 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { createRoot } = (await import("../plugins/interface/web/src/platform-runtime.ts")).__modules[
   "react-dom/client"
-] as {
-  readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
-};
+] as typeof import("react-dom/client");
 const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
 const roles = roleSetFromState({ applied: true, preset: { views: PM.views } });
 assert.ok(roles);
 const roleOf = (id: string) => resolveRole(roles, id);
-const text = (v: unknown) => (typeof v === "string" ? v : "");
-const pageFor = (componentId: string, props: Record<string, unknown>) => ({
+const pageFor = (
+  componentId: string,
+  props: NonNullable<UiComponentContext["props"]>,
+): NonNullable<UiComponentContext["pages"]>[number] => ({
   pageId: "home",
   href: "#home",
   page: { id: "home", nodes: [{ componentId, instanceId: "home", props }] },
@@ -70,13 +77,13 @@ void test("roles are validated data and role ordering keeps declared groups firs
   assert.equal(roleExpands(roles.roles[0], "properties"), undefined);
   assert.equal(roleExpands(roleOf("analyst"), "properties"), true);
   assert.equal(roleExpands(roleOf("analyst"), "body"), false);
-  assert.equal(roleSourceFromPages([] as never), undefined);
-  assert.equal(roleSourceFromPages([pageFor("page.home", { roleSource: {} })] as never), undefined);
-  assert.deepEqual(roleSourceFromPages(pagesWithRoles as never), { operation: "template.state" });
+  assert.equal(roleSourceFromPages([]), undefined);
+  assert.equal(roleSourceFromPages([pageFor("page.home", { roleSource: {} })]), undefined);
+  assert.deepEqual(roleSourceFromPages(pagesWithRoles), { operation: "template.state" });
   assert.equal(roleSetFromState({ applied: false, preset: { views: PM.views } }), undefined);
   assert.deepEqual(roleSetFromState({ applied: true, preset: { views: PM.views } }), roles);
 
-  const config = readSidebarConfig(pagesWithRoles as never);
+  const config = readSidebarConfig(pagesWithRoles);
   const ids = (roleId: string) => groupBySpace(OPS, config, roleOf(roleId)).map((group) => group.id);
   assert.deepEqual(ids("all"), ["tasks", "requirements", "rnd"]);
   assert.deepEqual(ids("analyst"), ["requirements", "tasks", "rnd"]);
@@ -115,47 +122,35 @@ const BINDING: UiObjectBinding = {
   canUpdate: false,
 };
 
-function objectComponents(holder: {
-  context?: UiComponentContext;
-}): Record<string, (props: Record<string, unknown>) => ReactElement | null> {
-  return {
-    "ui.entity-page": (props: Record<string, unknown>) =>
-      SharedReact.createElement(EntityPagePlugin as never, { context: holder.context, props }),
-    "ui.disclosure": (props: Record<string, unknown>) =>
-      SharedReact.createElement(DisclosurePlugin as never, { context: holder.context, props }),
-    "ui.page-header": (props: Record<string, unknown>) => SharedReact.createElement("header", null, text(props.title)),
-    "ui.breadcrumb": () => SharedReact.createElement("nav", null),
-    "ui.button": () => null,
-    "ui.definition-list": (props: Record<string, unknown>) =>
-      SharedReact.createElement(
-        "dl",
-        null,
-        ...((props.items as { id: string; label: string; value: string }[] | undefined) ?? []).map((item) =>
-          SharedReact.createElement("div", { key: item.id }, `${item.label}:${item.value}`),
-        ),
-      ),
-  };
-}
+const objectComponents = {
+  "ui.entity-page": fixtureComponent<UiEntityPageProps>((args) =>
+    SharedReact.createElement(EntityPagePlugin, { ...args }),
+  ),
+  "ui.disclosure": fixtureComponent<UiDisclosureProps>((args) =>
+    SharedReact.createElement(DisclosurePlugin, { ...args }),
+  ),
+  "ui.page-header": fixtureProps<UiPageHeaderProps>((props) => SharedReact.createElement("header", null, props.title)),
+  "ui.breadcrumb": () => SharedReact.createElement("nav", null),
+  "ui.button": () => null,
+  "ui.definition-list": fixtureProps<UiDefinitionListProps>((props) =>
+    SharedReact.createElement(
+      "dl",
+      null,
+      props.items.map((item) => SharedReact.createElement("div", { key: item.id }, item.label, ":", item.value)),
+    ),
+  ),
+};
 
 function objectContext(): UiComponentContext {
-  const holder: { context?: UiComponentContext } = {};
-  const components = objectComponents(holder);
-  const context = {
-    instanceId: "obj-1",
-    componentId: "page.object",
-    operations: OPS,
-    invoke: () => Promise.resolve({}),
-    signal: new AbortController().signal,
-    renderBlock: () => document.createElement("div"),
-    renderComponent: () => Promise.resolve(document.createElement("div")),
-    component: <P extends object>(id: string) => (components[id] ?? (() => null)) as unknown as UiComponentType<P>,
-    hasReactComponent: (id: string) => Object.hasOwn(components, id),
-    pages: pagesWithRoles as never,
+  assert.ok(roles);
+  return {
+    ...fixtureUiContext(
+      objectComponents,
+      { instanceId: "obj-1", componentId: "page.object", operations: OPS, pages: pagesWithRoles },
+      () => null,
+    ),
     roles,
-    props: undefined,
-  } as UiComponentContext;
-  holder.context = context;
-  return context;
+  };
 }
 const baseView = (context: UiComponentContext, roleId: string) =>
   SharedReact.createElement(BaseLayoutView, { context, model: MODEL, binding: BINDING, role: roleOf(roleId) });
@@ -194,7 +189,10 @@ void test("base object regions expand by reader role and reset for the all role"
   });
   host.remove();
 });
-async function mountSwitcher(props?: Record<string, unknown>, withRoles = true): Promise<HTMLElement> {
+async function mountSwitcher(
+  props?: Parameters<typeof ReaderRoleSwitcher>[0]["props"],
+  withRoles = true,
+): Promise<HTMLElement> {
   const slots = loadSlots([
     { ...react, url: "/ui/0.js", componentId: "ui.reader-role-switcher", render: ReaderRoleSwitcher },
     { ...react, url: "/ui/1.js", componentId: "ui.button", render: ButtonPlugin },

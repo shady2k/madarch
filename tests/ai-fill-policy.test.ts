@@ -1,13 +1,26 @@
+import { z } from "zod";
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { browserWorkspaceOps } from "../test-support/browser-workspace-operations.ts";
+import { fixtureFillRun as fill } from "../test-support/fill-test-operations.ts";
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test } from "node:test";
 import type { FillProducer } from "../packages/contracts/fill/src/index.ts";
-import type { AiUsageSample } from "../packages/contracts/ai/src/index.ts";
+import type { AiTool, AiUsageSample } from "../packages/contracts/ai/src/index.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { fillAgent } from "../plugins/fill/agent/src/index.ts";
 import { makeKWithHost, makeMdFixture } from "./fill-agent-fixture.ts";
 import { wrapScopedOps } from "./fill-agent-harness.ts";
+const updateWorkspaceSettings = defineEntityTestOperation("workspace.update-settings", graphRow);
+const fillProblems = defineEntityTestOperation(
+  fill.dispatch.name,
+  z.object({
+    value: z.object({ status: z.string(), problems: z.array(z.object({ message: z.string() })) }),
+  }),
+);
 type Inv = { kinds: { kind: string; schema: { prefix?: string } }[] };
 const serviceKindOf = (text: string) => {
   const kind = (JSON.parse(text) as { inventory: Inv }).inventory.kinds.find(
@@ -27,31 +40,30 @@ const makeProposal = (entityKind: string, docId: string, name = "Биллинг 
     ],
   });
 async function seedAndFindDoc(ops: Operations, dir: string): Promise<string> {
-  const def = (await ops.invoke("fill.run", { source: { kind: "git-repo", path: dir } })) as {
-    value: { status: string; producers: { producerId: string }[] };
-  };
+  const def = await fill.seeded.call(ops, { source: { kind: "git-repo", path: dir } });
   assert.equal(def.value.status, "completed");
   assert.ok(def.value.producers.every((p) => p.producerId !== "agent"));
-  const search = (await ops.invoke("graph.search", { type: "document" })) as { items: { id: string }[] };
-  assert.ok(search.items[0]?.id);
-  return search.items[0].id;
+  const search = await graphOperation.search.call(ops, { type: "document" });
+  const id = search.items[0]?.id;
+  assert.ok(typeof id === "string" && id);
+  return id;
 }
 type LangState = {
   calls: number;
   inst: string;
-  tools: readonly { name: string; parameters?: Readonly<Record<string, unknown>> }[];
+  tools: readonly AiTool[];
 };
 
 async function assertDefaultAndLanguage(ops: Operations, dir: string, state: LangState) {
-  await ops.invoke("workspace.create", { name: "Fill Space", id: "g-fill" });
-  await ops.invoke("workspace.update-settings", { contentLanguage: "ru-u-nu-latn" });
+  await browserWorkspaceOps.create.call(ops, { name: "Fill Space", id: "g-fill" });
+  await updateWorkspaceSettings.call(ops, { contentLanguage: "ru-u-nu-latn" });
   await seedAndFindDoc(ops, dir);
   assert.equal(state.calls, 0);
-  const ag = (await ops.invoke("fill.run", {
+  const ag = await fillProblems.call(ops, {
     source: { kind: "git-repo", path: dir },
     producers: ["agent"],
     budget: { maxTurns: 3, maxTokens: 100 },
-  })) as { value: { status: string; problems: { message: string }[] } };
+  });
   assert.equal(ag.value.status, "partial");
   assert.ok(ag.value.problems.some((p) => p.message.includes("Invalid agent response")));
   assert.ok(
@@ -61,7 +73,7 @@ async function assertDefaultAndLanguage(ops: Operations, dir: string, state: Lan
       state.inst.includes("strictly verbatim"),
   );
   assert.ok(state.inst.includes('"fact"') && state.inst.includes('"citation"') && state.inst.includes('"lineStart"'));
-  assert.deepEqual(state.tools.find((t) => t.name === "graph.text")?.parameters?.required, ["id"]);
+  assert.deepEqual(state.tools.find((t) => t.name === graphOperation.text.name)?.parameters?.required, ["id"]);
 }
 
 const defaultFillMock =
@@ -69,9 +81,11 @@ const defaultFillMock =
   async ({ open, observer, signal }: Parameters<Parameters<typeof makeKWithHost>[0]>[0]) => {
     state.calls++;
     [state.inst, state.tools] = [open.goal, open.tools];
-    const reqKey = (open.tools.find((t) => t.name === "graph.show")?.parameters?.required as string[] | undefined)?.[0];
+    const reqKey = (
+      open.tools.find((t) => t.name === graphOperation.show.name)?.parameters?.required as string[] | undefined
+    )?.[0];
     assert.equal(reqKey, "id");
-    await open.mcpGrant?.call("graph.show", { [reqKey]: "missing-id" }, signal).catch(() => undefined);
+    await open.mcpGrant?.call(graphOperation.show.name, { [reqKey]: "missing-id" }, signal).catch(() => undefined);
     const s1: AiUsageSample = { scope: "run", sequence: 1, source: "mock", mode: "delta", totalTokens: 20 };
     await observer.onEvent({
       runId: open.runId,
@@ -109,15 +123,7 @@ void test("default fill spends 0 tokens, reads workspace.update-settings content
   }
 });
 
-type FillRes = {
-  outcome: string;
-  value?: {
-    status: string;
-    nodesWritten: number;
-    problems: { message: string }[];
-    producers: { status: string; nodes: number }[];
-  };
-};
+type FillRes = Awaited<ReturnType<typeof fill.outcome.call>>;
 type GuardScenario = "revoke" | "timeout" | "unknown" | "allow";
 type GuardState = {
   docId: string;
@@ -132,8 +138,8 @@ const assertRolledBack = (res: FillRes, citations: number, expected: number) => 
 async function assertWriteGuards(ops: Operations, dir: string, st: GuardState) {
   const docId = await seedAndFindDoc(ops, dir);
   const runAgent = (sig?: AbortSignal) =>
-    ops.invoke("fill.run", { source: { kind: "git-repo", path: dir }, producers: ["agent"] }, sig) as Promise<FillRes>;
-  const countServices = async () => ((await ops.invoke("service.list", {})) as { items: unknown[] }).items.length;
+    fill.outcome.call(ops, { source: { kind: "git-repo", path: dir }, producers: ["agent"] }, sig);
+  const countServices = async () => (await fill.services.call(ops, {})).items.length;
   [st.docId, st.sc] = [docId, "revoke"];
   assertRolledBack(await runAgent(), st.validated, 1);
   assert.ok(st.host);

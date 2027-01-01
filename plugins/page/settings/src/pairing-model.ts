@@ -1,5 +1,5 @@
 import { localization } from "@madarch/contract-i18n";
-import type { UiComponentContext } from "@madarch/contract-ui";
+import type { JsonValue, UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { hasOperation, pairingOperation } from "./pairing-ops.ts";
 
@@ -19,31 +19,17 @@ export interface PairingClient {
   readonly agentId?: string;
 }
 
-interface RawClient extends Record<string, unknown> {
-  readonly id?: unknown;
-  readonly name?: unknown;
-  readonly actions?: unknown;
-  readonly types?: unknown;
-  readonly createdAt?: unknown;
-  readonly expiresAt?: unknown;
-  readonly lastUsedAt?: unknown;
-  readonly revokedAt?: unknown;
-  readonly adapter?: unknown;
-  readonly agentId?: unknown;
-  readonly clients?: unknown;
-  readonly items?: unknown;
-  readonly tokens?: unknown;
-}
-interface HttpError extends Record<string, unknown> {
-  readonly status?: unknown;
-}
-const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
-  typeof value === "object" && value !== null && !Array.isArray(value);
-const stringList = (value: unknown): string[] =>
-  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-const optionalString = (value: unknown): string | undefined =>
+type Json = JsonValue | undefined;
+type JsonObject = { readonly [key: string]: JsonValue };
+const jsonObject = (value: Json): JsonObject | undefined =>
+  typeof value === "object" && value !== null && !Array.isArray(value) ? (value as JsonObject) : undefined;
+const stringList = (value: Json): string[] =>
+  Array.isArray(value)
+    ? (value as readonly JsonValue[]).filter((item): item is string => typeof item === "string")
+    : [];
+const optionalString = (value: Json): string | undefined =>
   typeof value === "string" && value.length > 0 ? value : undefined;
-const nullableString = (value: unknown): string | null | undefined =>
+const nullableString = (value: Json): string | null | undefined =>
   value === null || typeof value === "string" ? value : undefined;
 interface OptionalFields {
   readonly createdAt?: string;
@@ -52,7 +38,7 @@ interface OptionalFields {
   readonly adapter?: string;
   readonly agentId?: string;
 }
-const optionalFields = (raw: RawClient): OptionalFields => {
+const optionalFields = (raw: JsonObject): OptionalFields => {
   const createdAt = optionalString(raw.createdAt);
   const expiresAt = optionalString(raw.expiresAt);
   const adapter = optionalString(raw.adapter);
@@ -66,9 +52,9 @@ const optionalFields = (raw: RawClient): OptionalFields => {
     ...(agentId !== undefined ? { agentId } : {}),
   };
 };
-function parseClient(value: unknown): PairingClient | undefined {
-  if (!isRecord(value)) return undefined;
-  const raw: RawClient = value;
+function parseClient(value: Json): PairingClient | undefined {
+  const raw = jsonObject(value);
+  if (!raw) return undefined;
   const id = optionalString(raw.id);
   const name = optionalString(raw.name);
   if (!id || !name) return undefined;
@@ -83,13 +69,13 @@ function parseClient(value: unknown): PairingClient | undefined {
   };
 }
 
-function rawList(value: unknown): unknown[] {
-  if (Array.isArray(value)) return value;
-  if (!isRecord(value)) return [];
-  const raw: RawClient = value;
-  if (Array.isArray(raw.clients)) return raw.clients;
-  if (Array.isArray(raw.items)) return raw.items;
-  if (Array.isArray(raw.tokens)) return raw.tokens;
+function rawList(value: Json): readonly JsonValue[] {
+  if (Array.isArray(value)) return value as readonly JsonValue[];
+  const raw = jsonObject(value);
+  if (!raw) return [];
+  for (const candidate of [raw.clients, raw.items, raw.tokens]) {
+    if (Array.isArray(candidate)) return candidate as readonly JsonValue[];
+  }
   return [];
 }
 
@@ -98,7 +84,7 @@ const active = (client: PairingClient): boolean => {
   return !client.expiresAt || Date.parse(client.expiresAt) > Date.now();
 };
 
-function parseClients(raw: unknown): readonly PairingClient[] {
+function parseClients(raw: Json): readonly PairingClient[] {
   return rawList(raw)
     .map(parseClient)
     .filter((client): client is PairingClient => client !== undefined)
@@ -108,25 +94,25 @@ function parseClients(raw: unknown): readonly PairingClient[] {
 type PairingClientContext = Pick<UiComponentContext, "operations" | "invoke" | "signal">;
 export async function loadPairingClients(context: PairingClientContext): Promise<readonly PairingClient[]> {
   const opName = pairingOperation(context, "list");
-  const raw = await context.invoke(opName, {}, context.signal);
+  const raw = (await context.invoke(opName, {}, context.signal)) as Json;
   const clients = parseClients(raw);
   const alternate = opName === "auth.tokens.list" ? "pairing.clients" : "auth.tokens.list";
   if (clients.length || hasOperation(context, opName)) return clients;
-  return parseClients(await context.invoke(alternate, {}, context.signal));
+  return parseClients((await context.invoke(alternate, {}, context.signal)) as Json);
 }
 
-export function approvePairing(context: UiComponentContext, code: string, name: string): Promise<unknown> {
-  return context.invoke(pairingOperation(context, "approve"), { code, name }, context.signal);
+export function approvePairing(context: UiComponentContext, code: string, name: string): Promise<Json> {
+  return context.invoke(pairingOperation(context, "approve"), { code, name }, context.signal) as Promise<Json>;
 }
 
-export function rejectPairing(context: UiComponentContext, code: string): Promise<unknown> {
-  return context.invoke(pairingOperation(context, "reject"), { code }, context.signal);
+export function rejectPairing(context: UiComponentContext, code: string): Promise<Json> {
+  return context.invoke(pairingOperation(context, "reject"), { code }, context.signal) as Promise<Json>;
 }
 
-export function revokePairing(context: UiComponentContext, client: PairingClient): Promise<unknown> {
+export function revokePairing(context: UiComponentContext, client: PairingClient): Promise<Json> {
   const opName = pairingOperation(context, "revoke");
   const input = opName === "auth.tokens.revoke" ? { id: client.id } : { actorId: client.agentId ?? client.id };
-  return context.invoke(opName, input, context.signal);
+  return context.invoke(opName, input, context.signal) as Promise<Json>;
 }
 
 export function originOf(): string {
@@ -172,6 +158,8 @@ export function formatLastUsed(value: string | null): string {
 }
 
 export function pairingErrorMessage(error: unknown): string {
-  if (isRecord(error) && (error as HttpError).status === 404) return t("pairing-error-expired");
+  if (typeof error === "object" && error !== null && "status" in error && error.status === 404) {
+    return t("pairing-error-expired");
+  }
   return t("pairing-failed");
 }

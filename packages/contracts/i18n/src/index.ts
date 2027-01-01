@@ -46,7 +46,7 @@ export function translateDefault(metadata: unknown, key: string, value: string):
   return typeof namespace === "string" && locales?.en?.[key] === value ? messages(namespace, locales)(key) : value;
 }
 
-type I18nValue = object | string | number | boolean | bigint | symbol | null | undefined;
+type I18nValue = string | number | boolean | null | undefined | readonly I18nValue[] | { readonly [key: string]: I18nValue };
 function object(value: I18nValue): value is Readonly<Record<string, I18nValue>> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }

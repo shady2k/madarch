@@ -3,10 +3,16 @@ import { expect, test } from "bun:test";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ReactNode } from "react";
-import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
+import { z } from "zod";
+import { graphRow, graphValue } from "../packages/contracts/graph/src/index.ts";
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
+import { fixtureComponent, fixtureProps, fixtureUiContext } from "../test-support/ui-fixture-component.ts";
+import { installLocalization, localization, type Localization } from "../packages/contracts/i18n/src/index.ts";
 import type {
   UiComponentContext,
+  UiCollectionViewProps,
+  UiFieldHeadingProps,
+  UiIconProps,
   UiDefinitionListProps,
   UiPageHeaderProps,
 } from "../packages/contracts/ui/src/index.ts";
@@ -23,7 +29,7 @@ import ReadingLayoutPlugin from "../plugins/ui/reading-layout/src/browser.tsx";
 import RelationRailPlugin from "../plugins/ui/relation-rail/src/browser.tsx";
 import TypeAuthoringGuidePlugin from "../plugins/ui/type-authoring-guide/src/browser.tsx";
 import { FieldsView } from "../plugins/ui/collection-view/src/fields.tsx";
-import { schemaView, type EntitySchema } from "../packages/entity-runtime/src/schema.ts";
+import { schemaView } from "../packages/entity-runtime/src/schema.ts";
 import { buildSchemaDiagramEngines } from "../plugins/page/catalog/src/schema-diagram.ts";
 import { renderArchifyDocument } from "../plugins/renderer/archify/src/engine.ts";
 
@@ -75,56 +81,78 @@ test("rankCatalogEntries puts exact and prefix label matches strictly above area
   expect(matchesQuery(items[5]!, "несуществующийзапрос")).toBe(false);
 });
 
-test("CatalogTypePage localizes authoringGuide field labels instead of rendering raw English keys", () => {
-  const Header = ({ title }: UiPageHeaderProps) => <h2>{title}</h2>;
-  const DefinitionList = ({ items }: UiDefinitionListProps) => (
-    <dl>
-      {items.map((item) => (
-        <div key={item.id}>
-          <dt>{String(item.label)}</dt>
-          <dd>{String(item.value)}</dd>
-        </div>
-      ))}
-    </dl>
-  );
+const Header = ({ title }: UiPageHeaderProps) => <h2>{title}</h2>;
+const DefinitionList = ({ items }: UiDefinitionListProps) => (
+  <dl>
+    {items.map((item) => (
+      <div key={item.id}>
+        <dt>{String(item.label)}</dt>
+        <dd>{String(item.value)}</dd>
+      </div>
+    ))}
+  </dl>
+);
+
+function catalogContext(
+  options: Pick<UiComponentContext, "operations" | "invoke"> = {
+    operations: [],
+    invoke: () => Promise.resolve({}),
+  },
+): UiComponentContext {
   const stub = () => null;
   const InlineContent = ({ source }: { readonly source?: string }) => <span>{source ?? ""}</span>;
   const FieldHeading = ({ label }: { readonly label: string }) => <strong>{label}</strong>;
   const Icon = ({ name }: { readonly name: string }) => <span data-icon={name} />;
-  const map: Record<string, (props: never) => ReactNode> = {
-    "ui.icon": Icon as (props: never) => ReactNode,
-    "ui.page-header": Header as (props: never) => ReactNode,
-    "ui.definition-list": DefinitionList as (props: never) => ReactNode,
-    "ui.record-header": stub,
-    "ui.tabs": stub,
-    "ui.button": stub,
-    "ui.badge": stub,
-    "ui.collection-message": stub,
-    "ui.inline-content": InlineContent as (props: never) => ReactNode,
-    "ui.field-heading": FieldHeading as (props: never) => ReactNode,
-    "ui.typography": stub,
-    "ui.schema-view": stub,
-  };
-  const context = {
-    component: (id: string) => map[id] ?? stub,
-    hasReactComponent: (id: string) => id in map,
-    operations: [],
-    pages: [],
-    invoke: async () => ({}),
-    signal: new AbortController().signal,
-  } as unknown as UiComponentContext;
-  map["ui.reading-layout"] = ((p: Record<string, unknown>) => ReadingLayoutPlugin({ context, props: p as never })) as (
-    props: never,
-  ) => ReactNode;
-  map["ui.relation-rail"] = ((p: Record<string, unknown>) => RelationRailPlugin({ context, props: p as never })) as (
-    props: never,
-  ) => ReactNode;
-  map["ui.type-authoring-guide"] = ((p: Record<string, unknown>) =>
-    TypeAuthoringGuidePlugin({ context, props: p as never })) as (props: never) => ReactNode;
-  map["ui.collection-view"] = ((p: Record<string, unknown>) => FieldsView({ context, raw: p as never })) as (
-    props: never,
-  ) => ReactNode;
+  return fixtureUiContext(
+    {
+      "ui.icon": fixtureProps<UiIconProps>(Icon),
+      "ui.page-header": fixtureProps(Header),
+      "ui.definition-list": fixtureProps(DefinitionList),
+      "ui.record-header": stub,
+      "ui.tabs": stub,
+      "ui.button": stub,
+      "ui.badge": stub,
+      "ui.collection-message": stub,
+      "ui.inline-content": fixtureProps(InlineContent),
+      "ui.field-heading": fixtureProps<UiFieldHeadingProps>(FieldHeading),
+      "ui.typography": stub,
+      "ui.schema-view": stub,
+      "ui.reading-layout": fixtureComponent(ReadingLayoutPlugin),
+      "ui.relation-rail": fixtureComponent(RelationRailPlugin),
+      "ui.type-authoring-guide": fixtureComponent(TypeAuthoringGuidePlugin),
+      "ui.collection-view": fixtureComponent<UiCollectionViewProps>(({ context, props }) => {
+        if (!props) throw new Error("Missing catalog field view props");
+        return <FieldsView context={context} raw={props} />;
+      }),
+    },
+    { ...options, pages: [] },
+    stub,
+  );
+}
 
+function makeLocalization(lang: string): Localization {
+  return {
+    language: () => lang,
+    languages: () => ["en", "ru"],
+    select: () => {},
+    subscribe: () => () => {},
+    translate: (_ns, d, key) => d[lang]?.[key] ?? d.en?.[key] ?? key,
+  };
+}
+
+const localeDictionary = z.record(z.string(), z.string());
+const schemaModule = z.object({
+  schema: z.object({
+    fields: graphRow,
+    relations: z
+      .object({ endpoints: z.record(z.string(), z.tuple([z.string().array(), z.string().array()])).optional() })
+      .optional(),
+  }),
+});
+const archifyRelationships = graphRow.and(z.object({ relationships: graphValue.array() }));
+
+test("CatalogTypePage localizes authoringGuide field labels instead of rendering raw English keys", () => {
+  const context = catalogContext();
   const req = entry({
     prefix: "requirement",
     label: "Требования",
@@ -159,16 +187,9 @@ test("CatalogTypePage localizes authoringGuide field labels instead of rendering
 test("gate: every entity authoringGuide hint key has localized en and ru labels", async () => {
   const entityDir = join(process.cwd(), "plugins/entity");
   const prev = localization();
-  const makeLoc = (lang: string) => ({
-    language: () => lang,
-    translate: (_ns: string, d: Record<string, Record<string, string>>, key: string) =>
-      d[lang]?.[key] ?? d.en?.[key] ?? key,
-    lookup: (_ns: string, d: Record<string, Record<string, string>>, key: string) => d[lang]?.[key] ?? d.en?.[key],
-    missing: (_ns: string, key: string) => `[missing:${key}]`,
-  });
   try {
     for (const lang of ["en", "ru"] as const) {
-      installLocalization(makeLoc(lang) as never);
+      installLocalization(makeLocalization(lang));
       const missing: string[] = [];
       for (const name of readdirSync(entityDir)) {
         const schemaFile = join(entityDir, name, "src/schema.ts");
@@ -198,38 +219,52 @@ test("gate: every entity authoringGuide hint key has localized en and ru labels"
   }
 });
 
+type CatalogEntitySchema = z.infer<typeof schemaModule>["schema"];
+
+type CatalogSchemaEdge = { relation: string; from: string; to: string };
+
+function appendSchemaEdge(index: Map<string, CatalogSchemaEdge[]>, kind: string, edge: CatalogSchemaEdge): void {
+  const list = index.get(kind);
+  if (list) list.push(edge);
+  else index.set(kind, [edge]);
+}
+
+function schemaRelations(schemas: readonly CatalogEntitySchema[]) {
+  const outgoing = new Map<string, CatalogSchemaEdge[]>();
+  const inverse = new Map<string, CatalogSchemaEdge[]>();
+  for (const schema of schemas) {
+    const endpoints = schema.relations?.endpoints ?? {};
+    for (const [relation, [sources, targets]] of Object.entries(endpoints)) {
+      for (const from of sources) {
+        for (const to of targets) {
+          const edge = { relation, from, to };
+          appendSchemaEdge(outgoing, from, edge);
+          appendSchemaEdge(inverse, to, edge);
+        }
+      }
+    }
+  }
+  return { outgoing, inverse };
+}
+
 test("Archify ERD renders high-fan-in entity schemas without marker-capacity errors", async () => {
   const entityDir = join(process.cwd(), "plugins/entity");
   const typeLabels = new Map<string, string>();
-  const schemas = new Map<string, { schema: Record<string, unknown>; ru: Record<string, string>; label: string }>();
+  const schemas = new Map<string, { schema: CatalogEntitySchema; ru: Record<string, string>; label: string }>();
   for (const name of readdirSync(entityDir)) {
     const schemaFile = join(entityDir, name, "src/schema.ts");
     const ruFile = join(entityDir, name, "locales/ru.json");
     if (!existsSync(schemaFile)) continue;
-    const mod = (await import(schemaFile)) as { schema: Record<string, unknown> };
+    const mod = schemaModule.parse(await import(schemaFile));
     const ru = existsSync(ruFile) ? (JSON.parse(readFileSync(ruFile, "utf8")) as Record<string, string>) : {};
     const label = ru.menu ?? ru.title ?? name;
     typeLabels.set(name, label);
     schemas.set(name, { schema: mod.schema, ru, label });
   }
-  const outgoing = new Map<string, { relation: string; from: string; to: string }[]>();
-  const inverse = new Map<string, { relation: string; from: string; to: string }[]>();
-  for (const { schema } of schemas.values()) {
-    const endpoints = (schema.relations as { endpoints?: Record<string, unknown> } | undefined)?.endpoints ?? {};
-    for (const [relation, pair] of Object.entries(endpoints)) {
-      if (!Array.isArray(pair) || pair.length !== 2) continue;
-      for (const from of pair[0] as string[]) {
-        for (const to of pair[1] as string[]) {
-          const edge = { relation, from, to };
-          outgoing.set(from, [...(outgoing.get(from) ?? []), edge]);
-          inverse.set(to, [...(inverse.get(to) ?? []), edge]);
-        }
-      }
-    }
-  }
+  const { outgoing, inverse } = schemaRelations([...schemas.values()].map(({ schema }) => schema));
   for (const name of ["requirement", "acceptance-criterion", "software-system"]) {
     const entryData = schemas.get(name)!;
-    const fields = Object.keys(entryData.schema.fields as Record<string, unknown>).map((k) => ({
+    const fields = Object.keys(entryData.schema.fields).map((k) => ({
       name: k,
       label: entryData.ru[`field-${k}`] ?? k,
       kind: "text",
@@ -249,99 +284,42 @@ test("Archify ERD renders high-fan-in entity schemas without marker-capacity err
       (outgoing.get(name) ?? []).some((edge) => edge.to === name) ||
       (inverse.get(name) ?? []).some((edge) => edge.from === name);
     if (hasSelf) expect(archify.notice).toBeTruthy();
-    const rendered = await renderArchifyDocument(JSON.parse(archify.source) as Record<string, unknown>);
+    const rendered = await renderArchifyDocument(graphRow.parse(JSON.parse(archify.source)));
     expect(rendered.html).toContain("<svg");
   }
 });
 
 test("loadCatalogEntries populates authoringGuideLabels and CatalogTypePage renders them without raw keys", async () => {
   const prev = localization();
-  installLocalization({
-    language: () => "ru",
-    translate: (_ns: string, d: Record<string, Record<string, string>>, key: string) =>
-      d.ru?.[key] ?? d.en?.[key] ?? key,
-    lookup: (_ns: string, d: Record<string, Record<string, string>>, key: string) => d.ru?.[key] ?? d.en?.[key],
-    missing: (_ns: string, key: string) => `[missing:${key}]`,
-  } as never);
+  installLocalization(makeLocalization("ru"));
   try {
-    const reqMod = (await import("../plugins/entity/requirement/src/schema.ts")) as { schema: Record<string, unknown> };
-    const reqEn = JSON.parse(readFileSync("plugins/entity/requirement/locales/en.json", "utf8")) as Record<
-      string,
-      string
-    >;
-    const reqRu = JSON.parse(readFileSync("plugins/entity/requirement/locales/ru.json", "utf8")) as Record<
-      string,
-      string
-    >;
-    const Header = ({ title }: UiPageHeaderProps) => <h2>{title}</h2>;
-    const DefinitionList = ({ items }: UiDefinitionListProps) => (
-      <dl>
-        {items.map((item) => (
-          <div key={item.id}>
-            <dt>{String(item.label)}</dt>
-            <dd>{String(item.value)}</dd>
-          </div>
-        ))}
-      </dl>
+    const { schema } = await import("../plugins/entity/requirement/src/schema.ts");
+    const reqEn = localeDictionary.parse(
+      JSON.parse(readFileSync("plugins/entity/requirement/locales/en.json", "utf8")),
     );
-    const stub = () => null;
-    const InlineContent = ({ source }: { readonly source?: string }) => <span>{source ?? ""}</span>;
-    const FieldHeading = ({ label }: { readonly label: string }) => <strong>{label}</strong>;
-    const map: Record<string, (props: never) => ReactNode> = {
-      "ui.page-header": Header as (props: never) => ReactNode,
-      "ui.definition-list": DefinitionList as (props: never) => ReactNode,
-      "ui.record-header": stub,
-      "ui.tabs": stub,
-      "ui.button": stub,
-      "ui.badge": stub,
-      "ui.collection-message": stub,
-      "ui.inline-content": InlineContent as (props: never) => ReactNode,
-      "ui.field-heading": FieldHeading as (props: never) => ReactNode,
-      "ui.typography": stub,
-      "ui.schema-view": stub,
-    };
-    const context = {
-      component: (id: string) => map[id] ?? stub,
-      hasReactComponent: (id: string) => id in map,
+    const reqRu = localeDictionary.parse(
+      JSON.parse(readFileSync("plugins/entity/requirement/locales/ru.json", "utf8")),
+    );
+    const replies = new Map([[graphOperation.types.name, { schema: schemaView(schema) }]]);
+    const context = catalogContext({
       operations: [
         {
           name: "requirement.list",
           owner: "requirement",
+          description: "List requirements",
           collection: {
+            ...{ menu: "Требования", description: "Что должна обеспечивать система" },
             space: "entities",
-            menu: "Требования",
-            description: "Что должна обеспечивать система",
+            label: "Требования",
+            columns: [],
             schemaOperation: "requirement.schema",
             locales: { en: reqEn, ru: reqRu },
           },
         },
-        {
-          name: "graph.types",
-          owner: "graph",
-        },
+        { name: graphOperation.types.name, owner: "graph", description: "Graph types" },
       ],
-      pages: [],
-      invoke: (op: string) =>
-        Promise.resolve(
-          op === "graph.types"
-            ? { schema: schemaView(reqMod.schema as unknown as EntitySchema) }
-            : { items: [], total: 0 },
-        ),
-      signal: new AbortController().signal,
-    } as unknown as UiComponentContext;
-
-    const Icon = ({ name }: { readonly name: string }) => <span data-icon={name} />;
-    map["ui.icon"] = Icon as (props: never) => ReactNode;
-    map["ui.reading-layout"] = ((p: Record<string, unknown>) =>
-      ReadingLayoutPlugin({ context, props: p as never })) as (props: never) => ReactNode;
-    map["ui.relation-rail"] = ((p: Record<string, unknown>) => RelationRailPlugin({ context, props: p as never })) as (
-      props: never,
-    ) => ReactNode;
-    map["ui.type-authoring-guide"] = ((p: Record<string, unknown>) =>
-      TypeAuthoringGuidePlugin({ context, props: p as never })) as (props: never) => ReactNode;
-    map["ui.collection-view"] = ((p: Record<string, unknown>) => FieldsView({ context, raw: p as never })) as (
-      props: never,
-    ) => ReactNode;
+      invoke: (op) => Promise.resolve(replies.get(op) ?? { items: [], total: 0 }),
+    });
 
     const loaded = await loadCatalogEntries(context);
     const req = loaded.find((item) => item.prefix === "requirement");
@@ -374,7 +352,7 @@ test("Archify ERD handles 3+ parallel relationships to a 0-field target without 
     ],
   });
   const archify = engines.find((e) => e.id === "archify")!;
-  const rendered = await renderArchifyDocument(JSON.parse(archify.source) as Record<string, unknown>);
+  const rendered = await renderArchifyDocument(graphRow.parse(JSON.parse(archify.source)));
   expect(rendered.html).toContain("<svg");
 });
 
@@ -392,8 +370,8 @@ test("Archify ERD bundles 16 parallel relationships to a 0-field target without 
     relations: outgoing.map(({ relation, from, to }) => rel(from, relation, "forward", to, `Связь ${relation}`)),
   });
   const archify = engines.find((e) => e.id === "archify")!;
-  const doc = JSON.parse(archify.source) as { relationships: unknown[] };
+  const doc = archifyRelationships.parse(JSON.parse(archify.source));
   expect(doc.relationships.length).toBe(1);
-  const rendered = await renderArchifyDocument(doc as Record<string, unknown>);
+  const rendered = await renderArchifyDocument(doc);
   expect(rendered.html).toContain("<svg");
 });

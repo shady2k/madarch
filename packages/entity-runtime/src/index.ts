@@ -26,6 +26,7 @@ export {
 } from "./row-set.ts";
 export { readCollectionRows, rowSetHints } from "./list-rows.ts";
 export { entityId, keyRelation } from "./identity.ts";
+export { assertHumanTitle, isHumanTitleValidated, isTechnicalSlugTitle } from "./title.ts";
 export {
   readNodePage,
   readOrderedList,

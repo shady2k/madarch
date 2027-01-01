@@ -14,15 +14,15 @@ const anchors = [
 ] as const;
 
 const rows = [
-  ["kernel-cordis-registration", "Ядро регистрирует плагины через Cordis", "available", "supported"],
+  ["Регистрация плагинов через Cordis", "Ядро регистрирует плагины через Cordis", "available", "supported"],
   [
-    "kernel-cordis-rationale-gap",
+    "Причина выбора Cordis не зафиксирована",
     "Причина выбора Cordis пока не зафиксирована: ADR-0003 описывает принцип независимых плагинов, а не причину выбора Cordis.",
     "missing",
     "unknown",
   ],
   [
-    "kernel-cordis-import-boundary",
+    "Граница импорта Cordis",
     "Импорт @deepseek-ai/cordis разрешён только в composition.ts ядра",
     "available",
     "supported",

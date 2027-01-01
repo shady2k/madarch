@@ -1,7 +1,18 @@
+import { z } from "zod";
+import {
+  defineEntityTestOperation,
+  entityTestOperations,
+  entityDetailWithEdgesReply,
+} from "../../test-support/entity-test-operations.ts";
+import { applyEvidence } from "../../test-support/evidence-test-operations.ts";
+import { fillRun } from "../../test-support/fill-test-operations.ts";
+import { statementOperations } from "../../test-support/statement-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
   decodeGraphReadRow,
+  graphRow,
+  graphValue,
   type GraphRow,
   type GraphValue,
   type GraphTransaction,
@@ -15,6 +26,67 @@ import { validateEvidence } from "../../plugins/data/graph/src/evidence.ts";
 import { fragmentTextDigest, sha256Hex } from "../../plugins/data/graph/src/grounding.ts";
 import { seedDoc, withRoot } from "../ai-acp-accept-fx.ts";
 import { authFor, invokeSc, prodKernel } from "./operation-receipts-fx.ts";
+
+const serviceOps = entityTestOperations("service");
+const roleOps = entityTestOperations("role");
+const useCaseOps = entityTestOperations("use-case");
+const workspaceCreate = defineEntityTestOperation("workspace.create", graphRow);
+const statementUpdate = defineEntityTestOperation(statementOperations.update.name, graphRow);
+const useCaseUpdate = defineEntityTestOperation("use-case.update", graphRow);
+const versionReply = z.object({ entity: z.object({ version: z.number() }) });
+const useCaseVersion = defineEntityTestOperation("use-case.get", versionReply);
+const statementVersion = defineEntityTestOperation(statementOperations.get.name, versionReply);
+const statementList = defineEntityTestOperation(
+  statementOperations.list.name,
+  z.object({
+    total: z.number(),
+    items: z.array(
+      z.object({ id: z.string(), fragmentField: z.string().nullish(), fragmentDigest: z.string().nullish() }),
+    ),
+  }),
+);
+const serviceDetail = defineEntityTestOperation("service.get", entityDetailWithEdgesReply);
+const serviceUpsert = defineEntityTestOperation(
+  "service.upsert",
+  z.object({
+    outcome: z.string(),
+    gaps: z.array(z.object({ code: z.string(), fix: z.string() }).and(graphRow)),
+  }),
+);
+const batchEntities = z.record(z.string(), z.object({ id: z.string(), entityType: z.string() }).and(graphRow));
+const fillStatus = z.object({ value: z.object({ status: z.string(), problems: z.array(graphValue).optional() }) });
+const statementApproval = defineEntityTestOperation(
+  statementOperations.get.name,
+  z.object({
+    entity: z.object({
+      version: z.number(),
+      fragmentField: z.string(),
+      fragmentId: z.string().nullish(),
+      fragmentStepId: z.string().nullish(),
+      fragmentDigest: z.string(),
+    }),
+    outgoing: z.array(
+      z.object({
+        approvalBinding: z
+          .object({ sourceId: z.string(), sourceLocator: z.string(), sourceDigest: z.string() })
+          .nullish(),
+      }),
+    ),
+  }),
+);
+const statementReview = defineEntityTestOperation(
+  statementOperations.get.name,
+  entityDetailWithEdgesReply.and(
+    z.object({
+      entity: z.object({
+        version: z.number(),
+        acceptance: z.string(),
+        authorKind: z.string(),
+        ownerApproved: z.boolean(),
+      }),
+    }),
+  ),
+);
 
 void test("fill.agent persists a verified proposal with its statement on PostgreSQL", { timeout: 20000 }, () =>
   withRoot(async () => {
@@ -32,39 +104,39 @@ void test("fill.agent persists a verified proposal with its statement on Postgre
         });
       });
       sourceId = "missing-source";
-      const rejected = (await invokeSc(k, host, authFor(workspace, crypto.randomUUID()), "fill.run", {
-        source: { kind: "git-repo", revision: "HEAD" },
-        producers: ["agent"],
-      })) as { value: { status: string } };
+      const rejected = fillStatus.parse(
+        await invokeSc(k, host, authFor(workspace, crypto.randomUUID()), fillRun.name, {
+          source: { kind: "git-repo", revision: "HEAD" },
+          producers: ["agent"],
+        }),
+      );
       assert.notEqual(rejected.value.status, "completed");
       await k.use(operations, async (ops) => {
-        assert.equal(((await ops.invoke("statement.list", {})) as { total: number }).total, 0);
-        assert.equal(((await ops.invoke("service.list", {})) as { total: number }).total, 0);
+        assert.equal((await statementList.call(ops, {})).total, 0);
+        assert.equal((await serviceOps.list.call(ops, {})).total, 0);
       });
       sourceId = await seedDoc(k);
-      const result = (await invokeSc(k, host, authFor(workspace, crypto.randomUUID()), "fill.run", {
-        source: { kind: "git-repo", revision: "HEAD" },
-        producers: ["agent"],
-      })) as { value: { status: string; problems: unknown[] } };
+      const result = fillStatus.parse(
+        await invokeSc(k, host, authFor(workspace, crypto.randomUUID()), fillRun.name, {
+          source: { kind: "git-repo", revision: "HEAD" },
+          producers: ["agent"],
+        }),
+      );
       assert.equal(result.value.status, "completed", JSON.stringify(result.value.problems));
       await k.use(operations, async (ops) => {
-        const services = (await ops.invoke("service.list", {})) as { items: { id: string; purpose?: string }[]; total: number };
-        const statements = (await ops.invoke("statement.list", {})) as {
-          items: { id: string; fragmentField?: string | null; fragmentDigest?: string | null }[];
-          total: number;
-        };
+        const services = await serviceOps.list.call(ops, {});
+        const statements = await statementList.call(ops, {});
         assert.equal(services.total, 1);
         assert.ok(statements.total >= 1);
-        const svc = services.items[0]!;
+        const svc = services.items[0];
+        assert.ok(svc);
         assert.equal(svc.purpose, "Provides chunked service");
         const purposeDigest = await fragmentTextDigest(svc.purpose);
         const purposeStmt = statements.items.find(
           (st) => st.fragmentField === "purpose" && st.fragmentDigest === purposeDigest,
         );
         assert.ok(purposeStmt, "expected statement bound to purpose with matching fragmentDigest");
-        const detail = (await ops.invoke("service.get", { id: svc.id })) as {
-          outgoing: { relationType: string; toId: string }[];
-        };
+        const detail = await serviceDetail.call(ops, { id: svc.id });
         assert.ok(
           detail.outgoing.some((e) => e.relationType === "has-statement" && e.toId === purposeStmt.id),
           "expected service -> has-statement -> statement edge",
@@ -93,7 +165,7 @@ async function sourceEvidence(ops: Operations, sourceId: string) {
     digest: new Bun.CryptoHasher("sha256").update(found.text).digest("hex"),
   };
 }
-function groundingWrites(via: string, name: string, sourceId: string, evidence: object) {
+function groundingWrites(via: string, name: string, sourceId: string, evidence: GraphRow) {
   const proof = "@local:proof:statement";
   return [
     {
@@ -126,7 +198,7 @@ function groundingWrites(via: string, name: string, sourceId: string, evidence: 
         evidence,
       },
     },
-  ];
+  ] satisfies [GraphRow, GraphRow];
 }
 
 async function scenarioWrites(name: string, ownerId: string) {
@@ -224,7 +296,7 @@ async function assertBatchReceipt(ops: Operations, name: string) {
       return row?.outcome === "committed" && Array.isArray(writes) && JSON.stringify(writes).includes(name);
     });
   assert.ok(payload, "expected a committed batch receipt");
-  assert.equal(payload.operation, "graph.apply-evidence");
+  assert.equal(payload.operation, applyEvidence.name);
 }
 
 async function assertClientBatch(
@@ -232,7 +304,7 @@ async function assertClientBatch(
   host: ReturnType<typeof prodKernel>["host"],
   workspace: string,
   sourceId: string,
-  evidence: object,
+  evidence: GraphRow,
   via: string,
   ownerId: string,
 ) {
@@ -263,9 +335,9 @@ async function assertClientBatch(
   const writes = [...grounding, scenario[0]!, goalGround, ...scenario.slice(1)];
   await assertRejectedWrites(client, grounding, writes, name);
   const count = via === "cli" ? 0 : 1;
-  assert.equal(((await ops.invoke("statement.list", {})) as { total: number }).total, count * 2);
-  assert.equal(((await ops.invoke("role.list", {})) as { total: number }).total, count);
-  assert.equal(((await ops.invoke("use-case.list", {})) as { total: number }).total, count);
+  assert.equal((await statementList.call(ops, {})).total, count * 2);
+  assert.equal((await roleOps.list.call(ops, {})).total, count);
+  assert.equal((await useCaseOps.list.call(ops, {})).total, count);
   await assertCommittedWrites(ops, client, writes);
   await assertBatchReceipt(ops, name);
 }
@@ -282,16 +354,13 @@ async function assertRejectedWrites(
   writes: BatchWrites,
   name: string,
 ) {
-  const unsupported = { operation: "service.upsert", input: { requestId: `${name}-bad`, name: "unsupported" } };
-  const denied = (await client.invoke(unsupported.operation, unsupported.input)) as {
-    outcome: string;
-    gaps: { code: string; fix: string }[];
-  };
+  const unsupported = { operation: serviceUpsert.name, input: { requestId: `${name}-bad`, name: "unsupported" } };
+  const denied = await serviceUpsert.call(client, unsupported.input);
   assert.equal(denied.outcome, "rolled_back");
   assert.ok(denied.gaps[0]);
   assert.equal(denied.gaps[0].code, "unverified_evidence");
   assert.match(denied.gaps[0].fix, /grounded-in/);
-  assert.deepEqual(await client.invoke("graph.apply-evidence", { writes: [...writes, unsupported] }), {
+  assert.deepEqual(await applyEvidence.call(client, { writes: [...writes, unsupported] }), {
     outcome: "rolled_back",
     failure: { index: writes.length, operation: unsupported.operation, code: "rolled_back", gaps: denied.gaps },
   });
@@ -305,7 +374,7 @@ async function assertRejectedWrites(
     },
   ];
   for (const invalid of wrongReferences) {
-    assert.deepEqual(await client.invoke("graph.apply-evidence", { writes: invalid.writes }), {
+    assert.deepEqual(await applyEvidence.call(client, { writes: invalid.writes }), {
       outcome: "rolled_back",
       failure: { index: invalid.index, operation: invalid.writes[invalid.index]?.operation, code: invalid.code },
     });
@@ -313,13 +382,12 @@ async function assertRejectedWrites(
 }
 
 async function assertCommittedWrites(ops: Operations, client: BatchClient, writes: BatchWrites) {
-  const applied = (await client.invoke("graph.apply-evidence", { writes })) as {
-    outcome: string;
-    entities: Record<"proof" | "actor" | "scenario", { id: string; entityType: string }>;
-  };
+  const applied = await applyEvidence.call(client, { writes: [...writes] });
   assert.equal(applied.outcome, "committed", JSON.stringify(applied));
-  assert.deepEqual(Object.keys(applied.entities), ["proof", "goal-proof", "actor", "scenario"]);
-  const { proof, actor, scenario } = applied.entities;
+  const entities = batchEntities.parse(applied.entities);
+  assert.deepEqual(Object.keys(entities), ["proof", "goal-proof", "actor", "scenario"]);
+  const { proof, actor, scenario } = entities;
+  assert.ok(proof && actor && scenario);
   assert.equal(proof.entityType, "statement");
   assert.equal(actor.entityType, "role");
   assert.equal(scenario.entityType, "use-case");
@@ -340,7 +408,7 @@ async function assertCommittedWrites(ops: Operations, client: BatchClient, write
   );
   const useCase = facts.find(({ kind, value }) => kind === "node" && value.id === scenario.id);
   assert.equal(useCase?.value.participants, JSON.stringify([{ id: "actor", label: "Actor", targetRef: actor.id }]));
-  assert.deepEqual(await client.invoke("graph.apply-evidence", { writes }), applied);
+  assert.deepEqual(await applyEvidence.call(client, { writes: [...writes] }), applied);
 }
 
 async function seedEvidenceWorkspace(ops: Operations, workspace: string) {
@@ -348,7 +416,7 @@ async function seedEvidenceWorkspace(ops: Operations, workspace: string) {
   const { node, write } = evidenceFixture(ops);
   assert.match(
     JSON.stringify(
-      await ops.invoke("workspace.create", {
+      await workspaceCreate.call(ops, {
         id: workspace,
         name: "Evidence intake",
         plugins: ["role", "use-case", "service", "statement", "file", "software-system", "symbol", "repository"],
@@ -393,7 +461,7 @@ void test("client batches roll back a verified parent when their last fact lacks
 
 async function verifyParticipantTargets(ops: Operations) {
   const { node, write } = evidenceFixture(ops);
-  const uc = (id: string, status: string, participants: readonly Record<string, unknown>[]) =>
+  const uc = (id: string, status: string, participants: readonly GraphRow[]) =>
     write(node(id, "use-case", { status, participants: JSON.stringify(participants) }));
   for (const [id, type] of [
     ["role-actor", "role"],
@@ -572,16 +640,7 @@ async function seedGroundedProof(
 }
 
 async function readApprovalPair(ops: Operations, stmtId: string, entityId: string) {
-  const detail = (await ops.invoke("statement.get", { id: stmtId })) as {
-    entity: {
-      version: number;
-      fragmentField: string;
-      fragmentId?: string | null;
-      fragmentStepId?: string | null;
-      fragmentDigest: string;
-    };
-    outgoing: { approvalBinding?: { sourceId: string; sourceLocator: string; sourceDigest: string } }[];
-  };
+  const detail = await statementApproval.call(ops, { id: stmtId });
   const binding = detail.outgoing.find((e) => e.approvalBinding)?.approvalBinding;
   assert.ok(binding, "expected server-computed approvalBinding on grounded-in edge");
   return {
@@ -596,12 +655,8 @@ async function readApprovalPair(ops: Operations, stmtId: string, entityId: strin
 async function verifyVersionedApproval(ops: Operations) {
   const { node, edge, write, activate } = evidenceFixture(ops);
   await seedGroundedProof(node, edge, write);
-  const review = (
-    expectedVersion: number,
-    patch: Record<string, unknown>,
-    expectedApproval?: Record<string, unknown>,
-  ) =>
-    ops.invoke("statement.update", {
+  const review = (expectedVersion: number, patch: GraphRow, expectedApproval?: GraphRow) =>
+    statementUpdate.call(ops, {
       requestId: crypto.randomUUID(),
       id: "proof-1",
       expectedVersion,
@@ -638,7 +693,7 @@ async function verifyVersionedApproval(ops: Operations) {
   // Activating the bound draft card succeeds
   assert.match(
     JSON.stringify(
-      await ops.invoke("use-case.update", {
+      await useCaseUpdate.call(ops, {
         requestId: crypto.randomUUID(),
         id: "reviewed-step",
         expectedVersion: 1,
@@ -653,10 +708,10 @@ async function verifyVersionedApproval(ops: Operations) {
   const pair2 = await readApprovalPair(ops, "proof-1", "reviewed-step");
   assert.match(JSON.stringify(await review(4, { acceptance: "accepted", freshness: "fresh" }, pair2)), /committed/);
   assert.match(JSON.stringify(await activate("approved-again-2", "reviewed")), /unverified_evidence/);
-  const current = (await ops.invoke("use-case.get", { id: "reviewed-step" })) as { entity: { version: number } };
+  const current = await useCaseVersion.call(ops, { id: "reviewed-step" });
   assert.match(
     JSON.stringify(
-      await ops.invoke("use-case.update", {
+      await useCaseUpdate.call(ops, {
         requestId: crypto.randomUUID(),
         id: "reviewed-step",
         expectedVersion: current.entity.version,
@@ -695,12 +750,8 @@ async function verifyVersionedApproval(ops: Operations) {
     }),
     { outcome: "committed" },
   );
-  const staleAfter = (await ops.invoke("statement.get", { id: "proof-1" })) as { entity: { version: number } };
-  const staleRes = (await review(
-    staleAfter.entity.version,
-    { acceptance: "accepted", freshness: "fresh" },
-    stalePair,
-  )) as { outcome: string };
+  const staleAfter = await statementVersion.call(ops, { id: "proof-1" });
+  const staleRes = await review(staleAfter.entity.version, { acceptance: "accepted", freshness: "fresh" }, stalePair);
   assert.equal(staleRes.outcome, "rolled_back");
 }
 void test("owner approval applies only to the statement step and its approved version", { timeout: 20000 }, () =>
@@ -721,12 +772,12 @@ void test("owner approval applies only to the statement step and its approved ve
 );
 
 const EPOCH = "1970-01-01T00:00:00.000Z";
-const nodeRow = (id: string, value: Record<string, unknown>, extra: Record<string, unknown> = {}): Justification => ({
+const nodeRow = (id: string, value: GraphRow, extra: GraphRow = {}): Justification => ({
   id: `node:${id}`,
   validFrom: EPOCH,
   fact: { kind: "node", ...extra, value: { id, ...value } },
 });
-const edgeRow = (fromId: string, relationType: string, toId: string, ev?: unknown): Justification => ({
+const edgeRow = (fromId: string, relationType: string, toId: string, ev?: GraphValue): Justification => ({
   id: `edge:${fromId}:${relationType}:${toId}`,
   validFrom: EPOCH,
   fact: {
@@ -754,8 +805,8 @@ const memTx = (stored: readonly Justification[]): GraphTransaction => {
     liveEdges: (id) =>
       Promise.resolve(
         stored.filter((r) => {
-          const v = (r.fact as { kind?: string; value?: Record<string, unknown> }).value;
-          return (r.fact as { kind?: string }).kind === "edge" && !r.revokedAt && (v?.fromId === id || v?.toId === id);
+          const fact = decodeGraphReadRow(r)?.fact;
+          return fact?.kind === "edge" && !r.revokedAt && (fact.value.fromId === id || fact.value.toId === id);
         }),
       ),
     receipt: () => Promise.resolve(undefined),
@@ -911,14 +962,14 @@ const typedStmt = (name: string, text: string, field: string, digest: string, or
   fragmentDigest: digest,
 });
 
-function typedGroundEdge(requestId: string, fromId: string, toId: string, evidence: object) {
+function typedGroundEdge(requestId: string, fromId: string, toId: string, evidence: GraphRow) {
   return {
     operation: "statement.relation.link",
     input: { requestId, relationType: "grounded-in", fromId, toId, evidence },
   };
 }
 
-function typedRoleWrites(summary: string, digest: string, sourceId: string, evidence: object, ownerId: string) {
+function typedRoleWrites(summary: string, digest: string, sourceId: string, evidence: GraphRow, ownerId: string) {
   const [proof, role] = ["@local:role-proof:statement", "@local:typed-role:role"];
   return [
     { operation: "statement.upsert", label: "role-proof", input: typedStmt("role-sum", summary, "summary", digest, 0) },
@@ -942,7 +993,7 @@ function typedRoleWrites(summary: string, digest: string, sourceId: string, evid
   ];
 }
 
-function typedUseCaseWrites(goal: string, digest: string, sourceId: string, evidence: object, ownerId: string) {
+function typedUseCaseWrites(goal: string, digest: string, sourceId: string, evidence: GraphRow, ownerId: string) {
   const [proof, role, uc] = ["@local:uc-proof:statement", "@local:typed-role:role", "@local:typed-uc:use-case"];
   return [
     { operation: "statement.upsert", label: "uc-proof", input: typedStmt("uc-goal", goal, "goal", digest, 1) },
@@ -977,7 +1028,7 @@ function typedUseCaseWrites(goal: string, digest: string, sourceId: string, evid
   ];
 }
 
-async function buildTypedAgentBatchWrites(sourceId: string, evidence: object, ownerId: string) {
+async function buildTypedAgentBatchWrites(sourceId: string, evidence: GraphRow, ownerId: string) {
   const [roleSummary, ucGoal] = ["Coordinates order fulfillment", "Ship a paid order"];
   const [roleDigest, ucDigest] = await Promise.all([fragmentTextDigest(roleSummary), fragmentTextDigest(ucGoal)]);
   return [
@@ -1006,38 +1057,30 @@ async function verifyTypedAgentBatch(
   });
   assert.ok(client);
   const writes = await buildTypedAgentBatchWrites(sourceId, evidence, ownerId);
-  const applied = (await client.invoke("graph.apply-evidence", { writes })) as {
-    outcome: string;
-    entities: Record<string, { id: string }>;
-  };
+  const applied = await applyEvidence.call(client, { writes: [...writes] });
   assert.equal(applied.outcome, "committed", JSON.stringify(applied));
-  const roleProofId = applied.entities["role-proof"]?.id;
+  const roleProofId = batchEntities.parse(applied.entities)["role-proof"]?.id;
   assert.ok(roleProofId);
   await verifyOwnerApprovesAgentStatement(ops, roleProofId);
 }
 
 async function verifyOwnerApprovesAgentStatement(ops: Operations, roleProofId: string) {
-  const before = (await ops.invoke("statement.get", { id: roleProofId })) as {
-    entity: { version: number; acceptance: string; authorKind: string; ownerApproved: boolean };
-    incoming: { relationType?: string; fromId?: string }[];
-  };
+  const before = await statementReview.call(ops, { id: roleProofId });
   assert.equal(before.entity.acceptance, "proposed");
   assert.equal(before.entity.authorKind, "agent");
   assert.equal(before.entity.ownerApproved, false);
   const cardId = before.incoming.find((e) => e.relationType === "has-statement")?.fromId;
-  assert.ok(cardId, "expected incoming has-statement card");
+  assert.ok(typeof cardId === "string" && cardId, "expected incoming has-statement card");
   const expectedApproval = await readApprovalPair(ops, roleProofId, cardId);
-  const reviewed = (await ops.invoke("statement.update", {
+  const reviewed = await statementUpdate.call(ops, {
     requestId: "owner-approve-agent",
     id: roleProofId,
     expectedVersion: before.entity.version,
     expectedApproval,
     patch: { acceptance: "accepted" },
-  })) as { outcome: string };
+  });
   assert.equal(reviewed.outcome, "committed", JSON.stringify(reviewed));
-  const after = (await ops.invoke("statement.get", { id: roleProofId })) as {
-    entity: { acceptance: string; authorKind: string; ownerApproved: boolean; ownerApprovalBinding?: object };
-  };
+  const after = await statementReview.call(ops, { id: roleProofId });
   assert.equal(after.entity.acceptance, "accepted");
   assert.equal(after.entity.authorKind, "agent");
   assert.equal(after.entity.ownerApproved, true);

@@ -1,7 +1,7 @@
 import type { Plugin } from "@madarch/plugin-api";
 import type { AdmittedPlugin } from "./lifecycle.ts";
 
-type KernelValue = object | string | number | boolean | bigint | symbol | null | undefined;
+import type { KernelValue } from "./observability.ts";
 
 export class Supervisor {
   private failures = 0;

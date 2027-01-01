@@ -91,11 +91,11 @@ void test("catalog loads type metadata via graph.types and reads owner descripti
     component: () => () => null,
     operations: [
       { ...widget, entityType: "widget" },
-      { name: "graph.search", description: "", owner: "graph" },
+      { name: "graph.counts", description: "", owner: "graph" },
     ],
     invoke: (name) => {
       called.push(name);
-      if (name === "graph.search") return Promise.resolve({ total: 12, items: [{}] });
+      if (name === "graph.counts") return Promise.resolve({ "widget.list": 12 });
       return Promise.resolve(registeredWidget);
     },
     renderBlock: () => document.createElement("div"),
@@ -104,7 +104,7 @@ void test("catalog loads type metadata via graph.types and reads owner descripti
   installLocalization(makeI18n("ru"));
   try {
     const [entry] = await loadCatalogEntries(ctx);
-    assert.deepEqual(called.sort(), ["graph.search", "graph.types"]);
+    assert.deepEqual(called.sort(), ["graph.counts", "graph.types"]);
     assert.ok(entry);
     assert.equal(entry.count, 12);
     assert.equal(entry.areaLabel, "Registered types");

@@ -42,9 +42,11 @@ export {
   FACET_CLASSES,
   facetForGroup,
   hashHref,
+  jsonObject,
   record,
   route,
   text,
+  type JsonObject,
   type UiFacet,
 } from "./helpers.ts";
 export { colorTheme, installColorTheme, type ColorTheme, type UiColorTheme } from "./theme.ts";

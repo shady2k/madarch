@@ -254,7 +254,18 @@ export interface OperationProvider {
   readonly prefix: string;
   readonly operations: readonly OperationSpec[];
 }
-type ClientGrant = Readonly<Record<string, unknown>>;
+type ClientGrant = Readonly<{
+  readonly live?: () => boolean;
+  readonly actions?: readonly string[];
+  readonly types?: readonly string[];
+  readonly principalId?: string;
+  readonly grantId?: string | undefined;
+  readonly revision?: string;
+  readonly workspaceId?: string | null;
+  readonly via?: string | undefined;
+  readonly name?: string;
+  readonly issuedBy?: string;
+}>;
 export interface Operations {
   forWeb?(grant?: ClientGrant): Operations;
   auditDenied?(name: string): Promise<void>;

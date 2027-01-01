@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { graphRow, graphValue, type GraphRow, type GraphValue } from "../packages/contracts/graph/src/index.ts";
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
@@ -78,7 +80,7 @@ function stopProcess(proc: ChildProcess, onExit?: () => void): Promise<void> {
 
 interface MemoryWebServer {
   readonly url: string;
-  invoke(operation: string, input: Record<string, unknown>): Promise<Record<string, unknown>>;
+  invoke(operation: string, input: GraphRow): Promise<GraphRow>;
   stop(): Promise<void>;
 }
 
@@ -155,7 +157,7 @@ export async function startBrowserServer(
         body: JSON.stringify(input),
       });
       if (!res.ok) throw new Error(`invoke ${operation} failed: ${String(res.status)} ${await res.text()}`);
-      return ((await res.json()) as { value?: Record<string, unknown> }).value ?? {};
+      return operationResponse.parse(await res.json()).value ?? {};
     },
     stop: () =>
       stopProcess(proc, () => {
@@ -177,22 +179,26 @@ export interface CdpPage {
   close(): Promise<void>;
 }
 
-type CdpEventFn = (method: string, params: Record<string, unknown>) => void;
+const operationResponse = z.object({ value: graphRow.nullish() });
+const rpcMessage = z.object({
+  id: z.number().optional(),
+  method: z.string().optional(),
+  params: graphRow.optional(),
+  result: graphValue.optional(),
+  error: z.object({ message: z.string().optional() }).optional(),
+});
+type RpcResult = GraphValue | undefined;
+
+type CdpEventFn = (method: string, params: GraphRow) => void;
 type PendingSlot = {
-  resolve: (v: unknown) => void;
+  resolve: (v: RpcResult) => void;
   reject: (e: Error) => void;
   timeout: ReturnType<typeof setTimeout>;
 };
-type RpcFn = (method: string, params?: Record<string, unknown>, sessionId?: string) => Promise<unknown>;
+type RpcFn = (method: string, params?: GraphRow, sessionId?: string) => Promise<RpcResult>;
 
 function handleRpcLine(raw: string, pending: Map<number, PendingSlot>, onEvent?: CdpEventFn): void {
-  const msg = JSON.parse(raw) as {
-    id?: number;
-    method?: string;
-    params?: Record<string, unknown>;
-    result?: unknown;
-    error?: { message?: string };
-  };
+  const msg = rpcMessage.parse(JSON.parse(raw));
   if (msg.id === undefined) {
     if (msg.method) onEvent?.(msg.method, msg.params ?? {});
     return;
@@ -238,7 +244,7 @@ function cdpWaitFor(evalJs: CdpPage["evalJs"]): CdpPage["waitFor"] {
 }
 
 async function spreadTouches(
-  send: (method: string, params?: Record<string, unknown>) => Promise<unknown>,
+  send: (method: string, params?: GraphRow) => Promise<RpcResult>,
   x: number,
   y: number,
 ): Promise<void> {
@@ -256,15 +262,16 @@ async function spreadTouches(
   }
 }
 
-function buildCdpPage(
-  send: (m: string, p?: Record<string, unknown>) => Promise<unknown>,
-  close: () => Promise<void>,
-): CdpPage {
+const evaluationResult = z.object({
+  result: z.object({ value: graphValue.optional() }).optional(),
+  exceptionDetails: z.object({ text: z.string().optional() }).optional(),
+});
+
+function buildCdpPage(send: (m: string, p?: GraphRow) => Promise<RpcResult>, close: () => Promise<void>): CdpPage {
   const evalJs = async <T>(expression: string): Promise<T> => {
-    const res = (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })) as {
-      result?: { value?: T };
-      exceptionDetails?: { text?: string };
-    };
+    const res = evaluationResult.parse(
+      await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true }),
+    );
     if (res.exceptionDetails) throw new Error(res.exceptionDetails.text ?? "Runtime.evaluate failed");
     return res.result?.value as T;
   };
@@ -276,7 +283,7 @@ function buildCdpPage(
       await send("Page.navigate", { url });
     },
     async screenshot(path) {
-      const { data } = (await send("Page.captureScreenshot", { format: "png" })) as { data: string };
+      const { data } = z.object({ data: z.string() }).parse(await send("Page.captureScreenshot", { format: "png" }));
       fs.writeFileSync(path, Buffer.from(data, "base64"));
     },
     evalJs,
@@ -309,9 +316,13 @@ export async function launchCdpPage(onEvent?: CdpEventFn): Promise<CdpPage> {
   const proc = spawn(findChromium(), flags, { stdio: ["ignore", "ignore", "pipe", "pipe", "pipe"] });
   proc.stderr?.resume();
   const rpc = createPipeRpc(proc.stdio[3] as NodeJS.WritableStream, proc.stdio[4] as NodeJS.ReadableStream, onEvent);
-  const { targetId } = (await rpc("Target.createTarget", { url: "about:blank" })) as { targetId: string };
-  const { sessionId } = (await rpc("Target.attachToTarget", { targetId, flatten: true })) as { sessionId: string };
-  const send = (method: string, params: Record<string, unknown> = {}) => rpc(method, params, sessionId);
+  const { targetId } = z
+    .object({ targetId: z.string() })
+    .parse(await rpc("Target.createTarget", { url: "about:blank" }));
+  const { sessionId } = z
+    .object({ sessionId: z.string() })
+    .parse(await rpc("Target.attachToTarget", { targetId, flatten: true }));
+  const send = (method: string, params: GraphRow = {}) => rpc(method, params, sessionId);
   await Promise.all([
     send("Page.enable"),
     send("Runtime.enable"),
@@ -323,7 +334,9 @@ void test("createPipeRpc frames null-delimited CDP messages without a browser bi
   const [writer, reader] = [new PassThrough(), new PassThrough()];
   const rpc = createPipeRpc(writer, reader);
   const req = rpc("Runtime.evaluate", { expression: "1+1" }, "s1");
-  const sent = JSON.parse(String(writer.read()).replace(/\0$/, "")) as { id: number; sessionId?: string };
+  const sent = z
+    .object({ id: z.number(), sessionId: z.string().optional() })
+    .parse(JSON.parse(String(writer.read()).replace(/\0$/, "")));
   assert.equal(sent.sessionId, "s1");
   reader.write(`${JSON.stringify({ id: sent.id, result: { ok: true } })}\0`);
   assert.deepEqual(await req, { ok: true });

@@ -1,4 +1,5 @@
 import "./dom.ts";
+import { connectOperation } from "../test-support/onboarding-test-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
@@ -17,6 +18,7 @@ import {
   makeRule,
   mountAutomations,
   repliesInvoke,
+  type AutomationCall,
   setInputValue,
   setSelectValue,
 } from "./automations-workflow-harness.ts";
@@ -98,7 +100,7 @@ function sourceContext(invoke: ReturnType<typeof repliesInvoke>): UiComponentCon
     ...makeAutomationsContext([], invoke),
     route: ["onboarding"],
     pages: fillNowPages,
-  } as unknown as UiComponentContext;
+  };
 }
 
 async function mountSourceStep(context: UiComponentContext): Promise<HTMLElement> {
@@ -128,13 +130,10 @@ async function chooseLocalFolder(host: HTMLElement): Promise<void> {
   await flush();
 }
 
-async function connectAndAssertOffer(
-  host: HTMLElement,
-  calls: { op: string; input: unknown }[],
-): Promise<HTMLButtonElement> {
+async function connectAndAssertOffer(host: HTMLElement, calls: AutomationCall[]): Promise<HTMLButtonElement> {
   await clickButton(host, /^Connect$/);
   await flush();
-  assert.deepEqual(calls.find((call) => call.op === "connections.connect")?.input, {
+  assert.deepEqual(calls.find((call) => call.op === connectOperation.name)?.input, {
     type: "source.worktree",
     location: "/tmp/demo-repo",
   });
@@ -159,7 +158,7 @@ void test("template sources gate the optional onboarding step", () => {
 });
 
 void test("connecting a source offers fill now/later and carries the source into the launch form", async () => {
-  const calls: { op: string; input: unknown }[] = [];
+  const calls: AutomationCall[] = [];
   const invoke = repliesInvoke(connectEnv, calls);
   location.hash = "#onboarding";
   const host = await mountSourceStep(sourceContext(invoke));
@@ -223,11 +222,11 @@ function connectedContext(invoke: UiComponentContext["invoke"]): UiComponentCont
       id === "ui.collection-view" || id === "ui.table" ? collectionLookup(id) : base.component(id),
     operations: [
       ...base.operations,
-      { name: "connections.connect", owner: "connections", description: "Connect source" },
+      connectOperation,
       { name: "connections.remove", owner: "connections", description: "Disconnect source" },
     ],
     pages: fillNowPages,
-  } as unknown as UiComponentContext;
+  };
 }
 
 function assertHomeFill(home: HTMLElement) {
@@ -274,7 +273,7 @@ function assertSourceCollectionFill(sources: HTMLElement) {
 }
 
 void test("connected source offers fill on the home first-run card and in the source collection", async () => {
-  const calls: { op: string; input: unknown }[] = [];
+  const calls: AutomationCall[] = [];
   const invoke = repliesInvoke(
     {
       ...workflowEnv,

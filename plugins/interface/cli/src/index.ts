@@ -1,3 +1,4 @@
+import { graphRow } from "@madarch/contract-graph";
 import { actions } from "./operations.ts";
 import { failedFill } from "./fill-outcome.ts";
 import { Command, CommanderError } from "commander";
@@ -167,9 +168,9 @@ function addCommands(program: Command, rt: CliRuntime, sink: ParseSink, signal?:
       return ok(undefined);
     });
   }
-  addGraphCommands(program, async (name, input, json) => {
-    const result = await ops().invoke(name, input, signal);
-    sink.result = json ? ok(result) : textOk(formatGraph(result, name));
+  addGraphCommands(program, async (operation, input, json) => {
+    const result = await operation.call(ops(), input, signal);
+    sink.result = json ? ok(result) : textOk(formatGraph(graphRow.parse(result), operation.name));
   });
 }
 const commanderResult = (error: CommanderError, sink: ParseSink) =>

@@ -1,4 +1,6 @@
 import "./dom.ts";
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
+import { entityTestOperations } from "../test-support/entity-test-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
@@ -124,6 +126,8 @@ async function assertSearchDismisses(el: HTMLElement, input: HTMLInputElement) {
   assert.equal(el.querySelector(".shell-search-results"), null, "hashchange should close results dropdown");
   assert.equal(input.value, "", "hashchange should clear search query");
 }
+
+const dataQuery = entityTestOperations("data-query");
 
 void test("ui.search closes results on navigation (hashchange), Escape, and outside pointerdown", async () => {
   let navigated = 0;
@@ -322,8 +326,8 @@ void test("HomeView Work tab updates main header and links directly to configure
     operations: HOME_WORK_OPS,
     pages: [{ pageId: "catalog", href: "#catalog", page: { id: "catalog", title: "Catalog", nodes: [] } }],
     invoke: (name) => {
-      if (name === "graph.counts") return Promise.resolve({ "task.list": 0 });
-      if (name === "data-query.list") {
+      if (name === graphOperation.counts.name) return Promise.resolve({ "task.list": 0 });
+      if (name === dataQuery.list.name) {
         return Promise.resolve({ items: [{ id: "q-tasks", sourceOperation: "task.list" }] });
       }
       return Promise.resolve({ items: [] });

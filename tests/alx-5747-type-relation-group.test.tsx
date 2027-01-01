@@ -1,18 +1,22 @@
+import { z } from "zod";
 import { catalogRelation as rel } from "../test-support/catalog-relation.ts";
 import { expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
+import { installLocalization, localization, type Localization } from "../packages/contracts/i18n/src/index.ts";
 import { compactRelatedFields } from "../plugins/page/catalog/src/model.ts";
 import { buildSchemaDiagram, buildSchemaDiagramEngines } from "../plugins/page/catalog/src/schema-diagram.ts";
 import { renderArchifyDocument } from "../plugins/renderer/archify/src/engine.ts";
 import { DiagramRelationGroup } from "../plugins/ui/diagram-frame/src/relation-group.tsx";
 
-const RU_LOC = {
+const RU_LOC: Localization = {
   language: () => "ru",
-  translate: (_ns: string, d: Record<string, Record<string, string>>, key: string) => d.ru?.[key] ?? d.en?.[key] ?? key,
-  lookup: (_ns: string, d: Record<string, Record<string, string>>, key: string) => d.ru?.[key] ?? d.en?.[key],
-  missing: (_ns: string, key: string) => `[missing:${key}]`,
+  languages: () => ["ru", "en"],
+  select: () => {},
+  subscribe: () => () => {},
+  translate: (_ns, d, key) => d.ru?.[key] ?? d.en?.[key] ?? key,
 };
+
+const archifyDocument = z.looseObject({ diagram_type: z.literal("erd") });
 
 const TARGET_LABELS = new Map<string, string>([
   ["requirement", "Требование"],
@@ -47,7 +51,7 @@ const VERIFIABLE_TARGETS = [
 
 function withRuLocale<T>(fn: () => T): T {
   const prev = localization();
-  installLocalization(RU_LOC as never);
+  installLocalization(RU_LOC);
   try {
     return fn();
   } finally {
@@ -70,7 +74,7 @@ function assertGroupedEngine(engine: ReturnType<typeof buildSchemaDiagramEngines
 
 test("relationTarget collects all targets from schema.relations.endpoints and groups 4+ leaf targets across all 3 engines", async () => {
   const prev = localization();
-  installLocalization(RU_LOC as never);
+  installLocalization(RU_LOC);
   try {
     const engines = buildSchemaDiagramEngines({
       prefix: "acceptance-criterion",
@@ -86,7 +90,7 @@ test("relationTarget collects all targets from schema.relations.endpoints and gr
     for (const engine of engines) assertGroupedEngine(engine);
 
     const archify = engines.find((e) => e.id === "archify");
-    const rendered = await renderArchifyDocument(JSON.parse(archify?.source ?? "{}") as Record<string, unknown>);
+    const rendered = await renderArchifyDocument(archifyDocument.parse(JSON.parse(archify?.source ?? "{}")));
     expect(rendered.html).toContain("<svg");
   } finally {
     installLocalization(prev);
@@ -122,7 +126,7 @@ const TEST_CASE_FIELDS = [
 
 test("related entity fields are rendered in both Archify attributes and Mermaid entity blocks", async () => {
   const prev = localization();
-  installLocalization(RU_LOC as never);
+  installLocalization(RU_LOC);
   try {
     const engines = buildSchemaDiagramEngines({
       prefix: "acceptance-criterion",
@@ -137,15 +141,22 @@ test("related entity fields are rendered in both Archify attributes and Mermaid 
     expect(mermaid?.source).toContain("`Текст` `Название`");
 
     const archify = engines.find((e) => e.id === "archify");
-    const doc = JSON.parse(archify?.source ?? "{}") as {
-      entities: { id: string; attributes: { name: string; type: string }[] }[];
-    };
+    const doc = archifyDocument
+      .extend({
+        entities: z.array(
+          z.looseObject({
+            id: z.string(),
+            attributes: z.array(z.looseObject({ name: z.string(), type: z.string() })),
+          }),
+        ),
+      })
+      .parse(JSON.parse(archify?.source ?? "{}"));
     const related = doc.entities.find((item) => item.id === "test-case");
     expect(related?.attributes).toEqual([
       { name: "Код", type: "Текст" },
       { name: "Название", type: "Текст" },
     ]);
-    const rendered = await renderArchifyDocument(doc as Record<string, unknown>);
+    const rendered = await renderArchifyDocument(doc);
     expect(rendered.html).toContain("<svg");
   } finally {
     installLocalization(prev);
@@ -154,7 +165,7 @@ test("related entity fields are rendered in both Archify attributes and Mermaid 
 
 test("Archify preserves both directions when opposite edges connect the same target", async () => {
   const prev = localization();
-  installLocalization(RU_LOC as never);
+  installLocalization(RU_LOC);
   try {
     const engines = buildSchemaDiagramEngines({
       prefix: "requirement",
@@ -167,9 +178,17 @@ test("Archify preserves both directions when opposite edges connect the same tar
       ],
     });
     const archify = engines.find((e) => e.id === "archify");
-    const doc = JSON.parse(archify?.source ?? "{}") as {
-      relationships: { from: string; to: string; label: string }[];
-    };
+    const doc = archifyDocument
+      .extend({
+        relationships: z.array(
+          z.looseObject({
+            from: z.string(),
+            to: z.string(),
+            label: z.string(),
+          }),
+        ),
+      })
+      .parse(JSON.parse(archify?.source ?? "{}"));
     expect(doc.relationships).toHaveLength(2);
     expect(doc.relationships.some((r) => r.from === "requirement" && r.to === "task" && r.label === "Уточняет")).toBe(
       true,
@@ -177,7 +196,7 @@ test("Archify preserves both directions when opposite edges connect the same tar
     expect(doc.relationships.some((r) => r.from === "task" && r.to === "requirement" && r.label === "Реализует")).toBe(
       true,
     );
-    const rendered = await renderArchifyDocument(doc as Record<string, unknown>);
+    const rendered = await renderArchifyDocument(doc);
     expect(rendered.html).toContain("<svg");
   } finally {
     installLocalization(prev);
@@ -253,7 +272,7 @@ test("mixed schema renders group only once by omitting it from viewportSource wh
 
 test("Archify ERD handles 18 distinct targets to a 0-field hub across top and bottom sides without layout errors", async () => {
   const prev = localization();
-  installLocalization(RU_LOC as never);
+  installLocalization(RU_LOC);
   try {
     const targets = Array.from({ length: 18 }, (_, i) => `target-${String(i + 1)}`);
     const typeLabels = new Map(targets.map((t, i) => [t, `Тип ${String(i + 1)}`]));
@@ -271,7 +290,7 @@ test("Archify ERD handles 18 distinct targets to a 0-field hub across top and bo
       ),
     });
     const archify = engines.find((e) => e.id === "archify");
-    const rendered = await renderArchifyDocument(JSON.parse(archify?.source ?? "{}") as Record<string, unknown>);
+    const rendered = await renderArchifyDocument(archifyDocument.parse(JSON.parse(archify?.source ?? "{}")));
     expect(rendered.html).toContain("<svg");
   } finally {
     installLocalization(prev);

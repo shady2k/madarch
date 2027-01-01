@@ -14,7 +14,7 @@ import {
   tokenRejected,
   tokensChanged,
 } from "@madarch/contract-auth";
-import { operations, type Operations } from "@madarch/contract-operations";
+import { defineOperation, operations, type Operations } from "@madarch/contract-operations";
 import { DEV_WORKSPACE_PRESET } from "@madarch/plugin-dev-workspace";
 import { marketplaceCatalog } from "@madarch/contract-marketplace";
 import { rendererGrants, rendererPlugins } from "./renderers.ts";
@@ -109,13 +109,20 @@ const postgresPlugins = (pgUrl: string | undefined, live: boolean) =>
   pgUrl
     ? [createPostgres({ connectionString: pgUrl, eventLog: true }), createPostgresAuthStorage(live), createLocalAuth()]
     : [];
+const ensureDefaultsOperations = [
+  defineOperation<Record<string, never>, undefined>("data-query.ensure-defaults", () => undefined),
+  defineOperation<Record<string, never>, undefined>("automation.rule.ensure-defaults", () => undefined),
+] as const;
+const devSeedOperation = defineOperation<{ requestId: string }, { outcome?: string }>("dev.seed", (raw) =>
+  raw && typeof raw === "object" ? (raw as { outcome?: string }) : {},
+);
 export async function ensureWorkspaceDefaults(kernel: AppKernel): Promise<void> {
   try {
     await kernel.use(operations, async (api) => {
-      for (const name of ["data-query.ensure-defaults", "automation.rule.ensure-defaults"]) {
-        if (api.describe(name))
-          await api.invoke(name, {}).catch((error: unknown) => {
-            console.warn(`Could not run ${name}`, error);
+      for (const op of ensureDefaultsOperations) {
+        if (api.describe(op.name))
+          await op.call(api, {}).catch((error: unknown) => {
+            console.warn(`Could not run ${op.name}`, error);
           });
       }
     });
@@ -256,7 +263,7 @@ function memorySeed(host: Host, graphMode: GraphMode) {
     run: async () => {
       try {
         if (!enabled || !host.current().workspaceId) return;
-        const result = (await invoke?.("dev.seed", { requestId: "startup" })) as { outcome?: string } | undefined;
+        const result = invoke ? await devSeedOperation.call({ invoke }, { requestId: "startup" }) : undefined;
         if (result?.outcome !== "committed") throw new Error("Dev workspace seed did not complete");
       } finally {
         lifetime.abort();
@@ -279,7 +286,7 @@ async function serveApp(args: readonly string[], pgUrl: string | undefined, grap
     restoreWorkspace(host, start.workspace);
     await kernel.use(marketplaceCatalog, (catalog) => catalog.catalog(host.current().signal));
     await seed();
-    await ensureWorkspaceDefaults(kernel);
+    if (host.current().workspaceId) await ensureWorkspaceDefaults(kernel);
     await verifyWebhooks(kernel, webhooksEnabled);
     const url = resolveServerUrl(process.env);
     console.log(`madarch listening at ${url}`);
