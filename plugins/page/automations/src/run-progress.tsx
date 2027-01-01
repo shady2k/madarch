@@ -134,7 +134,7 @@ function presentationLabel(op: Parameters<typeof ownerPresentation>[0]): string 
 function localizedEntityLabel(ctx: UiComponentContext, kind: string): string | undefined {
   if (!kind) return undefined;
   const op =
-    ctx.operations.find((item) => item.entityKind === kind && item.name.endsWith(".list")) ??
+    ctx.operations.find((item) => item.entityKind === kind && item.entityType !== undefined && item.collection) ??
     ctx.operations.find((item) => item.entityKind === kind && item.collection);
   return op ? presentationLabel(op) : undefined;
 }

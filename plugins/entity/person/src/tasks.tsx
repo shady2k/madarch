@@ -20,9 +20,19 @@ type State =
 async function readTasks(ctx: UiComponentContext, assignee: string, signal: AbortSignal): Promise<Row[]> {
   const rows: Row[] = [];
   for (let offset = 0; ; ) {
-    const res = record(await ctx.invoke("task.list", { assignee, offset, limit: 500 }, signal));
+    const res = record(
+      await ctx.invoke(
+        "graph.search",
+        { type: "task", filter: { op: "eq", field: "assignee", value: assignee }, offset, limit: 100 },
+        signal,
+      ),
+    );
     if (!Array.isArray(res?.items) || typeof res.total !== "number") throw new Error(t("tasks-unavailable"));
-    rows.push(...res.items.map((x) => record(x)).filter((x): x is Row => Boolean(x && x.entityType === "task")));
+    rows.push(
+      ...res.items
+        .map((x) => record(x))
+        .filter((x): x is Row => Boolean(x && (x.entityType === "task" || x.type === "task"))),
+    );
     offset += res.items.length;
     if (offset >= res.total) return rows;
     if (!res.items.length) throw new Error(t("tasks-unavailable"));
@@ -34,8 +44,9 @@ async function loadPersonTasks(
   card: UiObjectCardContext,
   signal: AbortSignal,
 ): Promise<State> {
-  if (!ctx.operations.some((o) => o.name === "task.list")) return { status: "error" };
-  const detail = record(await ctx.invoke("person.get", { id: card.id }, signal));
+  if (!ctx.operations.some((o) => o.name === "graph.search")) return { status: "error" };
+  const shown = record(await ctx.invoke("graph.show", { id: card.id }, signal));
+  const detail = record(shown?.fields) ?? shown;
   const rawKey = detail?.assignmentKey;
   const key = typeof rawKey === "string" && rawKey.trim() ? rawKey.trim() : undefined;
   if (!key) return { status: "unlinked" };
@@ -86,7 +97,7 @@ function TaskProgress(p: { readonly context: UiComponentContext; readonly tasks:
 
 function ReadyTasks(p: { readonly context: UiComponentContext; readonly tasks: readonly Row[] }): ReactElement {
   if (!p.tasks.length) return <p className="m-0 text-small text-muted">{t("no-tasks")}</p>;
-  const cols = p.context.operations.find((o) => o.name === "task.list")?.collection?.columns ?? ["title", "status"];
+  const cols = p.context.operations.find((o) => o.entityType === "task")?.collection?.columns ?? ["title", "status"];
   const fields: readonly RowFieldMeta[] = cols.map((key) => ({ key, label: key, format: "text", sortable: true }));
   const rows = p.tasks as readonly Readonly<Record<string, JsonValue>>[];
   const CollectionView = p.context.component<UiCollectionViewProps>("ui.collection-view");

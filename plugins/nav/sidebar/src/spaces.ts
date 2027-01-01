@@ -59,9 +59,7 @@ function collectCountTargets(
   operations: UiComponentContext["operations"],
   config: SidebarConfig,
 ): readonly string[] {
-  const names = new Set(
-    groups.flatMap((group) => group.items.map((item) => item.name)).filter((name) => name.endsWith(".list")),
-  );
+  const names = new Set(groups.flatMap((group) => group.items.map((item) => item.name)));
   for (const op of Object.values(config.pageCountOps)) {
     if (operations.some(({ name }) => name === op)) names.add(op);
   }
@@ -140,6 +138,17 @@ function useLiveRefreshTick(subscribeEvent: UiComponentContext["subscribeEvent"]
   return tick;
 }
 
+function readLiveCounts(payload: unknown, collections: readonly string[]): ReadonlyMap<string, number> | undefined {
+  const live = record(record(payload)?.counts);
+  if (!live) return undefined;
+  const counts = new Map<string, number>();
+  for (const name of collections) {
+    const count = live[name];
+    if (typeof count === "number") counts.set(name, count);
+  }
+  return counts.size > 0 ? counts : undefined;
+}
+
 export function useSectionCounts(
   context: UiComponentContext,
   groups: readonly SpaceGroup[],
@@ -159,14 +168,10 @@ export function useSectionCounts(
     let active = true;
     let receivedLive = false;
     const off = subscribeEvent?.(graphCountTopic, graphCountVersion, (payload) => {
-      const live = record(record(payload)?.counts);
-      if (!active || signal.aborted || !live) return;
+      if (!active || signal.aborted) return;
+      const counts = readLiveCounts(payload, collections);
+      if (!counts) return;
       receivedLive = true;
-      const counts = new Map<string, number>();
-      for (const name of collections) {
-        const count = live[name];
-        if (typeof count === "number") counts.set(name, count);
-      }
       setResult({ operations, counts });
     });
     void getSharedCounts(operations, invoke, collections, signal).then((next) => {

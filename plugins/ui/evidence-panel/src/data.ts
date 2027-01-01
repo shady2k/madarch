@@ -47,7 +47,9 @@ export function sources(row: Statement, relation?: Bindings["relation"]): Source
 
 export async function readSource(ctx: UiComponentContext, id: string) {
   const type = id.slice(0, id.lastIndexOf("-"));
-  const operation = ctx.operations.find((entry) => entry.collection?.detail?.operation === `${type}.get`);
+  const operation = ctx.operations.find(
+    (entry) => entry.entityType === type || entry.collection?.detail?.operation === `${type}.get`,
+  );
   const detail = operation?.collection?.detail;
   if (!operation || !detail) return null;
   const title = operation.entityType

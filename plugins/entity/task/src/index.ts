@@ -35,7 +35,7 @@ export function createTaskUi() {
         label: t("move-stage-action"),
         locales: moveLocales,
         order: 10,
-        requiresAll: ["task.move-stage", "stage.list"],
+        requiresAll: ["task.move-stage", "graph.search"],
         node: { componentId: "entity.task.move-stage", instanceId: "task-move-stage" },
       },
     },

@@ -127,7 +127,7 @@ function viewOptions(
   const declared = readNavigationViews(context.pages);
   const labels = new Map(collectionLabels);
   for (const operation of context.operations) {
-    if (!operation.collection || !operation.name.endsWith(".list")) continue;
+    if (!operation.collection) continue;
     if (collectionLabels && operation.entityType) continue;
     labels.set(operation.name, operation.collection.label);
   }

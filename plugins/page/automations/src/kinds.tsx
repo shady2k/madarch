@@ -37,7 +37,7 @@ function kindEntries(operations: readonly Op[], selected: readonly string[]): Ki
   const found = new Map<string, KindEntry>();
   for (const op of operations) {
     const entry = kindEntry(op);
-    if (entry && (!found.has(entry.kind) || op.name.endsWith(".list"))) found.set(entry.kind, entry);
+    if (entry && (!found.has(entry.kind) || op.entityType !== undefined)) found.set(entry.kind, entry);
   }
   for (const kind of selected) {
     if (!found.has(kind)) found.set(kind, { kind, label: kind, description: "", space: t("types-group") });
@@ -234,7 +234,7 @@ function useKindCounts(ctx: UiComponentContext) {
   useEffect(() => {
     const controller = new AbortController();
     const request = AbortSignal.any([signal, controller.signal]);
-    const collections = operations.filter((op) => op.entityKind && op.collection && op.name.endsWith(".list"));
+    const collections = operations.filter((op) => op.entityKind && op.collection !== undefined);
     setCounts(new Map());
     void loadCollectionCounts(
       { operations, invoke, signal: request },

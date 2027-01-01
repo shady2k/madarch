@@ -131,6 +131,24 @@ function targetOperations(ctx: UiComponentContext): UiComponentContext["operatio
   return ctx.operations.filter((op) => Boolean(op.collection));
 }
 
+function typeHit(ctx: UiComponentContext, op: UiComponentContext["operations"][number]): SearchHit[] {
+  if (!op.collection) return [];
+  const typeKey = op.entityType ?? op.name.replace(/\.list$/, "");
+  const title = groupLabel({ labelKey: "menu", operation: op.name }, ctx.operations);
+  const label = title === "menu" ? op.collection.label : title;
+  return [
+    {
+      ...ENTITY_GROUP,
+      groupKey: "entity-types",
+      labelKey: "entity-types",
+      title: label,
+      snippet: "",
+      haystack: `${label} ${op.name}`.toLowerCase(),
+      href: `${hashHref("catalog")}?${new URLSearchParams({ q: typeKey })}`,
+    },
+  ];
+}
+
 export async function loadHitsFromOperations(
   ctx: UiComponentContext,
   signal: AbortSignal,
@@ -150,25 +168,7 @@ export async function loadHitsFromOperations(
       }
     }),
   );
-  const types =
-    raw.shellSearch === false
-      ? []
-      : ops.flatMap((op): SearchHit[] => {
-          if (!op.collection || !op.name.endsWith(".list")) return [];
-          const title = groupLabel({ labelKey: "menu", operation: op.name }, ctx.operations);
-          const label = title === "menu" ? op.collection.label : title;
-          return [
-            {
-              ...ENTITY_GROUP,
-              groupKey: "entity-types",
-              labelKey: "entity-types",
-              title: label,
-              snippet: "",
-              haystack: `${label} ${op.name}`.toLowerCase(),
-              href: `${hashHref("catalog")}?${new URLSearchParams({ q: op.name.slice(0, -5) })}`,
-            },
-          ];
-        });
+  const types = raw.shellSearch === false ? [] : ops.flatMap((op) => typeHit(ctx, op));
   return [...types, ...results.flat()];
 }
 
