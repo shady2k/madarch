@@ -1,6 +1,46 @@
 import { defineOperation } from "@madarch/contract-operations";
 import { isJsonValue, type JsonValue } from "@madarch/contract-object";
 
+type JsonObject = Extract<JsonValue, { readonly [key: string]: JsonValue }>;
+
+function jsonArray(value: JsonValue): value is readonly JsonValue[] {
+  return Array.isArray(value);
+}
+
+function objectArray(value: readonly object[] | object | null | undefined): value is readonly object[] {
+  return Array.isArray(value);
+}
+
+function checkedObject(raw: object | undefined): JsonObject | undefined {
+  if (!raw || !isJsonValue(raw) || jsonArray(raw)) return undefined;
+  return raw;
+}
+
+export const connectionsListOperation = defineOperation<
+  Record<string, never>,
+  { readonly items: readonly JsonObject[] }
+>("connections.list", (raw) => {
+  const items = raw && typeof raw === "object" && "items" in raw ? raw.items : undefined;
+  return {
+    items:
+      items && typeof items === "object" && objectArray(items)
+        ? items.flatMap((item) => {
+            const row = checkedObject(item);
+            return row ? [row] : [];
+          })
+        : [],
+  };
+});
+
+export const connectionsConnectOperation = defineOperation<
+  { readonly type: string; readonly location: string; readonly name?: string; readonly branch?: string },
+  JsonObject | undefined
+>("connections.connect", (raw) => {
+  if (!raw || typeof raw !== "object" || !("outcome" in raw) || raw.outcome !== "committed") return undefined;
+  const value = "value" in raw ? raw.value : undefined;
+  return value && typeof value === "object" ? checkedObject(value) : undefined;
+});
+
 export const fillProducersOperation = defineOperation<Record<string, never>, { readonly items: readonly JsonValue[] }>(
   "fill.producers",
   (raw) => {
