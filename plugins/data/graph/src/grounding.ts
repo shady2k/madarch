@@ -245,25 +245,34 @@ function lineSlice(text: string, start: number, end: number): string | undefined
 
 const fileEvidenceKeys = ["source", "path", "commitSha", "lineStart", "lineEnd"];
 const externalEvidenceKeys = ["url", "quote"];
-const allowedSourceKinds = new Set(["file", "external", "decision"]);
+type SourceKind = Exclude<VerifiedSource["kind"], "quote">;
 const hasAnyKey = (ev: Row, keys: readonly string[]) => keys.some((key) => ev[key] !== undefined && ev[key] !== null);
-const kindConflicts = (rawKind: unknown, hasFile: boolean, hasExternal: boolean): boolean => {
-  if (rawKind == null) return false;
-  if (typeof rawKind !== "string" || !allowedSourceKinds.has(rawKind)) return true;
-  if (rawKind === "file") return hasExternal;
-  if (rawKind === "external") return hasFile;
-  return hasFile || hasExternal;
-};
 
-/** Rejects grounded-in edges that mix fields from incompatible source variants (file vs external vs decision). */
-export function hasMixedSourceEvidence(evidence: Row): boolean {
-  const hasFile = hasAnyKey(evidence, fileEvidenceKeys);
-  const hasExternal = hasAnyKey(evidence, externalEvidenceKeys);
-  return (hasFile && hasExternal) || kindConflicts(evidence["sourceKind"], hasFile, hasExternal);
+function readSourceKind(evidence: Row): SourceKind | "invalid" | undefined {
+  const kind = evidence["sourceKind"];
+  if (kind == null) return undefined;
+  return kind === "file" || kind === "external" || kind === "decision" ? kind : "invalid";
 }
 
-const matchesEvidenceVariant = (evidence: Row, expected: "file" | "external" | "decision"): boolean =>
-  !hasMixedSourceEvidence(evidence) && (evidence["sourceKind"] == null || evidence["sourceKind"] === expected);
+function sourceEvidenceKind(evidence: Row): SourceKind | "invalid" | undefined {
+  const kind = readSourceKind(evidence);
+  const hasFile = hasAnyKey(evidence, fileEvidenceKeys);
+  const hasExternal = hasAnyKey(evidence, externalEvidenceKeys);
+  if (hasFile && hasExternal) return "invalid";
+  if (kind === undefined || kind === "invalid") return kind;
+  const conflicts = { file: hasExternal, external: hasFile, decision: hasFile || hasExternal };
+  return conflicts[kind] ? "invalid" : kind;
+}
+
+/** Rejects grounded-in edges with an invalid kind or fields from incompatible source variants. */
+export function hasMixedSourceEvidence(evidence: Row): boolean {
+  return sourceEvidenceKind(evidence) === "invalid";
+}
+
+function matchesEvidenceVariant(evidence: Row, expected: SourceKind): boolean {
+  const kind = sourceEvidenceKind(evidence);
+  return kind === undefined || kind === expected;
+}
 
 const isFileLikeType = (source: Row): boolean => source["entityType"] === "document" || source["entityType"] === "note";
 const isHumanCreatedRow = (fact: Row, source: Row): boolean =>
