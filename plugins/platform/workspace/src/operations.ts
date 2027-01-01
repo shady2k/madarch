@@ -1,4 +1,4 @@
-import { workspaceCurrentOperation } from "@madarch/contract-workspace-state";
+import { workspaceCurrentOperation, workspaceListOperation } from "@madarch/contract-workspace-state";
 import { parseCreate, parseDelete, parseOpen, parseRename, parseUpdatePlugins, parseUpdateSettings } from "./input.ts";
 import {
   createSchema,
@@ -71,7 +71,7 @@ export function readOps(options: WorkspaceOptions, catalog: CatalogLookup): read
   return [
     pluginsOp(options, catalog),
     navigationOps(options).read,
-    readOp("workspace.list", "List workspaces and the last opened workspace id", WS_LOC.list, "app", () =>
+    readOp(workspaceListOperation.name, "List workspaces and the last opened workspace id", WS_LOC.list, "app", () =>
       Promise.resolve({ activeWorkspaceId: store.lastWorkspaceId(), workspaces: store.list() }),
     ),
     readOp(

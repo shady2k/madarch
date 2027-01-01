@@ -372,6 +372,8 @@
     "packages/contracts/marketplace": {
       "name": "@madarch/contract-marketplace",
       "dependencies": {
+        "@madarch/contract-object": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -1297,6 +1299,8 @@
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
+        "@madarch/contract-marketplace": "workspace:*",
+        "@madarch/contract-workspace-state": "workspace:*",
         "react": "19.3.0",
       },
     },

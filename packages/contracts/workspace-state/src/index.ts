@@ -104,14 +104,56 @@ function unwrapWorkspace(raw: object) {
   return "workspace" in raw ? (raw.workspace ?? raw) : raw;
 }
 
-/** Read the time zone projection from the workspace response. */
-export const workspaceCurrentOperation = defineOperation<Record<string, never>, { readonly timeZone?: string }>(
-  "workspace.current",
-  (raw) => {
-    if (raw === null || typeof raw !== "object") return {};
-    const workspace = unwrapWorkspace(raw);
-    if (typeof workspace !== "object" || !("timeZone" in workspace)) return {};
-    const { timeZone } = workspace;
-    return typeof timeZone === "string" && timeZone.trim() ? { timeZone } : {};
-  },
-);
+export interface WorkspaceSummary {
+  readonly id: string;
+  readonly name: string;
+  readonly template?: string;
+}
+
+function workspaceName(raw: object): string {
+  return "name" in raw && typeof raw.name === "string" ? raw.name : "";
+}
+
+function workspaceSummary(raw: object): WorkspaceSummary | undefined {
+  if (!("id" in raw) || typeof raw.id !== "string" || !raw.id) return undefined;
+  const name = workspaceName(raw);
+  const template = "template" in raw && typeof raw.template === "string" ? raw.template : "";
+  return { id: raw.id, name: name || raw.id, ...(template ? { template } : {}) };
+}
+
+function rowArray(value: object): value is readonly (object | null)[] {
+  return Array.isArray(value);
+}
+
+function workspaceRows(raw: object): readonly WorkspaceSummary[] {
+  if (!("workspaces" in raw) || !raw.workspaces || typeof raw.workspaces !== "object" || !rowArray(raw.workspaces))
+    return [];
+  return raw.workspaces.flatMap((item) => {
+    return item && typeof item === "object" ? (workspaceSummary(item) ?? []) : [];
+  });
+}
+
+export const workspaceListOperation = defineOperation<
+  Record<string, never>,
+  { readonly workspaces: readonly WorkspaceSummary[] }
+>("workspace.list", (raw) => ({ workspaces: raw && typeof raw === "object" ? workspaceRows(raw) : [] }));
+
+export const workspaceCurrentOperation = defineOperation<
+  Record<string, never>,
+  { readonly timeZone?: string; readonly workspace?: WorkspaceSummary }
+>("workspace.current", (raw) => {
+  if (raw === null || typeof raw !== "object") return {};
+  const workspace = unwrapWorkspace(raw);
+  if (typeof workspace !== "object") return {};
+  const timeZone = workspaceTimeZone(workspace);
+  const summary = workspace === raw ? undefined : workspaceSummary(workspace);
+  return {
+    ...(timeZone ? { timeZone } : {}),
+    ...(summary ? { workspace: summary } : {}),
+  };
+});
+
+function workspaceTimeZone(raw: object): string | undefined {
+  const value = "timeZone" in raw ? raw.timeZone : undefined;
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
