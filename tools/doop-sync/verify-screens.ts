@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -6,10 +7,19 @@ import { parseArgs } from "node:util";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright-core";
 import manifest from "../../design/doop-manifest.json";
 import { callApp, withAppServer } from "../../test-support/app-server.ts";
+import { installOfflineRoutes, loadDoopHtmlFixture } from "./html-fixtures.ts";
 import { snapshot, verifyCapture, verifyRuntime } from "./screen-checks.ts";
 import { seedScreens, substituteIds } from "./screen-fixtures.ts";
 import { evaluateGeometryInvariants, formatViolationSummary } from "./screen-geometry.ts";
-import type { Action, Fixture, ScreenContract, ScreenIndex, Viewport, Violation } from "./screen-model.ts";
+import type {
+  Action,
+  Fixture,
+  HtmlFixtureRef,
+  ScreenContract,
+  ScreenIndex,
+  Viewport,
+  Violation,
+} from "./screen-model.ts";
 
 const viewports = [
   { width: 1440, height: 900 },
@@ -24,7 +34,14 @@ const aliases = new Map(
 type Seeds = Awaited<ReturnType<typeof seedScreens>>;
 type Theme = (typeof themes)[number];
 type Mode = { viewport: Viewport; theme: Theme };
-type Result = { fixture: string; viewport: Viewport; theme: Theme; frameId?: string; violations: Violation[] };
+type Result = {
+  fixture: string;
+  viewport: Viewport;
+  theme: Theme;
+  componentReferenceFrameId?: string;
+  htmlFixture?: { frameId: string; path: string; state: string; route: string; status?: string; theme?: string };
+  violations: Violation[];
+};
 type Suite = { browser: Browser; origin: string; seed: Seeds; screenshots?: string };
 
 async function activate(page: Page, action: Action, suite: Suite) {
@@ -132,10 +149,15 @@ async function observe(
   page.on("pageerror", (error) => {
     violations.push({ check: "page-error", path: fixture.route, expected: [], actual: error.message });
   });
-  await page.goto(fixtureUrl(fixture.route, suite).href, { waitUntil: "domcontentloaded" });
+  const url = fixtureUrl(fixture.route, suite);
+  await page.goto(url.href, { waitUntil: "domcontentloaded" });
   await page.locator("[data-ui-component]").first().waitFor({ timeout: 15_000 });
   if (fixture.ready) await page.locator(fixture.ready).first().waitFor({ timeout: 15_000 });
   for (const action of fixture.setup ?? []) await interact(page, action, suite);
+  if (selectHtmlFixture(fixture, mode)) {
+    const actual = new URL(page.url());
+    assert.equal(actual.pathname + actual.hash, url.pathname + url.hash, "Unexpected product screenshot route");
+  }
   await page.waitForFunction(() => document.fonts.status === "loaded");
   violations.push(...(await verifyObservedGeometry(page, fixture, mode, reference)));
   violations.push(...(await keepScreenshot(page, suite, fixture, mode, "ready")));
@@ -166,6 +188,112 @@ async function fixtureContext(browser: Browser, suite: Suite, fixture: Fixture, 
     await context.close();
     throw error;
   }
+}
+
+function selectHtmlFixture(fixture: Fixture, mode: Mode): HtmlFixtureRef | undefined {
+  const candidates = (fixture.htmlFixtures ?? []).filter(
+    (ref) => ref.viewport.width === mode.viewport.width && (!ref.theme || ref.theme === mode.theme),
+  );
+  return candidates.find((ref) => ref.theme === mode.theme) ?? candidates[0];
+}
+
+async function verifyBuildSha(origin: string, expected: string): Promise<string> {
+  const health = await fetch(new URL("/health?details=cli", origin), { signal: AbortSignal.timeout(5000) });
+  if (!health.ok) throw new Error("Cannot read compiled server build SHA (HTTP " + String(health.status) + ")");
+  const { buildSha } = (await health.json()) as { buildSha?: unknown };
+  assert.equal(buildSha, expected, "Compiled server build SHA differs from Git HEAD. Run bun run build:compile.");
+  return expected;
+}
+
+function validateHtmlFixtureBinding(fixture: Fixture, ref: HtmlFixtureRef): Violation[] {
+  const violations: Violation[] = [];
+  if (ref.state !== fixture.state) {
+    violations.push({
+      check: "html-fixture",
+      path: ref.path,
+      expected: { state: fixture.state },
+      actual: { state: ref.state },
+    });
+  }
+  if (ref.route !== fixture.route) {
+    violations.push({
+      check: "html-fixture",
+      path: ref.path,
+      expected: { route: fixture.route },
+      actual: { route: ref.route },
+    });
+  }
+  return violations;
+}
+
+function htmlFixtureMeta(ref: HtmlFixtureRef | undefined) {
+  if (!ref) return {};
+  return {
+    htmlFixture: {
+      frameId: ref.frameId,
+      path: ref.path,
+      state: ref.state,
+      route: ref.route,
+      ...(ref.status ? { status: ref.status } : {}),
+      ...(ref.theme ? { theme: ref.theme } : {}),
+    },
+  };
+}
+
+async function renderOfflineHtmlFixture(
+  suite: Suite,
+  fixture: Fixture,
+  mode: Mode,
+  ref: HtmlFixtureRef,
+  html: string,
+): Promise<Violation[]> {
+  const context = await suite.browser.newContext({
+    viewport: mode.viewport,
+    colorScheme: mode.theme,
+    locale: "ru-RU",
+  });
+  try {
+    await installOfflineRoutes(context);
+    const page = await context.newPage();
+    await page.setContent(html, { waitUntil: "domcontentloaded" });
+    return await keepScreenshot(page, suite, fixture, mode, `doop-${ref.frameId}`);
+  } catch (error) {
+    return [
+      {
+        check: "html-fixture",
+        path: ref.path,
+        expected: "rendered offline in Chromium",
+        actual: error instanceof Error ? error.message : String(error),
+      },
+    ];
+  } finally {
+    await context.close();
+  }
+}
+
+async function verifyHtmlFixture(
+  suite: Suite,
+  fixture: Fixture,
+  mode: Mode,
+): Promise<{ ref?: HtmlFixtureRef; violations: Violation[] }> {
+  const ref = selectHtmlFixture(fixture, mode);
+  if (!ref) return { violations: [] };
+  const withFrame = (violations: Violation[]) =>
+    violations.map((violation) => ({ ...violation, frameId: ref.frameId }));
+  const violations = validateHtmlFixtureBinding(fixture, ref);
+  if (violations.length) return { violations: withFrame(violations) };
+  try {
+    const html = loadDoopHtmlFixture(ref.frameId);
+    return { ref, violations: withFrame(await renderOfflineHtmlFixture(suite, fixture, mode, ref, html)) };
+  } catch (error) {
+    violations.push({
+      check: "html-fixture",
+      path: ref.path,
+      expected: "sanitized offline HTML fixture",
+      actual: error instanceof Error ? error.message : String(error),
+    });
+  }
+  return { violations: withFrame(violations) };
 }
 
 function referenceFor(contract: ScreenContract, fixture: Fixture, { viewport }: Mode) {
@@ -201,7 +329,7 @@ async function prepareFixture(fixture: Fixture, suite: Suite) {
 async function verifyFixture(suite: Suite, contract: ScreenContract, fixture: Fixture, mode: Mode): Promise<Result> {
   const meta = { fixture: fixture.id, ...mode };
   const reference = referenceFor(contract, fixture, mode);
-  const source = reference ? { frameId: reference.frameId } : {};
+  const source = reference ? { componentReferenceFrameId: reference.frameId } : {};
   let context: BrowserContext | undefined;
   let page: Page | undefined;
   try {
@@ -210,7 +338,13 @@ async function verifyFixture(suite: Suite, contract: ScreenContract, fixture: Fi
     page.setDefaultTimeout(5000);
     page.setDefaultNavigationTimeout(15_000);
     const violations = await observe(page, fixture, mode, suite, reference);
-    return { ...meta, ...source, violations };
+    const htmlResult = await verifyHtmlFixture(suite, fixture, mode);
+    return {
+      ...meta,
+      ...source,
+      ...htmlFixtureMeta(htmlResult.ref),
+      violations: [...htmlResult.violations, ...violations],
+    };
   } catch (error) {
     return {
       ...meta,
@@ -256,11 +390,11 @@ function readContracts(dir: string, requested: string | undefined): ScreenContra
   });
 }
 
-function reportMatrix(screens: { screenId: string; results: Result[] }[], summary: boolean): number {
+function reportMatrix(screens: { screenId: string; results: Result[] }[], commit: string, summary: boolean): number {
   const unbound = screens.filter((screen) => screen.results.length === 0).map((screen) => screen.screenId);
   const passed =
     unbound.length === 0 && screens.every((screen) => screen.results.every((result) => result.violations.length === 0));
-  console.log(JSON.stringify({ passed, unbound, screens }, null, 2));
+  console.log(JSON.stringify({ passed, commit, unbound, screens }, null, 2));
   if (summary && !passed) {
     const text = formatViolationSummary(screens);
     if (text) console.error(text);
@@ -276,15 +410,17 @@ async function runMatrix(
 ) {
   const pg = process.env.MADARCH_TEST_PG_URL;
   if (!pg) throw new Error("Set MADARCH_TEST_PG_URL to a disposable PostgreSQL database");
+  const expectedSha = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
   if (screenshots) mkdirSync(screenshots, { recursive: true });
   const sourceRoot = mkdtempSync(join(tmpdir(), "doop-screen-"));
   const sourcePath = join(sourceRoot, "example");
   const secondSourcePath = join(sourceRoot, "another");
   mkdirSync(sourcePath);
   mkdirSync(secondSourcePath);
-  const screens = await withAppServer(
+  const { commit, screens } = await withAppServer(
     { MADARCH_PG_URL: pg, MADARCH_SOURCE_LOCAL_ROOTS: [sourceRoot, process.cwd()].join(",") },
     async ({ origin }) => {
+      const commit = await verifyBuildSha(origin, expectedSha);
       const seed = await seedScreens(origin, sourcePath);
       seed.ids.set("local-source-path", sourcePath);
       seed.ids.set("second-source-path", secondSourcePath);
@@ -293,7 +429,7 @@ async function runMatrix(
         const suite = { browser, origin, seed, ...(screenshots ? { screenshots } : {}) };
         const results = [];
         for (const contract of contracts) results.push(await verifyContract(suite, contract));
-        return results;
+        return { commit, screens: results };
       } finally {
         await browser.close();
       }
@@ -302,7 +438,7 @@ async function runMatrix(
   ).finally(() => {
     rmSync(sourceRoot, { recursive: true, force: true });
   });
-  return reportMatrix(screens, summary);
+  return reportMatrix(screens, commit, summary);
 }
 
 async function main(): Promise<number> {

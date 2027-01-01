@@ -587,6 +587,31 @@
             "kind": "no-overflow",
             "label": "document-no-overflow"
           }
+        ],
+        "state": "catalog",
+        "htmlFixtures": [
+          {
+            "frameId": "ibQ-YzOuDi",
+            "viewport": {
+              "width": 1440,
+              "height": 900
+            },
+            "route": "/#catalog",
+            "state": "catalog",
+            "status": "approved",
+            "path": "design/doop-fixtures/ibQ-YzOuDi.html"
+          },
+          {
+            "frameId": "Zwzg5RRMo3",
+            "viewport": {
+              "width": 390,
+              "height": 844
+            },
+            "route": "/#catalog",
+            "state": "catalog",
+            "status": "approved",
+            "path": "design/doop-fixtures/Zwzg5RRMo3.html"
+          }
         ]
       },
       {
@@ -649,7 +674,32 @@
       {
         "id": "list",
         "route": "/#catalog?type=use-case.list",
-        "frameIds": ["JXTR25Y8WN", "U_VZSDmP5r"]
+        "frameIds": ["JXTR25Y8WN", "U_VZSDmP5r"],
+        "state": "list",
+        "htmlFixtures": [
+          {
+            "frameId": "JXTR25Y8WN",
+            "viewport": {
+              "width": 1440,
+              "height": 900
+            },
+            "route": "/#catalog?type=use-case.list",
+            "state": "list",
+            "status": "approved",
+            "path": "design/doop-fixtures/JXTR25Y8WN.html"
+          },
+          {
+            "frameId": "U_VZSDmP5r",
+            "viewport": {
+              "width": 390,
+              "height": 844
+            },
+            "route": "/#catalog?type=use-case.list",
+            "state": "list",
+            "status": "approved",
+            "path": "design/doop-fixtures/U_VZSDmP5r.html"
+          }
+        ]
       }
     ],
     "frames": [
@@ -834,9 +884,9 @@
     "fixtures": [
       {
         "id": "record",
-        "route": "/#object/doc.use-case/{use-case}",
+        "route": "/#object/doc.requirement/{fr-001}",
         "frameIds": ["kAJrdI824u", "CRAStcKCkw"],
-        "ready": "[data-groundable-field='goal'] button:has-text('Участник получает доступ к пространству.')",
+        "ready": "body:has([data-region='title-actions'] [data-testid='entity-action-more']):has([data-groundable-field='statement'] :is(button, [role='button'])) [data-region='title'] h1:has-text('Основания для ответа ИИ')",
         "geometry": [
           {
             "kind": "no-overflow",
@@ -876,35 +926,107 @@
             "minItems": 2,
             "label": "properties-single-column",
             "viewports": [1440]
+          },
+          {
+            "kind": "order",
+            "selectors": [
+              "[data-region='title-actions'] [data-testid='entity-action-about-type']",
+              "[data-region='title-actions'] [data-testid='entity-action-edit']",
+              "[data-region='title-actions'] [data-testid='entity-action-more']"
+            ],
+            "axis": "x",
+            "label": "entity-header-actions-order",
+            "viewports": [1440]
+          }
+        ],
+        "state": "base",
+        "htmlFixtures": [
+          {
+            "frameId": "LBQQ_K0GIH",
+            "viewport": {
+              "width": 1440,
+              "height": 1016
+            },
+            "route": "/#object/doc.requirement/{fr-001}",
+            "state": "base",
+            "theme": "dark",
+            "status": "approved",
+            "path": "design/doop-fixtures/LBQQ_K0GIH.html"
+          },
+          {
+            "frameId": "0-_CWdKrwp",
+            "viewport": {
+              "width": 390,
+              "height": 1484
+            },
+            "route": "/#object/doc.requirement/{fr-001}",
+            "state": "base",
+            "theme": "dark",
+            "status": "approved",
+            "path": "design/doop-fixtures/0-_CWdKrwp.html"
           }
         ]
       },
       {
         "id": "fragment-inspector",
-        "route": "/#object/doc.use-case/{use-case}",
+        "route": "/#object/doc.requirement/{fr-001}",
         "frameIds": ["MqvouKkjak", "rP9RDkTPg1"],
         "setup": [
           {
-            "name": "Участник получает доступ к пространству.",
+            "name": "Каждое слово",
             "role": "button",
             "prefix": true,
-            "selector": "[data-groundable-field='goal'] button:has-text('Участник получает доступ к пространству.')",
-            "waitFor": "[data-region='fragment-inspector'] [data-verification-status]"
+            "selector": "[data-groundable-field='statement'] :is(button, [role='button']):has-text('Каждое слово')",
+            "waitFor": "[data-region='fragment-inspector'] [data-source-kind='quote'] blockquote:has-text('ИИ не должен выдумывать')"
           }
         ],
-        "ready": "[data-groundable-field='goal'] button:has-text('Участник получает доступ к пространству.')"
+        "ready": "[data-groundable-field='statement'] :is(button, [role='button']):has-text('Каждое слово')",
+        "actions": [
+          {
+            "name": "Открыть цитату",
+            "selector": "[data-region='fragment-inspector'] [data-source-kind='quote'] a[href^='#object/doc.quote/']",
+            "waitFor": "[data-region='title'] h1:has-text('Александр')"
+          }
+        ],
+        "state": "evidence",
+        "htmlFixtures": [
+          {
+            "frameId": "P6Gen592TS",
+            "viewport": {
+              "width": 1440,
+              "height": 1016
+            },
+            "route": "/#object/doc.requirement/{fr-001}",
+            "state": "evidence",
+            "theme": "dark",
+            "status": "approved",
+            "path": "design/doop-fixtures/P6Gen592TS.html"
+          },
+          {
+            "frameId": "aFBqQbivLY",
+            "viewport": {
+              "width": 390,
+              "height": 1920
+            },
+            "route": "/#object/doc.requirement/{fr-001}",
+            "state": "evidence",
+            "theme": "dark",
+            "status": "approved",
+            "path": "design/doop-fixtures/aFBqQbivLY.html"
+          }
+        ]
       },
       {
         "id": "ungrounded-role",
         "route": "/#object/org.role/{ungrounded}",
         "frameIds": ["xGC-abnSk7", "WFqgOF-4vP"],
-        "ready": "[data-groundable-field='summary'] button:has-text('Проверяет доступ.')",
+        "ready": "[data-groundable-field='summary'] :is(button, [role='button']):has-text('Проверяет доступ.')",
         "setup": [
           {
             "name": "Проверяет доступ.",
             "role": "button",
             "prefix": true,
-            "selector": "[data-groundable-field='summary'] button:has-text('Проверяет доступ.')",
+            "selector": "[data-groundable-field='summary'] :is(button, [role='button']):has-text('Проверяет доступ.')",
             "waitFor": "[data-region='fragment-inspector'] [data-verification-status]"
           }
         ]
@@ -1186,7 +1308,32 @@
         "id": "local",
         "route": "/",
         "anonymous": true,
-        "frameIds": ["awIs7f-Vn3", "KLcNGzMYSq"]
+        "frameIds": ["awIs7f-Vn3", "KLcNGzMYSq"],
+        "state": "local",
+        "htmlFixtures": [
+          {
+            "frameId": "awIs7f-Vn3",
+            "viewport": {
+              "width": 1440,
+              "height": 900
+            },
+            "route": "/",
+            "state": "local",
+            "status": "approved",
+            "path": "design/doop-fixtures/awIs7f-Vn3.html"
+          },
+          {
+            "frameId": "KLcNGzMYSq",
+            "viewport": {
+              "width": 390,
+              "height": 844
+            },
+            "route": "/",
+            "state": "local",
+            "status": "approved",
+            "path": "design/doop-fixtures/KLcNGzMYSq.html"
+          }
+        ]
       }
     ],
     "frames": [
@@ -1646,7 +1793,32 @@
       {
         "id": "agent-unconfigured",
         "route": "/#settings?section=ai-agent",
-        "frameIds": ["I-9Mi6_o0w", "yNoFmjmEaW"]
+        "frameIds": ["I-9Mi6_o0w", "yNoFmjmEaW"],
+        "state": "agent-unconfigured",
+        "htmlFixtures": [
+          {
+            "frameId": "I-9Mi6_o0w",
+            "viewport": {
+              "width": 1440,
+              "height": 900
+            },
+            "route": "/#settings?section=ai-agent",
+            "state": "agent-unconfigured",
+            "status": "approved",
+            "path": "design/doop-fixtures/I-9Mi6_o0w.html"
+          },
+          {
+            "frameId": "yNoFmjmEaW",
+            "viewport": {
+              "width": 390,
+              "height": 844
+            },
+            "route": "/#settings?section=ai-agent",
+            "state": "agent-unconfigured",
+            "status": "approved",
+            "path": "design/doop-fixtures/yNoFmjmEaW.html"
+          }
+        ]
       }
     ],
     "frames": [

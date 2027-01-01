@@ -5,7 +5,32 @@
     {
       "id": "list",
       "route": "/#catalog?type=use-case.list",
-      "frameIds": ["JXTR25Y8WN", "U_VZSDmP5r"]
+      "frameIds": ["JXTR25Y8WN", "U_VZSDmP5r"],
+      "state": "list",
+      "htmlFixtures": [
+        {
+          "frameId": "JXTR25Y8WN",
+          "viewport": {
+            "width": 1440,
+            "height": 900
+          },
+          "route": "/#catalog?type=use-case.list",
+          "state": "list",
+          "status": "approved",
+          "path": "design/doop-fixtures/JXTR25Y8WN.html"
+        },
+        {
+          "frameId": "U_VZSDmP5r",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "route": "/#catalog?type=use-case.list",
+          "state": "list",
+          "status": "approved",
+          "path": "design/doop-fixtures/U_VZSDmP5r.html"
+        }
+      ]
     }
   ],
   "frames": [
