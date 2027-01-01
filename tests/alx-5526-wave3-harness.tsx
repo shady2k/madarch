@@ -1,28 +1,62 @@
 import assert from "node:assert/strict";
 import { createElement as h, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { UiComponentContext, UiReactComponentProps } from "../packages/contracts/ui/src/index.ts";
+import type {
+  UiComponentContext,
+  UiReactComponentProps,
+  UiStageItemProps,
+} from "../packages/contracts/ui/src/index.ts";
+
+import { fixtureProps, fixtureUiContext } from "../test-support/ui-fixture-component.ts";
 
 export { h };
-export type Call = Readonly<Record<string, unknown>>;
+interface Call {
+  readonly "aria-pressed"?: boolean | string;
+  readonly actions?: ReactNode;
+  readonly activeId?: string;
+  readonly badge?: ReactNode;
+  readonly children?: ReactNode;
+  readonly collection?: { data?: { total?: number } };
+  readonly data?: { total?: number };
+  readonly description?: string;
+  readonly disabled?: boolean;
+  readonly fallback?: () => ReactNode;
+  readonly filterPanel?: ReactNode;
+  readonly form?: ReactNode;
+  readonly href?: string;
+  readonly open?: boolean;
+  readonly trigger?: ReactNode;
+  readonly item?: UiStageItemProps["item"];
+  readonly items?: readonly { href?: string; label: ReactNode; value?: ReactNode }[];
+  readonly kind?: string;
+  readonly label?: ReactNode;
+  readonly max?: number;
+  readonly placeholder?: string;
+  readonly rows?: readonly object[];
+  readonly selected?: string;
+  readonly title?: string;
+  readonly type?: string;
+  readonly value?: string | number;
+  readonly variant?: string;
+}
 export type Stub = (props: Call) => ReactElement;
 
-const s = (v: unknown): string => {
+const s = (v: ReactNode | readonly object[]): string => {
   if (typeof v === "string") return v;
   if (v === undefined || v === null) return "";
   if (typeof v === "number" || typeof v === "boolean") return String(v);
   return JSON.stringify(v);
 };
-const kids = (p: Call) => p.children as ReactNode;
-const rows = (p: Call) => (p.items ?? []) as Record<string, unknown>[];
+const kids = (p: Call) => p.children;
+const rows = (p: Call) => p.items ?? [];
 
 const STUBS: Record<string, Stub> = {
   "ui.page-header": (p) =>
     h(
       "header",
       { "data-title": s(p.title), "data-description": s(p.description), "data-variant": s(p.variant) },
-      p.badge as ReactNode,
-      p.actions as ReactNode,
+      p.badge,
+      p.actions,
       kids(p),
     ),
   "ui.badge": (p) => h("span", { "data-badge": s(p.variant) }, kids(p)),
@@ -37,13 +71,13 @@ const STUBS: Record<string, Stub> = {
     h(
       "div",
       { "data-chart": s(p.kind), "data-max": s(p.max), "data-rows": s(p.rows) },
-      typeof p.fallback === "function" ? (p.fallback as () => ReactNode)() : null,
+      typeof p.fallback === "function" ? p.fallback() : null,
     ),
   "ui.definition-list": (p) =>
     h(
       "dl",
       { "data-dl": s(p.variant) },
-      rows(p).map((i, n) => h("div", { key: n }, h("dt", null, s(i.label)), h("dd", null, i.value as ReactNode))),
+      rows(p).map((i, n) => h("div", { key: n }, h("dt", null, s(i.label)), h("dd", null, i.value))),
     ),
   "ui.button": (p) =>
     p.href
@@ -66,11 +100,9 @@ const STUBS: Record<string, Stub> = {
       { "data-tabs": s(p.activeId) },
       rows(p).map((i, n) => h("span", { key: n }, s(i.label))),
     ),
-  "ui.collection-view": (p) =>
-    h("div", { "data-rows": s((p.data as { total?: number }).total), "data-filter": s(p.filterPanel) }),
+  "ui.collection-view": (p) => h("div", { "data-rows": s(p.data?.total), "data-filter": s(p.filterPanel) }),
   "ui.progress-summary": (p) => h("div", { "data-progress-summary": s(p.title) }),
-  "ui.stage-item": (p) =>
-    h("div", { "data-passed": s((p.item as { active?: boolean }).active) }, s((p.item as { label: string }).label)),
+  "ui.stage-item": (p) => h("div", { "data-passed": s(p.item?.active) }, s(p.item?.label)),
   "ui.stage-list": (p) =>
     h(
       "div",
@@ -80,7 +112,7 @@ const STUBS: Record<string, Stub> = {
   "ui.work-collection": (p) =>
     h("div", {
       "data-work-collection": s(p.title),
-      "data-rows": s((p.collection as { data?: { total?: number } }).data?.total),
+      "data-rows": s(p.collection?.data?.total),
     }),
 };
 
@@ -91,21 +123,25 @@ export function renderUI<P>(
 ) {
   const calls: Record<string, Call[]> = {};
   const stubs = { ...STUBS, ...extra };
-  const context = {
-    operations: [],
-    signal: new AbortController().signal,
-    props,
-    invoke: () => Promise.reject(new Error("unexpected invoke")),
-    component: (id: string) => {
-      const stub = stubs[id];
-      assert.ok(stub, `missing stub ${id}`);
-      return (p: Call) => {
-        (calls[id] ??= []).push(p);
-        return stub(p);
-      };
+  const components = Object.fromEntries(
+    Object.entries(stubs).map(([id, stub]) => [
+      id,
+      fixtureProps<Call>((input) => {
+        (calls[id] ??= []).push(input);
+        return stub(input);
+      }),
+    ]),
+  );
+  const context = fixtureUiContext(
+    components,
+    {
+      ...(props === undefined ? {} : { props: props as NonNullable<UiComponentContext["props"]> }),
+      invoke: () => Promise.reject(new Error("unexpected invoke")),
     },
-    hasReactComponent: (id: string) => id in stubs,
-  } as unknown as UiComponentContext;
-  const html = renderToStaticMarkup(h(Component, { context, props } as never));
+    (id) => {
+      assert.fail(`missing stub ${id}`);
+    },
+  );
+  const html = renderToStaticMarkup(h(Component, { context, props }));
   return { html, calls };
 }
