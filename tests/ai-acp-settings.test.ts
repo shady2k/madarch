@@ -15,11 +15,11 @@ import { aiSettingsOperations } from "../plugins/platform/ai/src/settings-operat
 import { createMockAcpSpawner } from "./ai-acp-fixture.ts";
 
 async function setupPlugin<T extends object>(plugin: Plugin, match?: (name: string) => boolean): Promise<T> {
-  let captured: T | undefined;
+  let captured: object | undefined;
   const ctx: PluginContext = {
     signal: AbortSignal.timeout(2000),
     provide: (token, value) => {
-      if ((!match || match(token.name)) && value !== null && typeof value === "object") captured = value as T;
+      if ((!match || match(token.name)) && value !== null && typeof value === "object") captured = value;
       return () => {};
     },
     get: () => undefined,
@@ -29,7 +29,7 @@ async function setupPlugin<T extends object>(plugin: Plugin, match?: (name: stri
   };
   await plugin.setup(ctx);
   if (captured === undefined) throw new Error(`Plugin did not provide expected service: ${plugin.manifest.id}`);
-  return captured;
+  return captured as T;
 }
 
 async function createSettingsHarness(
