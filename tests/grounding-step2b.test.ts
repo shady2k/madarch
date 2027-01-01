@@ -107,6 +107,24 @@ test("graph reference policy only receives string target types", async () => {
   assert.deepEqual(seen, ["role"]);
 });
 
+test("diagram reference validation distinguishes absent, malformed, and valid target IDs", async () => {
+  const policy: NodeWritePolicy = () => ({
+    referenceFields: ["items"],
+    requiredRelations: [],
+    registeredTarget: (type) => type === "role",
+  });
+  const target = nodeRow("target-1", "role");
+  const items = [{}, { targetRef: false }, { targetRef: "target-1" }, { targetRef: " " }, { targetRef: null }];
+  for (const value of [items, JSON.stringify(items)]) {
+    const owner = nodeRow("owner-1", "diagram", { items: value });
+    const gaps = await validateReferences(memTx([target]), [owner], policy);
+    assert.deepEqual(
+      gaps.map(({ code, field }) => ({ code, field })),
+      [1, 3, 4].map((i) => ({ code: "invalid_target_ref", field: `items[${String(i)}].targetRef` })),
+    );
+  }
+});
+
 const agentAudit = {
   actor: { id: "agent-1", kind: "agent" },
   effectivePrincipal: { id: "agent-1", kind: "agent", scope: { permissions: [] } },
