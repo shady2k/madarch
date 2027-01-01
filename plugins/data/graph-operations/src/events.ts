@@ -9,7 +9,7 @@ import {
   eventsTraceOperation,
   type EventsListInput,
 } from "@madarch/contract-graph/operations";
-import { snapshotOf } from "@madarch/graph-query";
+import { graphNodeSummary, snapshotOf } from "@madarch/graph-query";
 import { DEFAULT_TRACE_SPAN_LIMIT, TraceBuffer } from "./trace-buffer.ts";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import { eventRelation, graph, type Graph, type Scope } from "@madarch/contract-graph";
@@ -58,7 +58,9 @@ async function projectEvent(
 const labelIds = (item: EventPage["items"][number]): readonly string[] => {
   const edge = eventRelation(item);
   if (edge) return [edge.fromId, edge.toId];
-  return item.entityId && (!item.summary || item.summary === item.entityId) ? [item.entityId] : [];
+  return item.entityId && (item.topic.startsWith("entity.") || !item.summary || item.summary === item.entityId)
+    ? [item.entityId]
+    : [];
 };
 async function eventLabels(
   backend: Graph,
@@ -69,23 +71,24 @@ async function eventLabels(
 ) {
   const targets = page.items.map(labelIds);
   const ids = [...new Set(targets.flat())];
-  if (!ids.length) return targets.map(() => ({}));
+  if (!ids.length) return targets.map(() => undefined);
   const nodes = await backend.read(scope, { ids: ids.map((id) => `node:${id}`) }, signal);
   const { nodes: visible } = snapshotOf(nodes.items, entityTypesForRead(context));
-  return targets.map((row) =>
-    Object.fromEntries(
-      row.flatMap((id) => {
-        const node = visible.get(id);
-        if (!node) return [];
-        const { title, name, path } = node.fields;
-        const label = [title, name, path].find((v) => typeof v === "string" && v.trim());
-        return typeof label === "string" && label.trim() && label !== id ? [[id, label]] : [];
-      }),
-    ),
-  );
-}
-function withLabels<T>(event: T, names: Record<string, string> | undefined) {
-  return names && Object.keys(names).length ? { ...event, labels: names } : event;
+  return targets.map((row) => {
+    const records = row.flatMap((id) => {
+      const node = visible.get(id);
+      if (!node) return [];
+      const { type, key, title } = graphNodeSummary(node);
+      return [[id, { type, ...(typeof key === "string" && key.trim() && { code: key }), title }]] as const;
+    });
+    if (!records.length) return undefined;
+    return {
+      records: Object.fromEntries(records),
+      labels: Object.fromEntries(
+        records.flatMap(([id, { title }]) => (title.trim() && title !== id ? [[id, title]] : [])),
+      ),
+    };
+  });
 }
 function eventHandler(backend: Graph, resolve: (c: OperationContext) => Scope, life: AbortSignal) {
   return async ({ technical, ...query }: EventsListInput, context: OperationContext) => {
@@ -101,7 +104,7 @@ function eventHandler(backend: Graph, resolve: (c: OperationContext) => Scope, l
       Promise.all(page.items.map((event) => projectEvent(event, visible, detail))),
       eventLabels(backend, sc, page, context, sig),
     ]);
-    return eventsListResult.parse({ ...page, items: items.map((event, index) => withLabels(event, labels[index])) });
+    return eventsListResult.parse({ ...page, items: items.map((event, index) => ({ ...event, ...labels[index] })) });
   };
 }
 type Group = { readonly owner: string; readonly operations: readonly OperationSpec[] };
