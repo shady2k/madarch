@@ -743,7 +743,8 @@ function endpointTypes(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string").map(kindSuffix) : [];
 }
 
-function firstLabel(value: unknown): string | undefined {
+function firstLabel(labels: ReturnType<typeof record>, locale: "en" | "ru"): string | undefined {
+  const value = labels?.[locale];
   return Array.isArray(value) && typeof value[0] === "string" ? value[0] : undefined;
 }
 
@@ -754,8 +755,8 @@ function decodeExactRelations(relations: ReturnType<typeof record>): CatalogRela
     const edge = record(raw);
     if (typeof edge?.relation !== "string" || typeof edge.to !== "string") return [];
     const labels = record(edge.labels);
-    const en = firstLabel(labels?.en);
-    const ru = firstLabel(labels?.ru);
+    const en = firstLabel(labels, "en");
+    const ru = firstLabel(labels, "ru");
     return [
       { id: edge.relation, to: edge.to, labels: { ...(en !== undefined && { en }), ...(ru !== undefined && { ru }) } },
     ];
@@ -886,16 +887,50 @@ async function loadSchemasByOp(
   return schemasByOp;
 }
 
+function optionList(options: ReturnType<typeof record>, key: "expandedGroups" | "visiblePrefixes") {
+  const value = options?.[key];
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new Error(`Invalid catalog option: ${key}`);
+  return value.map((item) => {
+    if (typeof item !== "string") throw new Error(`Invalid catalog option: ${key}`);
+    return item;
+  });
+}
+
+function optionalScope(scope: string | undefined): Pick<CatalogDependencyOptions, "scope"> {
+  return scope === undefined ? {} : { scope };
+}
+
+function readCatalogScalars(options: ReturnType<typeof record>): Pick<CatalogDependencyOptions, "scope" | "locale"> {
+  const { scope, locale } = options ?? {};
+  if (scope !== undefined && typeof scope !== "string") throw new Error("Invalid catalog option: scope");
+  if (locale !== undefined && locale !== "en" && locale !== "ru") throw new Error("Invalid catalog option: locale");
+  return { ...optionalScope(scope), ...(locale !== undefined && { locale }) };
+}
+
+function readCatalogOptions(options: ReturnType<typeof record>): CatalogDependencyOptions {
+  const scalars = readCatalogScalars(options);
+  const expandedGroups = optionList(options, "expandedGroups");
+  const visiblePrefixes = optionList(options, "visiblePrefixes");
+  return {
+    ...scalars,
+    ...(expandedGroups !== undefined && { expandedGroups }),
+    ...(visiblePrefixes !== undefined && { visiblePrefixes }),
+  };
+}
+
 export function buildCatalogDependenciesHandler(getTemplate: () => string | undefined) {
   const cache = createSchemaCache();
   return async (input: unknown, context: OperationContext) => {
-    const payload = (input ?? {}) as CatalogDependencyOptions;
+    const options = record(input);
+    if (input != null && !options) throw new Error("Invalid catalog options: expected object");
+    const payload = readCatalogOptions(options);
     const locale = payload.locale === "en" ? "en" : "ru";
     const descriptors = context.describeWorkspaceReads?.() ?? [];
     const readableNames = new Set(descriptors.map((op) => op.name));
     const listOps = descriptors.filter(isEntityCollection);
     const schemasByOp = await loadSchemasByOp(context, readableNames, listOps, cache);
-    const catalogConfig = (presetViews(getTemplate())?.catalog ?? {}) as CatalogPresetConfig;
+    const catalogConfig: CatalogPresetConfig = presetViews(getTemplate())?.catalog ?? {};
     return buildCatalogDependencyDiagram(
       descriptorsToDependencyTypes(descriptors, catalogConfig, locale, schemasByOp),
       payload,

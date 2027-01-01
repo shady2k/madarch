@@ -239,6 +239,13 @@ void test("operation handler uses caller context and caches schemas per workspac
     },
   });
 
+  await assert.rejects(() => handler({ locale: "fr" }, makeCtx("rev-1")), /Invalid catalog option: locale/);
+  await assert.rejects(
+    () => handler({ visiblePrefixes: [1] }, makeCtx("rev-1")),
+    /Invalid catalog option: visiblePrefixes/,
+  );
+  assert.deepEqual(calls, []);
+
   await handler({ scope: "", expandedGroups: [], locale: "ru" }, makeCtx("rev-1"));
   await handler({ scope: "", expandedGroups: ["space:code"], locale: "ru" }, makeCtx("rev-1"));
   assert.deepEqual(calls, ["svc.schema"]);

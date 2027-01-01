@@ -11,7 +11,6 @@ apps/madarch/src/automation.ts	strict-typing/string-operation-filter	b7575ba33e9
 apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 apps/madarch/src/cli-profile.ts	strict-typing/unknown	39b7385331816683bee3fe80
 apps/madarch/src/client.ts	strict-typing/unknown	38350dcd251c301e150bc707
 apps/madarch/src/client.ts	strict-typing/unknown	4e1a375342bd15798d0e3e1f
