@@ -1,3 +1,4 @@
+import { record } from "./helpers.ts";
 import { resolveObjectBinding } from "./object.ts";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import type { ViewSpec } from "@madarch/contract-object";
@@ -111,18 +112,66 @@ function collectQueryHrefs(out: Map<string, string>, items: readonly unknown[], 
   }
 }
 
+const QUERY_FIELD_NAMES = ["sourceOperation", "requiredParentRelation"] as const;
+
+function extractItemIds(items: readonly unknown[]): string[] {
+  return items.flatMap((item) => {
+    const id = record(item)?.id;
+    return typeof id === "string" && id.trim() ? [id] : [];
+  });
+}
+
+function unwrapBatchRow(row: unknown): Record<string, unknown> | undefined {
+  const entry = record(row);
+  const node = entry?.status === "found" ? record(entry.node) : undefined;
+  return node ? { ...record(node.fields), id: node.id } : undefined;
+}
+
+function appendBatchRows(target: Record<string, unknown>[], batch: Record<string, unknown> | undefined) {
+  const rows = Array.isArray(batch?.items) ? (batch.items as unknown[]) : [];
+  for (const row of rows) {
+    const unwrapped = unwrapBatchRow(row);
+    if (unwrapped) target.push(unwrapped);
+  }
+}
+
+async function hydrateQueryItems(
+  invoke: (name: string, input: unknown, signal: AbortSignal) => Promise<unknown>,
+  signal: AbortSignal,
+  items: readonly unknown[],
+  hasBatchGet: boolean,
+): Promise<readonly unknown[]> {
+  if (!hasBatchGet || items.some((it) => queryDestination(it) !== undefined)) return items;
+  const ids = extractItemIds(items);
+  const hydrated: Record<string, unknown>[] = [];
+  for (let start = 0; start < ids.length; ) {
+    const chunk = ids.slice(start, start + 100);
+    const batch = record(await invoke("graph.batch_get", { ids: chunk, fields: QUERY_FIELD_NAMES }, signal));
+    appendBatchRows(hydrated, batch);
+    const step = batch?.processed;
+    start += typeof step === "number" && step > 0 ? step : chunk.length;
+  }
+  return hydrated;
+}
+
 async function readQueryItems(
   invoke: (name: string, input: unknown, signal: AbortSignal) => Promise<unknown>,
   signal: AbortSignal,
   name: string,
+  hasBatchGet: boolean,
   type?: string,
-) {
+): Promise<readonly unknown[]> {
   if (!type) return extractQueryItems(await invoke(name, { limit: 200 }, signal));
   const limit = 100;
-  const first = extractQueryItems(await invoke("graph.search", { type, limit, offset: 0 }, signal));
-  if (first.length < limit) return first;
-  const next = extractQueryItems(await invoke("graph.search", { type, limit, offset: limit }, signal));
-  return [...first, ...next];
+  const all: unknown[] = [];
+  for (let offset = 0; ; offset += limit) {
+    const raw = await invoke("graph.search", { type, limit, offset }, signal);
+    const page = extractQueryItems(raw);
+    all.push(...page);
+    const total = raw && typeof raw === "object" ? (raw as { total?: unknown }).total : undefined;
+    if (page.length < limit || (typeof total === "number" && all.length >= total)) break;
+  }
+  return hydrateQueryItems(invoke, signal, all, hasBatchGet);
 }
 
 export async function loadQueryHrefs(
@@ -132,6 +181,7 @@ export async function loadQueryHrefs(
   requireObjectBinding = false,
 ): Promise<ReadonlyMap<string, string>> {
   const rowsKinds = new Set(operations.filter((o) => o.objectRole === "rows" && o.entityKind).map((o) => o.entityKind));
+  const hasBatchGet = operations.some(({ name }) => name === "graph.batch_get");
   const lists = operations.flatMap(({ collection, entityKind, entityType, name }) =>
     collection &&
     entityKind &&
@@ -142,7 +192,7 @@ export async function loadQueryHrefs(
   );
   const hrefs = new Map<string, string>();
   const results = await Promise.all(
-    lists.map(({ name, entityType }) => readQueryItems(invoke, signal, name, entityType).catch(() => [])),
+    lists.map(({ name, entityType }) => readQueryItems(invoke, signal, name, hasBatchGet, entityType).catch(() => [])),
   );
   for (const [index, list] of lists.entries()) collectQueryHrefs(hrefs, results[index] ?? [], list.entityKind);
   return hrefs;

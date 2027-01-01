@@ -47,34 +47,39 @@ function useLiveRefreshTick(subscribeEvent: UiComponentContext["subscribeEvent"]
 
 export function useCatalogData(context: UiComponentContext, config?: CatalogBindings) {
   const [data, setData] = useState<{
-    context: UiComponentContext;
+    operations: UiComponentContext["operations"];
+    invoke: UiComponentContext["invoke"];
     entries?: readonly CatalogEntry[];
     plugins?: Awaited<ReturnType<typeof loadPlugins>>;
   }>();
-  const liveTick = useLiveRefreshTick(context.subscribeEvent, context.signal);
+  const { operations, invoke, signal, subscribeEvent } = context;
+  const liveTick = useLiveRefreshTick(subscribeEvent, signal);
+  const contextRef = useRef(context);
+  contextRef.current = context;
   useEffect(() => {
     let active = true;
-    void loadPlugins(context)
+    const current = contextRef.current;
+    void loadPlugins(current)
       .then(
         async (plugins) => {
-          const entries = await loadCatalogEntries(context, config, pluginTypeLabels(plugins));
+          const entries = await loadCatalogEntries(current, config, pluginTypeLabels(plugins));
           return { entries: [...entries, ...availableEntries(plugins, config ?? {})], plugins };
         },
-        async () => ({ entries: await loadCatalogEntries(context, config) }),
+        async () => ({ entries: await loadCatalogEntries(current, config) }),
       )
       .then(
         (result) => {
-          if (active && !context.signal.aborted) setData({ context, ...result });
+          if (active && !signal.aborted) setData({ operations, invoke, ...result });
         },
         () => {
-          if (active && !context.signal.aborted) setData({ context });
+          if (active && !signal.aborted) setData({ operations, invoke });
         },
       );
     return () => {
       active = false;
     };
-  }, [context, config, liveTick]);
-  return data?.context === context ? data : undefined;
+  }, [operations, invoke, signal, config, liveTick]);
+  return data?.operations === operations && data.invoke === invoke ? data : undefined;
 }
 
 export function usePluginUpdate(context: UiComponentContext) {
