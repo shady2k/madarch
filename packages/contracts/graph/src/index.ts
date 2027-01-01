@@ -6,6 +6,8 @@ export { graphObservation, type GraphObservation } from "./graph-observation.ts"
 export { GRAPH_EVENTS } from "./events.ts";
 export { nodeListFilter, nodeListRelations } from "./node-list-input.ts";
 export { decodeGraphReadRow, graphValue, type GraphRow, type GraphValue } from "./graph-values.ts";
+import type { GraphBatchItem } from "./graph-values.ts";
+export { graphBatchItems, type GraphBatchItem } from "./graph-values.ts";
 
 /** graphId is the isolation boundary. */
 export interface Scope {
@@ -269,7 +271,7 @@ interface GraphBatch {
     readonly processed: number;
     readonly total: number;
   };
-  prepare(rows: readonly Justification[]): { changes: readonly Change[]; items: readonly unknown[] };
+  prepare(rows: readonly Justification[]): { changes: readonly Change[]; items: readonly GraphBatchItem[] };
 }
 interface OverlayCondition {
   readonly id: string;

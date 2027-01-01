@@ -29,3 +29,7 @@ export function decodeGraphReadRow(raw: Page["items"][number]) {
   const result = readRow.safeParse(raw);
   return result.success ? result.data : undefined;
 }
+
+const graphBatchItem = z.object({ id: z.string(), changed: z.boolean() });
+export type GraphBatchItem = Readonly<z.infer<typeof graphBatchItem>>;
+export const graphBatchItems = graphBatchItem.array();

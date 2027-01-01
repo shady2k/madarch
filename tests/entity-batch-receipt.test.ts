@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import { graph } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
 import { commitBatch } from "../packages/entity-runtime/src/batch.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -28,6 +28,15 @@ test("the graph persists and replays the batch item summary without the prepared
       assert.deepEqual(await commitBatch(backend, { scope, signal }, input, [], plan), expected);
       const replay = () => assert.fail("replay must not rebuild the batch plan");
       assert.deepEqual(await commitBatch(backend, { scope, signal }, input, [], replay), expected);
+      await kernel.use(graphStorage, (storage) =>
+        storage.transaction(scope, signal, async (tx) => {
+          const saved = await tx.receipt(input.requestId);
+          assert.ok(saved && saved.includes('"changed":false'));
+          await tx.record("damaged", saved.replace('"changed":false', '"changed":"false"'));
+        }),
+      );
+      const damaged = await commitBatch(backend, { scope, signal }, { ...input, requestId: "damaged" }, [], replay);
+      assert.deepEqual(damaged, { outcome: "unknown" });
     });
   } finally {
     await kernel.stop();
