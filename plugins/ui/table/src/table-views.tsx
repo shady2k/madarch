@@ -24,6 +24,7 @@ import {
   recordId,
   type TableInspectEvent,
   type TablePresentation,
+  type TableRow,
   type TableRowActions,
 } from "./table-config.ts";
 
@@ -201,7 +202,7 @@ interface MobileListProps extends TableRowActions {
   readonly context: UiComponentContext;
   readonly columns: readonly string[];
   readonly columnLabels?: Readonly<Record<string, string>>;
-  readonly rows: readonly Record<string, unknown>[];
+  readonly rows: readonly TableRow[];
   readonly summary?: boolean;
   readonly operation?: string;
   readonly idField?: string;
@@ -209,12 +210,12 @@ interface MobileListProps extends TableRowActions {
   readonly presentation: TablePresentation;
   readonly rowControls?: (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined;
 }
-type MobileRowProps = Omit<MobileListProps, "rows"> & { readonly row: Record<string, unknown> };
-const rowKey = (row: Record<string, unknown>, idField: string | undefined, idx: number): string => {
+type MobileRowProps = Omit<MobileListProps, "rows"> & { readonly row: TableRow };
+const rowKey = (row: TableRow, idField: string | undefined, idx: number): string => {
   const id = row[idField ?? "id"];
   return typeof id === "string" && id ? id : String(idx);
 };
-const rowLabel = (row: Record<string, unknown>, primary: string, id: unknown) =>
+const rowLabel = (row: TableRow, primary: string, id: JsonValue | undefined) =>
   recordTitle("ui.table", text(row[primary]), id);
 const mobileTitleCls = "min-w-0 flex-1 break-words text-body !font-semibold leading-[1.3] !text-ink";
 
@@ -311,7 +312,7 @@ function MobileMetaCell(p: MobileRowProps & { readonly column: string }): ReactE
 }
 function MobileInspectBtn(p: {
   readonly context: UiComponentContext;
-  readonly row: Record<string, unknown>;
+  readonly row: TableRow;
   readonly column: string;
   readonly onInspect?: (selection: TableInspectEvent) => void;
 }): ReactElement | null {
@@ -475,11 +476,11 @@ function MobileBodyKeyFooter(p: MobileRowProps & { readonly keyCol: string; read
   );
 }
 
-function isDateTimeColumnValue(value: unknown): boolean {
+function isDateTimeColumnValue(value: JsonValue | undefined): boolean {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(value);
 }
 
-function isDateColumnValue(value: unknown): boolean {
+function isDateColumnValue(value: JsonValue | undefined): boolean {
   return typeof value === "string" && /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2})?/.test(value);
 }
 
@@ -595,7 +596,7 @@ export function MobileRecordList({
   rows,
   separators,
   ...rest
-}: MobileListProps & { readonly separators: readonly unknown[] }): ReactElement {
+}: MobileListProps & { readonly separators: readonly JsonValue[] }): ReactElement {
   return (
     <div
       className={cn("flex min-w-0 w-full flex-col", !rest.summary && "gap-2")}

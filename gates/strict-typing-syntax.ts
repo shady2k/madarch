@@ -172,9 +172,6 @@ function nextStatement(statement: ts.Node): ts.Statement | undefined {
   return statements[statements.indexOf(statement) + 1];
 }
 
-const VALIDATOR_OR_TRANSPORT =
-  /^(?:invoke|parse|validate|safeParse|readEntityList|safeArgsFor|(?:parse|validate)[A-Z]\w*)$/;
-
 function isDirectParameterType(node: ts.TypeNode): ts.ParameterDeclaration | undefined {
   let current: ts.Node = node;
   while (ts.isParenthesizedTypeNode(current.parent)) current = current.parent;
@@ -228,32 +225,33 @@ function isSignatureWithPredicate(fn: ts.Node): boolean {
   );
 }
 
-const TRANSPORT_NAMES = /^(?:invoke|Invoke|readEntityList|safeArgsFor)$/;
+const SDK_TRANSPORT_CONTRACTS: Readonly<Record<string, ReadonlySet<string>>> = {
+  "/packages/contracts/operations/src/index.ts": new Set(["invoke", "readEntityList", "safeArgsFor"]),
+  "/packages/contracts/ui/src/runtime.ts": new Set(["Invoke"]),
+};
 
-function returnsConcreteType(fn: ts.Node, checker: ts.TypeChecker): boolean {
-  if (!ts.isFunctionLike(fn) && !ts.isFunctionTypeNode(fn) && !ts.isMethodSignature(fn)) return false;
-  if (!fn.type) return false;
-  const returnType = checker.getTypeAtLocation(fn.type);
-  return !hasUnsafeType(returnType, checker, fn);
+function isSdkTransportFile(fileName: string, name: string): boolean {
+  const normalized = fileName.replaceAll("\\", "/");
+  return Object.entries(SDK_TRANSPORT_CONTRACTS).some(
+    ([suffix, names]) => normalized.endsWith(suffix) && names.has(name),
+  );
 }
 
 function isSdkTransportSignature(fn: ts.Node, name: string | undefined): boolean {
-  if (!name || !TRANSPORT_NAMES.test(name)) return false;
+  if (!name || !isSdkTransportFile(fn.getSourceFile().fileName, name)) return false;
   return ts.isFunctionTypeNode(fn) || ts.isMethodSignature(fn) || ts.isTypeAliasDeclaration(fn.parent);
 }
 
-function isValidatorOrTransportParam(param: ts.ParameterDeclaration, checker: ts.TypeChecker): boolean {
+function isValidatorOrTransportParam(param: ts.ParameterDeclaration): boolean {
   const fn = param.parent;
   if (isSignatureWithPredicate(fn)) return true;
-  const name = declarationName(fn) ?? ownerName(fn.parent);
-  if (isSdkTransportSignature(fn, name)) return true;
-  return name !== undefined && VALIDATOR_OR_TRANSPORT.test(name) && returnsConcreteType(fn, checker);
+  return isSdkTransportSignature(fn, declarationName(fn) ?? ownerName(fn.parent));
 }
 
 function isAllowedUnknownBoundary(node: ts.TypeNode, checker: ts.TypeChecker): boolean {
   if (isCatchVariable(node)) return true;
   const param = isDirectParameterType(node);
-  return param !== undefined && (isCatchErrorParameter(param, checker) || isValidatorOrTransportParam(param, checker));
+  return param !== undefined && (isCatchErrorParameter(param, checker) || isValidatorOrTransportParam(param));
 }
 
 function isUnsafeUnknown(node: ts.Node, checker: ts.TypeChecker): boolean {

@@ -162,7 +162,7 @@ test("rejects top-type union aliases and arbitrary double casts", () => {
   ]);
 });
 
-test("rejects unvalidated parse* passthrough and fake catch callbacks", () => {
+test("rejects unvalidated parse* functions and fake catch callbacks", () => {
   expect(
     findings(`
       function parseLabel(value: unknown) { return value; }
@@ -170,6 +170,16 @@ test("rejects unvalidated parse* passthrough and fake catch callbacks", () => {
       const fake = { catch(cb: (value: string) => void) { cb("x"); } };
       fake.catch((error: unknown) => String(error));
       void Promise.resolve().catch((error: unknown) => String(error));
+    `),
+  ).toEqual(["strict-typing/unknown", "strict-typing/unknown", "strict-typing/unknown"]);
+});
+
+test("rejects parse* functions with cast return types and Invoke outside SDK transport", () => {
+  expect(
+    findings(`
+      function parseLabel(value: unknown): string { return value as string; }
+      type Invoke = (value: unknown) => number;
+      const isString = (value: unknown): value is string => typeof value === "string";
     `),
   ).toEqual(["strict-typing/unknown", "strict-typing/unknown"]);
 });
