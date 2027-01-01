@@ -65,7 +65,7 @@ export interface LoadedDomainPack {
 
 const isObj = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === "object" && !Array.isArray(v);
 
-function assertAllowedKeys(obj: Record<string, unknown>, allowed: ReadonlySet<string>, label: string): void {
+function assertAllowedKeys(obj: object, allowed: ReadonlySet<string>, label: string): void {
   for (const key of Object.keys(obj)) {
     if (!allowed.has(key)) throw new Error(`Invalid domain pack ${label}: unexpected key "${key}"`);
   }
@@ -217,15 +217,24 @@ function validateSchemaStructure(raw: Record<string, unknown>, id: string): void
   }
 }
 
-function parseEntityEntry(raw: unknown, index: number): DomainPackEntityDef {
-  if (!isObj(raw)) throw new Error(`Invalid domain pack entity at index ${String(index)}: expected object`);
-  assertAllowedKeys(raw, ENTRY_KEYS, `entity[${String(index)}]`);
-  const id = readPackId(raw["id"], `entity[${String(index)}].id`);
-  const legacyRaw = raw["legacyId"];
-  if (legacyRaw !== undefined && (typeof legacyRaw !== "string" || !legacyRaw.trim())) {
-    throw new Error(`Invalid domain pack entity "${id}": legacyId must be a non-empty string`);
-  }
-  const schemaRaw = raw["schema"];
+const entityEntry = z.custom<object>(isObj);
+const entityEntryFields = z.object({
+  id: z.unknown().optional(),
+  legacyId: z.unknown().optional(),
+  schema: z.unknown().optional(),
+});
+const entityEntries = z.array(z.unknown()).min(1);
+const legacyEntityId = nonBlankText.optional();
+
+function parseEntityEntry(raw: Parameters<typeof entityEntry.safeParse>[0], index: number): DomainPackEntityDef {
+  const entry = entityEntry.safeParse(raw);
+  if (!entry.success) throw new Error(`Invalid domain pack entity at index ${String(index)}: expected object`);
+  assertAllowedKeys(entry.data, ENTRY_KEYS, `entity[${String(index)}]`);
+  const fields = entityEntryFields.parse(entry.data);
+  const id = readPackId(fields.id, `entity[${String(index)}].id`);
+  const legacyId = legacyEntityId.safeParse(fields.legacyId);
+  if (!legacyId.success) throw new Error(`Invalid domain pack entity "${id}": legacyId must be a non-empty string`);
+  const schemaRaw = fields.schema;
   if (!isObj(schemaRaw)) throw new Error(`Invalid domain pack entity "${id}": missing schema object`);
   validateSchemaStructure(schemaRaw, id);
   const schema = structuredClone(schemaRaw) as unknown as EntitySchema & {
@@ -236,16 +245,15 @@ function parseEntityEntry(raw: unknown, index: number): DomainPackEntityDef {
   validatePackEntityLabels(schema);
   return {
     id,
-    ...(legacyRaw !== undefined ? { legacyId: legacyRaw.trim() } : {}),
+    ...(legacyId.data !== undefined ? { legacyId: legacyId.data.trim() } : {}),
     schema,
   };
 }
 
-function validateEntities(raw: unknown): readonly DomainPackEntityDef[] {
-  if (!Array.isArray(raw) || raw.length === 0) {
-    throw new Error("Invalid domain pack entities: expected non-empty array");
-  }
-  const entries = raw.map((item, idx) => parseEntityEntry(item, idx));
+function validateEntities(raw: Parameters<typeof entityEntries.safeParse>[0]): readonly DomainPackEntityDef[] {
+  const parsed = entityEntries.safeParse(raw);
+  if (!parsed.success) throw new Error("Invalid domain pack entities: expected non-empty array");
+  const entries = Array.from(parsed.data, parseEntityEntry);
   const ids = new Set<string>();
   const kinds = new Set<string>();
   for (const entry of entries) {
