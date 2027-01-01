@@ -29,6 +29,18 @@ export const shell = (localized = false, title = t("title"), ownerSession = fals
 </html>
 `;
 
+// Use the full build identity, not the abbreviated SHA displayed in the UI.
+export function workspaceBuild(raw: string | undefined): string | undefined {
+  const sha = raw?.trim();
+  return sha && /^[0-9a-f]{7,40}$/i.test(sha) ? sha.toLowerCase() : undefined;
+}
+
+export function workspaceReloadModule(headers: Readonly<Record<string, string>>): Response {
+  return new Response("location.reload(); export default () => null;", {
+    headers: { ...headers, "cache-control": "no-store", "content-type": "text/javascript; charset=utf-8" },
+  });
+}
+
 export async function workspaceModule(
   load: () => Promise<readonly UiContribution[]>,
   host: { readonly rootComponentId?: string; readonly buildSha?: string },
@@ -37,8 +49,7 @@ export async function workspaceModule(
   search = "",
 ): Promise<Response> {
   const js = { headers: { ...headers, "content-type": "text/javascript; charset=utf-8" } };
-  if (`/workspace.js${search}` === UI_HOST_RELOAD_MODULE)
-    return new Response("location.reload(); export default () => null;", js);
+  if (`/workspace.js${search}` === UI_HOST_RELOAD_MODULE) return workspaceReloadModule(headers);
   let source: string;
   try {
     source = workspaceLoaderScript(await load(), host.rootComponentId, hasLocalization(), host.buildSha);

@@ -2,7 +2,7 @@ import ts from "typescript";
 import { add, CODE_EXTS, lineOf, parseTs, walkFiles, type Violation } from "./scan.ts";
 
 const REQUIRED_LANGS = ["en", "ru"] as const;
-const OP_FILE = /^(plugins|packages)\/(?!contracts\/)/;
+const OP_FILE = /^(apps|plugins|packages)\/(?!contracts\/)/;
 const SKIP_FILE = /(^|\/)(test|tests|__tests__|fixtures)\/|\.test\.[cm]?[jt]sx?$/;
 
 function propName(prop: ts.ObjectLiteralElementLike): string | undefined {

@@ -18,6 +18,16 @@
         "name": "ui.choice-menu",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Меню выбора",
+        "description": "Компонент интерфейса «Меню выбора»."
+      },
+      "en": {
+        "title": "Choice menu",
+        "description": "Interface component for choice menu."
+      }
+    }
   }
 }

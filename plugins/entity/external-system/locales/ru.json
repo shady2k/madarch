@@ -6,5 +6,7 @@
   "rel-c4.uses:forward": "Использует",
   "rel-c4.uses:inverse": "Используется",
   "space": "Сущности",
-  "title": "Внешняя система"
+  "title": "Внешняя система",
+  "field-description-purpose": "Назначение внешней системы и способ интеграции.",
+  "field-name-purpose": "Название внешней системы."
 }

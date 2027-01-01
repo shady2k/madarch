@@ -1,0 +1,269 @@
+{
+  "screenId": "onboarding",
+  "canvasId": "2Mw4H2grE_",
+  "fixtures": [
+    {
+      "id": "connect-source",
+      "route": "/#onboarding",
+      "frameIds": ["RbKjEsn-et", "-K0bM0yglp"],
+      "ready": "[data-testid=\"onboarding-source-location\"]",
+      "setup": [
+        {
+          "name": "Локальная папка",
+          "role": "radio"
+        }
+      ]
+    },
+    {
+      "id": "onboarding-connected",
+      "route": "/#onboarding",
+      "frameIds": ["tzKhr1xwR7", "uB3MkQRKuG"],
+      "ready": "[data-testid=\"onboarding-source-location\"]",
+      "setup": [
+        {
+          "name": "Локальная папка",
+          "role": "radio"
+        },
+        {
+          "name": "Путь к папке",
+          "selector": "[data-testid=\"onboarding-source-location\"]",
+          "fill": "{local-source-path}"
+        },
+        {
+          "name": "Подключить",
+          "role": "button",
+          "waitFor": "main :text-is(\"Источник подключён\")"
+        }
+      ]
+    },
+    {
+      "id": "onboarding-select-types",
+      "route": "/#onboarding",
+      "frameIds": ["3tJc-LgMnv", "odsYDoKd_z"],
+      "ready": "[data-testid=\"onboarding-source-location\"]",
+      "setup": [
+        {
+          "name": "Локальная папка",
+          "role": "radio"
+        },
+        {
+          "name": "Путь к папке",
+          "selector": "[data-testid=\"onboarding-source-location\"]",
+          "fill": "{local-source-path}"
+        },
+        {
+          "name": "Подключить",
+          "role": "button",
+          "waitFor": "main :text-is(\"Источник подключён\")"
+        },
+        {
+          "name": "Заполнить сейчас",
+          "role": "button",
+          "waitFor": "main form [data-testid=\"workflow-source-block\"]"
+        }
+      ]
+    },
+    {
+      "id": "onboarding-remote",
+      "route": "/#onboarding",
+      "frameIds": ["NZnwlC8odV", "GmaOMzSiU_"],
+      "ready": "[data-testid=\"onboarding-source-location\"]",
+      "setup": [
+        {
+          "name": "Git-репозиторий",
+          "role": "radio"
+        }
+      ]
+    }
+  ],
+  "frames": [
+    {
+      "frameId": "RbKjEsn-et",
+      "revision": "2026-12-24T16:35:29.865Z",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {},
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 1440,
+            "h": 900
+          },
+          "children": []
+        }
+      ]
+    },
+    {
+      "frameId": "-K0bM0yglp",
+      "revision": "2026-12-24T16:35:29.902Z",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {},
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 390,
+            "h": 844
+          },
+          "children": []
+        }
+      ]
+    },
+    {
+      "frameId": "tzKhr1xwR7",
+      "revision": "2026-12-24T16:35:29.944Z",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {
+            "preview": "connected"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 1440,
+            "h": 900
+          },
+          "children": []
+        }
+      ]
+    },
+    {
+      "frameId": "uB3MkQRKuG",
+      "revision": "2026-12-24T16:35:29.984Z",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {
+            "preview": "connected"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 390,
+            "h": 844
+          },
+          "children": []
+        }
+      ]
+    },
+    {
+      "frameId": "3tJc-LgMnv",
+      "revision": "2026-12-24T16:35:30.027Z",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {
+            "preview": "launch"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 1440,
+            "h": 900
+          },
+          "children": []
+        }
+      ]
+    },
+    {
+      "frameId": "odsYDoKd_z",
+      "revision": "2026-12-24T16:35:30.078Z",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {
+            "preview": "launch"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 390,
+            "h": 844
+          },
+          "children": []
+        }
+      ]
+    },
+    {
+      "frameId": "NZnwlC8odV",
+      "revision": "2026-12-24T16:35:30.212Z",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {
+            "preview": "url"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 1440,
+            "h": 900
+          },
+          "children": []
+        }
+      ]
+    },
+    {
+      "frameId": "GmaOMzSiU_",
+      "revision": "2026-12-24T16:35:30.248Z",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "instances": [
+        {
+          "componentId": "c5ycsca0fu",
+          "slot": "root",
+          "props": {
+            "preview": "url"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 390,
+            "h": 844
+          },
+          "children": []
+        }
+      ]
+    }
+  ]
+}

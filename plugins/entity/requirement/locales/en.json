@@ -1,9 +1,14 @@
 {
+  "rel-partOf:inverse": "Contains part",
+  "rel-partOf:forward": "Part of",
+  "rel-affects:inverse": "Incoming: Affects",
+  "rel-affects:forward": "Affects",
   "description": "What the system must provide",
   "field-identifier": "Identifier",
   "field-priority": "Priority",
   "field-statement": "Statement",
   "field-status": "Status",
+  "field-title": "Title",
   "field-type": "Type",
   "menu": "Requirements",
   "rel-documents:forward": "Documents",
@@ -17,5 +22,15 @@
   "rel-verifies:forward": "Verifies",
   "rel-verifies:inverse": "Incoming: Verifies",
   "space": "Entities",
-  "title": "Requirement"
+  "title": "Requirement",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for",
+  "value-draft": "Draft",
+  "value-active": "Active",
+  "value-retired": "Retired",
+  "field-identifier-purpose": "Unique code of the requirement within the project.",
+  "field-priority-purpose": "Delivery importance relative to other requirements.",
+  "field-statement-purpose": "Clear, verifiable description of what the system must do.",
+  "field-status-purpose": "Lifecycle status such as draft, active, or retired.",
+  "field-type-purpose": "Requirement category such as functional or non-functional."
 }

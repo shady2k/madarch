@@ -16,6 +16,12 @@
         "name": "graph",
         "version": "1.0.0"
       }
+    ],
+    "provides": [
+      {
+        "name": "entity.software-system",
+        "version": "1.0.0"
+      }
     ]
   }
 }

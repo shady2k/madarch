@@ -31,11 +31,11 @@ type DetailOp = CollectionOp & {
 };
 
 function isDetailOp(op: CollectionOp): op is DetailOp {
-  return Boolean(op.collection?.detail && op.name.endsWith(".list"));
+  return Boolean(op.collection?.detail);
 }
 
 function opPrefix(op: DetailOp): string {
-  return op.name.slice(0, -5);
+  return op.entityType ?? op.name.replace(/\.list$/, "");
 }
 
 function matchesDeclaredPrefix(op: DetailOp, id: string): boolean {
@@ -95,7 +95,7 @@ async function resolveWithBatch(
 ): Promise<RelationResolution> {
   const links = new Map<string, ResolvedLink>();
   const settled = new Set<string>();
-  const byPrefix = new Map(ops.map((op) => [opPrefix(op), op]));
+  const byPrefix = new Map(ops.map((op) => [op.entityType ?? opPrefix(op), op]));
   for (let i = 0; i < ids.length; i += BATCH_SIZE) {
     if (signal.aborted) break;
     const chunk = ids.slice(i, i + BATCH_SIZE);
@@ -116,13 +116,32 @@ async function resolveWithBatch(
   return { links, settled };
 }
 
+async function resolveRegistered(
+  context: UiComponentContext,
+  ops: readonly DetailOp[],
+  id: string,
+  signal: AbortSignal,
+) {
+  const registered = ops.filter((op) => op.entityType !== undefined);
+  if (!registered.length) return undefined;
+  const shown = record(await context.invoke("graph.show", { id }, signal).catch(() => null));
+  const link =
+    shown?.status === "found" && shown.id === id
+      ? batchLink(context, new Map(registered.map((op) => [op.entityType ?? opPrefix(op), op])), id, {
+          entityType: shown.type,
+          title: shown.title,
+        })
+      : undefined;
+  return link ? { link, settled: true } : undefined;
+}
+
 async function resolveOne(
   context: UiComponentContext,
   ops: readonly DetailOp[],
   id: string,
   signal: AbortSignal,
 ): Promise<{ readonly link?: ResolvedLink; readonly settled: boolean }> {
-  for (const op of orderOpsForId(ops, id)) {
+  for (const op of orderOpsForId(ops, id).filter((entry) => !entry.entityType)) {
     if (signal.aborted) return { settled: false };
     const { detail } = op.collection;
     let raw: unknown;
@@ -168,10 +187,11 @@ async function resolveFallback(
   signal: AbortSignal,
   { links, settled }: { links: Map<string, ResolvedLink>; settled: Set<string> },
 ) {
-  const resolved = await mapWithConcurrency(unique, MAX_CONCURRENCY, signal, async (id) => ({
-    id,
-    ...(await resolveOne(context, ops, id, signal)),
-  }));
+  const useGraph = context.operations.some((op) => op.name === "graph.show");
+  const resolved = await mapWithConcurrency(unique, MAX_CONCURRENCY, signal, async (id) => {
+    const registered = useGraph ? await resolveRegistered(context, ops, id, signal) : undefined;
+    return { id, ...(registered ?? (await resolveOne(context, ops, id, signal))) };
+  });
   for (const entry of resolved) {
     if (entry.settled) settled.add(entry.id);
     if (entry.link) links.set(entry.id, entry.link);

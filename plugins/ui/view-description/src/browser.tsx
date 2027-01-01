@@ -129,11 +129,14 @@ export default function ViewDescriptionComponent({
   const title = typeof raw.title === "string" && raw.title.trim() ? raw.title : t("untitled");
   return (
     <div
-      className={cn("ui-view-description flex min-w-0 flex-col gap-1 text-small text-secondary", raw.className)}
+      className={cn(
+        "ui-view-description flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-small text-secondary",
+        raw.className,
+      )}
       data-testid="view-description"
       data-default={raw.isDefault === true ? "true" : undefined}
     >
-      <div className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
         <span className="min-w-0 truncate font-medium text-ink" data-testid="view-description-title">
           {title}
         </span>
