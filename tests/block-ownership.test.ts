@@ -352,12 +352,16 @@ test("inline fragment references retain valid siblings and reject malformed entr
         { targetId: " ", surface: "Ignored" },
         { targetId: "b", surface: "Ignored", occurrence: -1 },
         { targetId: "b", surface: "Ignored", occurrence: Number.MAX_SAFE_INTEGER + 1 },
-        { targetId: "a", surface: "Alpha" },
+        { targetId: "b", surface: "Ignored", occurrence: null },
+        { targetId: "b", surface: "Ignored", occurrence: "1" },
+        { targetId: "a", surface: "Alpha", occurrence: Number.MAX_SAFE_INTEGER },
+        { targetId: "a", surface: "Another mention" },
       ]),
     ),
   ).toEqual([
     { targetId: "b", surface: "Beta", occurrence: 0 },
-    { targetId: "a", surface: "Alpha" },
+    { targetId: "a", surface: "Alpha", occurrence: Number.MAX_SAFE_INTEGER },
+    { targetId: "a", surface: "Another mention" },
   ]);
   expect(parseInlineRefs("{")).toEqual([]);
   expect(parseInlineRefs('"not an array"')).toEqual([]);
