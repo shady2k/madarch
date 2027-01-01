@@ -55,19 +55,15 @@ function resolveRecordPlugins(
   }
 }
 
-export function createWorkspace(
-  options: Omit<WorkspaceOptions, "store"> & {
-    readonly stateFile: string;
-    readonly migrate?: WorkspaceMigration;
-  },
-) {
+interface WorkspaceConfig extends Omit<WorkspaceOptions, "store"> {
+  readonly stateFile: string;
+  readonly migrate?: WorkspaceMigration;
+}
+
+export function createWorkspace(options: WorkspaceConfig) {
   let storage: () => WorkspaceStateStore | undefined = () => undefined;
   const store = createWorkspaceStore(
-    () => {
-      const resolved = storage();
-      if (!resolved) throw new Error("Workspace state storage unavailable");
-      return resolved;
-    },
+    storageAccessor(() => storage()),
     options.stateFile,
     undefined,
     options.migrate,

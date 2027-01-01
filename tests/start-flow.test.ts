@@ -155,8 +155,7 @@ void test("workspace plugin persists workspaces, switches, and remembers last wo
     const storage = createWorkspaceStorage();
     const store1 = createWorkspaceStore(storage.storage, file);
     const first = store1.create({ name: "First Space", plugins: ["task"] });
-    const navigation = { pages: ["catalog"], views: [{ operation: "adr.list", view: "board" }] };
-    const second = store1.create({ name: "Second Space", template: "tracker", navigation });
+    const second = store1.create({ name: "Second Space", template: "tracker" });
     assert.equal(store1.lastWorkspaceId(), second.id);
     store1.open(first.id);
     assert.equal(store1.lastWorkspaceId(), first.id);
@@ -166,27 +165,38 @@ void test("workspace plugin persists workspaces, switches, and remembers last wo
       [store2.lastWorkspaceId(), store2.list().length, store2.get(first.id)?.plugins],
       [first.id, 2, ["adr", "diagram"]],
     );
-    const raw = JSON.parse(fs.readFileSync(file, "utf8")) as {
-      workspaces: Array<{ id: string; template?: string; plugins: string[]; disabledPlugins?: string[] }>;
-    };
-    const migratedTarget = raw.workspaces.find((w) => w.id === second.id);
-    assert.ok(migratedTarget);
-    migratedTarget.template = "dev-workspace";
-    migratedTarget.plugins = ["graph", "task", "dev-workspace", "adr"];
-    migratedTarget.disabledPlugins = ["source.worktree", "diagram"];
-    fs.writeFileSync(file, JSON.stringify(raw, null, 2));
-    const store3 = createWorkspaceStore(storage.storage, file, undefined, migrateWorkspace);
-    const migrated = store3.get(second.id);
-    assert.equal(migrated?.template, "tracker");
-    assert.ok(migrated?.plugins.includes("adr"));
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+void test("workspace store preserves custom selections and persists Tracker migration", () => {
+  const dir = makeTempDir("madarch-tracker-migration-");
+  const file = path.join(dir, "workspaces.json");
+  try {
+    const storage = createWorkspaceStorage().storage;
+    const navigation = { pages: ["catalog"], views: [{ operation: "adr.list", view: "board" }] };
+    const raw = createWorkspaceStore(storage, file).create({
+      name: "Existing space",
+      template: "dev-workspace",
+      plugins: ["graph", "task", "dev-workspace", "adr"],
+      navigation,
+    });
+    storage.transact(file, (state) => {
+      state.workspaces = [{ ...raw, disabledPlugins: ["source.worktree", "diagram"] }];
+    });
+    const store = createWorkspaceStore(storage, file, undefined, migrateWorkspace);
+    const migrated = store.get(raw.id);
+    assert.ok(migrated);
+    assert.equal(migrated.template, "tracker");
+    assert.ok(migrated.plugins.includes("adr"));
     assert.ok(migrated.plugins.includes("product"));
     assert.ok(migrated.plugins.includes("defect"));
     assert.ok(!migrated.plugins.includes("source.worktree"));
     assert.deepEqual(migrated.disabledPlugins, ["source.worktree", "diagram"]);
     assert.deepEqual(migrated.navigation, navigation);
-    store3.open(second.id);
-    const persisted = createWorkspaceStore(storage.storage, file).get(second.id);
-    assert.deepEqual(persisted, migrated);
+    store.open(raw.id);
+    assert.deepEqual(createWorkspaceStore(storage, file).get(raw.id), migrated);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

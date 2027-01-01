@@ -260,12 +260,7 @@ export type WorkspaceMigration = (record: RawWorkspaceRecord) => RawWorkspaceRec
 
 type StorageSource = WorkspaceStateStore | (() => WorkspaceStateStore);
 
-export function createWorkspaceStore(
-  source: StorageSource,
-  stateFile: string,
-  now: Now = () => new Date().toISOString(),
-  migrate?: WorkspaceMigration,
-): WorkspaceStore {
+function stateAccess(source: StorageSource, stateFile: string, migrate?: WorkspaceMigration) {
   const storage = () => (typeof source === "function" ? source() : source);
   const read = () => {
     const state = storage().read(stateFile);
@@ -288,9 +283,13 @@ export function createWorkspaceStore(
       ? store.transactAsync(stateFile, change, signal)
       : Promise.resolve().then(() => store.transact(stateFile, change));
   };
+  return { read, changeFor, tx, txAsync };
+}
+
+function workspaceReads(read: () => WorkspaceDiskState) {
   return {
     list: () => Object.freeze(read().workspaces.map((w) => freezeRecord(w, false))),
-    get: (id) => {
+    get: (id: string) => {
       const found = read().workspaces.find((w) => w.id === id);
       return found ? freezeRecord(found, false) : undefined;
     },
@@ -298,33 +297,34 @@ export function createWorkspaceStore(
       const s = read();
       return s.lastWorkspaceId && s.workspaces.some((w) => w.id === s.lastWorkspaceId) ? s.lastWorkspaceId : null;
     },
+  };
+}
+
+export function createWorkspaceStore(
+  source: StorageSource,
+  stateFile: string,
+  now: Now = () => new Date().toISOString(),
+  migrate?: WorkspaceMigration,
+): WorkspaceStore {
+  const { read, changeFor, tx, txAsync } = stateAccess(source, stateFile, migrate);
+  const open = (id: string) => changeFor(id, (state) => openRecord(state, id));
+  const rename = (id: string, name: string) => changeFor(id, (state) => renameRecord(state, id, name, now));
+  const plugins = (id: string, update: PluginUpdate) => changeFor(id, (state) => updateRecord(state, id, update, now));
+  const settings = (id: string, update: UpdateSettingsInput) =>
+    changeFor(id, (state) => updateSettings(state, id, update, now));
+  return {
+    ...workspaceReads(read),
     create: (input) => tx((state) => createRecord(state, input, now)),
     createAsync: (input, signal) => txAsync((state) => createRecord(state, input, now), signal),
-    open: (id) => tx(changeFor(id, (state) => openRecord(state, id))),
-    openAsync: (id, signal) =>
-      txAsync(
-        changeFor(id, (state) => openRecord(state, id)),
-        signal,
-      ),
-    rename: (id, name) => tx(changeFor(id, (state) => renameRecord(state, id, name, now))),
-    renameAsync: (id, name, signal) =>
-      txAsync(
-        changeFor(id, (state) => renameRecord(state, id, name, now)),
-        signal,
-      ),
+    open: (id) => tx(open(id)),
+    openAsync: (id, signal) => txAsync(open(id), signal),
+    rename: (id, name) => tx(rename(id, name)),
+    renameAsync: (id, name, signal) => txAsync(rename(id, name), signal),
     remove: (id) => tx((state) => removeRecord(state, id, migrate)),
     removeAsync: (id, signal) => txAsync((state) => removeRecord(state, id, migrate), signal),
-    updatePlugins: (id, update) => tx(changeFor(id, (state) => updateRecord(state, id, update, now))),
-    updatePluginsAsync: (id, update, signal) =>
-      txAsync(
-        changeFor(id, (state) => updateRecord(state, id, update, now)),
-        signal,
-      ),
-    updateSettings: (id, update) => tx(changeFor(id, (state) => updateSettings(state, id, update, now))),
-    updateSettingsAsync: (id, update, signal) =>
-      txAsync(
-        changeFor(id, (state) => updateSettings(state, id, update, now)),
-        signal,
-      ),
+    updatePlugins: (id, update) => tx(plugins(id, update)),
+    updatePluginsAsync: (id, update, signal) => txAsync(plugins(id, update), signal),
+    updateSettings: (id, update) => tx(settings(id, update)),
+    updateSettingsAsync: (id, update, signal) => txAsync(settings(id, update), signal),
   };
 }

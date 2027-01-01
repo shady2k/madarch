@@ -16,6 +16,10 @@ function usesLegacyNavigation(navigation: WorkspaceNavigation): boolean {
   );
 }
 
+function migrateNavigation(navigation: WorkspaceNavigation | undefined) {
+  return navigation && usesLegacyNavigation(navigation) ? { navigation: trackerNavigation } : {};
+}
+
 export function migrateWorkspace(record: RawWorkspaceRecord): RawWorkspaceRecord {
   if (record.template !== legacyPreset) return record;
 
@@ -32,6 +36,6 @@ export function migrateWorkspace(record: RawWorkspaceRecord): RawWorkspaceRecord
     template: tracker,
     plugins: [...selected],
     ...(record.disabledPlugins ? { disabledPlugins: [...disabled] } : {}),
-    ...(record.navigation && usesLegacyNavigation(record.navigation) ? { navigation: trackerNavigation } : {}),
+    ...migrateNavigation(record.navigation),
   };
 }
