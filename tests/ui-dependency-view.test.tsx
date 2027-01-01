@@ -1,12 +1,13 @@
 import { afterEach, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { act, createElement, type ReactElement } from "react";
+import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import type { UiComponentContext, UiDependencyViewProps } from "../packages/contracts/ui/src/index.ts";
+import type { UiBadgeProps, UiDependencyViewProps } from "../packages/contracts/ui/src/index.ts";
+import { fixtureProps, fixtureUiContext } from "../test-support/ui-fixture-component.ts";
 import DependencyView from "../plugins/ui/dependency-view/src/browser.tsx";
 
 if (typeof document === "undefined") GlobalRegistrator.register();
-(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 const roots: Root[] = [];
 
 afterEach(() => {
@@ -18,25 +19,9 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-const components: Record<string, (p: Record<string, unknown>) => ReactElement> = {
-  "ui.badge": (p) => createElement("span", { "data-badge": String(p.variant) }, p.children as ReactElement),
+const components = {
+  "ui.badge": fixtureProps<UiBadgeProps>((p) => createElement("span", { "data-badge": String(p.variant) }, p.children)),
 };
-
-function makeContext(): UiComponentContext {
-  const ctx: UiComponentContext = {
-    instanceId: "dep-root",
-    componentId: "ui.dependency-view",
-    operations: [],
-    invoke: () => Promise.resolve({}),
-    signal: new AbortController().signal,
-    renderBlock: () => document.createElement("div"),
-    renderComponent: () => Promise.resolve(document.createElement("div")),
-    hasReactComponent: (id) => Object.hasOwn(components, id),
-    component: ((id: string) => (p: Record<string, unknown>) =>
-      components[id]?.(p) ?? null) as UiComponentContext["component"],
-  };
-  return ctx;
-}
 
 const nodes: UiDependencyViewProps["nodes"] = [
   {
@@ -81,7 +66,7 @@ function mount(props: UiDependencyViewProps): HTMLElement {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   roots.push(root);
-  const ctx = makeContext();
+  const ctx = fixtureUiContext(components, { instanceId: "dep-root", componentId: "ui.dependency-view" }, () => null);
   act(() => {
     root.render(createElement(DependencyView, { context: ctx, props }));
   });
