@@ -1,7 +1,10 @@
+import { defineOperation } from "../packages/contracts/operations/src/index.ts";
+import { graphValue, type GraphValue } from "../packages/contracts/graph/src/index.ts";
+import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import { installLocalization } from "../packages/contracts/i18n/src/index.ts";
+import { installLocalization, type Localization } from "../packages/contracts/i18n/src/index.ts";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
 import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
 import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
@@ -20,16 +23,11 @@ import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const { createRoot } = __modules["react-dom/client"] as {
-  readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
-};
+const { createRoot } = __modules["react-dom/client"] as Pick<typeof import("react-dom/client"), "createRoot">;
+const current = defineOperation<GraphValue, GraphValue>("workspace.current", (raw) => graphValue.parse(raw));
 const op = (name: string): OperationDescriptor => ({ name, owner: name.split(".")[0] ?? name, description: name });
-const OPS = [
-  op("workspace.current"),
-  op("auth.pairing.pending"),
-  op("auth.pairing.approve"),
-  op("auth.pairing.reject"),
-];
+const pending = op("auth.pairing.pending");
+const OPS = [op(current.name), op(pending.name), op("auth.pairing.approve"), op("auth.pairing.reject")];
 const WIDGETS = Object.entries({
   "ui.badge": BadgePlugin,
   "ui.button": ButtonPlugin,
@@ -53,20 +51,15 @@ const REQUEST = {
   actions: ["read", "create"],
   types: ["task", "adr"],
 };
-type Invocation = readonly [string, unknown];
-type RequestListener = (payload: unknown) => void;
-function makeI18n() {
+type Invocation = readonly [string, GraphValue | undefined];
+type RequestListener = (payload: typeof REQUEST) => void;
+function makeI18n(): Localization {
   return {
     language: () => "ru",
     languages: () => ["ru", "en"],
     select: () => undefined,
     subscribe: () => () => undefined,
-    translate: (
-      _ns: string,
-      dicts: Record<string, Record<string, string>>,
-      key: string,
-      vals?: Record<string, unknown>,
-    ) =>
+    translate: (_ns, dicts, key, vals) =>
       (dicts.ru?.[key] ?? dicts.en?.[key] ?? key).replace(/{{\s*([\w-]+)\s*}}/g, (m: string, k: string) =>
         vals && Object.hasOwn(vals, k) ? String(vals[k]) : m,
       ),
@@ -84,10 +77,10 @@ function liveContext(invoked: Invocation[], onRequest: (listener: RequestListene
   const slots = loadSlots(
     WIDGETS.map(([componentId, render], i) => ({ ...react, componentId, url: `/ui/${String(i)}.js`, render })),
   );
-  const invoke = (name: string, input: unknown) => {
-    invoked.push([name, input]);
-    if (name === "workspace.current") return Promise.resolve({ workspace: { name: "Проверка" } });
-    if (name === "auth.pairing.pending") return Promise.resolve(null);
+  const invoke: UiComponentContext["invoke"] = (name, input) => {
+    invoked.push([name, graphValue.optional().parse(input)]);
+    if (name === current.name) return Promise.resolve({ workspace: { name: "Проверка" } });
+    if (name === pending.name) return Promise.resolve(null);
     return Promise.resolve({});
   };
   const base = buildRootContext(
@@ -106,7 +99,7 @@ function liveContext(invoked: Invocation[], onRequest: (listener: RequestListene
   };
 }
 async function mountLive() {
-  installLocalization(makeI18n() as never);
+  installLocalization(makeI18n());
   let request: RequestListener | undefined;
   const invoked: Invocation[] = [];
   const ctx = liveContext(invoked, (listener) => {
@@ -119,7 +112,7 @@ async function mountLive() {
       SharedReact.createElement(
         UiRuntimeContext.Provider,
         { value: ctx },
-        SharedReact.createElement(LivePairing as never, { context: ctx }),
+        SharedReact.createElement(LivePairing, { context: ctx }),
       ),
     );
   });
