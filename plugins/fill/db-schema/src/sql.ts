@@ -1,20 +1,24 @@
+import { isJsonValue, type JsonValue } from "@madarch/contract-object";
 import { Parser } from "node-sql-parser";
 import PgQuery from "pg-query-emscripten";
 import { makeColumn, type Column, type ParsedTable } from "./table.ts";
 
 const pg = await new PgQuery();
 const other = new Parser();
+// Parser nodes wrap nested expressions in multiple layers of metadata.
+const MAX_SQL_AST_DEPTH = 256;
 type Location = Pick<ParsedTable, "path" | "lineStart" | "lineEnd">;
 type TableKey = Pick<ParsedTable, "name" | "schema">;
 export type SchemaChange = { table: ParsedTable } | (TableKey & { apply(table: ParsedTable): void });
-type Ast = Record<string, unknown>;
-const obj = (v: unknown): Ast => (v && typeof v === "object" && !Array.isArray(v) ? (v as Ast) : {});
-const list = (v: unknown): Ast[] => (Array.isArray(v) ? v.map(obj) : []);
-const text = (v: unknown) => (typeof v === "string" ? v : undefined);
-const number = (v: unknown) => (typeof v === "number" ? v : undefined);
-const pgNames = (v: unknown) => list(v).flatMap((n) => text(obj(n.String).sval) ?? []);
+type Ast = Readonly<Record<string, JsonValue>>;
+const array = (v: JsonValue | undefined): v is readonly JsonValue[] => Array.isArray(v);
+const obj = (v: JsonValue | undefined): Ast => (v && typeof v === "object" && !array(v) ? v : {});
+const list = (v: JsonValue | undefined): Ast[] => (array(v) ? v.map(obj) : []);
+const text = (v: JsonValue | undefined) => (typeof v === "string" ? v : undefined);
+const number = (v: JsonValue | undefined) => (typeof v === "number" ? v : undefined);
+const pgNames = (v: JsonValue | undefined) => list(v).flatMap((n) => text(obj(n.String).sval) ?? []);
 const sqlName = (v: Ast) => text(v.column) ?? text(obj(obj(v.column).expr).value);
-const sqlNames = (v: unknown) => list(v).flatMap((n) => sqlName(n) ?? []);
+const sqlNames = (v: JsonValue | undefined) => list(v).flatMap((n) => sqlName(n) ?? []);
 const emptyTable = (key: TableKey, dbms: string, location: Location): ParsedTable => ({
   ...key,
   dbms,
@@ -23,8 +27,8 @@ const emptyTable = (key: TableKey, dbms: string, location: Location): ParsedTabl
   indexes: [],
   constraints: [],
 });
-function tableKey(v: unknown, pg: boolean): TableKey | undefined {
-  const n = obj(Array.isArray(v) ? v[0] : v);
+function tableKey(v: JsonValue | undefined, pg: boolean): TableKey | undefined {
+  const n = obj(array(v) ? v[0] : v);
   const name = text(n[pg ? "relname" : "table"]);
   return name ? { name, schema: text(n[pg ? "schemaname" : "db"]) ?? null } : undefined;
 }
@@ -101,7 +105,7 @@ function pgColumn(table: ParsedTable, col: Ast, bytes: Uint8Array, afterColumn?:
     pgConstraint(table, constraint, column, value);
   }
 }
-function pgChanges(raw: unknown, sql: string, location: Location): SchemaChange[] {
+function pgChanges(raw: JsonValue | undefined, sql: string, location: Location): SchemaChange[] {
   const bytes = new TextEncoder().encode(sql);
   const decoder = new TextDecoder();
   const line = (offset: number) =>
@@ -239,8 +243,8 @@ function addSqlColumn(t: ParsedTable, n: Ast, database: "sqlite" | "mysql", col:
     }
   }
 }
-function otherChanges(raw: unknown, database: "sqlite" | "mysql", location: Location): SchemaChange[] {
-  return list(Array.isArray(raw) ? raw : [raw]).flatMap((n): SchemaChange[] => {
+function otherChanges(raw: JsonValue, database: "sqlite" | "mysql", location: Location): SchemaChange[] {
+  return list(array(raw) ? raw : [raw]).flatMap((n): SchemaChange[] => {
     const key = tableKey(n.table, false);
     if (!key) return [];
     if (n.type === "create" && n.keyword === "table")
@@ -281,11 +285,13 @@ function possibleDdl(sql: string): boolean {
 }
 export function parseSql(sql: string, location: Location, embedded: boolean): SchemaChange[] {
   if (embedded && !possibleDdl(sql)) return [];
-  const result = obj(pg.parse(sql));
+  const parsed = pg.parse(sql);
+  const result = isJsonValue(parsed, MAX_SQL_AST_DEPTH) ? obj(parsed) : { error: true };
   if (!result.error) return pgChanges(result, sql, location);
   for (const database of ["sqlite", "mysql"] as const) {
     try {
-      return otherChanges(other.astify(sql, { database }), database, location);
+      const parsed = other.astify(sql, { database });
+      if (isJsonValue(parsed, MAX_SQL_AST_DEPTH)) return otherChanges(parsed, database, location);
     } catch {
       /* Try the next dialect. */
     }
