@@ -1,3 +1,5 @@
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { statementOperations } from "../test-support/statement-operations.ts";
 import type { UiComponentContext, UiReactComponent } from "../packages/contracts/ui/src/index.ts";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import Evidence from "../plugins/ui/evidence-panel/src/browser.tsx";
@@ -39,7 +41,7 @@ export const source = {
 };
 const second = { relationType: "grounded-in", toId: "file-2", evidence: { path: "gates/policy.ts", lineStart: 41 } };
 const restricted = { redacted: true, status: "restricted", toId: "hidden-id", evidence: { path: "hidden-path" } };
-const row = (id: string, text: string, outgoing: unknown[], extra = {}) => ({
+const row = (id: string, text: string, outgoing: GraphRow[], extra: GraphRow = {}) => ({
   entity: {
     id,
     text,
@@ -86,9 +88,13 @@ const operations: UiComponentContext["operations"] = [
     },
   },
 ];
-function respond(name: string, input: unknown, data: ReturnType<typeof row>[]): Promise<unknown> {
-  if (name === "file.get") return Promise.resolve({ entity: { title: "Authorized file" } });
-  if (name === "source.excerpt")
+export const sourceExcerpt = { name: "source.excerpt" };
+const fileGet = { name: "file.get" };
+const adrList = { name: "adr.list" };
+const questionList = { name: "open-question.list" };
+function respond(name: string, input: GraphRow, data: ReturnType<typeof row>[]): Promise<GraphRow | undefined> {
+  if (name === fileGet.name) return Promise.resolve({ entity: { title: "Authorized file" } });
+  if (name === sourceExcerpt.name)
     return Promise.resolve({
       path: source.evidence.path,
       lines: [1, 63],
@@ -96,15 +102,15 @@ function respond(name: string, input: unknown, data: ReturnType<typeof row>[]): 
       commitSha: "ccc39c917",
       digest: "digest",
     });
-  if (name === "statement.get")
-    return Promise.resolve(data.find(({ entity }) => entity.id === (input as { id: string }).id));
-  if (name === "adr.list") return Promise.resolve({ items: [{ id: "adr-from-graph", title: "Plugin registration" }] });
-  if (name === "open-question.list") return Promise.resolve({ items: [] });
-  const items = name === "statement.dependents" ? data.slice(2) : data;
+  if (name === statementOperations.get.name) return Promise.resolve(data.find(({ entity }) => entity.id === input.id));
+  if (name === adrList.name)
+    return Promise.resolve({ items: [{ id: "adr-from-graph", title: "Plugin registration" }] });
+  if (name === questionList.name) return Promise.resolve({ items: [] });
+  const items = name === statementOperations.dependents.name ? data.slice(2) : data;
   return Promise.resolve({ items: items.map((item) => ({ ...item, outgoing: [] })) });
 }
 export function setup() {
-  const calls: [string, unknown][] = [];
+  const calls: [string, GraphRow][] = [];
   const data = [
     row("register", "Kernel registers plugins via Cordis", [source, restricted]),
     row("why", "Why Cordis?", [], { availability: "missing", support: "unknown", acceptance: "proposed" }),
@@ -119,8 +125,9 @@ export function setup() {
     ),
     operations,
     invoke: (name, input) => {
-      calls.push([name, input]);
-      return respond(name, input, data);
+      const row = graphRow.parse(input ?? {});
+      calls.push([name, row]);
+      return respond(name, row, data);
     },
     renderBlock: () => document.createElement("div"),
     renderComponent: () => Promise.resolve(document.createElement("div")),
