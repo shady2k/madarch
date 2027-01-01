@@ -819,6 +819,7 @@
       "name": "@madarch/plugin-milestone",
       "dependencies": {
         "@madarch/contract-i18n": "workspace:*",
+        "@madarch/contract-object": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
         "react": "19.3.0",
