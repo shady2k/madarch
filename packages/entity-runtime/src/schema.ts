@@ -125,15 +125,26 @@ export const string = (v: Parameters<typeof nonBlankText.safeParse>[0]): string 
   if (!parsed.success) throw new Error("Expected string");
   return parsed.data;
 };
-export function parseOwner(s: EntitySchema, input: unknown) {
+const optionalOwnerId = nonBlankText.optional();
+export function parseOwner(s: Pick<EntitySchema, "keyEdge">, input: Parameters<typeof optionalOwnerId.safeParse>[0]) {
+  const parsed = optionalOwnerId.safeParse(input);
   if (input !== undefined && !s.keyEdge) throw new Error("Unexpected ownerId");
-  return input === undefined ? undefined : string(input);
+  if (!parsed.success) throw new Error("Expected string");
+  return parsed.data;
 }
-export const integer = (v: unknown, fb: number, min: number, max: number, label = "pagination"): number => {
-  if (v === undefined) return fb;
-  if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) throw new Error(`Invalid ${label}`);
-  return v;
-};
+const optionalInteger = z.number().int().optional();
+export function integer(
+  v: Parameters<typeof optionalInteger.safeParse>[0],
+  fb: number,
+  min: number,
+  max: number,
+  label = "pagination",
+): number {
+  const parsed = optionalInteger.safeParse(v);
+  if (!parsed.success || (parsed.data !== undefined && (parsed.data < min || parsed.data > max)))
+    throw new Error(`Invalid ${label}`);
+  return parsed.data ?? fb;
+}
 const evidenceAnchor = z.object({
   source: nonBlankText,
   path: nonBlankText,
