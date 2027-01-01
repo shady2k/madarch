@@ -7,9 +7,9 @@ import { resolveRendererComponent } from "./react-registry.tsx";
 import { resolveBinding } from "./binding.ts";
 import { renderNode, renderNodeChildren, type ComposeEnv } from "./compose.ts";
 
-function pickDefined<T extends object>(source: T, keys: readonly (keyof T)[]): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const key of keys) if (source[key] !== undefined) out[key as string] = source[key];
+function pickDefined<T extends object, K extends keyof T>(source: T, keys: readonly K[]): Partial<Pick<T, K>> {
+  const out: Partial<Pick<T, K>> = {};
+  for (const key of keys) if (source[key] !== undefined) out[key] = source[key];
   return out;
 }
 
