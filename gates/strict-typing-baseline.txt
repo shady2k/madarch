@@ -366,8 +366,6 @@ plugins/interface/web/src/slot-update.ts	strict-typing/unknown	b4cf14681df70b29f
 plugins/interface/web/src/ui-assets.ts	strict-typing/unknown	70c4f9ea34ccae5148cedfbd
 plugins/interface/web/src/ui-sse.ts	strict-typing/unknown	fea575c40194cc89eed34ca7
 plugins/interface/web/src/workspace-loader.ts	strict-typing/unknown	e9315cee58a0f5f537f3d589
-plugins/interface/web/src/workspace-node-hooks.ts	strict-typing/unknown	b02cef331cb145295c8b13e2
-plugins/interface/web/src/workspace-node-hooks.ts	strict-typing/unknown	b2ecbc665a244135f97d6c20
 plugins/interface/web/src/workspace-node-hooks.ts	strict-typing/unknown	f01eeafceb103ce13beb7b86
 plugins/interface/web/src/workspace-node-hooks.ts	strict-typing/unknown	f01eeafceb103ce13beb7b86
 plugins/interface/web/src/workspace-page.tsx	strict-typing/unknown	247e79d0ffaf25bf924897b2
