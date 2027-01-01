@@ -202,7 +202,7 @@ void test("rewrites the same key and keeps the three judgments independent", asy
   await groundForReview(kernel, invoke, after.id);
   const key = { id: after.id, expectedVersion: after.version, requestId: "review" };
   const review = { ...key, patch: { acceptance: "accepted" } };
-  await assert.rejects(upsert("agent-accept", { acceptance: "accepted" }), {
+  await assert.rejects(upsert("Agent accept", { acceptance: "accepted" }), {
     code: "statement_review_version_required",
   });
   await assert.rejects(invoke(stmt.update, { ...key, patch: { fillMode: "agent", acceptance: "accepted" } }));
@@ -335,11 +335,11 @@ void test("enriches statement.get outgoing and incoming edges with readable peer
   link,
   get,
 }) => {
-  const from = await upsert("from-stmt");
-  const to = await upsert("to-stmt");
+  const from = await upsert("From statement");
+  const to = await upsert("To statement");
   await link(from.id, to.id, "grounded-in");
   const fromDetail = await get(from.id);
   const toDetail = await get(to.id);
-  assert.equal(fromDetail.outgoing[0]?.label, "to-stmt");
-  assert.equal(toDetail.incoming[0]?.label, "from-stmt");
+  assert.equal(fromDetail.outgoing[0]?.label, "To statement");
+  assert.equal(toDetail.incoming[0]?.label, "From statement");
 });

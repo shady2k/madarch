@@ -1,12 +1,14 @@
+import { z } from "zod";
+import { fixtureComponent, fixtureProps, fixtureUiContext } from "../test-support/ui-fixture-component.ts";
 import { catalogRelation as rel } from "../test-support/catalog-relation.ts";
 import pullRequestPackage from "../plugins/entity/pull-request/package.json";
 import repositoryRu from "../plugins/entity/repository/locales/ru.json";
 import presetRu from "../plugins/preset/product-management/locales/ru.json";
 import pullRequestRu from "../plugins/entity/pull-request/locales/ru.json";
 import { expect, test } from "bun:test";
-import { createElement, type ComponentType, type ReactElement, type ReactNode } from "react";
+import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { UiCollectionViewProps, UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import type { UiCollectionViewProps, UiDiagramFrameProps } from "../packages/contracts/ui/src/index.ts";
 import { CatalogTypePage } from "../plugins/page/catalog/src/type-page.tsx";
 import type { CatalogEntry } from "../plugins/page/catalog/src/model.ts";
 import { groupRelations } from "../plugins/page/catalog/src/presentation.ts";
@@ -18,23 +20,45 @@ import ReadingLayoutPlugin from "../plugins/ui/reading-layout/src/browser.tsx";
 import RelationRailPlugin from "../plugins/ui/relation-rail/src/browser.tsx";
 import TypeAuthoringGuidePlugin from "../plugins/ui/type-authoring-guide/src/browser.tsx";
 
-type StubProps = Readonly<Record<string, unknown>>;
-type StubComponent = ComponentType<StubProps>;
+interface StubProps {
+  readonly "data-testid"?: string;
+  readonly "aria-label"?: string;
+  readonly "aria-pressed"?: boolean;
+  readonly actions?: ReactNode;
+  readonly children?: ReactNode;
+  readonly content?: ReactNode;
+  readonly trigger?: ReactNode;
+  readonly variant?: string;
+  readonly title?: string;
+  readonly titleStyle?: string;
+  readonly source?: string;
+  readonly label?: string;
+  readonly name?: string;
+  readonly testId?: string;
+  readonly activeId?: string;
+  readonly format?: string;
+  readonly value?: string;
+  readonly language?: string;
+  readonly size?: string;
+  readonly options?: readonly { value: string; label: string }[];
+  readonly items?: readonly { id: string; label: string; value?: string }[];
+  readonly fields?: readonly { key: string }[];
+  readonly data?: { rows?: readonly { label?: string; hint?: string }[] };
+}
+type StubComponent = (props: StubProps) => ReactElement | null;
+type FixtureRegistry = Readonly<Record<string, ReturnType<typeof fixtureComponent>>>;
 
-const asStr = (value: unknown, fallback = ""): string => (typeof value === "string" ? value : fallback);
+const asStr = (value: string | undefined): string => (typeof value === "string" ? value : "");
 
-function makeContext(registry: Readonly<Record<string, StubComponent>>): UiComponentContext {
-  return {
-    component: (name: string) => registry[name] ?? (() => null),
-    hasReactComponent: (name: string) => Object.hasOwn(registry, name),
-    operations: [],
-    pages: [],
-    route: [],
-    theme: "dark",
-    invoke: () => Promise.resolve({}),
-    navigate: () => undefined,
-    renderBlock: () => document.createElement("div"),
-  } as unknown as UiComponentContext;
+function makeContext(registry: Readonly<Record<string, StubComponent>>, plugins: FixtureRegistry = {}) {
+  return fixtureUiContext(
+    {
+      ...Object.fromEntries(Object.entries(registry).map(([id, render]) => [id, fixtureProps(render)])),
+      ...plugins,
+    },
+    { pages: [] },
+    () => null,
+  );
 }
 
 const ButtonStub: StubComponent = (props) =>
@@ -46,11 +70,11 @@ const ButtonStub: StubComponent = (props) =>
       "aria-label": props["aria-label"],
       "aria-pressed": props["aria-pressed"],
     },
-    props.children as ReactNode,
+    props.children,
   );
 
 const BadgeStub: StubComponent = (props) =>
-  createElement("span", { "data-badge": asStr(props.variant) }, props.children as ReactNode);
+  createElement("span", { "data-badge": asStr(props.variant) }, props.children);
 
 const sampleEntry: CatalogEntry = {
   pluginId: "system.entity.state",
@@ -88,23 +112,23 @@ function catalogRegistry(): Record<string, StubComponent> {
       createElement(
         "header",
         { "data-record-header": asStr(p.title), "data-title-style": asStr(p.titleStyle) },
-        p.actions as ReactNode,
+        p.actions,
       ),
     "ui.page-header": (p) =>
       createElement("h2", { "data-section": asStr(p.title), "data-title-style": asStr(p.titleStyle) }),
     "ui.definition-list": (p) => {
-      const items = Array.isArray(p.items) ? (p.items as { id: string; label: string; value: string }[]) : [];
+      const items = p.items ?? [];
       return createElement(
         "dl",
         { "data-definition-list": asStr(p.variant) },
-        items.map((item) => createElement("div", { key: item.id }, `${item.label}:${item.value}`)),
+        items.map((item) => createElement("div", { key: item.id }, `${item.label}:${item.value ?? ""}`)),
       );
     },
-    "ui.card": (p) => createElement("div", null, p.content as ReactNode),
+    "ui.card": (p) => createElement("div", null, p.content),
     "ui.badge": BadgeStub,
     "ui.button": ButtonStub,
     "ui.tabs": (p) => {
-      const items = Array.isArray(p.items) ? (p.items as { id: string; label: string; active?: boolean }[]) : [];
+      const items = p.items ?? [];
       return createElement(
         "nav",
         { "data-testid": asStr(p.testId), "data-active-tab": asStr(p.activeId) },
@@ -112,34 +136,37 @@ function catalogRegistry(): Record<string, StubComponent> {
       );
     },
     "ui.collection-view": (p) => {
-      const fields = Array.isArray(p.fields) ? (p.fields as { key: string }[]) : [];
-      const rows = (p.data as { rows?: Record<string, unknown>[] } | undefined)?.rows ?? [];
+      const fields = p.fields ?? [];
+      const rows = p.data?.rows ?? [];
       return createElement(
         "div",
         {
           "data-collection": "catalog-fields",
           "data-cols": fields.map((f) => f.key).join(","),
         },
-        rows.map((r, i) =>
-          createElement("span", { key: String(i) }, `${String(r.label ?? "")}:${String(r.hint ?? "")}`),
-        ),
+        rows.map((r, i) => createElement("span", { key: String(i) }, `${r.label ?? ""}:${r.hint ?? ""}`)),
       );
     },
   };
-  const ctx = makeContext(reg);
-  reg["ui.reading-layout"] = (p) => createElement(ReadingLayoutPlugin, { context: ctx, props: p as never });
-  reg["ui.relation-rail"] = (p) => createElement(RelationRailPlugin, { context: ctx, props: p as never });
-  reg["ui.type-authoring-guide"] = (p) => createElement(TypeAuthoringGuidePlugin, { context: ctx, props: p as never });
   return reg;
+}
+
+function catalogContext(plugins: FixtureRegistry = {}) {
+  return makeContext(catalogRegistry(), {
+    "ui.reading-layout": fixtureComponent(ReadingLayoutPlugin),
+    "ui.relation-rail": fixtureComponent(RelationRailPlugin),
+    "ui.type-authoring-guide": fixtureComponent(TypeAuthoringGuidePlugin),
+    ...plugins,
+  });
 }
 
 function diagramRegistry(): Record<string, StubComponent> {
   return {
     "ui.button": ButtonStub,
     "ui.reading-content": (p) => createElement("div", { "data-reading": asStr(p.format) }, asStr(p.source)),
-    "ui.dialog": (p) => createElement("div", { "data-dialog": "1" }, p.trigger as ReactNode),
+    "ui.dialog": (p) => createElement("div", { "data-dialog": "1" }, p.trigger),
     "ui.segmented-choice": (p) => {
-      const options = Array.isArray(p.options) ? (p.options as { value: string; label: string }[]) : [];
+      const options = p.options ?? [];
       return createElement(
         "div",
         { "data-testid": asStr(p.testId), "data-value": asStr(p.value) },
@@ -147,7 +174,7 @@ function diagramRegistry(): Record<string, StubComponent> {
       );
     },
     "ui.code-frame": (p) => createElement("pre", { "data-code-frame": asStr(p.language) }, asStr(p.source)),
-    "ui.alert": (p) => createElement("div", { "data-alert": asStr(p.variant) }, p.children as ReactNode),
+    "ui.alert": (p) => createElement("div", { "data-alert": asStr(p.variant) }, p.children),
   };
 }
 
@@ -172,7 +199,7 @@ test("groupRelations splits required owner, outgoing references, and incoming re
 });
 
 test("CatalogTypePage renders type passport, 3 relation groups, and rules column", () => {
-  const context = makeContext(catalogRegistry());
+  const context = catalogContext();
   const html = renderToStaticMarkup(createElement(CatalogTypePage, { context, entry: sampleEntry }));
   expect(html).toContain('data-testid="type-passport"');
   expect(html).toContain('data-testid="type-page-tabs"');
@@ -194,7 +221,7 @@ test("CatalogTypePage renders type passport, 3 relation groups, and rules column
 });
 
 test("CatalogTypePage caps long relation columns and renders toggle button", () => {
-  const context = makeContext(catalogRegistry());
+  const context = catalogContext();
   const targetTypes = Array.from({ length: 12 }, (_, idx) => `Type ${String(idx + 1)}`);
   const entry: CatalogEntry = {
     ...sampleEntry,
@@ -207,17 +234,17 @@ test("CatalogTypePage caps long relation columns and renders toggle button", () 
   expect(html).toContain("12");
 });
 
-test("FieldsView renders table and mobile cards when rules column is provided", () => {
-  const context = makeContext({
-    "ui.field-heading": (p) => createElement("div", { "data-field-heading": asStr(p.label) }, asStr(p.name)),
-    "ui.badge": BadgeStub,
-  });
-  const raw = {
+function fieldRows(rows: UiCollectionViewProps["data"]["rows"]): UiCollectionViewProps {
+  return {
     presentation: "fields",
+    views: [],
+    state: { search: "", offset: 0, limit: 10, busy: false },
+    allowed: [],
+    onIntent: () => {},
     fields: [
-      { key: "label", label: "Поле" },
-      { key: "kind", label: "Тип поля" },
-      { key: "rules", label: "Правила" },
+      { key: "label", label: "Поле", format: "text", sortable: false },
+      { key: "kind", label: "Тип поля", format: "text", sortable: false },
+      { key: "rules", label: "Правила", format: "text", sortable: false },
     ],
     fieldHeading: {
       labelField: "label",
@@ -227,13 +254,27 @@ test("FieldsView renders table and mobile cards when rules column is provided", 
       testId: "catalog-fields",
     },
     data: {
-      rows: [
-        { id: "name", name: "name", label: "Имя", kind: "Текст", rules: ["Ключевое", "Обязательное"] },
-        { id: "goal", name: "goal", label: "Цель", kind: "Текст", rules: [] },
-      ],
+      format: "row-set",
+      version: "1.0.0",
+      total: rows.length,
+      offset: 0,
+      limit: 10,
+      source: { entityKind: "test.fields", id: "fixture" },
+      rows,
     },
     empty: { title: "Нет полей", testId: "catalog-fields-empty" },
-  } as unknown as UiCollectionViewProps;
+  };
+}
+
+test("FieldsView renders table and mobile cards when rules column is provided", () => {
+  const context = makeContext({
+    "ui.field-heading": (p) => createElement("div", { "data-field-heading": asStr(p.label) }, asStr(p.name)),
+    "ui.badge": BadgeStub,
+  });
+  const raw = fieldRows([
+    { id: "name", name: "name", label: "Имя", kind: "Текст", rules: ["Ключевое", "Обязательное"] },
+    { id: "goal", name: "goal", label: "Цель", kind: "Текст", rules: [] },
+  ]);
   const html = renderToStaticMarkup(createElement(FieldsView, { context, raw }));
   expect(html).toContain('role="table"');
   expect(html).toContain("Правила");
@@ -250,25 +291,7 @@ test("FieldsView preserves separator characters inside array rule entries", () =
     "ui.field-heading": (p) => createElement("div", { "data-field-heading": asStr(p.label) }, asStr(p.name)),
     "ui.badge": BadgeStub,
   });
-  const raw = {
-    presentation: "fields",
-    fields: [
-      { key: "label", label: "Поле" },
-      { key: "kind", label: "Тип поля" },
-      { key: "rules", label: "Правила" },
-    ],
-    fieldHeading: {
-      labelField: "label",
-      keyField: "name",
-      typeField: "kind",
-      rulesField: "rules",
-      testId: "catalog-fields",
-    },
-    data: {
-      rows: [{ id: "mode", name: "mode", label: "Режим", kind: "Выбор", rules: ["enum: a · b"] }],
-    },
-    empty: { title: "Нет полей", testId: "catalog-fields-empty" },
-  } as unknown as UiCollectionViewProps;
+  const raw = fieldRows([{ id: "mode", name: "mode", label: "Режим", kind: "Выбор", rules: ["enum: a · b"] }]);
   const html = renderToStaticMarkup(createElement(FieldsView, { context, raw }));
   expect(html).toContain('<span data-badge="outline">enum: a · b</span>');
 });
@@ -324,7 +347,7 @@ test("DiagramFrame renders code pane and error recovery pane", () => {
 });
 
 test("CatalogTypePage shows both predicates for the same related type", () => {
-  const context = makeContext(catalogRegistry());
+  const context = catalogContext();
   const entry: CatalogEntry = {
     ...sampleEntry,
     relations: [
@@ -364,13 +387,13 @@ test("DiagramFrame omits inline error notice when ui.toast is available and keep
 });
 
 test("DiagramFrame fullscreen dialog wires engine/mode/retry handlers from outer state", () => {
-  const captured: { props?: StubProps | undefined; size?: string | undefined } = {};
+  const captured: { props?: UiDiagramFrameProps | undefined; size?: string | undefined } = {};
   const registry = diagramRegistry();
   registry["ui.dialog"] = (p) => {
     captured.size = asStr(p.size);
-    const child = p.children as ReactElement<{ props?: StubProps }> | undefined;
+    const child = p.children as ReactElement<{ props?: UiDiagramFrameProps }> | undefined;
     captured.props = child?.props.props;
-    return createElement("div", { "data-dialog": "1" }, p.trigger as ReactNode);
+    return createElement("div", { "data-dialog": "1" }, p.trigger);
   };
   const context = makeContext(registry);
   renderToStaticMarkup(
@@ -401,9 +424,11 @@ test("buildSchemaDiagramEngines generates real LikeC4, Mermaid, and Archify sour
   expect(result[0]?.source).toContain('state -> entity_rule "Constrains"');
   expect(result[1]?.source).toContain("erDiagram");
   expect(result[1]?.source).toContain("`Text` `Name`");
-  const archify = JSON.parse(result[2]?.source ?? "{}") as { diagram_type?: string; entities?: unknown[] };
+  const archify = z
+    .object({ diagram_type: z.string(), entities: z.array(z.object({ id: z.string() })) })
+    .parse(JSON.parse(result[2]?.source ?? "{}"));
   expect(archify.diagram_type).toBe("erd");
-  expect(archify.entities?.length).toBe(2);
+  expect(archify.entities.length).toBe(2);
 });
 
 test("buildSchemaDiagramEngines omits self-relationships from Archify ERD output and reports them via notice", () => {
@@ -430,7 +455,7 @@ test("DiagramFrame renders active engine notice via ui.alert and hides it for en
     { id: "archify", label: "Archify", format: "archify", source: "{}", notice: "state → state: Supersedes" },
   ];
   const registry = diagramRegistry();
-  registry["ui.alert"] = (p) => createElement("div", { "data-alert": asStr(p.variant) }, p.children as ReactNode);
+  registry["ui.alert"] = (p) => createElement("div", { "data-alert": asStr(p.variant) }, p.children);
   const context = makeContext(registry);
   const archifyHtml = renderToStaticMarkup(
     createElement(DiagramFrame, {
@@ -503,32 +528,27 @@ test("CatalogTypePage passes multi-engine schemaDiagrams to DiagramFrame", () =>
     fields: [{ name: "name", label: "Name", kind: "Text" }],
     relations: [rel("state", "constrains", "forward", "entity.rule", "Constrains")],
   });
-  const captured: { props?: StubProps | undefined } = {};
-  const registry = catalogRegistry();
-  registry["ui.schema-view"] = (p) => createElement(SchemaViewPlugin, { context, props: p } as never);
-  registry["ui.diagram-frame"] = (p) => {
-    captured.props = p;
-    return createElement("div", { "data-testid": "stub-diagram-frame" });
-  };
-  const context = makeContext(registry);
+  const captured: UiDiagramFrameProps[] = [];
+  const context = catalogContext({
+    "ui.schema-view": fixtureComponent(SchemaViewPlugin),
+    "ui.diagram-frame": fixtureProps<UiDiagramFrameProps>(
+      () => createElement("div", { "data-testid": "stub-diagram-frame" }),
+      captured,
+    ),
+  });
   const html = renderToStaticMarkup(
     createElement(CatalogTypePage, { context, entry: { ...sampleEntry, schemaDiagrams } }),
   );
   expect(html).toContain('data-testid="stub-diagram-frame"');
-  expect(captured.props?.defaultEngine).toBe("mermaid");
-  expect((captured.props?.engines as { id: string }[] | undefined)?.map((e) => e.id)).toEqual([
-    "likec4",
-    "mermaid",
-    "archify",
-  ]);
+  expect(captured[0]?.defaultEngine).toBe("mermaid");
+  expect(captured[0]?.engines?.map((e) => e.id)).toEqual(["likec4", "mermaid", "archify"]);
 });
 
 test("DiagramFrame puts export and fullscreen in header and renders mobile ChoiceMenu", () => {
   const registry = diagramRegistry();
   registry["ui.choice-menu"] = (p) =>
     createElement("div", { "data-testid": asStr(p.testId), "data-value": asStr(p.value) }, asStr(p.label));
-  registry["ui.dropdown-menu"] = (p) =>
-    createElement("div", { "data-testid": asStr(p.testId) }, p.trigger as ReactNode);
+  registry["ui.dropdown-menu"] = (p) => createElement("div", { "data-testid": asStr(p.testId) }, p.trigger);
   const context = makeContext(registry);
   const html = renderToStaticMarkup(
     createElement(DiagramFrame, {
@@ -637,7 +657,7 @@ test("repository schema shows only public targets with Russian labels across eng
 });
 
 test("CatalogTypePage shows owner guidance only when the schema has a guide", () => {
-  const context = makeContext(catalogRegistry());
+  const context = catalogContext();
   const regular = renderToStaticMarkup(createElement(CatalogTypePage, { context, entry: sampleEntry }));
   const withGuide = renderToStaticMarkup(
     createElement(CatalogTypePage, {

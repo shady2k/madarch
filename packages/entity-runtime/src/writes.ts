@@ -16,6 +16,7 @@ import { effectiveIdPrefix, nextIdentifier, withIdentifierLock } from "./id-pref
 import { resolveWriteTarget } from "./legacy-key.ts";
 import { planRequired, requiredChanges } from "./required-relations.ts";
 import * as S from "./schema.ts";
+import { assertHumanTitle } from "./title.ts";
 type PreparedWrite = Prepared<{ entity: Node; unchanged: boolean }>;
 type Meta = { updatedAt: string; updatedBy: string };
 const keyEid = (s: S.EntitySchema, id: string, o?: string) =>
@@ -44,6 +45,7 @@ async function parseWrite(s: S.EntitySchema, input: RecordData) {
   const { ownerId, ownerEvidence, ...rest } = inputFields;
   const { fields: raw, prov } = S.splitProvenance(rest, s);
   const fields = S.validateFields(s, raw, false);
+  assertHumanTitle(s, fields[s.titleField]);
   const ro = S.parseOwner(s, ownerId);
   if (!ro && s.keyEdge?.requiredForFill && prov["fillMode"] !== undefined) throw new Error("Fill requires an owner");
   const keys = s.key.map((k) => S.string(fields[k]));
