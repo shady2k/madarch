@@ -2,24 +2,33 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Ai } from "../packages/contracts/ai/src/index.ts";
 import type { FillProducer } from "../packages/contracts/fill/src/index.ts";
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { fixtureFillOperations } from "../test-support/fill-test-operations.ts";
 import type { Operations } from "../packages/contracts/operations/src/index.ts";
 import { buildDagPlan } from "../packages/fill-plan/src/index.ts";
 import { createFillService } from "../plugins/platform/fill/src/orchestrator.ts";
 
 function makeOps(writableKinds: readonly string[], owners: Record<string, string> = {}) {
-  const written: Array<{ op: string; input: unknown }> = [];
-  const list = writableKinds.flatMap((k) => [`${k}.upsert`, `${k}.schema`, `${k}.resolve`]);
+  const written: Array<{ op: string; input: GraphRow }> = [];
+  const names = new Map<string, { kind: string; role: "upsert" | "schema" | "resolve" }>();
+  for (const kind of writableKinds) {
+    const operations = fixtureFillOperations(kind);
+    for (const role of ["upsert", "schema", "resolve"] as const) {
+      names.set(operations[role].name, { kind, role });
+    }
+  }
   const ops: Operations = {
-    list: () => list,
+    list: () => [...names.keys()],
     describe: (name) => {
-      const pfx = name.replace(/\.(upsert|schema|resolve)$/, "");
-      return writableKinds.includes(pfx)
-        ? { name, owner: pfx, description: name, permission: "graph.write", entityKind: pfx }
+      const entry = names.get(name);
+      return entry
+        ? { name, owner: entry.kind, description: name, permission: "graph.write", entityKind: entry.kind }
         : undefined;
     },
     invoke: (name, input) => {
-      if (name.endsWith(".schema")) {
-        const kind = name.slice(0, -".schema".length);
+      const entry = names.get(name);
+      if (entry?.role === "schema") {
+        const { kind } = entry;
         const owner = owners[kind];
         return Promise.resolve({
           kind,
@@ -27,9 +36,8 @@ function makeOps(writableKinds: readonly string[], owners: Record<string, string
           ...(owner ? { keyEdge: { type: "belongs_to", target: owner, requiredForFill: true } } : {}),
         });
       }
-      if (name.endsWith(".resolve")) return Promise.resolve({});
-      if (name.endsWith(".upsert")) {
-        written.push({ op: name, input });
+      if (entry?.role === "upsert") {
+        written.push({ op: name, input: graphRow.parse(input) });
         return Promise.resolve({
           outcome: "committed",
           value: { entity: { id: `id-${String(written.length)}` }, unchanged: false },
@@ -142,7 +150,7 @@ void test("Uncovered kind falls back to general agent without explicit producerI
         },
         new AbortController().signal,
       ),
-    (err: unknown) => err instanceof Error && /agent:kind\.b/.test(err.message) && /CLI\/MCP/.test(err.message),
+    (err) => err instanceof Error && /agent:kind\.b/.test(err.message) && /CLI\/MCP/.test(err.message),
   );
   assert.deepEqual(calls, [], "no producer may run when AI is unavailable");
   assert.deepEqual(written, [], "no entity may be written when AI is unavailable");
@@ -184,10 +192,10 @@ void test("Plan without AI-requiring node runs normally in the same workspace wh
 void test("Mixed plan executes specialized and general agent branches; gap failure does not retry specialized step", async () => {
   const calls: string[] = [];
   const { ops } = makeOps(["kind.a", "kind.b"]);
-  const mockAi = {
+  const mockAi: Ai = {
     isAvailable: () => Promise.resolve(true),
     open: () => Promise.reject(new Error("should not be called by stub producer")),
-  } as unknown as Ai;
+  };
   const svc = createFillService({
     ai: mockAi,
     ops,
@@ -282,7 +290,7 @@ void test("Kinds with explicit specialized producerIds still fall back to genera
         },
         new AbortController().signal,
       ),
-    (err: unknown) => err instanceof Error && /agent:kind\.b/.test(err.message) && /CLI\/MCP/.test(err.message),
+    (err) => err instanceof Error && /agent:kind\.b/.test(err.message) && /CLI\/MCP/.test(err.message),
   );
   assert.deepEqual(calls, [], "no producer may run when AI is unavailable");
   assert.deepEqual(written, [], "no entity may be written when AI is unavailable");
@@ -457,10 +465,10 @@ function makeParallelMixedProducers(timeline: string[]): FillProducer[] {
 void test("Mixed DAG with mock AI runs independent branches in parallel, waits for dependencies, and writes agent result", async () => {
   const timeline: string[] = [];
   const { ops, written } = makeOps(["kind.a", "kind.b", "kind.c"]);
-  const mockAi = {
+  const mockAi: Ai = {
     isAvailable: () => Promise.resolve(true),
     open: () => Promise.reject(new Error("should not be called by stub producer")),
-  } as unknown as Ai;
+  };
   const svc = createFillService({
     ai: mockAi,
     ops,
