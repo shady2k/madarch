@@ -11,8 +11,9 @@ import {
   type NodeListSort,
   type Scope,
 } from "@madarch/contract-graph";
+import { bodyOf, kindOf, type Row } from "./grounding.ts";
 import { isVisible } from "./placement.ts";
-import { checkScope, type Fact } from "./write.ts";
+import { checkScope } from "./write.ts";
 
 const optionalFilter = nodeListFilter.optional();
 const isStr = (x: unknown): x is string => typeof x === "string";
@@ -116,11 +117,11 @@ function allowedIdsByRelations(
   relations: readonly NodeListRelation[],
 ): ReadonlySet<string> | undefined {
   if (!relations.length) return undefined;
-  const activeEdges: Readonly<Record<string, unknown>>[] = [];
+  const activeEdges: Row[] = [];
   for (const item of rows) {
-    if (!isVisible(item, at)) continue;
-    const fact = item.fact as Fact | undefined;
-    if (fact?.kind === "edge" && fact.value?.["active"] === true) activeEdges.push(fact.value);
+    if (!isVisible(item, at) || kindOf(item) !== "edge") continue;
+    const edge = bodyOf(item);
+    if (edge["active"] === true) activeEdges.push(edge);
   }
   let allowed: Set<string> | undefined;
   for (const rel of relations) {
@@ -146,10 +147,9 @@ function fallbackQueryNodes(rows: readonly J[], q: NodeListQuery, at: number): N
   const whereEntries = q.where ? Object.entries(q.where) : [];
   const matched: J[] = [];
   for (const item of rows) {
-    if (!isVisible(item, at)) continue;
-    const fact = item.fact as Fact | undefined;
-    if (fact?.kind !== "node" || fact.value?.["entityType"] !== q.nodeType) continue;
-    const val = fact.value;
+    if (!isVisible(item, at) || kindOf(item) !== "node") continue;
+    const val = bodyOf(item);
+    if (val["entityType"] !== q.nodeType) continue;
     if (relIds && (typeof val["id"] !== "string" || !relIds.has(val["id"]))) continue;
     if (whereEntries.length && !whereEntries.every(([k, v]) => Object.is(val[k], v))) continue;
     if (
