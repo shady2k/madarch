@@ -1,5 +1,5 @@
 import { t } from "./messages.ts";
-import { graphRow, type Graph, type GraphRow, type Scope } from "@madarch/contract-graph";
+import { decodeGraphReadRow, graphRow, type Graph, type GraphRow, type Scope } from "@madarch/contract-graph";
 import { defineOperation, type OperationContext, type OperationSpec } from "@madarch/contract-operations";
 import { seedSchema } from "./tracker.operation-schemas.ts";
 import { buildSeedDataset } from "./seed.ts";
@@ -15,19 +15,18 @@ export interface PresetRuntime {
 }
 
 type OpResult = { readonly outcome?: string; readonly value?: GraphRow };
-const parseRow = (raw: GraphRow | object | string | number | boolean | null | undefined): GraphRow =>
-  graphRow.safeParse(raw).data ?? {};
-const parseWrite = (raw: GraphRow | object | string | number | boolean | null | undefined): OpResult => {
+const parseRow = (raw: Parameters<typeof graphRow.safeParse>[0]): GraphRow => graphRow.safeParse(raw).data ?? {};
+const parseWrite = (raw: Parameters<typeof graphRow.safeParse>[0]): OpResult => {
   const row = parseRow(raw);
   const outcome = typeof row["outcome"] === "string" ? row["outcome"] : undefined;
   const value = graphRow.safeParse(row["value"]).data;
   return { ...(outcome !== undefined ? { outcome } : {}), ...(value !== undefined ? { value } : {}) };
 };
-const parseMaybeEntity = (raw: GraphRow | object | string | number | boolean | null | undefined): GraphRow | null => {
+const parseMaybeEntity = (raw: Parameters<typeof graphRow.safeParse>[0]): GraphRow | null => {
   const row = graphRow.safeParse(raw).data;
   return row ?? null;
 };
-const parseRequestId = (input: GraphRow | object | string | number | boolean | null | undefined): string => {
+const parseRequestId = (input: Parameters<typeof graphRow.safeParse>[0]): string => {
   const data = parseRow(input);
   const id = data["requestId"];
   if (Object.keys(data).length !== 1 || typeof id !== "string" || !id.trim()) throw new Error("Expected requestId");
@@ -136,7 +135,12 @@ async function resolveExistingNode(seed: Seed, row: WorkspaceEntity): Promise<st
   switch (row.entityType) {
     case "task": {
       const page = await seed.rt.backend.read(seed.scope, { ids: [`node:${row.id}`] }, seed.signal);
-      return page.items.some((item) => item.kind === "node" && item.value.id === row.id) ? row.id : undefined;
+      return page.items.some((item) => {
+        const entry = decodeGraphReadRow(item);
+        return entry?.fact.kind === "node" && entry.fact.value.id === row.id;
+      })
+        ? row.id
+        : undefined;
     }
     case "product":
       return readMaybeId(await RESOLVE_OPS.product.call(seed.invoker, { identifier: row.identifier }));

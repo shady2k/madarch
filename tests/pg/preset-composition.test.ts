@@ -1,12 +1,15 @@
 import { browserAutomationOps } from "../../test-support/browser-workspace-operations.ts";
 import { browserWorkspaceCalls, browserWorkspaceOps as ops } from "../../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
+import { graphRow } from "../../packages/contracts/graph/src/index.ts";
+import { graphOperationsClient } from "../../packages/contracts/graph/src/operations.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { launchCdpPage, startBrowserServer } from "../ui-browser-cdp.test.ts";
-import { PG_URL } from "./pg-helpers.ts";
+import { createWorkspaceSettings, migrateWorkspaceSettings } from "../../plugins/storage/workspace/src/index.ts";
+import { NO_ABORT, PG_URL, withStorage } from "./pg-helpers.ts";
 
 void test("workspace recipes isolate operations and retain task identity and view after re-enable", async () => {
   const server = await startBrowserServer(PG_URL);
@@ -72,8 +75,10 @@ void test("tracker catalog loads directly at desktop and mobile sizes", { timeou
   }
 });
 
-async function checkDeveloperPages(page: Awaited<ReturnType<typeof launchCdpPage>>, url: string) {
-  await page.navigate(`${url}/#automations`);
+type TrackerPage = Awaited<ReturnType<typeof launchCdpPage>>;
+
+async function openTracker(page: TrackerPage, url: string) {
+  await page.navigate(`${url}/health`);
   await page.waitFor(`location.origin === ${JSON.stringify(url)}`);
   assert.equal(
     await page.evalJs(
@@ -81,38 +86,78 @@ async function checkDeveloperPages(page: Awaited<ReturnType<typeof launchCdpPage
     ),
     204,
   );
-  await page.evalJs(`localStorage.setItem("madarch.language", "ru"); location.reload()`);
-  for (const [width, height] of [
-    [1440, 900],
-    [390, 844],
-  ] as const) {
+  await page.evalJs(
+    `localStorage.setItem("madarch.language", "ru"); localStorage.setItem("madarch.color-theme", "dark")`,
+  );
+  await page.navigate(url);
+  await page.waitFor(
+    `document.documentElement.lang === "ru" && document.documentElement.dataset.theme === "dark" &&
+    Boolean(document.querySelector("main .ui-home-view"))`,
+    20_000,
+  );
+}
+
+async function checkTrackerHome(page: TrackerPage, fixture: string) {
+  await page.waitFor(`document.querySelector("main .ui-home-view")?.innerText.includes(${JSON.stringify(fixture)})`);
+}
+
+const viewports = [
+  [1440, 900],
+  [390, 844],
+] as const;
+
+async function trackerScreenshot(page: TrackerPage, name: string, width: number) {
+  const dir = process.env.MADARCH_TEST_SCREENSHOTS;
+  if (!dir) return;
+  const sha = process.env.MADARCH_TEST_BUILD_SHA?.slice(0, 7);
+  if (sha) assert.equal(await page.evalJs(`document.querySelector("[data-build-sha]")?.dataset.buildSha`), sha);
+  await page.evalJs(
+    `document.fonts.ready.then(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))))`,
+  );
+  await page.screenshot(join(dir, `tracker-${name}-${String(width)}.png`));
+}
+
+async function checkTrackerNavigation(page: TrackerPage, width: number) {
+  const mobile = width === 390;
+  const menu = 'document.querySelector("[data-testid=phone-menu]")';
+  if (mobile) await page.evalJs(`${menu}.click()`);
+  const nav = mobile ? '[role="dialog"] nav' : "aside#app-nav nav";
+  const links = `[...document.querySelectorAll(${JSON.stringify(`${nav} a`)})].filter(a => a.getClientRects().length > 0)`;
+  await page.waitFor(`${links}.some(a => a.textContent.includes("Дефекты"))`);
+  assert.equal(await page.evalJs(`${links}.some(a => a.textContent.includes("Требования"))`), false);
+  await trackerScreenshot(page, "navigation", width);
+  await page.evalJs(`${links}.find(a => a.textContent.includes("Дефекты")).click()`);
+  await page.waitFor(
+    `document.querySelector("main")?.innerText.includes("Дефект для проверки навигации") && !document.querySelector("main .ui-home-view")`,
+  );
+}
+
+async function checkTrackerPages(page: TrackerPage) {
+  for (const [width, height] of viewports) {
     await page.setViewport(width, height);
-    if (width === 1440) {
-      await page.waitFor(
-        `Array.from(document.querySelectorAll("aside#app-nav .nav-scroll-groups a")).some(a => a.textContent.includes("Дефекты"))`,
-      );
-      assert.equal(
-        await page.evalJs(
-          `Array.from(document.querySelectorAll("aside#app-nav .nav-scroll-groups a")).some(a => a.textContent.includes("Требования"))`,
-        ),
-        false,
-      );
-    }
-    await page.waitFor(`Boolean(document.querySelector('header a[href$="/fill-from-sources/run"]'))`);
-    await page.waitFor(
-      `document.body.innerText.includes("Fill from sources") || document.body.innerText.includes("Заполнение из источников")`,
-    );
-    if (process.env.MADARCH_TEST_SCREENSHOTS)
-      await page.screenshot(join(process.env.MADARCH_TEST_SCREENSHOTS, `automations-${String(width)}.png`));
-    await page.evalJs(`location.hash = "#catalog"`);
-    await page.waitFor(`Boolean(document.querySelector("[data-testid=catalog-row-task]"))`);
-    if (process.env.MADARCH_TEST_SCREENSHOTS)
-      await page.screenshot(join(process.env.MADARCH_TEST_SCREENSHOTS, `catalog-${String(width)}.png`));
-    await page.evalJs(`location.hash = "#automations"`);
+    await page.evalJs(`location.hash = ""; void 0`);
+    await checkTrackerHome(page, "Дефект для проверки навигации");
+    await trackerScreenshot(page, "home", width);
+    await checkTrackerNavigation(page, width);
+    await page.evalJs(`location.hash = "#catalog"; void 0`);
+    await page.waitFor(`Boolean(document.querySelector("[data-testid=catalog-row-defect]"))`);
+    await trackerScreenshot(page, "catalog", width);
+    await page.evalJs(`location.hash = "#settings?section=space"; void 0`);
+    await page.waitFor(`(() => {
+      const main = document.querySelector("main");
+      return main?.innerText.includes("Трекер") && main.innerText.includes("Язык контента") &&
+        main.innerText.includes("Часовой пояс пространства") &&
+        [...main.querySelectorAll("input")].some(input => input.value === "Europe/Moscow" && input.getClientRects().length > 0);
+    })()`);
+    await trackerScreenshot(page, "settings", width);
+    await page.evalJs(`location.hash = "#automations"; void 0`);
+    await page.waitFor(`Boolean(document.querySelector('header a[href$="/fill-from-sources/run"]')) &&
+      document.querySelector("main")?.innerText.includes("Заполнение из источников")`);
+    await trackerScreenshot(page, "automations", width);
   }
 }
 
-async function checkDeveloperOnboarding(page: Awaited<ReturnType<typeof launchCdpPage>>, source: string) {
+async function checkTrackerOnboarding(page: TrackerPage, source: string) {
   await page.evalJs(`location.hash = "#onboarding"`);
   const input = `document.querySelector("[data-testid=onboarding-source-location]")`;
   const folder = `[...document.querySelectorAll("main label, main [role=radio]")].find(el => el.textContent.trim() === "Локальная папка")`;
@@ -138,29 +183,119 @@ async function checkDeveloperOnboarding(page: Awaited<ReturnType<typeof launchCd
   );
 }
 
-void test("tracker workspace exposes its navigation and Fill workflow", { timeout: 40_000 }, async () => {
+async function createTrackerDefect(server: Awaited<ReturnType<typeof startBrowserServer>>, key: string, name: string) {
+  const graph = graphOperationsClient({
+    invoke: (operation, input) => server.invoke(operation, graphRow.parse(input)),
+  });
+  const result = await graph.write({
+    key,
+    writes: [{ type: "defect", action: "create", input: { name, status: "open" } }],
+  });
+  assert.equal(result.outcome, "committed", JSON.stringify(result));
+  assert.equal(result.written, true, JSON.stringify(result));
+}
+
+void test("tracker workspace exposes its navigation and Fill workflow", { timeout: 90_000 }, async () => {
   const source = mkdtempSync(join(tmpdir(), "tracker-source-"));
-  const server = await startBrowserServer(PG_URL, { MADARCH_SOURCE_LOCAL_ROOTS: source });
+  const server = await startBrowserServer(
+    PG_URL,
+    { MADARCH_SOURCE_LOCAL_ROOTS: source },
+    process.env.MADARCH_TEST_BINARY,
+  );
   const page = await launchCdpPage();
   try {
-    await browserWorkspaceCalls(server)(ops.create, { name: "Tracker", template: "tracker" });
+    await browserWorkspaceCalls(server)(ops.create, {
+      name: "Трекер",
+      template: "tracker",
+      contentLanguage: "ru",
+      timeZone: "Europe/Moscow",
+    });
     const { navigation } = await browserWorkspaceCalls(server)(ops.nullableNavigation, {});
     assert.match(JSON.stringify(navigation), /task\.list/);
     const rules = await browserWorkspaceCalls(server)(browserAutomationOps.rules, {});
     assert.match(JSON.stringify(rules.items), /fill-from-sources/);
-    const queries = await browserWorkspaceCalls(server)(ops.dataQuery.list, {});
-    assert.match(JSON.stringify(queries.items), /defect\.list/);
-    const defect = await browserWorkspaceCalls(server)(ops.defect.create, {
-      requestId: "tracker-sidebar-defect",
-      identifier: "DEF-TRACKER-SIDEBAR",
-      name: "Tracker navigation fixture",
-    });
-    assert.equal(defect.outcome, "committed");
-    await checkDeveloperPages(page, server.url);
-    await checkDeveloperOnboarding(page, source);
+    await openTracker(page, server.url);
+    for (const [width, height] of viewports) {
+      await page.setViewport(width, height);
+      await trackerScreenshot(page, "empty", width);
+    }
+    await createTrackerDefect(server, "tracker-sidebar-defect", "Дефект для проверки навигации");
+    await page.navigate(`${server.url}/?tracker=ready`);
+    await checkTrackerPages(page);
+    await checkTrackerOnboarding(page, source);
   } finally {
     await page.close();
     await server.stop();
     rmSync(source, { recursive: true, force: true });
+  }
+});
+
+void test("versioned developer workspace opens Tracker views after migration", { timeout: 40_000 }, async () => {
+  const id = `legacy-tracker-${crypto.randomUUID()}`;
+  const stamp = new Date().toISOString();
+  await withStorage("tracker_migration_fixture", 1, async (storage) => {
+    await migrateWorkspaceSettings(storage);
+    const created = await storage.transaction(NO_ABORT(), (tx) =>
+      createWorkspaceSettings(tx, {
+        id,
+        name: "Прежнее пространство",
+        template: "dev-workspace",
+        compositionVersion: 1,
+        plugins: [
+          "dev-workspace",
+          "graph",
+          "statement",
+          "block",
+          "data-collection",
+          "data-query",
+          "saved-view",
+          "task",
+          "requirement",
+          "adr",
+          "diagram",
+          "component",
+          "service",
+          "glossary-term",
+        ],
+        disabledPlugins: ["source.worktree"],
+        createdAt: stamp,
+        updatedAt: stamp,
+        navigation: {
+          pages: ["home", "catalog", "sources", "automations", "events", "settings"],
+          views: ["task.list", "requirement.list", "adr.list", "diagram.list", "component.list", "service.list"].map(
+            (operation) => ({ operation, view: "default" }),
+          ),
+        },
+      }),
+    );
+    assert.equal(created.outcome, "committed");
+  });
+
+  const server = await startBrowserServer(PG_URL);
+  const page = await launchCdpPage();
+  try {
+    await server.invoke("workspace.open", { workspaceId: id });
+    const { navigation } = await browserWorkspaceCalls(server)(ops.navigation, {});
+    assert.deepEqual(
+      navigation.views.map(({ operation }) => operation),
+      ["task.list", "defect.list", "milestone.list", "product.list", "person.list"],
+    );
+    const graph = graphOperationsClient({
+      invoke: (name, input) => server.invoke(name, graphRow.parse(input)),
+    });
+    for (const type of ["task", "defect", "milestone", "product", "person", "glossary-term"]) {
+      const detail = await graph.types({ type });
+      assert.ok("type" in detail, `${type} is unavailable`);
+    }
+    const { plugins } = await server.invoke("workspace.plugins", {});
+    assert.ok(Array.isArray(plugins));
+    const worktree = plugins.map((plugin) => graphRow.parse(plugin)).find(({ id }) => id === "source.worktree");
+    assert.equal(worktree?.["enabled"], false);
+    await createTrackerDefect(server, "migrated-tracker-defect", "Дефект в перенесённом пространстве");
+    await openTracker(page, server.url);
+    await checkTrackerHome(page, "Дефект в перенесённом пространстве");
+  } finally {
+    await page.close();
+    await server.stop();
   }
 });

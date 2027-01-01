@@ -176,16 +176,10 @@ const presetEntries = [
   },
 ] as const;
 
-const LEGACY_PRESET_ALIASES = new Map<string, string>([["dev-workspace", "tracker"]]);
-
 export const presets = new Map<string, (typeof presetEntries)[number]>(
   presetEntries.map((preset) => [preset.id, preset]),
 );
-export const presetViews = (id?: string) => {
-  const canonical = id ? (LEGACY_PRESET_ALIASES.get(id) ?? id) : undefined;
-  const preset = canonical ? presets.get(canonical) : undefined;
-  return preset?.views;
-};
+export const presetViews = (id?: string) => (id ? presets.get(id)?.views : undefined);
 
 const registrations = new Map([
   ...Object.entries(ENTITY_REGISTRY).map(([id, entry]) => [id, entry] as const),

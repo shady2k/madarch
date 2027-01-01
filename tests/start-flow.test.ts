@@ -1,3 +1,4 @@
+import { migrateWorkspace } from "../apps/madarch/src/workspace-migration.ts";
 import { startOperations as start } from "../test-support/start-flow-operations.ts";
 import { createWorkspaceStore } from "../plugins/platform/workspace/src/store.ts";
 import fs from "node:fs";
@@ -154,7 +155,8 @@ void test("workspace plugin persists workspaces, switches, and remembers last wo
     const storage = createWorkspaceStorage();
     const store1 = createWorkspaceStore(storage.storage, file);
     const first = store1.create({ name: "First Space", plugins: ["task"] });
-    const second = store1.create({ name: "Second Space", template: "tracker" });
+    const navigation = { pages: ["catalog"], views: [{ operation: "adr.list", view: "board" }] };
+    const second = store1.create({ name: "Second Space", template: "tracker", navigation });
     assert.equal(store1.lastWorkspaceId(), second.id);
     store1.open(first.id);
     assert.equal(store1.lastWorkspaceId(), first.id);
@@ -165,17 +167,26 @@ void test("workspace plugin persists workspaces, switches, and remembers last wo
       [first.id, 2, ["adr", "diagram"]],
     );
     const raw = JSON.parse(fs.readFileSync(file, "utf8")) as {
-      workspaces: Array<{ id: string; template?: string; plugins: string[] }>;
+      workspaces: Array<{ id: string; template?: string; plugins: string[]; disabledPlugins?: string[] }>;
     };
     const migratedTarget = raw.workspaces.find((w) => w.id === second.id);
     assert.ok(migratedTarget);
     migratedTarget.template = "dev-workspace";
     migratedTarget.plugins = ["graph", "task", "dev-workspace", "adr"];
+    migratedTarget.disabledPlugins = ["source.worktree", "diagram"];
     fs.writeFileSync(file, JSON.stringify(raw, null, 2));
-    const store3 = createWorkspaceStore(storage.storage, file);
+    const store3 = createWorkspaceStore(storage.storage, file, undefined, migrateWorkspace);
     const migrated = store3.get(second.id);
     assert.equal(migrated?.template, "tracker");
-    assert.deepEqual(migrated?.plugins, ["graph", "task", "tracker", "adr"]);
+    assert.ok(migrated?.plugins.includes("adr"));
+    assert.ok(migrated.plugins.includes("product"));
+    assert.ok(migrated.plugins.includes("defect"));
+    assert.ok(!migrated.plugins.includes("source.worktree"));
+    assert.deepEqual(migrated.disabledPlugins, ["source.worktree", "diagram"]);
+    assert.deepEqual(migrated.navigation, navigation);
+    store3.open(second.id);
+    const persisted = createWorkspaceStore(storage.storage, file).get(second.id);
+    assert.deepEqual(persisted, migrated);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

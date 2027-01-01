@@ -10,6 +10,7 @@ import { createMarketplaceStorage } from "@madarch/plugin-marketplace-storage";
 import { createNetwork } from "@madarch/plugin-network";
 import { createWorkspace, workspaceOperations } from "@madarch/plugin-workspace";
 import { presetViews } from "./entities.ts";
+import { migrateWorkspace } from "./workspace-migration.ts";
 import {
   createPostgresWorkspaceStorage,
   createWorkspaceStorage,
@@ -118,6 +119,7 @@ function buildWorkspace(host: Host, stateDir: string, available: ReadonlySet<str
   const { initializeWorkspace, onDeleteWorkspace, policy } = options;
   const workspace = createWorkspace({
     stateFile: path.join(stateDir, "workspaces.json"),
+    migrate: migrateWorkspace,
     available,
     ...(policy ? { policy } : {}),
     onActiveChange: workspaceActivation(host, async () => {

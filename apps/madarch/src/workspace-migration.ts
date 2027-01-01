@@ -1,0 +1,37 @@
+import type { RawWorkspaceRecord, WorkspaceNavigation } from "@madarch/contract-workspace-state";
+import { TRACKER_PRESET } from "@madarch/plugin-tracker";
+
+const legacyPreset = "dev-workspace";
+const tracker = TRACKER_PRESET.id;
+const trackerNavigation = TRACKER_PRESET.views.navigation;
+const legacyPages = ["home", "catalog", "sources", "automations", "events", "settings"];
+const legacyViews = ["task.list", "requirement.list", "adr.list", "diagram.list", "component.list", "service.list"];
+
+function usesLegacyNavigation(navigation: WorkspaceNavigation): boolean {
+  return (
+    navigation.pages.length === legacyPages.length &&
+    navigation.pages.every((page, index) => page === legacyPages[index]) &&
+    navigation.views.length === legacyViews.length &&
+    navigation.views.every(({ operation, view }, index) => view === "default" && operation === legacyViews[index])
+  );
+}
+
+export function migrateWorkspace(record: RawWorkspaceRecord): RawWorkspaceRecord {
+  if (record.template !== legacyPreset) return record;
+
+  const replacePreset = (id: string) => (id === legacyPreset ? tracker : id);
+  const selected = new Set(record.plugins.map(replacePreset));
+  const disabled = new Set(record.disabledPlugins?.map(replacePreset));
+  if (!disabled.has(tracker)) {
+    for (const id of [tracker, ...TRACKER_PRESET.pluginIds]) {
+      if (!disabled.has(id)) selected.add(id);
+    }
+  }
+  return {
+    ...record,
+    template: tracker,
+    plugins: [...selected],
+    ...(record.disabledPlugins ? { disabledPlugins: [...disabled] } : {}),
+    ...(record.navigation && usesLegacyNavigation(record.navigation) ? { navigation: trackerNavigation } : {}),
+  };
+}

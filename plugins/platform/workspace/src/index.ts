@@ -9,7 +9,7 @@ import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import type { OperationProvider } from "@madarch/contract-operations";
 import { catalogLookup, enabledPlugins, recordPlugins } from "./composition.ts";
 import { readOps, writeOps, type WorkspaceOptions, type CatalogLookup } from "./operations.ts";
-import { createWorkspaceStore, freezeRecord } from "./store.ts";
+import { createWorkspaceStore, freezeRecord, type WorkspaceMigration } from "./store.ts";
 
 export const workspaceOperations: ServiceToken<OperationProvider> = {
   name: "operations.provider.workspace",
@@ -55,13 +55,23 @@ function resolveRecordPlugins(
   }
 }
 
-export function createWorkspace(options: Omit<WorkspaceOptions, "store"> & { readonly stateFile: string }) {
+export function createWorkspace(
+  options: Omit<WorkspaceOptions, "store"> & {
+    readonly stateFile: string;
+    readonly migrate?: WorkspaceMigration;
+  },
+) {
   let storage: () => WorkspaceStateStore | undefined = () => undefined;
-  const store = createWorkspaceStore(() => {
-    const resolved = storage();
-    if (!resolved) throw new Error("Workspace state storage unavailable");
-    return resolved;
-  }, options.stateFile);
+  const store = createWorkspaceStore(
+    () => {
+      const resolved = storage();
+      if (!resolved) throw new Error("Workspace state storage unavailable");
+      return resolved;
+    },
+    options.stateFile,
+    undefined,
+    options.migrate,
+  );
   let catalog: CatalogLookup | undefined;
   return {
     sources: workspaceSources(
@@ -89,7 +99,8 @@ export function createWorkspace(options: Omit<WorkspaceOptions, "store"> & { rea
     translationLanguages: (id: string) => store.get(id)?.translationLanguages ?? [],
     idPrefixes: (workspaceId: string) => (workspaceId ? store.get(workspaceId)?.idPrefixes : undefined),
     enabledPlugins: (id: string) => enabledPlugins(store, id, catalog, options.policy ?? {}),
-    enabledPluginsForRecord: (raw: RawWorkspaceRecord) => resolveRecordPlugins(raw, catalog, options.policy),
+    enabledPluginsForRecord: (raw: RawWorkspaceRecord) =>
+      resolveRecordPlugins(options.migrate?.(raw) ?? raw, catalog, options.policy),
   };
 }
 
