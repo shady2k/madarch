@@ -1,3 +1,5 @@
+import { graphRow, type GraphRow } from "@madarch/contract-graph";
+import type { Operations, OperationSpec } from "@madarch/contract-operations";
 import type { RunPrincipal } from "@madarch/contract-ai";
 import { isInt, isObj, isStr, storedFields } from "./owner-codec.ts";
 import type { FieldTranslation } from "./record-types.ts";
@@ -15,7 +17,7 @@ type Cond = {
     readonly f: Readonly<Record<string, FieldTranslation>>;
   };
 };
-export type Invoke = (name: string, input: unknown, signal?: AbortSignal) => Promise<unknown>;
+export type Invoke = Operations["invoke"];
 export type Ctx = {
   readonly workspaceId: string;
   readonly principal: { readonly id: string };
@@ -56,7 +58,7 @@ export type OwnerOpSpec = {
   readonly entityKind: string;
   readonly mode: "read" | "write";
   readonly inputSchema: (typeof operationSchemas)[number];
-  readonly validate?: (raw: unknown) => boolean;
+  readonly validate?: OperationSpec["validate"];
   readonly inputDescription: string;
   readonly inputExample: object;
   readonly handler: (raw: unknown, context: Ctx) => Promise<unknown>;
@@ -70,21 +72,25 @@ export async function schemaFields(prefix: string, context: Ctx): Promise<readon
   const invoke = context.scopedInvoke ?? context.invoke;
   if (!invoke) throw new Error("Operation not found");
   const result = await invoke(`${prefix}.schema`, {}, context.signal);
-  const fields = isObj(result) ? (result["translatableFields"] ?? []) : undefined;
+  const parsed = graphRow.safeParse(result);
+  const fields = parsed.success ? (parsed.data["translatableFields"] ?? []) : undefined;
   if (!Array.isArray(fields) || !fields.every(isStr)) throw new Error("Invalid entity schema");
   return fields;
 }
 export async function readValues(backend: OwnerBackend, context: Ctx, ids: readonly string[]) {
   const page = await backend.read(scopeOf(context), { ids }, context.signal);
-  return page.items.filter(isObj).map((item) => {
+  return page.items.flatMap((raw) => {
+    const parsed = graphRow.safeParse(raw);
+    if (!parsed.success) return [];
+    const item = parsed.data;
     const row = isObj(item["fact"]) ? item["fact"] : item;
-    return "kind" in row && isObj(row["value"]) ? row["value"] : row;
+    return ["kind" in row && isObj(row["value"]) ? row["value"] : row];
   });
 }
 export function sourceRecord(
   prefix: string,
   id: string,
-  node: object | undefined,
+  node: GraphRow | undefined,
   translatableFields: readonly string[],
 ) {
   if (!isObj(node)) return undefined;
@@ -92,7 +98,7 @@ export function sourceRecord(
     return undefined;
   return { entityId: id, sourceVersion: node["version"], fields: { ...node }, translatableFields };
 }
-export function overlayRecord(id: string, locale: string, raw: object | undefined) {
+export function overlayRecord(id: string, locale: string, raw: GraphRow | undefined) {
   if (!isObj(raw) || raw["entityId"] !== id || raw["locale"] !== locale || !isInt(raw["revision"])) return undefined;
   if (!isObj(raw["fields"])) return undefined;
   const fields = storedFields(raw["fields"]);
@@ -102,7 +108,7 @@ export function checkedFields(schema: readonly string[], input: WriteInput): voi
   for (const field of Object.keys(input.fields))
     if (!schema.includes(field)) throw new Error(`Field is not translatable: ${field}`);
 }
-export const findSource = (values: readonly object[], prefix: string, id: string) =>
+export const findSource = (values: readonly GraphRow[], prefix: string, id: string) =>
   values.find((v) => isObj(v) && v["entityType"] === prefix && v["id"] === id);
-export const findOverlay = (values: readonly object[], id: string, locale: string) =>
+export const findOverlay = (values: readonly GraphRow[], id: string, locale: string) =>
   values.find((v) => isObj(v) && v["entityId"] === id && v["locale"] === locale);
