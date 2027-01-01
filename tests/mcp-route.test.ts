@@ -1,3 +1,7 @@
+import { z } from "zod";
+import { graphValue, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
 import { listTools, invokeTool } from "../plugins/interface/mcp/src/tools.ts";
 import { textSchema } from "../packages/graph-query/src/graph-query.operation-schemas.ts";
 import { afterAll, beforeAll, expect, test } from "bun:test";
@@ -14,6 +18,13 @@ import { createMcp } from "../plugins/interface/mcp/src/index.ts";
 import { createWeb } from "../plugins/interface/web/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
+
+const taskList = defineEntityTestOperation("task.list", z.object({ items: z.array(z.string()) }));
+const taskCreate = defineEntityTestOperation("task.create", z.object({ id: z.string() }));
+const adrList = defineEntityTestOperation("adr.list", z.object({ items: z.array(z.string()) }));
+const softwareList = defineEntityTestOperation("software-system.list", z.object({ items: z.array(z.string()) }));
+const repositoryList = defineEntityTestOperation("repository.list", z.object({ items: z.array(z.string()) }));
+const mismatchList = defineEntityTestOperation("mismatch.list", z.literal("ok"));
 
 const TOKEN = `client.${"a".repeat(43)}`;
 const TOKEN_HASH = createHash("sha256").update(TOKEN).digest("hex");
@@ -81,24 +92,24 @@ let writes = 0;
 let reads = 0;
 const task = [
   {
-    ...spec("task.list", "read", "task.read", () => {
+    ...spec(taskList.name, "read", "task.read", () => {
       reads += 1;
       return Promise.resolve({ items: ["task-1"] });
     }),
     inputSchema: entityInputs(useCaseSchema).update,
   } satisfies OperationSpec,
-  spec("task.create", "write", "task.write", () => {
+  spec(taskCreate.name, "write", "task.write", () => {
     writes += 1;
     return Promise.resolve({ id: "task-new" });
   }),
 ];
-const adr = [spec("adr.list", "read", "adr.read", () => Promise.resolve({ items: ["adr-1"] }))];
+const adr = [spec(adrList.name, "read", "adr.read", () => Promise.resolve({ items: ["adr-1"] }))];
 const softwareSystem = [
-  spec("software-system.list", "read", "software-system.read", () => Promise.resolve({ items: ["system-1"] })),
+  spec(softwareList.name, "read", "software-system.read", () => Promise.resolve({ items: ["system-1"] })),
 ];
-const repository = [spec("repository.list", "read", "repository.read", () => Promise.resolve({ items: ["repo-1"] }))];
+const repository = [spec(repositoryList.name, "read", "repository.read", () => Promise.resolve({ items: ["repo-1"] }))];
 const mismatch = [
-  { ...spec("mismatch.list", "read", "software-system.read"), entityKind: "other.kind" } satisfies OperationSpec,
+  { ...spec(mismatchList.name, "read", "software-system.read"), entityKind: "other.kind" } satisfies OperationSpec,
 ];
 const permissions = ["task.read", "task.write", "software-system.read", "repository.read"];
 const host = {
@@ -191,10 +202,21 @@ const rpc = (method: string, params?: object, token: string | null = TOKEN, head
     },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
   });
-type Result = { result?: { tools?: { name: string }[]; structuredContent?: unknown; isError?: boolean } };
-const invoke = async (name: string, input: unknown = {}, token: string = TOKEN) => {
-  const res = await rpc("tools/call", { name: "operations.invoke", arguments: { name, input } }, token);
-  return { status: res.status, body: (await res.json()) as Result };
+const rpcResult = z.object({
+  result: z
+    .object({
+      tools: z.array(z.object({ name: z.string() })).optional(),
+      structuredContent: graphValue.optional(),
+      isError: z.boolean().optional(),
+    })
+    .optional(),
+});
+const operationsResult = z.object({
+  result: z.object({ structuredContent: z.object({ operations: z.array(z.string()) }).optional() }).optional(),
+});
+const callOperation = async (operation: { readonly name: string }, input: GraphRow = {}, token = TOKEN) => {
+  const res = await rpc("tools/call", { name: "operations.invoke", arguments: { name: operation.name, input } }, token);
+  return { status: res.status, body: rpcResult.parse(await res.json()) };
 };
 
 test("rejects missing and wrong bearer tokens with protected resource metadata", async () => {
@@ -227,23 +249,23 @@ test("rejects non-POST /mcp requests with 405", async () => {
 test("lists tools and calls scoped operations through MCP", async () => {
   const listed = await rpc("tools/list");
   expect(listed.status).toBe(200);
-  const payload = (await listed.json()) as Result;
+  const payload = rpcResult.parse(await listed.json());
   const tools = payload.result?.tools?.map(({ name }) => name) ?? [];
   expect(tools).toEqual([]);
   const visible = await rpc("tools/call", {
     name: "operations.list",
     arguments: { prefix: "task.", mode: "read", limit: 1 },
   });
-  expect(((await visible.json()) as Result).result?.structuredContent).toEqual({ operations: ["task.list"] });
+  expect(rpcResult.parse(await visible.json()).result?.structuredContent).toEqual({ operations: ["task.list"] });
 });
 
 test("restricts client operations by grant actions and types", async () => {
-  const allowed = await invoke("task.list", { id: "one", requestId: "one", patch: {} });
+  const allowed = await callOperation(taskList, { id: "one", requestId: "one", patch: {} });
   expect(allowed.status).toBe(200);
   expect(allowed.body.result?.isError).toBeUndefined();
   expect(allowed.body.result?.structuredContent).toEqual({ items: ["task-1"] });
-  expect((await invoke("task.create")).body.result?.isError).toBe(true);
-  expect((await invoke("adr.list")).body.result?.isError).toBe(true);
+  expect((await callOperation(taskCreate)).body.result?.isError).toBe(true);
+  expect((await callOperation(adrList)).body.result?.isError).toBe(true);
   expect(writes).toBe(0);
 });
 
@@ -252,24 +274,28 @@ test("allows registered entity types by MCP client grant and denies them without
   try {
     currentGrant = { ...original, actions: ["read"], types: ["test.software-system", "test.repository"] };
     const list = await rpc("tools/call", { name: "operations.list", arguments: {} });
-    const payload = (await list.json()) as { result?: { structuredContent?: { operations: string[] } } };
+    const payload = operationsResult.parse(await list.json());
     expect(payload.result?.structuredContent?.operations.sort()).toEqual(["repository.list", "software-system.list"]);
-    expect((await invoke("software-system.list")).body.result?.isError).toBeUndefined();
-    expect((await invoke("repository.list")).body.result?.isError).toBeUndefined();
+    expect((await callOperation(softwareList)).body.result?.isError).toBeUndefined();
+    expect((await callOperation(repositoryList)).body.result?.isError).toBeUndefined();
     currentGrant = { ...original, actions: ["read"], types: ["test.task"] };
-    expect((await invoke("software-system.list")).body.result?.isError).toBe(true);
-    expect((await invoke("repository.list")).body.result?.isError).toBe(true);
+    expect((await callOperation(softwareList)).body.result?.isError).toBe(true);
+    expect((await callOperation(repositoryList)).body.result?.isError).toBe(true);
   } finally {
     currentGrant = original;
   }
 });
 async function listedOperations(token: string): Promise<string[] | undefined> {
   const listed = await rpc("tools/call", { name: "operations.list", arguments: {} }, token);
-  const payload = (await listed.json()) as { result?: { structuredContent?: { operations?: string[] } } };
-  return payload.result?.structuredContent?.operations?.sort();
+  const payload = operationsResult.parse(await listed.json());
+  return payload.result?.structuredContent?.operations.sort();
 }
-async function callError(token: string, name: string, input: unknown = {}): Promise<boolean | undefined> {
-  return (await invoke(name, input, token)).body.result?.isError;
+async function callError(
+  token: string,
+  operation: { readonly name: string },
+  input: GraphRow = {},
+): Promise<boolean | undefined> {
+  return (await callOperation(operation, input, token)).body.result?.isError;
 }
 test("keeps already-issued short entity type grants for CLI and OAuth clients", async () => {
   const original = activeGrant();
@@ -281,11 +307,10 @@ test("keeps already-issued short entity type grants for CLI and OAuth clients", 
     };
     for (const token of [TOKEN, OAUTH]) {
       expect(await listedOperations(token)).toEqual(["repository.list", "software-system.list", "task.list"]);
-      expect(await callError(token, "task.list", { id: "one", requestId: "one", patch: {} })).toBeUndefined();
-      for (const name of ["software-system.list", "repository.list"])
-        expect(await callError(token, name)).toBeUndefined();
-      expect(await callError(token, "adr.list")).toBe(true);
-      expect(await callError(token, "mismatch.list")).toBe(true);
+      expect(await callError(token, taskList, { id: "one", requestId: "one", patch: {} })).toBeUndefined();
+      for (const operation of [softwareList, repositoryList]) expect(await callError(token, operation)).toBeUndefined();
+      expect(await callError(token, adrList)).toBe(true);
+      expect(await callError(token, mismatchList)).toBe(true);
     }
   } finally {
     currentGrant = original;
@@ -296,9 +321,9 @@ test("denies MCP operation whose prefix differs from registered entity kind", as
   try {
     currentGrant = { ...original, actions: ["read"], types: ["mismatch", "test.software-system"] };
     const listed = await rpc("tools/call", { name: "operations.list", arguments: {} });
-    const payload = (await listed.json()) as { result?: { structuredContent?: { operations?: string[] } } };
+    const payload = operationsResult.parse(await listed.json());
     expect(payload.result?.structuredContent?.operations ?? []).not.toContain("mismatch.list");
-    expect((await invoke("mismatch.list")).body.result?.isError).toBe(true);
+    expect((await callOperation(mismatchList)).body.result?.isError).toBe(true);
   } finally {
     currentGrant = original;
   }
@@ -306,7 +331,7 @@ test("denies MCP operation whose prefix differs from registered entity kind", as
 
 test("rejects extra input on an authorized strict MCP call before the handler", async () => {
   const before = reads;
-  const rejected = await invoke("task.list", { id: "one", requestId: "one", patch: { unexpected: true } });
+  const rejected = await callOperation(taskList, { id: "one", requestId: "one", patch: { unexpected: true } });
   expect(rejected.status).toBe(200);
   expect(rejected.body.result?.isError).toBe(true);
   expect(reads).toBe(before);
@@ -314,10 +339,10 @@ test("rejects extra input on an authorized strict MCP call before the handler", 
 
 test("grants writes only within allowed actions and types", async () => {
   currentGrant = { ...activeGrant(), actions: ["read", "create"], types: ["test.task", "test.adr"] };
-  const created = await invoke("task.create");
+  const created = await callOperation(taskCreate);
   expect(created.body.result?.structuredContent).toEqual({ id: "task-new" });
   expect(writes).toBe(1);
-  expect((await invoke("adr.list")).body.result?.isError).toBe(true);
+  expect((await callOperation(adrList)).body.result?.isError).toBe(true);
   currentGrant = { ...activeGrant(), actions: ["read"], types: ["test.task"] };
 });
 
@@ -351,7 +376,7 @@ test("MCP advertises registry parameters and paginates permitted matching operat
   const ops = {
     list: () => ["graph.text", "graph.show", "other.write"],
     describe: (name: string) =>
-      name === "graph.text" || name === "graph.show"
+      name === graphOperation.text.name || name === graphOperation.show.name
         ? { name, owner: "graph", description: "Read indexed text", inputSchema: textSchema, mode: "read" as const }
         : undefined,
     invoke: () => Promise.resolve(null),

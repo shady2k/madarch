@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { graphValue, type GraphValue } from "../packages/contracts/graph/src/index.ts";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { auth, authStore, type AuthStore } from "../packages/contracts/auth/src/index.ts";
@@ -37,7 +39,16 @@ const taskOperations: OperationSpec[] = [
     handler: () => Promise.resolve({ items: ["task-1"] }),
   },
 ];
-const store = new MemoryStore() as unknown as AuthStore;
+const unsupported = () => Promise.reject(new Error("Unexpected auth store call"));
+const store: AuthStore = Object.assign(new MemoryStore(), {
+  issueToken: unsupported,
+  listTokens: unsupported,
+  revokeToken: unsupported,
+  createPairing: unsupported,
+  approvePairing: unsupported,
+  rejectPairing: unsupported,
+  claimPairing: unsupported,
+});
 const authSvc = createService(store);
 const storePlugin: Plugin = {
   manifest: { version: "0.1.0", id: "test-auth-store", requires: [], provides: [authStore] },
@@ -110,7 +121,7 @@ beforeAll(async () => {
 });
 afterAll(() => kernel.stop());
 const jsonGet = (path: string) => fetch(`${origin}${path}`, { headers: { accept: "application/json" } });
-const jsonPost = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+const jsonPost = (path: string, body: GraphValue, headers: Record<string, string> = {}) =>
   fetch(`${origin}${path}`, {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json", ...headers },
@@ -333,7 +344,11 @@ test("issues OAuth token accepted by /mcp for workspace task operations", async 
     }),
   });
   expect(call.status).toBe(200);
-  const body = (await call.json()) as { result?: { structuredContent?: unknown; isError?: boolean } };
+  const body = z
+    .object({
+      result: z.object({ structuredContent: graphValue.optional(), isError: z.boolean().optional() }).optional(),
+    })
+    .parse(await call.json());
   expect(body.result?.isError).toBeUndefined();
   expect(body.result?.structuredContent).toEqual({ items: ["task-1"] });
 });
