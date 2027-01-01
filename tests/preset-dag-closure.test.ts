@@ -1,17 +1,37 @@
 import { expect, test } from "bun:test";
 import fs from "node:fs";
 import path from "node:path";
-import { entityReferencePolicy, indexedSchemas } from "../apps/madarch/src/entities.ts";
-import type { GraphRow, Justification } from "../packages/contracts/graph/src/index.ts";
-import { validateReferences } from "../plugins/data/graph/src/evidence.ts";
+import { z } from "zod";
+import {
+  allowsEntityRelation,
+  buildEntityWiring,
+  entityReferencePolicy,
+  indexedSchemas,
+} from "../apps/madarch/src/entities.ts";
+import { readHost } from "../apps/madarch/src/host.ts";
+import { graph, GRAPH_EVENTS, graphStorage, type Justification } from "../packages/contracts/graph/src/index.ts";
+import {
+  operationRegistry,
+  operations,
+  operationWriteTransaction,
+  type OperationContext,
+  type Operations,
+} from "../packages/contracts/operations/src/index.ts";
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { fragmentTextDigest, sha256Hex } from "../plugins/data/graph/src/grounding.ts";
-import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
-import { agentGroundingScope, groundingTransaction } from "../test-support/grounding-fixtures.ts";
+import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 
 const ROOT = path.resolve(import.meta.dir, "..");
 const PRESET_ROOT = path.join(ROOT, "plugins", "preset");
 const REQUIRED_GROUNDING_MODES = new Set(["create", "active"]);
 const EPOCH = "2026-12-20T00:00:00.000Z";
+const SEED_SYSTEM_ID = "software-system-pm-seed";
+const WORKSPACE_ID = "pm-clean-space";
 
 interface LoadedPreset {
   readonly id: string;
@@ -218,108 +238,288 @@ test("preset DAG closure invariant catches missing keyEdge, relations.required, 
   ]);
 });
 
-const nodeRow = (id: string, entityType: string, extra: GraphRow = {}): Justification => ({
-  id: `node:${id}`,
-  validFrom: EPOCH,
-  fact: { kind: "node", value: { id, entityType, ...extra } },
+const entityWriteSchema = z.object({
+  outcome: z.string(),
+  value: z.object({ entity: z.object({ id: z.string(), status: z.string().optional() }) }),
 });
 
-const edgeRow = (fromId: string, relationType: string, toId: string, extra: GraphRow = {}): Justification => ({
-  id: `edge:${fromId}:${relationType}:${toId}`,
+const entityGetSchema = z.object({
+  entity: z.object({ id: z.string(), status: z.string().optional() }),
+});
+
+const outcomeSchema = z.object({ outcome: z.string() });
+
+const scopeOf = (ctx: Pick<OperationContext, "workspaceId" | "principal" | "revision" | "audit">) => ({
+  graphId: ctx.workspaceId,
+  subject: ctx.principal.id,
+  revision: ctx.revision,
+  ...(ctx.audit ? { audit: ctx.audit } : {}),
+});
+
+const docItem = (id: string, text: string): Justification => ({
+  id: `node:${id}`,
   validFrom: EPOCH,
   fact: {
-    kind: "edge",
-    value: { id: `${fromId}:${relationType}:${toId}`, fromId, relationType, toId, active: true, ...extra },
+    kind: "node",
+    value: {
+      id,
+      entityType: "document",
+      fillMode: "deterministic",
+      content: text,
+      evidence: { source: "repo", path: "README.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 },
+    },
   },
 });
 
-function isNodeEntityType(row: Justification, entityType: string): boolean {
-  const fact: unknown = row.fact;
-  if (!isRecord(fact) || fact["kind"] !== "node" || !isRecord(fact["value"])) return false;
-  return fact["value"]["entityType"] === entityType;
-}
+const groundingEv = { source: "repo", path: "README.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 };
 
-async function groundedFieldRows(ownerId: string, field: string, text: string): Promise<readonly Justification[]> {
-  const ev = { source: "repo", path: "README.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 };
-  const docId = `doc-${ownerId}-${field}`;
-  const doc = nodeRow(docId, "document", { fillMode: "deterministic", content: text, evidence: ev });
-  const srcDigest = await sha256Hex(text);
-  const fragDigest = await fragmentTextDigest(text);
-  const statementId = `s:${ownerId}:${field}`;
+async function groundSeedChanges(ownerId: string, field: string, text: string) {
+  const docId = `doc-${field}`;
+  const stmtId = `stmt-${field}`;
+  const [digest, fragmentDigest] = await Promise.all([sha256Hex(text), fragmentTextDigest(text)]);
+  const stmt = { id: stmtId, entityType: "statement", authorKind: "agent", acceptance: "proposed", freshness: "fresh" };
   return [
-    doc,
-    nodeRow(statementId, "statement", {
-      authorKind: "agent",
-      acceptance: "proposed",
-      freshness: "fresh",
-      fragmentField: field,
-      fragmentStepId: field,
-      fragmentId: field,
-      fragmentDigest: fragDigest,
-    }),
-    edgeRow(statementId, "grounded-in", docId, { evidence: { ...ev, digest: srcDigest } }),
-    edgeRow(ownerId, "has-statement", statementId),
+    {
+      kind: "node" as const,
+      value: { ...stmt, fragmentField: field, fragmentStepId: field, fragmentId: field, fragmentDigest },
+    },
+    {
+      kind: "edge" as const,
+      value: {
+        id: `${stmtId}:grounded-in:${docId}`,
+        fromId: stmtId,
+        toId: docId,
+        relationType: "grounded-in",
+        active: true,
+        evidence: { ...groundingEv, digest },
+      },
+    },
+    {
+      kind: "edge" as const,
+      value: {
+        id: `${ownerId}:has-statement:${stmtId}`,
+        fromId: ownerId,
+        toId: stmtId,
+        relationType: "has-statement",
+        active: true,
+        evidence: stmtId,
+      },
+    },
   ];
 }
 
-async function buildActivePresetFixture() {
-  const criterion = "MVP pilot completed";
-  const outcome = "Source connected and graph populated";
-  const milestoneNode = nodeRow("ms-1", "milestone", {
+function pmSeedItems(seedDocs: readonly Justification[]): readonly Justification[] {
+  // software-system currently lacks has-statement in relations.out, and graph.write binding omits fragmentStepId;
+  // pre-seed only the prerequisite system node and immutable source docs, then run all lifecycle ops normally.
+  const sysValue = { id: SEED_SYSTEM_ID, entityType: "software-system", name: "Source manager" };
+  return [{ id: `node:${SEED_SYSTEM_ID}`, validFrom: EPOCH, fact: { kind: "node", value: sysValue } }, ...seedDocs];
+}
+
+function pmHost(permissions: readonly string[]) {
+  return {
+    current: () => ({
+      principal: { id: "pm-owner" },
+      workspaceId: WORKSPACE_ID,
+      revision: "1",
+      permissions,
+      via: "system" as const,
+      opaque: undefined,
+      signal: new AbortController().signal,
+    }),
+    subscribe: () => () => {},
+  };
+}
+
+function createProductManagementKernel(seedDocs: readonly Justification[]) {
+  const wiring = buildEntityWiring(scopeOf, "product-management", undefined, () => EPOCH);
+  const permissions = [...new Set([...readHost({}, true).current().permissions, "graph.read", "graph.write"])];
+  const graphOps = createGraphOperations({ resolveScope: scopeOf, onAccessChange: () => () => {}, atomicWrites: true });
+  return createKernel({
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+    plugins: [
+      createMemoryGraphStorage({ graphId: WORKSPACE_ID, items: pmSeedItems(seedDocs) }),
+      createGraph(allowsEntityRelation, entityReferencePolicy),
+      graphOps,
+      ...wiring.plugins,
+      createOperations({
+        host: pmHost(permissions),
+        providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }, ...wiring.providers],
+        validator: createContractValidator(),
+        allowRegistration: true,
+      }),
+    ],
+    grants: {
+      "graph-storage-memory": { read: [], provide: [graphStorage] },
+      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
+      "graph-operations": { read: [graph], provide: [graphOperations, operationWriteTransaction] },
+      ...wiring.grants,
+      operations: { read: [graphOperations, ...wiring.opReads], provide: [operations, operationRegistry] },
+    },
+  });
+}
+
+async function createEntityId(api: Operations, op: string, input: Record<string, unknown>): Promise<string> {
+  const raw = await api.invoke(op, input);
+  const res = entityWriteSchema.safeParse(raw);
+  if (!res.success || res.data.outcome !== "committed") {
+    throw new Error(`${op} failed: ${JSON.stringify(raw)}`);
+  }
+  return res.data.value.entity.id;
+}
+
+async function linkRequired(api: Operations, op: string, input: Record<string, unknown>): Promise<void> {
+  const res = outcomeSchema.parse(await api.invoke(op, input));
+  expect(res.outcome).toBe("committed");
+}
+
+async function publishAndReadStatus(
+  api: Operations,
+  prefix: string,
+  id: string,
+  requestId: string,
+): Promise<string | undefined> {
+  const raw = await api.invoke(`${prefix}.update`, { requestId, id, patch: { status: "active" } });
+  const updated = entityWriteSchema.safeParse(raw);
+  if (!updated.success || updated.data.outcome !== "committed") {
+    throw new Error(`${prefix}.update failed: ${JSON.stringify(raw)}`);
+  }
+  const loaded = entityGetSchema.parse(await api.invoke(`${prefix}.get`, { id }));
+  return loaded.entity.status;
+}
+
+async function linkDraftRelations(
+  api: Operations,
+  ids: { productId: string; roleId: string; useCaseId: string; milestoneId: string; journeyId: string },
+) {
+  await linkRequired(api, "use-case.relation.link", {
+    requestId: "uc-actor",
+    relationType: "primaryActor",
+    fromId: ids.useCaseId,
+    toId: ids.roleId,
+  });
+  await linkRequired(api, "milestone.relation.link", {
+    requestId: "ms-prod",
+    relationType: "milestone-product",
+    fromId: ids.milestoneId,
+    toId: ids.productId,
+  });
+  await linkRequired(api, "user-journey.relation.link", {
+    requestId: "uj-prod",
+    relationType: "partOf",
+    fromId: ids.journeyId,
+    toId: ids.productId,
+  });
+  await linkRequired(api, "user-journey.relation.link", {
+    requestId: "uj-uc",
+    relationType: "journey-use-case",
+    fromId: ids.journeyId,
+    toId: ids.useCaseId,
+    order: 10,
+  });
+}
+
+async function seedDraftEntities(api: Operations, goal: string, criterion: string, outcome: string) {
+  const productId = await createEntityId(api, "product.create", {
+    requestId: "prod-1",
+    identifier: "PROD-1",
+    name: "Madarch",
+  });
+  const roleId = await createEntityId(api, "role.create", {
+    requestId: "role-1",
+    name: "Analyst",
+    requiredRelations: { partOf: [productId] },
+  });
+  const participants = JSON.stringify([{ id: "analyst", label: "Analyst", targetRef: roleId }]);
+  const useCaseId = await createEntityId(api, "use-case.create", {
+    requestId: "uc-1",
+    ownerId: SEED_SYSTEM_ID,
+    identifier: "UC-001",
+    name: "Connect a source",
+    goal,
+    participants,
+    status: "draft",
+  });
+  const milestoneId = await createEntityId(api, "milestone.create", {
+    requestId: "ms-1",
     identifier: "MS-001",
     name: "MVP",
-    status: "active",
     criterion,
+    status: "draft",
   });
-  const journeyNode = nodeRow("uj-1", "user-journey", {
+  const journeyId = await createEntityId(api, "user-journey.create", {
+    requestId: "uj-1",
     identifier: "UJ-001",
-    name: "Onboard",
-    status: "active",
+    name: "Onboard a source",
     outcome,
+    status: "draft",
+    requiredRelations: { primaryActor: [roleId] },
   });
-  const targetRows = [milestoneNode, journeyNode];
-  const milestoneGround = await groundedFieldRows("ms-1", "criterion", criterion);
-  const journeyGround = await groundedFieldRows("uj-1", "outcome", outcome);
-  const validRows = [
-    ...targetRows,
-    nodeRow("prod-1", "product", { identifier: "PROD-1", name: "Madarch" }),
-    nodeRow("role-1", "role", { name: "Analyst" }),
-    nodeRow("uc-1", "use-case", { identifier: "UC-001", name: "Connect", status: "active" }),
-    ...milestoneGround,
-    ...journeyGround,
-    edgeRow("ms-1", "milestone-product", "prod-1"),
-    edgeRow("uj-1", "partOf", "prod-1"),
-    edgeRow("uj-1", "primaryActor", "role-1"),
-    edgeRow("uj-1", "journey-use-case", "uc-1"),
-  ];
-  return { targetRows, validRows };
+  await linkDraftRelations(api, { productId, roleId, useCaseId, milestoneId, journeyId });
+  return { useCaseId, milestoneId, journeyId };
 }
 
-test("clean product-management preset satisfies active grounding for milestone and user-journey", async () => {
-  const presetPlugins = new Set<string>(PRODUCT_MANAGEMENT_PRESET.pluginIds);
-  const presetPolicy = (node: GraphRow) => ({
-    ...entityReferencePolicy(node),
-    registeredTarget: (kind: string) => presetPlugins.has(kind),
-  });
-  const { targetRows, validRows } = await buildActivePresetFixture();
-  const gaps = await validateReferences(groundingTransaction(validRows), targetRows, presetPolicy, agentGroundingScope);
-  expect(gaps).toEqual([]);
+const REQUIRED_OPS = [
+  "graph.write",
+  "product.create",
+  "milestone.create",
+  "milestone.update",
+  "milestone.get",
+  "user-journey.create",
+  "user-journey.update",
+  "user-journey.get",
+] as const;
 
-  const missingProductRows = validRows.filter((row) => !isNodeEntityType(row, "product"));
-  const missingProductGaps = await validateReferences(
-    groundingTransaction(missingProductRows),
-    targetRows,
-    presetPolicy,
-    agentGroundingScope,
-  );
-  expect(
-    missingProductGaps.some(
-      (gap) => gap.code === "missing_relation" && gap.entityId === "ms-1" && gap.field === "milestone-product",
-    ),
-  ).toBe(true);
-  expect(
-    missingProductGaps.some(
-      (gap) => gap.code === "missing_relation" && gap.entityId === "uj-1" && gap.field === "partOf",
-    ),
-  ).toBe(true);
+async function applyGroundingBatch(
+  kernel: ReturnType<typeof createProductManagementKernel>,
+  ids: { useCaseId: string; milestoneId: string; journeyId: string },
+  texts: { goal: string; criterion: string; outcome: string },
+) {
+  const changes = [
+    ...(await groundSeedChanges(ids.useCaseId, "goal", texts.goal)),
+    ...(await groundSeedChanges(ids.milestoneId, "criterion", texts.criterion)),
+    ...(await groundSeedChanges(ids.journeyId, "outcome", texts.outcome)),
+  ];
+  await kernel.use(graph, async (g) => {
+    const scope = { graphId: WORKSPACE_ID, subject: "pm-owner", revision: "1" };
+    const applied = await g.apply(scope, "apply-grounding", changes, new AbortController().signal);
+    if (applied.outcome !== "committed") {
+      throw new Error(`apply-grounding rolled back: ${JSON.stringify(applied)}`);
+    }
+    expect(applied.outcome).toBe("committed");
+  });
+}
+
+test("clean product-management workspace publishes milestone and user-journey to status=active via standard operations", async () => {
+  const texts = {
+    goal: "Connect a source to the graph",
+    criterion: "MVP pilot completed",
+    outcome: "Source connected and graph populated",
+  };
+  const kernel = createProductManagementKernel([
+    docItem("doc-goal", texts.goal),
+    docItem("doc-criterion", texts.criterion),
+    docItem("doc-outcome", texts.outcome),
+  ]);
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (api) => {
+      const listed = new Set(api.list());
+      for (const name of REQUIRED_OPS) expect(listed.has(name)).toBe(true);
+      const ids = await seedDraftEntities(api, texts.goal, texts.criterion, texts.outcome);
+      const ungrounded = outcomeSchema.parse(
+        await api.invoke("milestone.update", {
+          requestId: "ms-ungrounded",
+          id: ids.milestoneId,
+          patch: { status: "active" },
+        }),
+      );
+      expect(ungrounded.outcome).toBe("rolled_back");
+      await applyGroundingBatch(kernel, ids, texts);
+      expect(await publishAndReadStatus(api, "use-case", ids.useCaseId, "publish-uc")).toBe("active");
+      expect(await publishAndReadStatus(api, "milestone", ids.milestoneId, "publish-ms")).toBe("active");
+      expect(await publishAndReadStatus(api, "user-journey", ids.journeyId, "publish-uj")).toBe("active");
+    });
+  } finally {
+    await kernel.stop();
+  }
 });
