@@ -3,6 +3,9 @@ import type { Via } from "@madarch/contract-audit";
 import { messages, missingLabel } from "@madarch/contract-i18n";
 import en from "../locales/en.json";
 import ru from "../locales/ru.json";
+import type { EventItem } from "./event-row.tsx";
+
+type ReceiptEvent = Pick<EventItem, "topic" | "payload">;
 
 export const t = messages("page.logs", { en, ru });
 export const pageLocales = (key: "title" | "events-title") => ({ en: { title: en[key] }, ru: { title: ru[key] } });
@@ -92,7 +95,7 @@ const localizedDiagnosticMessage = (message: string | undefined): string | undef
   return key ? t(key) : message;
 };
 
-export function receiptResponseDetail(event: { topic: string; payload?: unknown }): ReceiptResponseDetail | undefined {
+export function receiptResponseDetail(event: ReceiptEvent): ReceiptResponseDetail | undefined {
   if (event.topic !== "operation.receipt") return undefined;
   const response = record(record(event.payload)?.response);
   if (!response) return undefined;
@@ -112,7 +115,7 @@ function responseDetail(label: string | undefined, code: string | undefined, mes
   return Object.keys(detail).length ? detail : undefined;
 }
 
-export function receiptResponseLabel(event: { topic: string; payload?: unknown }): string | undefined {
+export function receiptResponseLabel(event: ReceiptEvent): string | undefined {
   return receiptResponseDetail(event)?.label;
 }
 
@@ -146,10 +149,7 @@ function receiptIssue(raw: unknown): ReceiptValidationIssue | undefined {
     fix,
   };
 }
-export function receiptValidationIssues(event: {
-  topic: string;
-  payload?: unknown;
-}): readonly ReceiptValidationIssue[] {
+export function receiptValidationIssues(event: ReceiptEvent): readonly ReceiptValidationIssue[] {
   if (event.topic !== "operation.receipt") return [];
   const response = record(record(event.payload)?.response);
   if (response?.kind !== "validation" || !Array.isArray(response.issues)) return [];
