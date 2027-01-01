@@ -1,3 +1,5 @@
+import { defineEntityTestOperation, entityWriteReply } from "../test-support/entity-test-operations.ts";
+import { browserWorkspaceCalls, browserWorkspaceOps as ops } from "../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
@@ -20,11 +22,7 @@ const technicalLabels = {
   ru: ["Режим", "Хэш содержимого"],
 };
 
-function entityId(result: Record<string, unknown>): string {
-  const id = ((result.value as { entity?: unknown } | undefined)?.entity as { id?: string } | undefined)?.id;
-  assert.ok(id);
-  return id;
-}
+const fileCreate = defineEntityTestOperation("file.create", entityWriteReply);
 
 void test(
   "a file displays its declared fields in the standard card in English and Russian",
@@ -32,15 +30,20 @@ void test(
   async () => {
     const server = await startMemoryWebServer();
     try {
-      await server.invoke("workspace.create", {
+      await browserWorkspaceCalls(server)(ops.create, {
         name: "File card fixture",
         template: "product-management",
         plugins: ["file", "repository"],
       });
-      const ownerId = entityId(await server.invoke("repository.create", { requestId: "repo", name: "fixture" }));
-      const id = entityId(
-        await server.invoke("file.create", { requestId: "file", ownerId, path: "src/demo.ts", ...fields }),
-      );
+      const repo = await browserWorkspaceCalls(server)(ops.repository.create, { requestId: "repo", name: "fixture" });
+      const file = await browserWorkspaceCalls(server)(fileCreate, {
+        requestId: "file",
+        ownerId: repo.value.entity.id,
+        path: "src/demo.ts",
+        ...fields,
+      });
+      const id = file.value.entity.id;
+      assert.ok(id);
       const page = await launchCdpPage();
       try {
         const url = `${server.url}/#collection/file.list/${id}`;
