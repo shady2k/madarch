@@ -196,17 +196,31 @@ function selfEmbed(
   ];
 }
 
+function defaultQuerySourceOperation(
+  context: UiComponentContext,
+  schema: UiObjectSchema,
+  entity: Readonly<Record<string, unknown>>,
+): string | undefined {
+  if (!schema.selfEmbed || !schema.navigationSourceField) return undefined;
+  const sourceOp = entity[schema.navigationSourceField];
+  const slug = entity["slug"];
+  if (typeof sourceOp !== "string" || typeof slug !== "string") return undefined;
+  const source = context.operations.find((op) => op.name === sourceOp && op.collection);
+  return source && slug.endsWith(`:${source.owner}`) ? source.name : undefined;
+}
+
 function resolveDisplayTitle(
   context: UiComponentContext,
   sourceOperation: unknown,
   entity: Readonly<Record<string, unknown>>,
-  titleField: string,
+  schema: UiObjectSchema,
   fallback: string,
 ): string {
-  const source = context.operations.find((op) => op.name === sourceOperation);
+  const effectiveSource = sourceOperation ?? defaultQuerySourceOperation(context, schema, entity);
+  const source = context.operations.find((op) => op.name === effectiveSource);
   const collection = source?.collection;
-  const localized = source ? lookupLabel(source.owner, collection?.locales, "menu") : undefined;
-  return localized ?? collection?.label ?? extractTitle(entity, titleField, fallback);
+  const localized = source ? lookupLabel(`entity.${source.owner}`, collection?.locales, "menu") : undefined;
+  return localized ?? collection?.label ?? extractTitle(entity, schema.titleField, fallback);
 }
 
 const modelRevision = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
@@ -242,7 +256,7 @@ function assembleModel(
       owner: binding.owner,
       revision: modelRevision(entity.version),
       schema,
-      title: resolveDisplayTitle(context, dObj["titleSourceOperation"], tr.displayEntity, schema.titleField, ref.id),
+      title: resolveDisplayTitle(context, dObj["titleSourceOperation"], tr.displayEntity, schema, ref.id),
       properties: extractProperties(tr.displayEntity, schema),
       body: [...fieldBodyItems(tr.displayEntity, schema), ...blocks.items, ...selfEmbed(context, ref, schema, entity)],
       fragmentStatements: blocks.statements,

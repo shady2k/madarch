@@ -165,6 +165,7 @@ function scanFile(source: ts.SourceFile, dictionaries: Dictionaries, out: Violat
   };
   function visit(node: ts.Node): void {
     if (isTranslation(node)) checkCall(node, dictionaries, report, keysFor);
+    checkLookupEntityNamespace(node, report);
     if (presentationScope.test(file) && isHardcodedPresentation(node, file))
       report(node, "hardcoded", "Move presentation text into the plugin locale dictionaries");
     ts.forEachChild(node, visit);
@@ -178,6 +179,30 @@ function hasCount(values: ts.Expression | undefined): boolean {
     ts.isObjectLiteralExpression(values) &&
     values.properties.some((property) => property.name?.getText().replace(/^["']|["']$/g, "") === "count"),
   );
+}
+
+function isLookupLabelCall(node: ts.Node): node is ts.CallExpression {
+  return ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "lookupLabel";
+}
+
+function isLocalesAccess(node: ts.Expression): boolean {
+  return (ts.isPropertyAccessExpression(node) || ts.isPropertyAccessChain(node)) && node.name.text === "locales";
+}
+
+function checkLookupEntityNamespace(
+  node: ts.Node,
+  report: (node: ts.Node, rule: string, message: string) => void,
+): void {
+  if (!isLookupLabelCall(node)) return;
+  const [namespace, dictionaries] = node.arguments;
+  if (!namespace || !dictionaries || !isLocalesAccess(dictionaries)) return;
+  if (ts.isPropertyAccessExpression(namespace) && namespace.name.text === "owner") {
+    report(
+      namespace,
+      "entity-namespace",
+      "Use the canonical entity.<owner> namespace when calling lookupLabel with entity collection locales",
+    );
+  }
 }
 
 function checkCall(
