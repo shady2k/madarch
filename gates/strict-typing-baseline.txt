@@ -736,15 +736,7 @@ plugins/ui/relations/src/resolve-links.ts	strict-typing/unknown	5b2ec8ef3ba7593b
 plugins/ui/relations/src/resolve-links.ts	strict-typing/unknown	68129723bc6ac419efc9a891
 plugins/ui/schema-view/src/browser.tsx	strict-typing/unknown	5467f15e8b491b258b22c78f
 plugins/ui/schema-view/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/sequence-view/src/data.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/ui/sequence-view/src/data.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/ui/sequence-view/src/data.ts	strict-typing/unknown	237d0dfdc1bccd76d8079437
-plugins/ui/sequence-view/src/data.ts	strict-typing/unknown	486333b4e3893c77592025c3
 plugins/ui/sequence-view/src/data.ts	strict-typing/unknown	6a703a2432f0b57128c302b4
-plugins/ui/sequence-view/src/data.ts	strict-typing/unknown	9a85988e731099c730f93042
-plugins/ui/sequence-view/src/data.ts	strict-typing/unknown	9aa6c8a49dacabab4685f247
-plugins/ui/sequence-view/src/data.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/sequence-view/src/data.ts	strict-typing/unknown	dc75bafb62bfdf426f678f0c
 plugins/ui/shell/src/body.tsx	strict-typing/unknown	d07b3c85e5ce3c60ff2f9306
 plugins/ui/shell/src/body.tsx	strict-typing/unknown	f78e65f99caf8d1ce94d1e08
 plugins/ui/shell/src/search-props.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
