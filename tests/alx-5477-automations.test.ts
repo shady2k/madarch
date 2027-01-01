@@ -24,7 +24,12 @@ import Header from "../plugins/ui/page-header/src/browser.tsx";
 import Table from "../plugins/ui/table/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import Automations from "../plugins/page/automations/src/browser.tsx";
-import { failureOutcome, failureStatus, statusOf } from "../apps/madarch/src/automation-trigger.ts";
+import {
+  failureOutcome,
+  failureStatus,
+  normalizeAutomationError,
+  statusOf,
+} from "../apps/madarch/src/automation-trigger.ts";
 import { buildRunAuthority, invokeRule } from "../apps/madarch/src/automation.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
@@ -415,6 +420,16 @@ void test("automation ignores receipt properties attached to an array", async ()
     () => Promise.resolve(),
   );
   assert.equal(result, "completed");
+});
+
+void test("automation distinguishes exceptions, strings and arbitrary rejection values", () => {
+  for (const [error, expected] of [
+    [new Error("Operation not found"), { status: "denied", error: "Operation not found" }],
+    ["Operation not found", { status: "failed", error: "Operation not found" }],
+    [{ message: "Operation not found" }, { status: "failed" }],
+  ] as const) {
+    assert.deepEqual(failureOutcome(normalizeAutomationError(error), false, false), expected);
+  }
 });
 
 void test("automation receipt preserves settlement and stop precedence", () => {

@@ -28,6 +28,7 @@ import {
   createTranslationTrigger,
   translationEligibility,
   failureOutcome,
+  normalizeAutomationError,
   statusOf,
   type FillSourceContract,
 } from "./automation-trigger.ts";
@@ -165,7 +166,8 @@ export async function invokeRule(
     result = record(raw);
   } catch (error) {
     tracking?.delete(authority.runId);
-    return failureOutcome(error, revoked.signal.aborted, signal.aborted, {
+    const failure = normalizeAutomationError(error);
+    return failureOutcome(failure, revoked.signal.aborted, signal.aborted, {
       operation: rule.operation,
       input: rule.input,
       ...(fillSource ? { fillSource } : {}),
