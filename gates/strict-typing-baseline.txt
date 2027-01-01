@@ -9,17 +9,9 @@ apps/madarch/src/automation.ts	strict-typing/string-operation-filter	6f02f2cec1b
 apps/madarch/src/automation.ts	strict-typing/string-operation-filter	a85422508ad22c77a46ef9a2
 apps/madarch/src/automation.ts	strict-typing/string-operation-filter	b7575ba33e9521681db71f7d
 apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	0cec8ea6e4f01113b715c00e
-apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	2883f45c1be053841bbedaad
-apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	28a1a44be2c51f5149b18bd7
-apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	603120fe581199d1cd632152
-apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	701f55aff59695374ad0fcfa
-apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	877a749565871db0809087d1
-apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	8b27cf1891689677ae13b067
 apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	f9ee19f74b04e4e3a9fcc4a3
 apps/madarch/src/cli-profile.ts	strict-typing/unknown	39b7385331816683bee3fe80
 apps/madarch/src/client.ts	strict-typing/unknown	38350dcd251c301e150bc707
 apps/madarch/src/client.ts	strict-typing/unknown	4e1a375342bd15798d0e3e1f

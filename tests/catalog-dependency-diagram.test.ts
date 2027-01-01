@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   buildCatalogDependenciesHandler,
   buildCatalogDependencyDiagram,
+  decodeCatalogRelations,
   descriptorsToDependencyTypes,
   formatGroupLabel,
   type CatalogDependencyTypeInput,
@@ -199,7 +200,10 @@ void test("catalog schema resolves canonical relation labels for every diagram e
     };
   });
   const schemas = new Map([
-    ["svc.inventory", { relations: { endpoints: { partOf: [["code.svc"], ["code.secret"]] } } }],
+    [
+      "svc.inventory",
+      decodeCatalogRelations({ relations: { endpoints: { partOf: [["code.svc"], ["code.secret"]] } } }),
+    ],
   ]);
   const types = descriptorsToDependencyTypes(descriptors, {}, "ru", schemas);
   assert.deepEqual(
@@ -241,6 +245,35 @@ void test("operation handler uses caller context and caches schemas per workspac
 
   await handler({ scope: "", expandedGroups: [], locale: "ru" }, makeCtx("rev-2"));
   assert.deepEqual(calls, ["svc.schema", "svc.schema"]);
+});
+
+void test("catalog schema reads skip malformed endpoint tuples and retain localized relations", async () => {
+  const handler = buildCatalogDependenciesHandler(() => undefined);
+  const context: OperationContext = {
+    principal: { id: "reader" },
+    workspaceId: "fixture",
+    revision: "1",
+    opaque: {},
+    signal: new AbortController().signal,
+    describeWorkspaceReads: sampleHandlerDescriptors,
+    invoke: () =>
+      Promise.resolve({
+        relations: {
+          endpoints: { malformed: [["svc"], ["secret"], ["other"]] },
+          exact: [{ relation: "references", to: "secret", labels: { en: ["References"], ru: ["Ссылается"] } }],
+        },
+      }),
+  };
+  for (const [locale, label] of [
+    ["en", "References"],
+    ["ru", "Ссылается"],
+  ] as const) {
+    const result = await handler({ locale, scope: "space:code" }, context);
+    assert.deepEqual(
+      result.edges.map(({ label, relationIds }) => ({ label, relationIds })),
+      [{ label, relationIds: ["references"] }],
+    );
+  }
 });
 
 void test("all-areas mode renders area groups with aggregated edges and expands requested groups on server", () => {
