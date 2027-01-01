@@ -17,7 +17,7 @@ export type Profile = {
   readonly status?: AiProfile["status"];
   readonly source?: AiProfile["source"];
 };
-const text = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
+const text = (value: string | undefined): string => (typeof value === "string" ? value.trim() : "");
 const workspace = (ctx: OperationContext) => ctx.workspaceId;
 type ListFn = (signal: AbortSignal, refresh?: boolean) => Promise<readonly Profile[]>;
 
@@ -203,7 +203,7 @@ function policyUpdate(store: AiStore, list: ListFn): OperationSpec {
 
 function profileOperations(providers: ReadonlyMap<string, AiProvider>, list: ListFn): OperationSpec[] {
   const discover: OperationSpec["handler"] = async (raw, ctx) => {
-    const id = text((raw as Record<string, unknown>).profileId);
+    const id = text((raw as Pick<PolicyBody, "profileId">).profileId);
     const profile = (await list(ctx.signal, false)).find((p) => p.id === id);
     const provider = profile && providers.get(profile.driverId);
     if (!profile || profile.status === "not_installed" || !provider?.getConfigOptions)
@@ -233,7 +233,13 @@ function profileOperations(providers: ReadonlyMap<string, AiProvider>, list: Lis
   ];
 }
 
-function buildPreset(id: string, ws: string, raw: Record<string, unknown>): AiPreset {
+// The operation dispatcher validates these inputs against the registered schemas.
+type PresetBody = Pick<PolicyBody, "profileId" | "model" | "thoughtLevel" | "timeoutMs" | "maxTurns"> & {
+  name: string;
+};
+type PresetId = { id: string };
+
+function buildPreset(id: string, ws: string, raw: PresetBody): AiPreset {
   const model = text(raw.model);
   const thoughtLevel = text(raw.thoughtLevel);
   const maxTurns = typeof raw.maxTurns === "number" ? raw.maxTurns : undefined;
@@ -242,24 +248,22 @@ function buildPreset(id: string, ws: string, raw: Record<string, unknown>): AiPr
     workspaceId: ws,
     name: text(raw.name),
     profileId: text(raw.profileId),
-    timeoutMs: Number(raw.timeoutMs),
+    timeoutMs: raw.timeoutMs,
     ...(model ? { model } : {}),
     ...(thoughtLevel ? { thoughtLevel } : {}),
     ...(maxTurns !== undefined ? { maxTurns } : {}),
   };
 }
 
-function savePreset(store: AiStore, id: string, raw: unknown, c: OperationContext) {
+function savePreset(store: AiStore, id: string, raw: PresetBody, c: OperationContext) {
   if (!store.savePreset) return Promise.reject(new Error("AI storage is read-only"));
-  const preset = buildPreset(id, workspace(c), raw as Record<string, unknown>);
+  const preset = buildPreset(id, workspace(c), raw);
   return store.savePreset(preset, c.signal).then(() => preset);
 }
 
-function deletePreset(store: AiStore, raw: unknown, c: OperationContext) {
+function deletePreset(store: AiStore, id: string, c: OperationContext) {
   if (!store.deletePreset) return Promise.reject(new Error("AI storage is read-only"));
-  return store
-    .deletePreset(workspace(c), text((raw as Record<string, unknown>).id), c.signal)
-    .then(() => ({ outcome: "committed" }));
+  return store.deletePreset(workspace(c), text(id), c.signal).then(() => ({ outcome: "committed" }));
 }
 
 function presetOperations(store: AiStore): OperationSpec[] {
@@ -278,7 +282,7 @@ function presetOperations(store: AiStore): OperationSpec[] {
       "Create AI preset",
       "Создать пресет ИИ",
       presetCreateInput,
-      (r, c) => savePreset(store, crypto.randomUUID(), r, c),
+      (r, c) => savePreset(store, crypto.randomUUID(), r as PresetBody, c),
     ),
     writeOp(
       "ai.settings.presets.update",
@@ -286,7 +290,10 @@ function presetOperations(store: AiStore): OperationSpec[] {
       "Update AI preset",
       "Изменить пресет ИИ",
       presetUpdateInput,
-      (r, c) => savePreset(store, text((r as Record<string, unknown>).id), r, c),
+      (raw, c) => {
+        const preset = raw as PresetBody & PresetId;
+        return savePreset(store, text(preset.id), preset, c);
+      },
     ),
     writeOp(
       "ai.settings.presets.delete",
@@ -294,7 +301,7 @@ function presetOperations(store: AiStore): OperationSpec[] {
       "Delete AI preset",
       "Удалить пресет ИИ",
       presetDeleteInput,
-      (r, c) => deletePreset(store, r, c),
+      (r, c) => deletePreset(store, (r as PresetId).id, c),
     ),
   ];
 }

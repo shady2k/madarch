@@ -20,7 +20,9 @@ const usableField = (record: EntityTextRecord, field: string): string | undefine
 export async function resolveFields(record: EntityTextRecord, entries: Readonly<Record<string, FieldTranslation>>) {
   const sourceLang = sourceLanguage(record.sourceLang);
   const translations: Record<string, FieldTranslation> = {};
-  const fields: Record<string, unknown> = { ...record.fields };
+  const fields: { -readonly [K in keyof EntityTextRecord["fields"]]: EntityTextRecord["fields"][K] } = {
+    ...record.fields,
+  };
   const staleFields: string[] = [];
   for (const [field, entry] of Object.entries(entries)) {
     const original = usableField(record, field);

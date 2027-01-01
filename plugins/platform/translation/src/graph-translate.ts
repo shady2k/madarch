@@ -36,8 +36,11 @@ const AI_DISABLED = new Set(["ai_disabled", "provider_unavailable"]);
 
 function abortIfNeeded(signal?: AbortSignal): void {
   if (!signal?.aborted) return;
-  const reason: unknown = signal.reason;
-  throw reason instanceof Error ? reason : new Error("Aborted");
+  try {
+    signal.throwIfAborted();
+  } catch (reason) {
+    throw reason instanceof Error ? reason : new Error("Aborted");
+  }
 }
 
 async function aiTranslate(
