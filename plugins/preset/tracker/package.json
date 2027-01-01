@@ -33,10 +33,6 @@
       }
     ],
     "plugins": [
-      "feature",
-      "goal",
-      "product",
-      "software-system",
       "graph",
       "source.git",
       "source.worktree",
@@ -47,6 +43,7 @@
       "data-query",
       "saved-view",
       "product",
+      "software-system",
       "milestone",
       "task",
       "defect",
