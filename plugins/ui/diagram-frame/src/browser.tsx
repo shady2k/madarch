@@ -362,7 +362,8 @@ function EngineAndModeSwitches(p: {
   readonly onEngineSelect: (id: string) => void;
   readonly onModeSelect: (next: DiagramMode) => void;
 }): ReactElement {
-  if (p.engines.length > 1) {
+  const hasDropdownMenu = p.context.hasReactComponent?.("ui.dropdown-menu") === true;
+  if (p.engines.length > 1 && hasDropdownMenu) {
     return (
       <EngineSwitch
         context={p.context}
@@ -372,7 +373,17 @@ function EngineAndModeSwitches(p: {
       />
     );
   }
-  return <ModeSwitch context={p.context} mode={p.mode} onModeSelect={p.onModeSelect} />;
+  return (
+    <>
+      <EngineSwitch
+        context={p.context}
+        engines={p.engines}
+        activeEngine={p.activeEngine}
+        onEngineSelect={p.onEngineSelect}
+      />
+      <ModeSwitch context={p.context} mode={p.mode} onModeSelect={p.onModeSelect} />
+    </>
+  );
 }
 
 interface FrameHeaderProps {
@@ -495,10 +506,11 @@ function FrameActions({
   fullscreen,
 }: FrameHeaderProps): ReactElement {
   const Button = context.component<Ui.UiButtonProps>("ui.button");
+  const hasDropdownMenu = context.hasReactComponent?.("ui.dropdown-menu") === true;
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-1 sm:gap-1.5">
       {showZoom ? (
-        fullscreen ? (
+        fullscreen || !hasDropdownMenu ? (
           <ZoomToolbar context={context} state={state.zoomState} setState={state.setZoomState} boxRef={boxRef} />
         ) : (
           <Button

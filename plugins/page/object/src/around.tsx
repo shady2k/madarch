@@ -505,24 +505,28 @@ function jumpToAroundDiagram(event: unknown): void {
 }
 
 function AroundPanel({ context, model, groups, queryHrefs, linkAction, showDiagramJump }: AroundPanelProps) {
+  const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const Button = context.component<UiButtonProps>("ui.button");
   const canJump = showDiagramJump && groups.length > 0 && context.hasReactComponent?.("ui.diagram-frame") === true;
+  const actions = (
+    <>
+      {canJump ? (
+        <Button type="button" variant="ghost" size="sm" onClick={jumpToAroundDiagram}>
+          {t("jump-to-around-diagram")}
+        </Button>
+      ) : null}
+      {linkAction}
+    </>
+  );
   return (
     <section data-region="relations" data-around="1" className="flex flex-col gap-3">
-      <div className="flex min-w-0 items-center justify-between gap-2 border-b border-line pb-2 min-[741px]:pe-9">
-        <h2 className="m-0 inline-flex items-baseline gap-2 text-h2 font-semibold text-ink">
-          <span>{t("around")}</span>
-          <span className="text-small font-normal tabular-nums text-muted">{model.relations.length}</span>
-        </h2>
-        <div className="flex shrink-0 items-center gap-1.5">
-          {canJump ? (
-            <Button type="button" variant="ghost" size="sm" onClick={jumpToAroundDiagram}>
-              {t("jump-to-around-diagram")}
-            </Button>
-          ) : null}
-          {linkAction}
-        </div>
-      </div>
+      <Header
+        variant="section"
+        title={t("around")}
+        titleControl={<span className="text-small font-normal tabular-nums text-muted">{model.relations.length}</span>}
+        className="border-b border-line pb-2 min-[741px]:pe-9"
+        actions={actions}
+      />
       {!groups.length ? <p className="m-0 text-small text-muted">{t("no-relations")}</p> : null}
       <AroundGroupRows
         sections={model.schema.relationSections}

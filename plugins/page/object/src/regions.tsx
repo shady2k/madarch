@@ -5,6 +5,7 @@ import {
   loadQueryHrefs,
   provenanceProps,
   supportsCollectionAction,
+  targetHref,
   readProvenance,
   resolveCardReference,
   resolveSourceReferences,
@@ -91,23 +92,31 @@ function nonEmptyStr(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
+function quoteFromGrounds(grounds: unknown): { readonly label: string; readonly href?: string } | undefined {
+  if (!Array.isArray(grounds)) return undefined;
+  const quoteGround = grounds.map((entry) => record(entry)).find((g) => g?.resolvedKind === "quote");
+  if (!quoteGround) return undefined;
+  const evidence = record(quoteGround.resolvedEvidence);
+  const author = nonEmptyStr(evidence?.author);
+  const quoteId = nonEmptyStr(quoteGround.toId) ?? nonEmptyStr(record(quoteGround.approvalBinding)?.sourceId);
+  return {
+    label: author ? t("source-quote", { author }) : t("source-quote-plain"),
+    ...(quoteId ? { href: targetHref({ kind: "object", ref: { entityKind: "quote", id: quoteId } }) } : {}),
+  };
+}
+
 function sourceFromStatement(
   statements: readonly unknown[],
   rawSource: string,
 ): { readonly label: string; readonly href?: string } | undefined {
-  const rec = statements.map((e) => record(e)).find((r) => (r?.id ?? record(r?.target)?.id) === rawSource);
-  if (!rec) return undefined;
-  if (rec.resolvedKind === "quote") {
-    const evidence = record(rec.resolvedEvidence);
-    const author = nonEmptyStr(evidence?.author);
-    const quoteId = nonEmptyStr(evidence?.id);
-    return {
-      label: author ? t("source-quote", { author }) : t("source-quote-plain"),
-      ...(quoteId ? { href: hashHref(`object/quote/${encodeURIComponent(quoteId)}`) } : {}),
-    };
-  }
-  const name = nonEmptyStr(rec.name);
-  return name ? { label: name, href: hashHref(`object/statement/${encodeURIComponent(rawSource)}`) } : undefined;
+  const row = statements.map((entry) => record(entry)).find((r) => nonEmptyStr(record(r?.statement)?.id) === rawSource);
+  if (!row) return undefined;
+  const quote = quoteFromGrounds(row.grounds);
+  if (quote) return quote;
+  const stmt = record(row.statement);
+  const name = nonEmptyStr(stmt?.name);
+  const kind = nonEmptyStr(stmt?.entityType) ?? "doc.statement";
+  return name ? { label: name, href: targetHref({ kind: "object", ref: { entityKind: kind, id: rawSource } }) } : undefined;
 }
 
 function sourceFromRelation(
@@ -116,7 +125,7 @@ function sourceFromRelation(
 ): { readonly label: string; readonly href?: string } | undefined {
   const rel = relations.find((r) => r.target.id === rawSource);
   if (!rel) return undefined;
-  const href = hashHref(`object/${encodeURIComponent(rel.target.entityKind)}/${encodeURIComponent(rel.target.id)}`);
+  const href = targetHref({ kind: "object", ref: rel.target });
   if (rel.target.entityKind === "quote") return { label: t("source-quote-plain"), href };
   const trimmed = rel.label.trim();
   return trimmed && trimmed !== rawSource ? { label: trimmed, href } : undefined;
@@ -159,17 +168,18 @@ function ObjectProvenance({
   const [links, setLinks] = useState<Awaited<ReturnType<typeof resolveSourceReferences>>>();
   const isRawStatement = /^statement-[0-9a-f-]{8,}$/i.test(source);
   const resolved = resolveStatementSource(model, source);
+  const lookupSource = resolved || isRawStatement ? "" : source;
   useEffect(() => {
-    if (resolved || isRawStatement) return undefined;
+    if (!lookupSource && !commit) return undefined;
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, context.signal]);
-    void resolveSourceReferences(context, source, commit, signal).then((result) => {
+    void resolveSourceReferences(context, lookupSource, commit, signal).then((result) => {
       if (!signal.aborted) setLinks(result);
     });
     return () => {
       controller.abort();
     };
-  }, [context, source, commit, isRawStatement, resolved]);
+  }, [context, lookupSource, commit]);
   if (!rawProps) return null;
   const { displayProps, sourceHref } = computeProvenanceDisplay(rawProps, resolved, isRawStatement, links?.repository?.href);
   const Provenance = context.component("ui.provenance-badge");
