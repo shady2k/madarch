@@ -123,7 +123,17 @@ async function ensureOneQuery(
   const title = defaultTitle(desc, language);
   if (existing?.entityType === "data-query") return { id, created: false, title };
   const node = buildDefaultQueryNode(id, key, title, desc, now, actor);
-  await safeApply(backend, scope, `${requestId}:${desc.owner}`, [{ kind: "node", value: node }], signal);
+  const receipt = await safeApply(
+    backend,
+    scope,
+    `${requestId}:${desc.owner}`,
+    [{ kind: "node", value: node }],
+    signal,
+  );
+  if (receipt.outcome !== "committed") {
+    const codes = receipt.gaps?.map((gap) => gap.code).join(", ");
+    throw new Error(`Failed to create default query ${key}: ${receipt.outcome}${codes ? ` (${codes})` : ""}`);
+  }
   return { id, created: true, title };
 }
 

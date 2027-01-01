@@ -1,3 +1,4 @@
+import { graphRow, type GraphRow, type GraphValue } from "@madarch/contract-graph";
 import type { GraphCallContext, OperationCatalog } from "./call.ts";
 import { canonicalLocale, isInt, isObj, isStr, overlayFromOutcome, parseOverlay, parseSource } from "./owner-codec.ts";
 import type { FieldInput, WriteInput } from "./owner-parse.ts";
@@ -15,7 +16,6 @@ type OwnerRequest = ReadRequest | Readonly<Record<string, never>> | WriteInput;
 const NOT_FOUND = "Operation not found";
 const READ = ".translation.read";
 const WRITE = ".translation.write";
-const present = (v: unknown) => v !== undefined && v !== null;
 
 function prefixList(context?: GraphCallContext): string[] {
   if (context?.entityType) return [context.entityType];
@@ -48,7 +48,7 @@ async function invokeRead(input: ReadRequest, context?: GraphCallContext, catalo
       continue;
     }
     ok = true;
-    if (context?.entityType || present(attempt.value)) return { prefix, value: attempt.value };
+    if (context?.entityType || attempt.value != null) return { prefix, value: attempt.value };
   }
   if (!ok && last) throw last;
   return undefined;
@@ -57,8 +57,8 @@ async function invokeRead(input: ReadRequest, context?: GraphCallContext, catalo
 async function readRecord(entityId: string, context?: GraphCallContext): Promise<EntityTextRecord | undefined> {
   const catalog = context?.operations;
   const found = await invokeRead({ id: entityId }, context, catalog);
-  if (!found || !present(found.value)) return undefined;
-  const record = parseSource(found.value, entityId);
+  if (!found || found.value == null) return undefined;
+  const record = parseSource(graphRow.parse(found.value), entityId);
   const settings = await settingsOf(context, () =>
     invokeChecked("workspace.translation-settings", {}, context, catalog),
   );
@@ -71,8 +71,8 @@ async function readTranslations(
 ): Promise<EntityTranslationRecord | undefined> {
   const lang = canonicalLocale(rawLang);
   const found = await invokeRead({ id: entityId, locale: lang }, context, context?.operations);
-  if (!found || !present(found.value)) return undefined;
-  return parseOverlay(found.value, entityId, lang);
+  if (!found || found.value == null) return undefined;
+  return parseOverlay(graphRow.parse(found.value), entityId, lang);
 }
 
 function writeFields(input: TranslationWriteInput): Record<string, FieldInput> {
@@ -97,14 +97,14 @@ function sourceVersionOf(input: TranslationWriteInput, context?: GraphCallContex
     throw new Error("Missing expected source version");
   return first;
 }
-function committedOutcome(value: object): TranslationWriteResult {
+function committedOutcome(value: GraphRow): TranslationWriteResult {
   const wrapped = "value" in value ? value.value : undefined;
   const entity = isObj(wrapped) ? wrapped["entity"] : undefined;
   const revision = isObj(entity) ? entity["revision"] : undefined;
   if (!isInt(revision)) throw new Error("Invalid owner overlay outcome");
   return { applied: true, revision };
 }
-function mapOutcome(value: unknown, entityId: string, lang: string): TranslationWriteResult {
+function mapOutcome(value: GraphValue | undefined, entityId: string, lang: string): TranslationWriteResult {
   if (!isObj(value)) return { applied: false, reason: "unknown" };
   const outcome = value["outcome"];
   if (outcome === "committed") return committedOutcome(value);
@@ -146,7 +146,8 @@ async function writeTranslations(
     fields: writeFields(input),
   };
   const outcome = await invokeChecked(`${prefix}${WRITE}`, request, context, catalog);
-  return mapOutcome(outcome, input.entityId, lang);
+  const parsed = graphRow.safeParse(outcome);
+  return mapOutcome(parsed.data, input.entityId, lang);
 }
 
 export function createOwnerGraphPort(lookup: () => OperationCatalog | undefined): GraphTranslationPort {
