@@ -8,12 +8,13 @@
   },
   "dependencies": {
     "@madarch/contract-audit": "workspace:*",
+    "@madarch/contract-automation": "workspace:*",
+    "@madarch/contract-event-log": "workspace:*",
     "@madarch/contract-graph": "workspace:*",
     "@madarch/contract-i18n": "workspace:*",
     "@madarch/contract-object": "workspace:*",
     "@madarch/contract-ui": "workspace:*",
-    "react": "19.3.0",
-    "@madarch/contract-event-log": "workspace:*"
+    "react": "19.3.0"
   },
   "madarch": {
     "id": "page.logs",

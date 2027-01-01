@@ -1,8 +1,8 @@
+import { automationRuleListOperation } from "@madarch/contract-automation";
 import { eventsCatalogOperation } from "@madarch/contract-graph/operations";
 import { useEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import {
   hashHref,
-  record,
   staticCollection,
   text,
   type UiAlertProps,
@@ -78,19 +78,21 @@ function useEventCatalog(ctx: UiComponentContext): EventCatalog | undefined {
 }
 function useAutomationRules(ctx: UiComponentContext): AutomationTitles {
   const { invoke: invokeRaw, signal: lifetime } = ctx;
-  const enabled = ctx.operations.some(({ name }) => name === "automation.rule.list");
+  const enabled = ctx.operations.some(({ name }) => name === automationRuleListOperation.name);
   const [rules, setRules] = useState<{ signal: AbortSignal; titles: AutomationTitles }>();
   useEffect(() => {
     if (!enabled) return;
     const ctrl = new AbortController();
     const signal = AbortSignal.any([lifetime, ctrl.signal]);
-    const invoke = (name: string, input: Record<string, never>, signal: AbortSignal) =>
-      invokeRaw(name, input, signal).then(record);
     void Promise.resolve()
-      .then(() => (signal.aborted ? undefined : invoke("automation.rule.list", {}, signal)))
+      .then(() =>
+        signal.aborted
+          ? undefined
+          : automationRuleListOperation.call({ invoke: (name, input) => invokeRaw(name, input, signal) }, {}),
+      )
       .then(
         (raw) => {
-          if (!signal.aborted) setRules({ signal: lifetime, titles: parseAutomationTitles(raw) });
+          if (!signal.aborted) setRules({ signal: lifetime, titles: raw ? parseAutomationTitles(raw) : {} });
         },
         () => {
           if (!signal.aborted) setRules({ signal: lifetime, titles: {} });

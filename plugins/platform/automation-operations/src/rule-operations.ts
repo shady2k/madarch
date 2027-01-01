@@ -1,4 +1,4 @@
-import type * as A from "@madarch/contract-automation";
+import * as A from "@madarch/contract-automation";
 import * as O from "@madarch/contract-operations";
 import { CronExpressionParser } from "cron-parser";
 import { idSchema, schedulePreviewSchema } from "./automation.operation-schemas.ts";
@@ -53,7 +53,7 @@ function nextRun(rule: A.AutomationRule): { nextRunAt?: string } {
   }
 }
 function ruleList(store: A.AutomationStore, eventCatalog?: ResolveEventCatalog) {
-  return listOp("automation.rule.list", "List automation rules", AUTO_LOC.ruleList, async (ctx) => {
+  return listOp(A.automationRuleListOperation.name, "List automation rules", AUTO_LOC.ruleList, async (ctx) => {
     const byTopic = indexEventCatalog(eventCatalog);
     const rules = await store.listRules(ctx.workspaceId, ctx.signal);
     return {

@@ -1,3 +1,4 @@
+import type { automationRuleListOperation } from "@madarch/contract-automation";
 import { isJsonValue, nonEmptyString as nonEmpty, type JsonValue } from "@madarch/contract-object";
 import type { eventsCatalogOperation } from "@madarch/contract-graph/operations";
 import type { EventPurpose } from "@madarch/contract-event-log";
@@ -67,26 +68,21 @@ type Names = ReadonlyMap<string, string>;
 export type EventCatalog = Readonly<Record<string, string>>;
 export type AutomationTitleEntry = { readonly name?: string; readonly titles?: Readonly<Record<string, string>> };
 export type AutomationTitles = Readonly<Record<string, AutomationTitleEntry>>;
-function parseRuleTitles(rawTitles: object | undefined): Readonly<Record<string, string>> | undefined {
-  if (!rawTitles) return undefined;
+export function parseAutomationTitles(
+  page: Awaited<ReturnType<typeof automationRuleListOperation.call>>,
+): AutomationTitles {
   return Object.fromEntries(
-    Object.entries(rawTitles).flatMap(([k, v]) => {
-      const label = nonEmpty(v);
-      return label ? ([[k, label]] as const) : [];
+    page.items.flatMap((row) => {
+      if (!row) return [];
+      const { ruleId, name, titles } = row;
+      const localized =
+        titles &&
+        Object.fromEntries(
+          Object.entries(titles).flatMap(([key, value]) => (value === undefined ? [] : [[key, value]])),
+        );
+      return [[ruleId, { ...(name && { name }), ...(localized && { titles: localized }) }]] as const;
     }),
   );
-}
-export function parseAutomationTitles(page: object | undefined): AutomationTitles {
-  const items = page && "items" in page ? page.items : undefined;
-  if (!Array.isArray(items)) return {};
-  const entries = items.map(record).flatMap((row) => {
-    const id = nonEmpty(row?.ruleId);
-    if (!id) return [];
-    const name = nonEmpty(row?.name);
-    const titles = parseRuleTitles(record(row?.titles));
-    return [[id, { ...(name && { name }), ...(titles && { titles }) }]] as const;
-  });
-  return Object.fromEntries(entries);
 }
 function titleForLanguage(titles: Readonly<Record<string, string>> | undefined): string | undefined {
   if (!titles) return undefined;
