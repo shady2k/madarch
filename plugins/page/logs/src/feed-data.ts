@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { record, type UiComponentContext } from "@madarch/contract-ui";
 import type { EventItem } from "./event-row.tsx";
-import { asRows, type EventFilters, type FeedState } from "./feed-types.ts";
+import { asRows, type EventFilters, type RefreshPage, type FeedState } from "./feed-types.ts";
 import { matchIds, searchGraphIds } from "./names.ts";
 import { useLiveFeed } from "./live-feed.ts";
 
@@ -66,16 +66,13 @@ function mergePrepend(prev: readonly EventItem[], items: readonly EventItem[]) {
   for (const item of items) bySeq.set(BigInt(item.seq), item);
   return sortDesc(bySeq.values());
 }
-function mergeRefresh(prev: FeedState, raw: unknown): FeedState {
-  const nextCursor = record(raw)?.cursor;
-  const adopt = !prev.items.length && typeof nextCursor === "string";
-  const items = mergePrepend(prev.items, asRows(raw));
+function mergeRefresh(prev: FeedState, page: RefreshPage): FeedState {
+  const items = mergePrepend(prev.items, page.items);
   const added = items.length - prev.items.length;
   const total = prev.total !== undefined ? prev.total + Math.max(0, added) : undefined;
   return {
     ...prev,
     items,
-    ...(adopt ? { cursor: nextCursor } : {}),
     ...(total !== undefined ? { total } : {}),
     status: "ready",
   };
@@ -119,7 +116,7 @@ async function collectRefreshPages(
   fetchPage: PageFetch,
   after: string | undefined,
   boundary: bigint | undefined,
-): Promise<PageResult | null> {
+): Promise<RefreshPage | null> {
   const bySeq = new Map<bigint, EventItem>();
   let snapshot: string | undefined;
   for (let cursor: string | undefined; ; ) {
@@ -133,7 +130,7 @@ async function collectRefreshPages(
     if (next < 0n) break;
     cursor = String(next);
   }
-  return { raw: { items: sortDesc(bySeq.values()), ...(snapshot ? { snapshot } : {}) } };
+  return { items: sortDesc(bySeq.values()), ...(snapshot ? { snapshot } : {}) };
 }
 function mergeFeeds(pages: readonly unknown[], limit: number) {
   const bySeq = new Map<bigint, EventItem>();
@@ -244,14 +241,14 @@ async function executeFeed(
   };
 }
 
-async function runFeedPages(
+async function runFeedPages<Result>(
   ctx: FeedContext,
   q: FeedQuery,
   namesRef: { current: Names },
   refs: FeedRefs,
   initialCursor: string | undefined,
-  work: (fetchPage: PageFetch) => Promise<PageResult | null>,
-): Promise<PageResult | null> {
+  work: (fetchPage: PageFetch) => Promise<Result>,
+): Promise<Result> {
   const id = ++refs.reqId;
   const nextCtrl = new AbortController();
   if (!initialCursor) refs.ctrl?.abort();
@@ -350,19 +347,19 @@ function useFeedRefresh(
       collectRefreshPages(fetchPage, boundary.after, boundary.newest),
     );
     if (!result) return null;
-    const snapshot = snapshotOf(result.raw);
+    const { snapshot } = result;
     if (snapshot) assignBoundary(boundaryRef, q, snapshot, undefined);
     else if (boundary.after === undefined) {
-      assignBoundary(boundaryRef, q, undefined, newestSeq(asRows(result.raw)));
+      assignBoundary(boundaryRef, q, undefined, newestSeq(result.items));
     }
-    return result.raw;
+    return result;
   }, [boundaryRef, ctx, enabled, namesRef, q, refs]);
 }
 
 function useFeedMutations(commit: FeedCommit) {
   const apply = useCallback(
-    (raw: unknown) => {
-      if (raw) commit((p) => mergeRefresh(p, raw));
+    (page: RefreshPage) => {
+      commit((p) => mergeRefresh(p, page));
     },
     [commit],
   );
