@@ -637,14 +637,6 @@ plugins/ui/relations/src/browser.tsx	strict-typing/unknown	dd89c58a95b79cab898d3
 plugins/ui/relations/src/browser.tsx	strict-typing/unknown	e51ee02d433e7f297d8fb76c
 plugins/ui/relations/src/browser.tsx	strict-typing/unknown	ec9c3cff4f864d1d6834e099
 plugins/ui/relations/src/edge-lists.tsx	strict-typing/unknown	05f7777ff5cf0f94ce1f6f33
-plugins/ui/relations/src/resolve-links.ts	strict-typing/unknown	0259754d2a05e53606c409a3
-plugins/ui/relations/src/resolve-links.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/ui/relations/src/resolve-links.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/ui/relations/src/resolve-links.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/ui/relations/src/resolve-links.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/ui/relations/src/resolve-links.ts	strict-typing/unknown	2901e220fb2be9fbed7a3e0b
-plugins/ui/relations/src/resolve-links.ts	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753
-plugins/ui/relations/src/resolve-links.ts	strict-typing/unknown	68129723bc6ac419efc9a891
 plugins/ui/schema-view/src/browser.tsx	strict-typing/unknown	5467f15e8b491b258b22c78f
 plugins/ui/schema-view/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/sequence-view/src/data.ts	strict-typing/unknown	6a703a2432f0b57128c302b4
