@@ -1,3 +1,4 @@
+import type { GraphValue } from "../packages/contracts/graph/src/index.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -10,7 +11,7 @@ void test("entity keyEdge gate requires both contract declarations and skips opt
   const child = path.join(root, "plugins/entity/child");
   const owner = path.join(root, "plugins/entity/owner");
   const contract = { name: "entity.owner", version: "1.0.0" };
-  const write = (dir: string, madarch: unknown) => {
+  const write = (dir: string, madarch: GraphValue) => {
     writeFileSync(path.join(dir, "package.json"), JSON.stringify({ madarch }));
   };
   const messages = () => checkEntityOwnerContracts(root).map(({ message }) => message);

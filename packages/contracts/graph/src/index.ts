@@ -1,3 +1,4 @@
+export { proposedStatementName } from "./statement-name.ts";
 import type { GraphObservation } from "./graph-observation.ts";
 import type { Audit } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";

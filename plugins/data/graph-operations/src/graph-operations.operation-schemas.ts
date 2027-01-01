@@ -253,7 +253,7 @@ export const typesSchema = {
   additionalProperties: false,
   properties: {
     type: nonEmpty,
-    types: { type: "array", minItems: 1, maxItems: 20, items: nonEmpty },
+    types: { type: "array", minItems: 1, items: nonEmpty },
     query: nonEmpty,
   },
 } as const;

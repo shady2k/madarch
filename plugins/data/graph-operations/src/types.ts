@@ -113,21 +113,7 @@ function projectGrounding(grounding: NonNullable<Schema["grounding"]>, allowed: 
   };
 }
 
-function unavailable(context: OperationContext) {
-  const scope = context.principal.types;
-  if (scope && !scope.includes("*")) {
-    return {
-      status: "unavailable" as const,
-      hint: { code: "check_grant" as const, commands: ["madarch connect", "madarch connect-mcp"] },
-    };
-  }
-  return {
-    status: "unavailable" as const,
-    reason: "Type is not registered or enabled.",
-    nextAction: "Run madarch types to list enabled types.",
-  };
-}
-
+const UNAVAILABLE = { status: "unavailable" as const };
 function visibleRelationIds(schema: Schema, direction: "in" | "out", allowed: ReadonlySet<string>) {
   const targets = directionTargets(schema, direction);
   return (schema.relations?.[direction] ?? []).filter((id) => {
@@ -308,7 +294,7 @@ function describeType(
   compact: boolean,
 ) {
   const schema = visible.get(name);
-  return schema ? detail(name, schema, allowed, context, compact) : unavailable(context);
+  return schema ? detail(name, schema, allowed, context, compact) : UNAVAILABLE;
 }
 
 function discoverMany(

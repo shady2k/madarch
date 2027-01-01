@@ -43,7 +43,7 @@ function toProblems(issues: readonly OperationValidationIssue[]) {
   }));
 }
 function isRolledBackFailure(row: Record<string, unknown>): boolean {
-  return row.outcome === "rolled_back" && !(row.dryRun === true && row.valid === true);
+  return row.outcome === "unknown" || (row.outcome === "rolled_back" && !(row.dryRun === true && row.valid === true));
 }
 function isUnavailableItem(item: unknown): boolean {
   return Boolean(item && typeof item === "object" && (item as Record<string, unknown>).status === "unavailable");
@@ -183,6 +183,7 @@ function addOperationCommands(
 }
 function addCommands(program: Command, rt: CliRuntime, sink: ParseSink, signal?: AbortSignal) {
   program.option("--api-url <origin>", "Use the running server at this origin");
+  program.option("--json", "Write JSON to stdout");
   const url = () => program.opts<{ apiUrl?: string }>().apiUrl;
   const ops = () => target(rt, url());
   const add = actions(program, (result) => {
@@ -203,12 +204,25 @@ function addCommands(program: Command, rt: CliRuntime, sink: ParseSink, signal?:
   }
   addGraphCommands(program, async (operation, input, json) => {
     const result = await operation.call(ops(), input, signal);
+    const useJson = json || Boolean(program.opts<{ json?: boolean }>().json);
     const exitCode = failedGraphOutcome(result) ? 1 : 0;
-    sink.result = json ? { exitCode, output: result } : { exitCode, format: "text", output: formatGraph(graphRow.parse(result), operation.name) };
+    sink.result = useJson
+      ? { exitCode, output: result }
+      : { exitCode, format: "text", output: formatGraph(graphRow.parse(result), operation.name) };
   });
 }
-const commanderResult = (error: CommanderError, sink: ParseSink) =>
-  error.exitCode ? fail((sink.err.trim() || error.message).replace(/^error:\s*/i, "")) : textOk(sink.out.trimEnd());
+const commanderResult = (error: CommanderError, sink: ParseSink) => {
+  if (!error.exitCode) return textOk(sink.out.trimEnd());
+  const reason = (sink.err.trim() || error.message).replace(/^error:\s*/i, "");
+  return {
+    exitCode: 1,
+    output: {
+      error: reason,
+      code: "validation",
+      problems: [{ code: error.code, field: "/", path: "/", reason, nextAction: "Run --help for usage." }],
+    },
+  };
+};
 function commandFailure(error: unknown, runtime: CliRuntime, command: string, sink: ParseSink): CliResult {
   if (error instanceof CommanderError) return commanderResult(error, sink);
   const publicFailure = publicOperationFailure(error, runtime.locale);

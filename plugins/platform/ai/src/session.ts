@@ -104,15 +104,15 @@ async function executeRun(a: Active, obs: A.AiRunObserver, cSig: AbortSignal): P
   }
   const [resId, tr] = [crypto.randomUUID(), createUsageTracker(a.budget.maxTokens)];
   await reserve(a, resId, rSig);
-  let [raw, err]: [A.AiRunResult | undefined, unknown] = [undefined, undefined];
+  let [raw, err]: [A.AiRunResult | undefined, AiError | undefined] = [undefined, undefined];
   try {
     assertAccessValid(a.rt.host, a.snap);
     rSig.throwIfAborted();
     raw = await a.provider.run(wrapObs(a, tr, disp), rSig);
     syncUsage(tr, raw.usage);
   } catch (e) {
-    err = e;
-    syncUsage(tr, e instanceof AiError ? e.usage : undefined);
+    err = e instanceof AiError ? e : undefined;
+    syncUsage(tr, err?.usage);
   } finally {
     a.grant.revoke("terminal");
     a.stop();
@@ -123,7 +123,7 @@ async function finalizeRun(
   a: Active,
   resId: string,
   raw: A.AiRunResult | undefined,
-  err: unknown,
+  err: AiError | undefined,
   tr: ReturnType<typeof createUsageTracker>,
   disp: ReturnType<typeof createDispatcher>,
   rSig: AbortSignal,

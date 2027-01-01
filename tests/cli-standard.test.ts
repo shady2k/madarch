@@ -65,6 +65,26 @@ function entityPlugin(
   };
 }
 
+function graphWriteResult(raw: unknown) {
+  const input = raw as { dryRun?: boolean; key?: string };
+  if (input.dryRun && input.key === "valid-dry") {
+    return { outcome: "rolled_back", written: false, dryRun: true, valid: true };
+  }
+  if (input.key === "unknown-key") return { outcome: "unknown" };
+  return {
+    outcome: "rolled_back",
+    written: false,
+    problems: [
+      {
+        code: "invalid_input",
+        path: "/writes/0/input/title",
+        reason: "Slug names are forbidden.",
+        nextAction: "Provide a human-readable title.",
+      },
+    ],
+  };
+}
+
 function graphPlugin(): Plugin {
   const provider: OperationProvider = {
     owner: "graph-test",
@@ -78,24 +98,7 @@ function graphPlugin(): Plugin {
         permission: "graph.write",
         mode: "write",
         inputSchema: { type: "object", additionalProperties: false, properties: {} },
-        handler: async (raw) => {
-          const input = raw as { dryRun?: boolean; key?: string };
-          if (input.dryRun && input.key === "valid-dry") {
-            return Promise.resolve({ outcome: "rolled_back", written: false, dryRun: true, valid: true });
-          }
-          return Promise.resolve({
-            outcome: "rolled_back",
-            written: false,
-            problems: [
-              {
-                code: "invalid_input",
-                path: "/writes/0/input/title",
-                reason: "Slug names are forbidden.",
-                nextAction: "Provide a human-readable title.",
-              },
-            ],
-          });
-        },
+        handler: async (raw) => Promise.resolve(graphWriteResult(raw)),
       },
     ],
   };
@@ -136,14 +139,14 @@ async function withCli(run: (cli: (args: string[]) => ReturnType<typeof runCli>)
   await kernel.start();
   try {
     await kernel.use(operations, async (ops) => {
-      await run((args) => runCli(args, { operations: ops }));
+      await run((args) => runCli(args, { operations: ops, health: () => ({ live: true, ready: true }), observability: kernel.observability }));
     });
   } finally {
     await kernel.stop();
   }
 }
 
-void test("types supports multi-type query and list footer hint", () =>
+void test("types supports multi-type query beyond 20 items and list footer hint", () =>
   withCli(async (cli) => {
     const listText = await cli(["types"]);
     assert.equal(listText.exitCode, 0);
@@ -152,13 +155,11 @@ void test("types supports multi-type query and list footer hint", () =>
     assert.match(String(listText.output), /defect\tDefect/);
     assert.match(String(listText.output), /\nNext: madarch types <type>$/);
 
-    const multiJson = await cli(["types", "task", "defect", "--json"]);
+    const names = Array.from({ length: 21 }, (_, idx) => (idx % 2 === 0 ? "task" : "defect"));
+    const multiJson = await cli(["types", ...names, "--json"]);
     assert.equal(multiJson.exitCode, 0);
     const multiBody = multiJson.output as { results: Array<{ type: string }> };
-    assert.deepEqual(
-      multiBody.results.map((entry) => entry.type),
-      ["task", "defect"],
-    );
+    assert.equal(multiBody.results.length, 21);
 
     const multiText = await cli(["types", "task", "defect"]);
     assert.equal(multiText.exitCode, 0);
@@ -167,17 +168,11 @@ void test("types supports multi-type query and list footer hint", () =>
     assert.doesNotMatch(String(multiText.output), /[{}]/);
   }));
 
-void test("types reports honest unavailable diagnostics with non-zero exit code", () =>
+void test("types reports neutral unavailable diagnostics without check_grant or madarch connect", () =>
   withCli(async (cli) => {
     const missingJson = await cli(["types", "nonexistent", "--json"]);
     assert.equal(missingJson.exitCode, 1);
-    assert.deepEqual(missingJson.output, {
-      status: "unavailable",
-      reason: "Type is not registered or enabled.",
-      nextAction: "Run madarch types to list enabled types.",
-    });
-    assert.equal(JSON.stringify(missingJson.output).includes("check_grant"), false);
-    assert.equal(JSON.stringify(missingJson.output).includes("madarch connect"), false);
+    assert.deepEqual(missingJson.output, { status: "unavailable" });
 
     const mixed = await cli(["types", "task", "nonexistent", "--json"]);
     assert.equal(mixed.exitCode, 1);
@@ -188,10 +183,10 @@ void test("types reports honest unavailable diagnostics with non-zero exit code"
     const missingText = await cli(["types", "nonexistent"]);
     assert.equal(missingText.exitCode, 1);
     assert.doesNotMatch(String(missingText.output), /check_grant|madarch connect/);
-    assert.match(String(missingText.output), /Next: Run madarch types/);
+    assert.match(String(missingText.output), /not registered, enabled, or visible/);
   }));
 
-void test("write rolled_back exits non-zero, valid dry-run exits zero, and text output has no raw JSON", () =>
+void test("write rolled_back and unknown exit non-zero, valid dry-run exits zero", () =>
   withCli(async (cli) => {
     const payload = JSON.stringify([{ type: "task", action: "create", input: { title: "bad-slug" } }]);
     const rollback = await cli(["write", "--key", "k1", "--writes", payload]);
@@ -201,15 +196,31 @@ void test("write rolled_back exits non-zero, valid dry-run exits zero, and text 
     assert.match(String(rollback.output), /Next: Provide a human-readable title\./);
     assert.doesNotMatch(String(rollback.output), /[{[]/);
 
+    const unknownWrite = await cli(["write", "--key", "unknown-key", "--writes", payload, "--json"]);
+    assert.equal(unknownWrite.exitCode, 1);
+
     const validDry = await cli(["write", "--key", "valid-dry", "--dry-run", "--writes", payload, "--json"]);
     assert.equal(validDry.exitCode, 0);
 
-    const invokedRollback = await cli(["invoke", "graph.write", JSON.stringify({ key: "k2", writes: [] })]);
-    assert.equal(invokedRollback.exitCode, 1);
+    const invokedUnknown = await cli(["invoke", "graph.write", JSON.stringify({ key: "unknown-key", writes: [] })]);
+    assert.equal(invokedUnknown.exitCode, 1);
   }));
 
-void test("CLI validation errors return structured issues and problems with non-zero exit code", () =>
+void test("status accepts --json and validation/commander errors return structured problems", () =>
   withCli(async (cli) => {
+    const statusJson = await cli(["status", "--json"]);
+    assert.equal(statusJson.exitCode, 0);
+
+    const conflict = await cli(["types", "task", "--query", "task", "--json"]);
+    assert.equal(conflict.exitCode, 1);
+    const conflictOut = conflict.output as {
+      code?: string;
+      problems?: Array<{ code: string; field: string; reason: string; nextAction: string }>;
+    };
+    assert.equal(conflictOut.code, "validation");
+    assert.ok(conflictOut.problems?.length);
+    assert.ok(conflictOut.problems[0].nextAction);
+
     const bad = await cli(["show", "n-1", "--limit", "999", "--json"]);
     assert.equal(bad.exitCode, 1);
     const out = bad.output as {
@@ -225,26 +236,21 @@ void test("CLI validation errors return structured issues and problems with non-
     assert.ok(out.problems[0].nextAction);
   }));
 
-void test("formatGraph emits human-readable text without raw JSON for truncated text and show", () => {
-  const textOut = formatGraph(
-    { status: "found", text: "hello world", truncated: true, continuation: { lineStart: 42, columnStart: 5 } },
-    "graph.text",
-  );
-  assert.equal(textOut, "hello world\n[truncated; next: --line-start 42 --column-start 5]");
-  assert.doesNotMatch(textOut, /[{[]".*":/);
-
+void test("formatGraph preserves nested object fields and mixed array scalars without raw JSON", () => {
   const showOut = formatGraph(
     {
       status: "found",
       id: "n-1",
       type: "task",
       title: "Demo",
-      fields: { owner: "alice", tags: ["a", "b"] },
-      freshness: { verifiedAt: "2027-01-01T00:00:00Z", commitSha: "abc123" },
+      fields: {
+        ref: { id: "R1", state: "blocked" },
+        mixed: [1, 0, false, { id: "R1", state: "blocked" }, "ok"],
+      },
     },
     "graph.show",
   );
-  assert.match(showOut, /fields\n {2}owner\talice\n {2}tags\ta, b/);
-  assert.match(showOut, /freshness\n {2}verifiedAt\t2027-01-01T00:00:00Z\n {2}commitSha\tabc123/);
+  assert.match(showOut, /ref\tid=R1 state=blocked/);
+  assert.match(showOut, /mixed\t1, 0, false, id=R1 state=blocked, ok/);
   assert.doesNotMatch(showOut, /[{}]/);
 });

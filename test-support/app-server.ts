@@ -1,3 +1,4 @@
+import { graphRow, graphValue } from "../packages/contracts/graph/src/index.ts";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -106,7 +107,7 @@ export async function callApp(origin: string, [command, name = "", input = "{}"]
     },
     signal: AbortSignal.timeout(CLI_PROCESS_TIMEOUT_MS),
   });
-  const body: unknown = await response.json();
-  if (command === "invoke" && response.ok) return { status: 0, output: (body as { value: unknown }).value };
+  const body = graphValue.parse(await response.json());
+  if (command === "invoke" && response.ok) return { status: 0, output: graphRow.parse(body).value };
   return { status: response.ok ? 0 : 1, output: body };
 }

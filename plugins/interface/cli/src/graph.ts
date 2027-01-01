@@ -287,11 +287,7 @@ function asRow(value: GraphValue | undefined): Row {
   return value && typeof value === "object" && !Array.isArray(value) ? value : {};
 }
 function formatCellObject(value: GraphValue): string {
-  const obj = asRow(value);
-  for (const key of ["title", "name", "id"]) {
-    if (typeof obj[key] === "string") return obj[key];
-  }
-  return Object.entries(obj)
+  return Object.entries(asRow(value))
     .filter(([, entry]) => entry !== undefined && entry !== null)
     .map(([key, entry]) => `${key}=${cell(entry)}`)
     .join(" ");
@@ -300,7 +296,12 @@ function cell(value: GraphValue | undefined): string {
   if (value === null || value === undefined) return "";
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean") return String(value);
-  return Array.isArray(value) ? value.map(cell).filter(Boolean).join(", ") : formatCellObject(value);
+  return Array.isArray(value)
+    ? value
+        .map(cell)
+        .filter((part) => part !== "")
+        .join(", ")
+    : formatCellObject(value);
 }
 function table(rows: GraphValue[], columns: string[]): string[] {
   return rows.map(asRow).map((row) => columns.map((column) => cell(row[column])).join("\t"));
@@ -381,16 +382,7 @@ function typeSection(title: string, rows: GraphValue | undefined, render: (row: 
 
 function formatUnavailableType(row: Row): string {
   const header = typeof row.type === "string" ? `${row.type}: unavailable` : "unavailable";
-  if (typeof row.reason === "string") {
-    const next = typeof row.nextAction === "string" ? `\nNext: ${row.nextAction}` : "";
-    return `${header} — ${row.reason}${next}`;
-  }
-  const hint = asRow(row.hint);
-  if (hint.code === "check_grant") {
-    const commands = Array.isArray(hint.commands) ? hint.commands.map(cell).filter(Boolean).join(" / ") : "madarch connect";
-    return `${header} — not enabled or outside current grant\nNext: check enabled types with madarch types, or refresh grant with ${commands}`;
-  }
-  return `${header}\nNext: run madarch types to list enabled types.`;
+  return `${header} — type is not registered, enabled, or visible to this caller.\nNext: run madarch types to list visible enabled types.`;
 }
 
 function formatTypeDetail(row: Row): string {
@@ -423,15 +415,18 @@ function formatTypes(row: Row): string {
   return formatTypeDetail(row);
 }
 
+function formatArrayItem(item: GraphValue): string {
+  if (item === null || typeof item !== "object" || Array.isArray(item)) return `  ${cell(item)}`;
+  return `  ${Object.entries(asRow(item))
+    .map(([k, v]) => `${k}=${cell(v)}`)
+    .join("\t")}`;
+}
 function formatKeyValue(key: string, value: GraphValue | undefined): string[] {
   if (value === undefined || value === null) return [];
   if (Array.isArray(value)) {
     if (!value.length) return [];
     if (value.every((item) => item === null || typeof item !== "object")) return [`${key}\t${value.map(cell).join(", ")}`];
-    return [
-      key,
-      ...value.map(asRow).map((item) => `  ${Object.entries(item).map(([k, v]) => `${k}=${cell(v)}`).join("\t")}`),
-    ];
+    return [key, ...value.map(formatArrayItem)];
   }
   if (typeof value === "object") {
     const entries = Object.entries(asRow(value)).filter(([, entry]) => entry !== undefined && entry !== null);

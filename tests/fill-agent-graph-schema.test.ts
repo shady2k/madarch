@@ -1,3 +1,5 @@
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -155,6 +157,8 @@ void test("fill.agent reads graph.schema across paginated snapshots without Oper
   }
 });
 
+const boomRead = defineEntityTestOperation("boom.read", graphRow);
+
 function makeBoomKernel() {
   const host = makeHost();
   const providerToken = { name: "boom.ops", version: "1.0.0" };
@@ -166,7 +170,7 @@ function makeBoomKernel() {
         prefix: "boom",
         operations: [
           {
-            name: "boom.read",
+            name: boomRead.name,
             description: "Fails internally",
             locales: { en: { title: "Failing read" }, ru: { title: "Ошибочное чтение" } },
             permission: "graph.read",
@@ -199,7 +203,7 @@ void test("operations logs internal handler errors while keeping Operation faile
   await kernel.start();
   try {
     await kernel.use(operations, async (ops) => {
-      await assert.rejects(() => ops.invoke("boom.read", {}), /^Error: Operation failed$/);
+      await assert.rejects(() => boomRead.call(ops, {}), /^Error: Operation failed$/);
       const entry = kernel.observability.records().find((item) => item.message === "operation.handler failed");
       assert.ok(entry, "expected operation.handler failed log entry");
       assert.equal(entry.fields.operation, "boom.read");

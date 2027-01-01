@@ -56,7 +56,7 @@ const readId = z.string().min(1);
 export const graphSchemaInput = z.strictObject({});
 export const graphTypesInput = z.union([
   z.strictObject({ type: readId }),
-  z.strictObject({ types: readId.array().min(1).max(20) }),
+  z.strictObject({ types: readId.array().min(1) }),
   z.strictObject({ query: readId }),
   z.strictObject({}),
 ]);

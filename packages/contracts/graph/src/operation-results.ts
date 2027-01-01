@@ -59,9 +59,6 @@ const compactTypeDetail = typeDetail.extend({
 });
 const typeUnavailable = z.object({
   status: z.literal("unavailable"),
-  hint: z.object({ code: z.literal("check_grant"), commands: string.array() }).optional(),
-  reason: string.optional(),
-  nextAction: string.optional(),
 });
 const types = z.union([
   z.object({ types: typeEntry.array(), next: string.optional() }),
