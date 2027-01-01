@@ -3,18 +3,23 @@ import fs from "node:fs";
 import path from "node:path";
 import { describe, it } from "node:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import { z } from "zod";
 import React, { act, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { workspaceUiPlugins } from "../apps/madarch/src/web-plugins.ts";
 import { localization } from "../packages/contracts/i18n/src/index.ts";
-import type { UiComponentContext, UiComponentType, UiModule } from "../packages/contracts/ui/src/index.ts";
+import type { UiComponentContext, UiModule, UiReactComponentProps } from "../packages/contracts/ui/src/index.ts";
 import type { PluginContext } from "../packages/plugin-api/src/index.ts";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const ROOT = path.resolve(import.meta.dirname, "..");
-const DOM_METHODS =
-  "querySelector,querySelectorAll,getElementById,getElementsByClassName,getElementsByTagName,getElementsByName".split(
-    ",",
-  );
+const DOM_METHODS = [
+  "querySelector",
+  "querySelectorAll",
+  "getElementById",
+  "getElementsByClassName",
+  "getElementsByTagName",
+  "getElementsByName",
+] as const;
 const NATIVE_GLOBALS =
   "fetch,Request,Response,Headers,Blob,File,AbortController,AbortSignal,ReadableStream,WritableStream,TransformStream".split(
     ",",
@@ -75,7 +80,7 @@ function discoverBrowserPackages(): { readonly componentPkgs: string[]; readonly
   }
   return { componentPkgs, nonUi };
 }
-function restoreProp(obj: Record<string, unknown>, key: string, desc: PropertyDescriptor | undefined): void {
+function restoreProp(obj: object, key: string, desc: PropertyDescriptor | undefined): void {
   if (desc) Object.defineProperty(obj, key, desc);
   else Reflect.deleteProperty(obj, key);
 }
@@ -92,46 +97,82 @@ async function withDomEnv<T>(fn: () => Promise<T>): Promise<T> {
     if (own) await GlobalRegistrator.unregister();
   }
 }
+type DomMethod = (typeof DOM_METHODS)[number];
+type DomQuery = (this: Document, input: string) => ReturnType<Document[DomMethod]>;
+const domQuery = z.custom<DomQuery>((value) => typeof value === "function");
+
+function readDomQuery(target: Document, method: DomMethod): DomQuery {
+  return domQuery.parse(Reflect.get(target, method));
+}
+
 function trackDom(label: string, queries: string[]): () => void {
-  const target = document as unknown as Record<string, unknown>;
-  const saved = DOM_METHODS.map((m) => [m, Object.getOwnPropertyDescriptor(target, m), target[m]] as const);
-  for (const [m, , orig] of saved) {
-    if (typeof orig !== "function") continue;
-    target[m] = function (this: unknown, ...args: unknown[]) {
-      if (this === document) queries.push(`${label}:${m}(${typeof args[0] === "string" ? args[0] : ""})`);
-      return (orig as (...a: unknown[]) => unknown).apply(this, args);
-    };
+  const target = document;
+  const saved = DOM_METHODS.map(
+    (method) => [method, Object.getOwnPropertyDescriptor(target, method), readDomQuery(target, method)] as const,
+  );
+  for (const [method, , original] of saved) {
+    Object.defineProperty(target, method, {
+      configurable: true,
+      writable: true,
+      value(this: Document, input: string) {
+        if (this === target) queries.push(`${label}:${method}(${typeof input === "string" ? input : ""})`);
+        return original.call(this, input);
+      },
+    });
   }
   return () => {
-    for (const [m, desc] of saved) restoreProp(target, m, desc);
+    for (const [method, descriptor] of saved) restoreProp(target, method, descriptor);
   };
 }
-const stubComponent =
-  (id: string): UiComponentType =>
-  (p) => {
-    const title = typeof p.title === "string" ? React.createElement("span", null, p.title) : null;
-    const slots = [p.breadcrumbs, p.badge, p.titleControl, p.actions, p.content, p.children] as ReactNode[];
-    return React.createElement("div", { "data-stub-component": id }, title, ...slots);
+
+interface StubProps {
+  title?: ReactNode;
+  breadcrumbs?: ReactNode;
+  badge?: ReactNode;
+  titleControl?: ReactNode;
+  actions?: ReactNode;
+  content?: ReactNode;
+  children?: ReactNode;
+}
+
+function stubComponent(id: string) {
+  return (props: object) => {
+    const { title, breadcrumbs, badge, titleControl, actions, content, children } = props as StubProps;
+    const heading = typeof title === "string" ? React.createElement("span", null, title) : null;
+    return React.createElement(
+      "div",
+      { "data-stub-component": id },
+      heading,
+      breadcrumbs,
+      badge,
+      titleControl,
+      actions,
+      content,
+      children,
+    );
   };
+}
 const noopFn = (): undefined => undefined;
 const ROWS = { format: "rows", version: 1, rows: [], total: 0, offset: 0, limit: 50, source: "test" };
-const EXTRA_PROPS: Readonly<Record<string, Record<string, unknown>>> = {
-  "ui.breadcrumb": { items: [{ label: "Home", href: "#home" }] },
-  "ui.dialog": { trigger: React.createElement("button", { type: "button" }, "Open"), closeLabel: "Close" },
-  "ui.collection-view": { data: ROWS, fields: [], views: [], state: { busy: false }, allowed: [], onIntent: noopFn },
-  "ui.view-inspector": { fields: [], visibleColumns: [], settings: {}, onReset: noopFn, onClose: noopFn },
-  "ui.view-selector": { views: [] },
-  "ui.sequence-view": {
-    participants: [
-      { id: "a", label: "A" },
-      { id: "b", label: "B" },
-    ],
-    steps: [{ id: "s1", from: "a", to: "b", order: 1, label: "Call" }],
-  },
-  "ui.workspace-navigation": { pages: [], views: [], value: { pages: [], views: [] }, onSave: noopFn },
-  "ui.offline-action": { offline: true, children: "Action" },
-};
-const minimalProps = (id: string): Record<string, unknown> => ({
+const EXTRA_PROPS = new Map<string, object>(
+  Object.entries({
+    "ui.breadcrumb": { items: [{ label: "Home", href: "#home" }] },
+    "ui.dialog": { trigger: React.createElement("button", { type: "button" }, "Open"), closeLabel: "Close" },
+    "ui.collection-view": { data: ROWS, fields: [], views: [], state: { busy: false }, allowed: [], onIntent: noopFn },
+    "ui.view-inspector": { fields: [], visibleColumns: [], settings: {}, onReset: noopFn, onClose: noopFn },
+    "ui.view-selector": { views: [] },
+    "ui.sequence-view": {
+      participants: [
+        { id: "a", label: "A" },
+        { id: "b", label: "B" },
+      ],
+      steps: [{ id: "s1", from: "a", to: "b", order: 1, label: "Call" }],
+    },
+    "ui.workspace-navigation": { pages: [], views: [], value: { pages: [], views: [] }, onSave: noopFn },
+    "ui.offline-action": { offline: true, children: "Action" },
+  }),
+);
+const minimalProps = (id: string) => ({
   title: "Title",
   name: "file-text",
   label: "Label",
@@ -139,7 +180,7 @@ const minimalProps = (id: string): Record<string, unknown> => ({
   options: [],
   onChange: noopFn,
   items: [],
-  ...EXTRA_PROPS[id],
+  ...EXTRA_PROPS.get(id),
 });
 const makeUiContext = (componentId: string, signal: AbortSignal): UiComponentContext => ({
   instanceId: `iso-${componentId}`,
@@ -150,7 +191,7 @@ const makeUiContext = (componentId: string, signal: AbortSignal): UiComponentCon
   renderBlock: () => document.createElement("div"),
   renderComponent: (node) =>
     Promise.resolve(Object.assign(document.createElement("div"), { dataset: { stubNode: node.componentId } })),
-  component: <P extends object>(id: string) => stubComponent(id) as unknown as UiComponentType<P>,
+  component: stubComponent,
   route: [""],
   pages: [],
   props: minimalProps(componentId),
@@ -166,17 +207,19 @@ function assertMountOutcome(componentId: string, host: HTMLElement): void {
   }
   assert.ok(host.childNodes.length > 0 && host.innerHTML.trim().length > 0, `${componentId} rendered empty DOM`);
 }
+const entryModule = z.object({
+  default: z.custom<React.ComponentType<UiReactComponentProps<object>>>((value) => typeof value === "function"),
+});
+
 async function mountComponent(reg: RegisteredComponent, queries: string[]): Promise<void> {
   assert.ok(fs.existsSync(reg.entry), `${reg.componentId} missing registered entry ${reg.entry}`);
   const host = document.body.appendChild(document.createElement("div"));
   const [controller, root, restore] = [new AbortController(), createRoot(host), trackDom(reg.componentId, queries)];
   const context = makeUiContext(reg.componentId, controller.signal);
   try {
-    const mod = (await import(reg.entry)) as Record<string, unknown>;
-    assert.equal(typeof mod.default, "function", `${reg.componentId} must export default component`);
-    const Comp = mod.default as React.FC<{ context: UiComponentContext; props: unknown }>;
+    const { default: Comp } = entryModule.parse(await import(reg.entry));
     await act(async () => {
-      root.render(React.createElement(Comp, { context, props: context.props }));
+      root.render(React.createElement(Comp, { context, ...(context.props ? { props: context.props } : {}) }));
       await Promise.resolve();
     });
     assertMountOutcome(reg.componentId, host);
@@ -205,13 +248,16 @@ async function verifyAllRegistered(): Promise<void> {
       `browser component package ${pkg} missing from workspaceUiPlugins()`,
     );
   assert.ok(pkgs.nonUi >= 60);
-  const [queries, unhandled] = [[] as string[], [] as unknown[]];
-  const onUnhandled = (reason: unknown) => unhandled.push(reason);
+  const queries: string[] = [];
+  let unhandled = 0;
+  const onUnhandled = () => {
+    unhandled += 1;
+  };
   process.on("unhandledRejection", onUnhandled);
   try {
     for (const reg of registered) await mountComponent(reg, queries);
     assert.deepEqual(queries, [], `unexpected component DOM queries:\n${queries.join("\n")}`);
-    assert.deepEqual(unhandled, [], "unhandled rejections during component mount");
+    assert.equal(unhandled, 0, "unhandled rejections during component mount");
   } finally {
     process.off("unhandledRejection", onUnhandled);
   }
@@ -221,11 +267,11 @@ void describe("isolated component browser boot for registered UI plugins", () =>
     withDomEnv(verifyAllRegistered));
   void it("restores document query hooks even when cleanup throws", () =>
     withDomEnv(async () => {
-      const target = document as unknown as Record<string, unknown>;
-      const [orig, queries] = [target.getElementById, [] as string[]];
+      const target = document;
+      const [orig, queries] = [readDomQuery(target, "getElementById"), [] as string[]];
       const restore = trackDom("probe", queries);
       try {
-        assert.notEqual(target.getElementById, orig);
+        assert.notEqual(readDomQuery(target, "getElementById"), orig);
         document.getElementById("missing");
         throw new Error("boom");
       } catch (err) {
@@ -233,7 +279,7 @@ void describe("isolated component browser boot for registered UI plugins", () =>
       } finally {
         restore();
       }
-      assert.equal(target.getElementById, orig);
+      assert.equal(readDomQuery(target, "getElementById"), orig);
       assert.deepEqual(queries, ["probe:getElementById(missing)"]);
       await Promise.resolve();
     }));
