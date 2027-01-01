@@ -66,8 +66,9 @@ const op = (
   mode,
   handler: (r, c) => fn(S.record(r), G.checkAccess(rt, c), c),
 });
-export const createDeleteOp = (rt: G.Runtime, s: Owner): OperationSpec => ({
+export const createDeleteOp = (rt: G.Runtime, s: Owner): EntityOperationSpec => ({
   ...op(rt, s, "delete", "write", entityDeleteInput, deleteEntity(rt, s)),
+  recordAction: "delete",
   inputDescription: "Use id and version from get/list; retry unknown with identical input only.",
   inputExample: { id: "entity-id-from-get", requestId: "delete-1", expectedVersion: 1 },
 });
@@ -449,7 +450,7 @@ const collection = (s: S.EntitySchema) => ({
   detail: { ...top, operation: `${s.prefix}.get`, outgoingField: "outgoing", incomingField: "incoming" },
 });
 type Queries = Readonly<Record<string, EntityQuery>>;
-type RecordAction = "get" | "create" | "upsert" | "update";
+type RecordAction = "get" | "create" | "upsert" | "update" | "delete";
 export type EntityOperationSpec = OperationSpec & { readonly recordAction?: RecordAction };
 const recordOp = (
   rt: G.Runtime,

@@ -3281,8 +3281,6 @@ tests/entity-adr-relations.test.ts	strict-typing/unknown	06ab534c79d5d54a16df2bb
 tests/entity-adr-relations.test.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 tests/entity-adr-relations.test.ts	strict-typing/unknown	9d006de2c70ddf79bd3c4e98
 tests/entity-audit.test.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
-tests/entity-delete-compat.test.ts	strict-typing/string-operation-filter	93d8ae6da577e1f5d4f458b7
-tests/entity-delete-compat.test.ts	strict-typing/string-operation-filter	bcd7ca20b9fd57d56e87d89a
 tests/entity-delete-opt-in.test.ts	strict-typing/string-invoke	0aa047574e073514257826aa
 tests/entity-delete-opt-in.test.ts	strict-typing/string-invoke	4b8651cce2b420f96d6652bf
 tests/entity-delete-opt-in.test.ts	strict-typing/string-invoke	4b8651cce2b420f96d6652bf

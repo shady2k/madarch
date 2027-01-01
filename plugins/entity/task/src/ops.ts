@@ -215,9 +215,10 @@ function createOp(rt: EntityRuntime): OperationSpec {
     },
   };
 }
-function updateOp(rt: EntityRuntime): OperationSpec {
+function updateOp(rt: EntityRuntime): OperationSpec & { readonly recordAction: "update" } {
   return {
     name: "task.update",
+    recordAction: "update",
     description: "Update fields of an existing task entity while preserving identity and history",
     locales: { en: { title: "Update task" }, ru: { title: "Изменение задачи" } },
     permission: "task.write",
