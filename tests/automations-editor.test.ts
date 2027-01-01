@@ -1,5 +1,6 @@
-import PageLoading from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import PageLoading from "../plugins/ui/page-loading/src/browser.tsx";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
@@ -38,7 +39,7 @@ const COMPONENTS = {
   "ui.filter-bar": FilterBar,
   "ui.form": Form,
   "ui.input": (wp: Parameters<typeof Input>[0]) => {
-    const { onChange, ...rest } = (wp.props ?? {}) as Record<string, unknown>;
+    const { onChange, ...rest } = wp.props ?? {};
     return Input({
       ...wp,
       props: { ...rest, onInput: onChange } as NonNullable<Parameters<typeof Input>[0]["props"]>,
@@ -51,6 +52,8 @@ const COMPONENTS = {
   "ui.tabs": Tabs,
 };
 
+const createRule = { name: "automation.rule.create", owner: "automation-operations", description: "Create rule" };
+
 function context(invoke: UiComponentContext["invoke"]): UiComponentContext {
   const component = createComponentLookup(
     new Map(Object.entries(COMPONENTS).map(([id, render]) => [id, { render, framework: "react" as const }])),
@@ -60,7 +63,7 @@ function context(invoke: UiComponentContext["invoke"]): UiComponentContext {
     operations: [
       { name: "automation.rule.list", owner: "automation-operations", description: "List rules" },
       { name: "automation.run.list", owner: "automation-operations", description: "List runs" },
-      { name: "automation.rule.create", owner: "automation-operations", description: "Create rule" },
+      createRule,
     ],
     props: { automations: PRODUCT_MANAGEMENT_PRESET.views.automations },
     componentId: "page.automations",
@@ -101,9 +104,9 @@ async function openCreateForm(root: Element) {
 }
 
 void test("automation rule editor catches invalid JSON, shows save error, and recovers on valid input", async () => {
-  const calls: { op: string; input: unknown }[] = [];
+  const calls: { op: string; input: GraphRow }[] = [];
   const ctx = context((op, input) => {
-    calls.push({ op, input });
+    calls.push({ op, input: graphRow.parse(input ?? {}) });
     return Promise.resolve({ items: [] });
   });
   const root = document.createElement("main");
@@ -119,14 +122,14 @@ void test("automation rule editor catches invalid JSON, shows save error, and re
     assert.equal(jsonInput.getAttribute("aria-invalid"), "true");
     assert.match(document.body.textContent, /valid JSON|корректным JSON/);
     await submitForm(form);
-    assert.equal(calls.filter((c) => c.op === "automation.rule.create").length, 0);
+    assert.equal(calls.filter((c) => c.op === createRule.name).length, 0);
     assert.equal(saveBtn.disabled, false);
     assert.match(document.body.textContent, /Could not save the change|Не удалось сохранить/);
     await setInput(jsonInput, '{"a":1}');
     await submitForm(form);
-    const saved = calls.filter((c) => c.op === "automation.rule.create");
+    const saved = calls.filter((c) => c.op === createRule.name);
     assert.equal(saved.length, 1);
-    assert.deepEqual((saved[0]?.input as { input?: unknown }).input, { a: 1 });
+    assert.deepEqual(saved[0]?.input.input, { a: 1 });
   } finally {
     root.remove();
     document.body.replaceChildren();
