@@ -1,7 +1,13 @@
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import type { UiChoiceMenuProps, UiReactComponentProps } from "../packages/contracts/ui/src/index.ts";
+import type {
+  UiButtonProps,
+  UiChoiceMenuProps,
+  UiComponentContext,
+  UiPageHeaderProps,
+  UiReactComponentProps,
+} from "../packages/contracts/ui/src/index.ts";
 import { readerRole, roleSetFromState } from "../packages/contracts/ui/src/index.ts";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import SettingsView from "../plugins/page/settings/src/browser.tsx";
@@ -14,8 +20,9 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
-const stored = () => JSON.parse(localStorage.getItem("madarch.reader-role") ?? "{}") as Record<string, unknown>;
-const text = (v: unknown) => (typeof v === "string" ? v : "");
+const stored = () =>
+  JSON.parse(localStorage.getItem("madarch.reader-role") ?? "{}") as { readerRole?: string; chosen?: boolean };
+const settingsReplies = new Map([["template.state", { applied: true, preset: { views: PM.views }, state: null }]]);
 const activeRoles = () => roleSetFromState({ applied: true, preset: { views: PM.views } });
 const resetRole = () => {
   localStorage.removeItem("madarch.reader-role");
@@ -51,7 +58,7 @@ function ChoiceMenu({ props }: UiReactComponentProps<UiChoiceMenuProps>) {
   );
 }
 
-async function renderRoleNode(props?: Record<string, unknown>, withRoles = true): Promise<HTMLElement> {
+async function renderRoleNode(props?: UiComponentContext["props"], withRoles = true): Promise<HTMLElement> {
   const slots = loadSlots([
     { ...react, url: "/ui/0.js", componentId: "ui.reader-role-switcher", render: ReaderRoleSwitcher },
     { ...react, url: "/ui/1.js", componentId: "ui.button", render: ButtonPlugin },
@@ -112,11 +119,11 @@ void test("header role switcher reads the page role set, persists changes and hi
   assert.equal(restored.value, "security");
 });
 
-function StubHeader({ props }: { readonly props?: Record<string, unknown> }) {
-  return SharedReact.createElement("h2", null, text(props?.title));
+function StubHeader({ props }: UiReactComponentProps<UiPageHeaderProps>) {
+  return SharedReact.createElement("h2", null, props?.title);
 }
 
-function StubButton({ props }: { readonly props?: Record<string, unknown> }) {
+function StubButton({ props }: UiReactComponentProps<UiButtonProps>) {
   return SharedReact.createElement(
     "button",
     {
@@ -126,7 +133,7 @@ function StubButton({ props }: { readonly props?: Record<string, unknown> }) {
         if (typeof onClick === "function") (onClick as () => void)();
       },
     },
-    text(props?.children),
+    props?.children,
   );
 }
 
@@ -155,8 +162,7 @@ async function mountSettings(withRoles: boolean): Promise<HTMLElement> {
         instanceId: "settings-1",
       },
       [],
-      (name) =>
-        Promise.resolve(name === "template.state" ? { applied: true, preset: { views: PM.views }, state: null } : {}),
+      (name) => Promise.resolve(settingsReplies.get(name) ?? {}),
       new AbortController().signal,
       withRoles ? { roles: activeRoles() } : {},
     );

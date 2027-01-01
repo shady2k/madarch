@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { createElement } from "react";
+import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { loadObjectModel } from "../plugins/page/object/src/model.ts";
@@ -28,12 +29,25 @@ function makeOps(withWrite = false): OperationDescriptor[] {
   return withWrite ? [...ops, op("item.translation.write", "item")] : ops;
 }
 
-const str = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v) : "");
+type StubProps = {
+  title?: ReactNode;
+  metadata?: ReactNode;
+  badge?: ReactNode;
+  actions?: ReactNode;
+  children?: ReactNode;
+  variant?: string;
+  type?: string;
+  testId?: string;
+  value?: string;
+  full?: string;
+  iconOnly?: boolean;
+  content?: ReactNode;
+};
+const str = (v: ReactNode) => (typeof v === "string" || typeof v === "number" ? String(v) : "");
 
-function makeStubs(): Record<string, (p: Record<string, unknown>) => unknown> {
+function makeStubs(): Record<string, (p: StubProps) => ReactElement> {
   return {
-    "ui.page-header": (p) =>
-      createElement("header", null, str(p.title), (p.metadata ?? p.badge) as never, p.actions as never),
+    "ui.page-header": (p) => createElement("header", null, str(p.title), p.metadata ?? p.badge, p.actions),
     "ui.breadcrumb": () => createElement("nav", null, "bc"),
     "ui.provenance-badge": () => createElement("span", { "data-prov": "1" }),
     "ui.badge": (p) => createElement("span", { "data-badge": str(p.variant) }, str(p.children)),
@@ -46,19 +60,19 @@ function makeStubs(): Record<string, (p: Record<string, unknown>) => unknown> {
       });
       return p.iconOnly ? button : createElement("span", null, str(p.value), button);
     },
-    "ui.card": (p) => createElement("div", { "data-card": str(p.title) }, p.content as never),
-    "ui.form": (p) => createElement("form", null, p.children as never),
+    "ui.card": (p) => createElement("div", { "data-card": str(p.title) }, p.content),
+    "ui.form": (p) => createElement("form", null, p.children),
     "ui.alert": (p) => createElement("div", { role: "alert" }, str(p.children)),
-    "ui.field-label": (p) => createElement("label", null, p.children as never),
-    "ui.form-actions": (p) => createElement("div", { className: "ui-form-actions" }, p.children as never),
-    "ui.form-layout": (p) => createElement("div", { className: "ui-form-layout" }, p.children as never),
-    "ui.form-field": (p) => createElement("div", { className: "ui-form-field" }, p.children as never),
+    "ui.field-label": (p) => createElement("label", null, p.children),
+    "ui.form-actions": (p) => createElement("div", { className: "ui-form-actions" }, p.children),
+    "ui.form-layout": (p) => createElement("div", { className: "ui-form-layout" }, p.children),
+    "ui.form-field": (p) => createElement("div", { className: "ui-form-field" }, p.children),
     "ui.input": (p) => createElement("input", { value: str(p.value), readOnly: true }),
     "ui.textarea": (p) => createElement("textarea", { defaultValue: str(p.value), readOnly: true }),
   };
 }
 
-function makeCtx(ops: OperationDescriptor[], handler: (name: string) => Promise<unknown>): UiComponentContext {
+function makeCtx(ops: OperationDescriptor[], handler: UiComponentContext["invoke"]): UiComponentContext {
   const stubs = makeStubs();
   return {
     instanceId: "obj-1",
@@ -68,9 +82,9 @@ function makeCtx(ops: OperationDescriptor[], handler: (name: string) => Promise<
     signal: new AbortController().signal,
     renderBlock: () => document.createElement("div"),
     renderComponent: () => Promise.resolve(document.createElement("div")),
-    invoke: (name) => handler(name),
+    invoke: handler,
     hasReactComponent: (id) => Object.hasOwn(stubs, id),
-    component: ((id: string) => stubs[id]) as UiComponentContext["component"],
+    component: (id: string) => (props: object) => stubs[id]?.(props as StubProps) ?? null,
   };
 }
 
@@ -95,13 +109,23 @@ const fieldEntry = (value: string, sourceDigest: string, status: "fresh" | "stal
   sourceLang: "en",
 });
 
-function mockHandler(overlay: unknown, calls?: string[]) {
-  return (name: string): Promise<unknown> => {
+type OverlayFixture = {
+  entityId?: string;
+  lang?: string;
+  revision?: number;
+  fields?: Record<string, ReturnType<typeof fieldEntry>>;
+};
+function mockHandler(overlay: OverlayFixture | undefined, calls?: string[]) {
+  const replies = {
+    "item.schema": RAW_SCHEMA,
+    "item.get": RAW_ENTITY,
+    "workspace.translation-settings": SETTINGS,
+    "item.translation.read": overlay,
+  };
+  const byName = new Map(Object.entries(replies));
+  return (name: string) => {
     calls?.push(name);
-    if (name === "item.schema") return Promise.resolve(RAW_SCHEMA);
-    if (name === "item.get") return Promise.resolve(RAW_ENTITY);
-    if (name === "workspace.translation-settings") return Promise.resolve(SETTINGS);
-    if (name === "item.translation.read") return Promise.resolve(overlay);
+    if (byName.has(name)) return Promise.resolve(byName.get(name));
     return Promise.reject(new Error(`unexpected ${name}`));
   };
 }
@@ -181,16 +205,21 @@ test("renders manual translation edit form with original hints", async () => {
 });
 
 test("registered object cards use graph reads and retain their edit version", async () => {
-  const operations = makeOps()
-    .filter(({ name }) => name !== "item.schema" && name !== "item.get")
-    .map((operation) => (operation.name === "item.list" ? { ...operation, entityType: "item" } : operation));
+  const byName = new Map(makeOps().map((entry) => [entry.name, entry]));
+  byName.delete("item.schema");
+  byName.delete("item.get");
+  const list = byName.get("item.list");
+  expect(list).toBeDefined();
+  if (!list) throw new Error("Missing item list fixture");
+  byName.set(list.name, { ...list, entityType: "item" });
+  const operations = [...byName.values()];
   const fallback = mockHandler({});
   const calls: string[] = [];
   const context = makeCtx(operations, (name) => {
     calls.push(name);
-    if (name === "graph.types") return Promise.resolve({ schema: RAW_SCHEMA });
-    if (name === "graph.show") return Promise.resolve({ status: "found", id: "i1", fields: RAW_ENTITY });
-    if (name === "graph.neighbors") return Promise.resolve({ status: "found", items: [] });
+    if (name === graphOperation.types.name) return Promise.resolve({ schema: RAW_SCHEMA });
+    if (name === graphOperation.show.name) return Promise.resolve({ status: "found", id: "i1", fields: RAW_ENTITY });
+    if (name === graphOperation.neighbors.name) return Promise.resolve({ status: "found", items: [] });
     return fallback(name);
   });
   const loaded = await loadObjectModel(context, { entityKind: "item", id: "i1" }, context.signal);
