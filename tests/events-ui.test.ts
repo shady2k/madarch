@@ -5,7 +5,16 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SharedReact } from "./ui-platform-widgets.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import {
+  eventsCatalogOperation,
+  eventsListInput,
+  eventsListOperation,
+  graphOperation,
+  type ApplyInput,
+  type EventsListInput,
+} from "../packages/contracts/graph/src/operations.ts";
+import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { operations, operationRegistry } from "../packages/contracts/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -141,12 +150,13 @@ const UI_OPS = [
     collection: { space: "Entities", label: "ADRs", columns: ["title"] },
   },
 ];
-type InvokeFn = (name: string, input: unknown, signal?: AbortSignal) => Promise<unknown>;
+type InvokeFn = UiComponentContext["invoke"];
+const decisions = { name: "adr.list", owner: "entity.adr", description: "List ADRs" };
 async function mountView(
   comp: typeof EventsView | typeof HomeView,
   id: string,
   invoke: InvokeFn,
-  props?: Readonly<Record<string, unknown>>,
+  props?: UiComponentContext["props"],
 ) {
   let el: HTMLElement | undefined;
   await SharedReact.act(async () => {
@@ -168,8 +178,8 @@ async function mountView(
 }
 
 async function seedGraphChanges(kernel: ReturnType<typeof makeKernel>) {
-  const invoke = (name: string, input: unknown) => kernel.use(operations, (ops) => ops.invoke(name, input));
-  const c1 = {
+  const apply = (input: ApplyInput) => kernel.use(operations, (ops) => graphOperation.apply.call(ops, input));
+  const c1: ApplyInput["changes"][number] = {
     kind: "support",
     value: {
       id: "node:t-1",
@@ -177,8 +187,8 @@ async function seedGraphChanges(kernel: ReturnType<typeof makeKernel>) {
       validFrom: "2026-01-01T00:00:00Z",
     },
   };
-  await invoke("graph.apply", { requestId: "req-1", changes: [c1] });
-  await invoke("graph.apply", { requestId: "req-1", changes: [c1] });
+  await apply({ requestId: "req-1", changes: [c1] });
+  await apply({ requestId: "req-1", changes: [c1] });
   await kernel.use(graph, (g) =>
     g.apply(
       { graphId: "ws-ev-1", subject: "alice", revision: "1" },
@@ -187,7 +197,7 @@ async function seedGraphChanges(kernel: ReturnType<typeof makeKernel>) {
       new AbortController().signal,
     ),
   );
-  await invoke("graph.apply", {
+  await apply({
     requestId: "req-3",
     changes: [{ kind: "revoke", value: { id: "node:t-1", revokedAt: "2026-01-01T00:00:02Z" } }],
   });
@@ -220,22 +230,24 @@ void test("events.list classifies created/updated, filters, paginates, isolates,
   await kernel.start();
   try {
     const invoke: InvokeFn = (name, input) => kernel.use(operations, (ops) => ops.invoke(name, input));
+    const list = (input: EventsListInput) => kernel.use(operations, (ops) => eventsListOperation.call(ops, input));
     await seedGraphChanges(kernel);
-    const p1 = (await invoke("events.list", { limit: 2 })) as { items: Array<{ topic: string }>; cursor?: string };
+    const p1 = await list({ limit: 2 });
     assert.deepEqual(
       p1.items.map((i) => i.topic),
       ["entity.deleted", "entity.updated"],
     );
-    const p2 = (await invoke("events.list", { limit: 2, cursor: p1.cursor })) as { items: Array<{ topic: string }> };
+    assert.ok(p1.cursor);
+    const p2 = await list({ limit: 2, cursor: p1.cursor });
     assert.deepEqual(
       p2.items.map((i) => i.topic),
       ["entity.created"],
     );
-    assert.equal(((await invoke("events.list", { search: "100%" })) as { items: unknown[] }).items.length, 1);
-    await assert.rejects(() => invoke("events.list", { cursor: "99999999999999999999999999" }));
+    assert.equal((await list({ search: "100%" })).items.length, 1);
+    await assert.rejects(() => list({ cursor: "99999999999999999999999999" }));
     await checkEventCollection(invoke);
     host.setWorkspace("ws-ev-2");
-    assert.equal(((await invoke("events.list", {})) as { items: unknown[] }).items.length, 0);
+    assert.equal((await list({})).items.length, 0);
   } finally {
     await kernel.stop();
   }
@@ -262,19 +274,21 @@ const actClick = (el: HTMLElement, ...labels: string[]) =>
     for (const l of labels) clickBtn(el, l);
     await Promise.resolve();
   });
-const actResolve = (fn: ((v: unknown) => void) | undefined, val: unknown) =>
+const actResolve = (fn: ((v: GraphRow) => void) | undefined, val: GraphRow) =>
   SharedReact.act(async () => {
     fn?.(val);
     await Promise.resolve();
   });
 void test("EventsView guards double-click Load more and stale filter races", async () => {
-  const pending: Array<(v: unknown) => void> = [];
+  const pending: Array<(v: GraphRow) => void> = [];
   const catalog = [
     { topic: "entity.created", owner: "system.graph", triggerable: true, locales: { en: { title: "Created" } } },
     { topic: "entity.updated", owner: "system.graph", triggerable: true, locales: { en: { title: "Updated" } } },
   ];
   const el = await mountView(EventsView, "events", (name) =>
-    name === "events.catalog" ? Promise.resolve({ items: catalog }) : new Promise((r) => void pending.push(r)),
+    name === eventsCatalogOperation.name
+      ? Promise.resolve({ items: catalog })
+      : new Promise<GraphRow>((r) => void pending.push(r)),
   );
   await actResolve(pending.shift(), { items: [] });
   assert.ok(el.textContent.includes("No events yet") && el.querySelector("input"));
@@ -294,10 +308,10 @@ void test("EventsView guards double-click Load more and stale filter races", asy
   assert.ok(el.textContent.includes("Fresh match") && !el.textContent.includes("Stale match"));
 });
 void test("the collection honors the server cursor and retries failures", async () => {
-  const cursors: unknown[] = [];
+  const cursors: Array<string | undefined> = [];
   const el = await mountView(EventsView, "events", (name, input) => {
-    if (name === "events.catalog") return Promise.resolve({ items: [] });
-    const cursor = (input as { cursor?: unknown }).cursor;
+    if (name === eventsCatalogOperation.name) return Promise.resolve({ items: [] });
+    const { cursor } = eventsListInput.parse(input);
     cursors.push(cursor);
     if (!cursor) return Promise.resolve({ items: [], cursor: "3" });
     if (cursors.length === 2) return Promise.reject(new Error("temporary failure"));
@@ -315,7 +329,7 @@ void test("HomeView falls back to legacy summary when event log is empty on upgr
   location.hash = "#?tab=changes";
   const emptyInvoke: InvokeFn = (name) =>
     Promise.resolve(
-      name === "adr.list"
+      name === decisions.name
         ? { items: [{ id: "a-1", title: "Legacy ADR", updatedAt: "2026-12-20T00:00:00Z" }] }
         : { items: [] },
     );
@@ -361,7 +375,7 @@ async function mountResponseCard(event: {
   workspaceId: string;
   topic: string;
   occurredAt: string;
-  payload: Record<string, unknown>;
+  payload: GraphRow;
 }) {
   let el: HTMLElement | undefined;
   await SharedReact.act(async () => {
@@ -418,11 +432,7 @@ void test("memory events attach fill progress to the receipt before filtering", 
   await kernel.start();
   try {
     await seedFillHistory(kernel, host);
-    const list = (input: object) =>
-      kernel.use(
-        operations,
-        (ops) => ops.invoke("events.list", input) as Promise<{ items: Array<{ id: string; progress?: unknown }> }>,
-      );
+    const list = (input: EventsListInput) => kernel.use(operations, (ops) => eventsListOperation.call(ops, input));
     assert.deepEqual(
       (await list({})).items.map(({ id }) => id),
       ["complete"],
@@ -479,8 +489,7 @@ void test("changes excludes rejected read receipts while errors and technical ke
   await kernel.start();
   try {
     await seedCategoryReceipts(kernel, host);
-    const list = (input: object) =>
-      kernel.use(operations, (ops) => ops.invoke("events.list", input) as Promise<{ items: Array<{ id: string }> }>);
+    const list = (input: EventsListInput) => kernel.use(operations, (ops) => eventsListOperation.call(ops, input));
     assert.deepEqual(
       (await list({})).items.map(({ id }) => id),
       ["applied-write"],
