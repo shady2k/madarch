@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { showToast, type UiComponentContext } from "@madarch/contract-ui";
 import { loadPairingClients, pairingErrorMessage, type PairingClient } from "./pairing-model.ts";
 import { hasPairingClients } from "./pairing-ops.ts";
-import type { PairingModelValue } from "./pairing-model.ts";
 
 type ClientRequest = Pick<UiComponentContext, "operations" | "invoke" | "signal">;
 function pullClients(
@@ -29,7 +28,7 @@ export function usePairingClients(context: UiComponentContext) {
     [context.operations, context.invoke, context.signal],
   );
   const notifyError = useCallback((error: unknown) => {
-    showToast({ variant: "alert", message: pairingErrorMessage(error as PairingModelValue) });
+    showToast({ variant: "alert", message: pairingErrorMessage(error) });
   }, []);
   const { subscribeEvent } = context;
   useEffect(() => {

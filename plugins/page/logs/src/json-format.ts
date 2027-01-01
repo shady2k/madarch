@@ -1,22 +1,16 @@
-type JsonFormatValue = object | string | number | boolean | bigint | symbol | null | undefined;
-
 const MAX_STRING_DEPTH = 12;
 const MAX_CONTAINER_DEPTH = 32;
 
 type RawJsonValue = { readonly rawJSON: string };
 type JsonApiWithRaw = {
-  parse: (
-    text: string,
-    reviver?: (key: string, value: JsonFormatValue, context?: { source?: string }) => JsonFormatValue,
-  ) => JsonFormatValue;
+  parse: (text: string, reviver?: (key: string, value: unknown, context?: { source?: string }) => unknown) => unknown;
   rawJSON?: (text: string) => RawJsonValue;
-  isRawJSON?: (value: JsonFormatValue) => boolean;
+  isRawJSON?: (value: unknown) => boolean;
 };
 
-const jsonApi = JSON as JsonFormatValue as JsonApiWithRaw;
+const jsonApi = JSON as unknown as JsonApiWithRaw;
 
-const isRawJsonValue = (value: JsonFormatValue): boolean =>
-  typeof jsonApi.isRawJSON === "function" && jsonApi.isRawJSON(value);
+const isRawJsonValue = (value: unknown): boolean => typeof jsonApi.isRawJSON === "function" && jsonApi.isRawJSON(value);
 
 const isJsonContainer = (trimmed: string): boolean =>
   (trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"));
@@ -59,7 +53,7 @@ function exceedsContainerDepth(text: string, maxDepth: number): boolean {
 const canPreserveRawNumbers = (): boolean =>
   typeof jsonApi.rawJSON === "function" && typeof jsonApi.isRawJSON === "function";
 
-function parseJsonPreservingNumbers(text: string): JsonFormatValue {
+function parseJsonPreservingNumbers(text: string): unknown {
   const rawJson = jsonApi.rawJSON;
   if (typeof rawJson !== "function" || typeof jsonApi.isRawJSON !== "function") return null;
   return jsonApi.parse(text, (_key, value, context) =>
@@ -79,7 +73,7 @@ function parseNestedJsonString(value: string, depth: number): object | null {
   }
 }
 
-function defineOwnDataProperty(target: Record<string, JsonFormatValue>, key: string, value: JsonFormatValue): void {
+function defineOwnDataProperty(target: Record<string, unknown>, key: string, value: unknown): void {
   Object.defineProperty(target, key, {
     value,
     enumerable: true,
@@ -89,38 +83,28 @@ function defineOwnDataProperty(target: Record<string, JsonFormatValue>, key: str
 }
 
 type WorkFrame =
-  | {
-      readonly kind: "array";
-      readonly source: readonly JsonFormatValue[];
-      readonly target: JsonFormatValue[];
-      readonly depth: number;
-    }
+  | { readonly kind: "array"; readonly source: readonly unknown[]; readonly target: unknown[]; readonly depth: number }
   | {
       readonly kind: "object";
-      readonly source: Record<string, JsonFormatValue>;
-      readonly target: Record<string, JsonFormatValue>;
+      readonly source: Record<string, unknown>;
+      readonly target: Record<string, unknown>;
       readonly depth: number;
     };
 
-function cloneContainer(value: object, depth: number, stack: WorkFrame[], active: WeakSet<object>): JsonFormatValue {
+function cloneContainer(value: object, depth: number, stack: WorkFrame[], active: WeakSet<object>): unknown {
   if (isRawJsonValue(value) || depth >= MAX_CONTAINER_DEPTH || active.has(value)) return value;
   active.add(value);
   if (Array.isArray(value)) {
-    const target: JsonFormatValue[] = new Array<JsonFormatValue>(value.length);
+    const target: unknown[] = new Array(value.length);
     stack.push({ kind: "array", source: value, target, depth });
     return target;
   }
-  const target = Object.create(null) as Record<string, JsonFormatValue>;
-  stack.push({ kind: "object", source: value as Record<string, JsonFormatValue>, target, depth });
+  const target = Object.create(null) as Record<string, unknown>;
+  stack.push({ kind: "object", source: value as Record<string, unknown>, target, depth });
   return target;
 }
 
-function expandChild(
-  value: JsonFormatValue,
-  depth: number,
-  stack: WorkFrame[],
-  active: WeakSet<object>,
-): JsonFormatValue {
+function expandChild(value: unknown, depth: number, stack: WorkFrame[], active: WeakSet<object>): unknown {
   if (typeof value === "string") {
     const parsed = canPreserveRawNumbers() ? parseNestedJsonString(value, depth) : null;
     return parsed ? cloneContainer(parsed, depth + 1, stack, active) : value;
@@ -131,7 +115,7 @@ function expandChild(
   return value;
 }
 
-function expandJsonIterative(root: JsonFormatValue): JsonFormatValue {
+function expandJsonIterative(root: unknown): unknown {
   const stack: WorkFrame[] = [];
   const active = new WeakSet();
   const result = expandChild(root, 0, stack, active);
@@ -150,7 +134,7 @@ function expandJsonIterative(root: JsonFormatValue): JsonFormatValue {
 }
 
 /** Expands nested JSON object/array strings via native JSON.parse/rawJSON/stringify while bounding depth iteratively. */
-export function formatEventJson(value: JsonFormatValue): {
+export function formatEventJson(value: unknown): {
   readonly formatted: string;
   readonly raw: string;
   readonly hasExpanded: boolean;

@@ -31,7 +31,6 @@ import {
   type UiReactComponentProps,
   type UiTableLayoutProps,
 } from "@madarch/contract-ui";
-import type { TableConfigValue } from "./table-config.ts";
 
 const DESKTOP_MEDIA = "(min-width: 700px)";
 const getIsDesktop = () =>
@@ -99,11 +98,7 @@ function PrimaryCell(
         size="sm"
         className="shrink-0"
         onClick={() => {
-          inspect({
-            row: p.row as Record<string, TableConfigValue>,
-            column: p.column,
-            value: p.value as TableConfigValue,
-          });
+          inspect({ row: p.row, column: p.column, value: p.value });
         }}
       >
         {t("details")}
@@ -112,7 +107,7 @@ function PrimaryCell(
   );
 }
 function renderPrimary(p: CellProps, label: string): ReactElement | undefined {
-  const id = p.isPrimary ? recordId(p.row as Record<string, TableConfigValue>, p.idField) : undefined;
+  const id = p.isPrimary ? recordId(p.row, p.idField) : undefined;
   if (!id) return undefined;
   if (p.onOpen)
     return (
@@ -197,11 +192,7 @@ function InspectCellValue(p: CellProps & { readonly label: string }): ReactEleme
       size="content"
       className="max-w-full cursor-pointer text-left hover:underline"
       onClick={() => {
-        inspect({
-          row: p.row as Record<string, TableConfigValue>,
-          column: p.column,
-          value: p.value as TableConfigValue,
-        });
+        inspect({ row: p.row, column: p.column, value: p.value });
       }}
     >
       {content}
@@ -211,12 +202,10 @@ function InspectCellValue(p: CellProps & { readonly label: string }): ReactEleme
 
 function tableCellLabel(p: CellProps): string {
   const label = formatCellValue(
-    p.value as TableConfigValue,
+    p.value,
     isLabelListColumn(p.context, p.operation, p.column, p.presentation.labelListFields),
   );
-  return p.column === p.presentation.titleField
-    ? recordTitle("ui.table", label, recordId(p.row as Record<string, TableConfigValue>, p.idField))
-    : label;
+  return p.column === p.presentation.titleField ? recordTitle("ui.table", label, recordId(p.row, p.idField)) : label;
 }
 
 function renderKeyCell(p: CellProps, label: string): ReactElement | undefined {

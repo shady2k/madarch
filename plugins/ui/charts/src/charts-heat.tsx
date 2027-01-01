@@ -15,7 +15,6 @@ import {
 } from "./calendar.ts";
 import { normalizeKind, parseDays, parseMatrix, strProp } from "./parse.ts";
 import type { ChartDay, ChartMatrix } from "./types.ts";
-import type { ParseValue } from "./parse.ts";
 
 function optionalSize(props: UiComponentContext["props"]): { readonly width?: number; readonly height?: number } {
   const width = props?.width;
@@ -136,13 +135,13 @@ function CalendarFigure({ context, title, days, activity, window }: CalendarFigu
 }
 export function CalendarChart({ context, props }: UiReactComponentProps): ReactElement {
   const title = strProp(props, "title", t("chart"));
-  const days = parseDays((props?.days ?? context.data) as ParseValue);
+  const days = parseDays(props?.days ?? context.data);
   const activity = normalizeKind(props?.kind ?? context.props?.kind ?? "calendar") === "activity";
   return <CalendarFigure context={context} title={title} days={days} activity={activity} window={windowOf(props)} />;
 }
 export function HeatmapChart({ context, props }: UiReactComponentProps): ReactElement {
   const title = strProp(props, "title", t("chart"));
-  const matrix = parseMatrix((props?.matrix ?? context.data) as ParseValue);
+  const matrix = parseMatrix(props?.matrix ?? context.data);
   if (!matrix || !matrix.values.some((row) => row.some((value) => value > 0))) {
     return (
       <ChartShell>

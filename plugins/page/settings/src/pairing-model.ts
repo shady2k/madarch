@@ -3,8 +3,6 @@ import type { UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { hasOperation, pairingOperation } from "./pairing-ops.ts";
 
-export type PairingModelValue = object | string | number | boolean | bigint | symbol | null | undefined;
-
 export type PairingChannel = "cli" | "mcp";
 export type PairingState = "default" | "confirm" | "approved" | "error";
 
@@ -21,31 +19,31 @@ export interface PairingClient {
   readonly agentId?: string;
 }
 
-interface RawClient extends Record<string, PairingModelValue> {
-  readonly id?: PairingModelValue;
-  readonly name?: PairingModelValue;
-  readonly actions?: PairingModelValue;
-  readonly types?: PairingModelValue;
-  readonly createdAt?: PairingModelValue;
-  readonly expiresAt?: PairingModelValue;
-  readonly lastUsedAt?: PairingModelValue;
-  readonly revokedAt?: PairingModelValue;
-  readonly adapter?: PairingModelValue;
-  readonly agentId?: PairingModelValue;
-  readonly clients?: PairingModelValue;
-  readonly items?: PairingModelValue;
-  readonly tokens?: PairingModelValue;
+interface RawClient extends Record<string, unknown> {
+  readonly id?: unknown;
+  readonly name?: unknown;
+  readonly actions?: unknown;
+  readonly types?: unknown;
+  readonly createdAt?: unknown;
+  readonly expiresAt?: unknown;
+  readonly lastUsedAt?: unknown;
+  readonly revokedAt?: unknown;
+  readonly adapter?: unknown;
+  readonly agentId?: unknown;
+  readonly clients?: unknown;
+  readonly items?: unknown;
+  readonly tokens?: unknown;
 }
-interface HttpError extends Record<string, PairingModelValue> {
-  readonly status?: PairingModelValue;
+interface HttpError extends Record<string, unknown> {
+  readonly status?: unknown;
 }
-const isRecord = (value: PairingModelValue): value is Readonly<Record<string, PairingModelValue>> =>
+const isRecord = (value: unknown): value is Readonly<Record<string, unknown>> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
-const stringList = (value: PairingModelValue): string[] =>
+const stringList = (value: unknown): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-const optionalString = (value: PairingModelValue): string | undefined =>
+const optionalString = (value: unknown): string | undefined =>
   typeof value === "string" && value.length > 0 ? value : undefined;
-const nullableString = (value: PairingModelValue): string | null | undefined =>
+const nullableString = (value: unknown): string | null | undefined =>
   value === null || typeof value === "string" ? value : undefined;
 interface OptionalFields {
   readonly createdAt?: string;
@@ -68,7 +66,7 @@ const optionalFields = (raw: RawClient): OptionalFields => {
     ...(agentId !== undefined ? { agentId } : {}),
   };
 };
-function parseClient(value: PairingModelValue): PairingClient | undefined {
+function parseClient(value: unknown): PairingClient | undefined {
   if (!isRecord(value)) return undefined;
   const raw: RawClient = value;
   const id = optionalString(raw.id);
@@ -85,13 +83,13 @@ function parseClient(value: PairingModelValue): PairingClient | undefined {
   };
 }
 
-function rawList(value: PairingModelValue): PairingModelValue[] {
-  if (Array.isArray(value)) return value as PairingModelValue[];
+function rawList(value: unknown): unknown[] {
+  if (Array.isArray(value)) return value;
   if (!isRecord(value)) return [];
   const raw: RawClient = value;
-  if (Array.isArray(raw.clients)) return raw.clients as PairingModelValue[];
-  if (Array.isArray(raw.items)) return raw.items as PairingModelValue[];
-  if (Array.isArray(raw.tokens)) return raw.tokens as PairingModelValue[];
+  if (Array.isArray(raw.clients)) return raw.clients;
+  if (Array.isArray(raw.items)) return raw.items;
+  if (Array.isArray(raw.tokens)) return raw.tokens;
   return [];
 }
 
@@ -100,7 +98,7 @@ const active = (client: PairingClient): boolean => {
   return !client.expiresAt || Date.parse(client.expiresAt) > Date.now();
 };
 
-function parseClients(raw: PairingModelValue): readonly PairingClient[] {
+function parseClients(raw: unknown): readonly PairingClient[] {
   return rawList(raw)
     .map(parseClient)
     .filter((client): client is PairingClient => client !== undefined)
@@ -111,28 +109,24 @@ type PairingClientContext = Pick<UiComponentContext, "operations" | "invoke" | "
 export async function loadPairingClients(context: PairingClientContext): Promise<readonly PairingClient[]> {
   const opName = pairingOperation(context, "list");
   const raw = await context.invoke(opName, {}, context.signal);
-  const clients = parseClients(raw as PairingModelValue);
+  const clients = parseClients(raw);
   const alternate = opName === "auth.tokens.list" ? "pairing.clients" : "auth.tokens.list";
   if (clients.length || hasOperation(context, opName)) return clients;
-  return parseClients((await context.invoke(alternate, {}, context.signal)) as PairingModelValue);
+  return parseClients(await context.invoke(alternate, {}, context.signal));
 }
 
-export function approvePairing(context: UiComponentContext, code: string, name: string): Promise<PairingModelValue> {
-  return context.invoke(
-    pairingOperation(context, "approve"),
-    { code, name },
-    context.signal,
-  ) as Promise<PairingModelValue>;
+export function approvePairing(context: UiComponentContext, code: string, name: string): Promise<unknown> {
+  return context.invoke(pairingOperation(context, "approve"), { code, name }, context.signal);
 }
 
-export function rejectPairing(context: UiComponentContext, code: string): Promise<PairingModelValue> {
-  return context.invoke(pairingOperation(context, "reject"), { code }, context.signal) as Promise<PairingModelValue>;
+export function rejectPairing(context: UiComponentContext, code: string): Promise<unknown> {
+  return context.invoke(pairingOperation(context, "reject"), { code }, context.signal);
 }
 
-export function revokePairing(context: UiComponentContext, client: PairingClient): Promise<PairingModelValue> {
+export function revokePairing(context: UiComponentContext, client: PairingClient): Promise<unknown> {
   const opName = pairingOperation(context, "revoke");
   const input = opName === "auth.tokens.revoke" ? { id: client.id } : { actorId: client.agentId ?? client.id };
-  return context.invoke(opName, input, context.signal) as Promise<PairingModelValue>;
+  return context.invoke(opName, input, context.signal);
 }
 
 export function originOf(): string {
@@ -177,7 +171,7 @@ export function formatLastUsed(value: string | null): string {
   }).format(date);
 }
 
-export function pairingErrorMessage(error: PairingModelValue): string {
+export function pairingErrorMessage(error: unknown): string {
   if (isRecord(error) && (error as HttpError).status === 404) return t("pairing-error-expired");
   return t("pairing-failed");
 }
