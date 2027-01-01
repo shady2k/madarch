@@ -12,6 +12,7 @@ import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createEntityBlock, entityBlock } from "../plugins/entity/block/src/index.ts";
 import { parseInlineRefs } from "../plugins/entity/block/src/list-by-owner.ts";
 import { createEntityGlossaryTerm, entityGlossaryTerm } from "../plugins/entity/glossary-term/src/index.ts";
+import { createEntityOrganization, entityOrganization } from "../plugins/entity/organization/src/index.ts";
 import { createEntityRole, entityRole } from "../plugins/entity/role/src/index.ts";
 import { createEntityMilestone, entityMilestone } from "../plugins/entity/milestone/src/index.ts";
 import { createEntityStatement, entityStatement } from "../plugins/entity/statement/src/index.ts";
@@ -39,6 +40,8 @@ const ALL_PERMS = [
   "statement.write",
   "glossary-term.read",
   "glossary-term.write",
+  "organization.read",
+  "organization.write",
   "role.read",
   "role.write",
 ];
@@ -90,6 +93,7 @@ async function startFixture(perms: readonly string[] = ALL_PERMS, denyRoleRead =
     ["block", entityBlock, createEntityBlock],
     ["statement", entityStatement, createEntityStatement],
     ["glossary-term", entityGlossaryTerm, createEntityGlossaryTerm],
+    ["organization", entityOrganization, createEntityOrganization],
     ["role", entityRole, (options: Parameters<typeof createEntityRole>[0]) => createRoleFixture(options, denyRoleRead)],
   ] as const;
   const providers = defs.map(([prefix, token]) => ({ prefix, owner: prefix, token }));
@@ -325,7 +329,13 @@ async function seedFragmentReferences(
     definition: "A saved version",
     status: "active",
   });
-  const role = await call<Created>("role.create", { requestId: "role", name: "Reviewer" });
+  const org = await call<Created>("organization.create", { requestId: "org", name: "Fixture organization" });
+  const role = await call<Created>("role.create", {
+    requestId: "role",
+    name: "Reviewer",
+    status: "active",
+    requiredRelations: { partOf: [org.value.entity.id] },
+  });
   const link = (fromId: string, toId: string, requestId: string) =>
     call<{ outcome: string }>("statement.relation.link", { fromId, toId, requestId, relationType: "about" });
   expect((await link(first, term.value.entity.id, "about-term")).outcome).toBe("committed");

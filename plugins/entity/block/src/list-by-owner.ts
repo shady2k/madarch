@@ -184,26 +184,38 @@ async function readReference(
   if (entity?.[detail.idField] !== id || !isEntityPublished(publicationSchemaFor(reads, kind, entity), entity)) {
     return undefined;
   }
-  const meta = readCollectionMeta(reads, kind);
-  return referenceView(kind, id, entity[detail.titleField ?? "title"], entity["summary"], meta.type, meta.label);
+  return referenceFromEntity(entity, detail.titleField ?? "title", kind, id, readCollectionMeta(reads, kind));
+}
+
+function referenceFromEntity(
+  entity: Data,
+  titleField: string,
+  kind: string,
+  id: string,
+  meta: ReturnType<typeof readCollectionMeta>,
+) {
+  const label = entity[titleField];
+  if (typeof label !== "string" || !label.trim()) return undefined;
+  const summary = entity["summary"];
+  const description = typeof summary === "string" && summary.trim() ? summary : undefined;
+  return referenceView(kind, id, label, description, meta.type, meta.label);
 }
 
 function referenceView(
   entityKind: string,
   id: string,
-  label: unknown,
-  description: unknown,
+  label: string,
+  description: string | undefined,
   entityType?: string,
   entityLabel?: string,
-): FragmentReference | undefined {
-  if (typeof label !== "string" || !label.trim()) return undefined;
+): FragmentReference {
   return {
     ref: { entityKind, id },
     ...(entityType ? { entityType } : {}),
     ...(entityLabel ? { entityLabel } : {}),
     label,
     role: entityKind === "org.role",
-    ...(typeof description === "string" && description.trim() ? { description } : {}),
+    ...(description === undefined ? {} : { description }),
   };
 }
 
