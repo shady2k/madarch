@@ -75,7 +75,7 @@ async function bindingInput(entry: Entry, writes: readonly Entry[], backend: Gra
   const fields = proposedFields(target);
   const digest = await backend.digestNewBinding?.({ ...fields, entityType: target.type }, binding.field, binding.id);
   if (!digest) return;
-  return { fragmentField: binding.field, fragmentId: binding.id, fragmentDigest: digest };
+  return { fragmentField: binding.field, fragmentId: binding.id, fragmentStepId: binding.id, fragmentDigest: digest };
 }
 
 function issuesFor(error: object | null, path: string, type: string): Problem[] {
