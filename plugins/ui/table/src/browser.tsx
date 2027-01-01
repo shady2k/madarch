@@ -9,6 +9,7 @@ import {
   readConfig,
   recordId,
   type TablePresentation,
+  type TableRow,
   type TableRowActions,
 } from "./table-config.ts";
 import {
@@ -69,10 +70,10 @@ const TABLE_SCROLL =
 interface CellProps extends RowOpts {
   readonly context: UiComponentContext;
   readonly column: string;
-  readonly value: unknown;
+  readonly value: JsonValue | undefined;
   readonly isPrimary: boolean;
   readonly singleColumn: boolean;
-  readonly row: Record<string, unknown>;
+  readonly row: TableRow;
 }
 function PrimaryCell(
   p: CellProps & { readonly id: string; readonly op: string; readonly label: string },
@@ -233,7 +234,7 @@ function TableCellValue(
 }
 interface TableRowProps extends RowOpts {
   readonly context: UiComponentContext;
-  readonly row: Record<string, unknown>;
+  readonly row: TableRow;
   readonly columns: readonly string[];
   readonly hasActions: boolean;
   readonly controls?: UiCollectionRowControls | undefined;
