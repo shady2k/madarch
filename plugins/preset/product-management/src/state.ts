@@ -1,8 +1,8 @@
 import { presentation, t } from "./messages.ts";
-import type { Graph, Scope } from "@madarch/contract-graph";
+import { graphRow, type Graph, type GraphRow, type Page, type Scope } from "@madarch/contract-graph";
 import { operationActor, type OperationContext, type OperationSpec } from "@madarch/contract-operations";
 import { PRODUCT_MANAGEMENT_PRESET } from "./preset.ts";
-import { STATE_ID, isObj, mergeSettings, type TemplateStateNode, schemas } from "./schema.ts";
+import { STATE_ID, mergeSettings, type TemplateStateNode, schemas } from "./schema.ts";
 import { applySchema, configureSchema, emptySchema } from "./template.operation-schemas.ts";
 export interface TemplateRuntime {
   readonly backend: Graph;
@@ -13,14 +13,15 @@ export interface TemplateRuntime {
   readonly now: () => string;
 }
 
-const isStateNode = (v: Record<string, unknown>): v is Record<string, unknown> & TemplateStateNode =>
+const isStateNode = (v: GraphRow): v is GraphRow & TemplateStateNode =>
   v["id"] === STATE_ID && v["entityType"] === "workspace.template" && typeof v["version"] === "number";
-function asStateNode(item: unknown): TemplateStateNode | undefined {
-  if (!isObj(item) || item["kind"] !== "node" || !isObj(item["value"])) return undefined;
-  const v = item["value"];
-  return isStateNode(v) ? v : undefined;
+function asStateNode(item: Page["items"][number]): TemplateStateNode | undefined {
+  const row = graphRow.safeParse(item).data;
+  if (row?.kind !== "node") return undefined;
+  const v = graphRow.safeParse(row.value).data;
+  return v && isStateNode(v) ? v : undefined;
 }
-function latestState(latest: TemplateStateNode | null, item: unknown): TemplateStateNode | null {
+function latestState(latest: TemplateStateNode | null, item: Page["items"][number]): TemplateStateNode | null {
   const node = asStateNode(item);
   return node && (!latest || node.version >= latest.version) ? node : latest;
 }
@@ -102,7 +103,7 @@ export function applyOp(rt: TemplateRuntime): OperationSpec {
       const { scope, signal } = resolveAccess(rt, ctx);
       const existing = await readState(rt, scope, signal);
       if (existing) return Object.freeze({ outcome: "already_applied" as const, applied: false, state: existing });
-      const { requestId, settings: patch } = schemas.apply.parse(raw);
+      const { requestId, settings: patch } = schemas.apply.parse(graphRow.parse(raw));
       const settings = mergeSettings(PRODUCT_MANAGEMENT_PRESET.defaultSettings, patch);
       const now = rt.now();
       const node: TemplateStateNode = Object.freeze({
@@ -136,7 +137,7 @@ export function configureOp(rt: TemplateRuntime): OperationSpec {
       const { scope, signal } = resolveAccess(rt, ctx);
       const existing = await readState(rt, scope, signal);
       if (!existing) throw new Error("Template is not applied");
-      const { requestId, settings: patch } = schemas.configure.parse(raw);
+      const { requestId, settings: patch } = schemas.configure.parse(graphRow.parse(raw));
       const settings = mergeSettings(existing.settings, patch);
       const node: TemplateStateNode = Object.freeze({
         ...existing,
