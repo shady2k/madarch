@@ -299,7 +299,7 @@ function eventCollection({
     data: { ...collection.data, total, view: eventDataView(settings) },
     hideChrome: embedded,
     ...eventChromeProps(embedded, ctx, catalog, filters, { query, setQuery, setFilters }),
-    state: { ...collection.state, search: query, busy: state.status === "loadingMore" },
+    state: { ...collection.state, search: query, busy: state.status === "loadingMore" || state.status === "reloading" },
     pagination: { kind: "cursor", ...(state.cursor ? { nextCursor: state.cursor } : {}) },
     ...eventPresentation(),
     empty: eventsEmpty(filtered, reset),
@@ -344,6 +344,8 @@ function EventsAbout({
 
 const feedCount = (state: { readonly items: readonly unknown[]; readonly total?: number }) =>
   state.total ?? state.items.length;
+const isInitialLoading = (state: { readonly loaded?: boolean; readonly status: string }) =>
+  !state.loaded && state.status === "loading";
 
 function EventFeedBody(p: FeedProps & { embedded: boolean }) {
   const { ctx, enabled, feed, embedded } = p;
@@ -367,7 +369,7 @@ function EventFeedBody(p: FeedProps & { embedded: boolean }) {
     <>
       {!embedded && <EventsHeader ctx={ctx} count={count} />}
       {feed.state.status === "moreError" && <Alert>{t("events-more-error")}</Alert>}
-      {feed.state.status === "loading" ? (
+      {isInitialLoading(feed.state) ? (
         <PageLoading label={t("loading")} variant="strip" />
       ) : (
         <Collection

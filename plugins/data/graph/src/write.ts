@@ -635,6 +635,49 @@ function edgeEventFields(value: Rec) {
     toId: str(value.toId) || undefined,
   };
 }
+function eventPayloadFields(
+  id: string,
+  fact: Rec,
+  v: Rec,
+  revokedAt: string | undefined,
+  entityType: string | undefined,
+  changedTextFields: readonly string[] | undefined,
+) {
+  const kind = str(fact.kind) || undefined;
+  const edgeFields = kind === "edge" ? edgeEventFields(v) : undefined;
+  const raw = {
+    id,
+    ownerApproval: fact.ownerApproval,
+    coverageGap: fact.coverageGap,
+    kind,
+    entityType,
+    version: v.version,
+    revokedAt,
+    changedTextFields: changedTextFields?.length ? changedTextFields : undefined,
+    ...edgeFields,
+  };
+  return Object.fromEntries(Object.entries(raw).filter(([, x]) => x !== undefined));
+}
+function eventTopicName(kind: string | undefined, row: J, exists: boolean, act?: string) {
+  return act === "move" ? "relation.updated" : topic(kind, !!row.revokedAt || act === "unlink", exists);
+}
+type EventBase =
+  | { workspaceId: string; occurredAt: string; audit: NonNullable<G.Scope["audit"]> }
+  | { workspaceId: string; occurredAt: string; actor: string };
+function eventEntry(base: EventBase, req: string, i: number, row: J, live: Map<string, J>, act?: string) {
+  const { id, revokedAt } = row;
+  const fact = obj(row.fact);
+  const kind = str(fact.kind) || undefined;
+  const v = obj(fact.value);
+  const entityType = [v.entityType, v.type].map(str).find(Boolean);
+  const entityId = str(v.id) || id;
+  const name = eventTopicName(kind, row, live.has(id), act);
+  const summary = [v.title, v.name].map(str).find(Boolean) ?? entityId;
+  const hint = entityType ? translationHint(kind, row, v, live.get(id)) : undefined;
+  const payload = eventPayloadFields(id, fact, v, revokedAt, entityType, hint?.changedTextFields);
+  const entry = { ...base, id: `${req}:${String(i)}`, topic: name, entityId, summary, payload };
+  return entityType ? { ...entry, entityType, ...hint } : entry;
+}
 function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[], act?: string) {
   const live = new Map(prior.filter((r) => !r.revokedAt).map((r) => [r.id, r]));
   const base = {
@@ -642,31 +685,7 @@ function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[
     ...(sc.audit ? { audit: sc.audit } : { actor: sc.subject }),
     occurredAt: new Date().toISOString(),
   };
-  return rows.map((row, i) => {
-    const { id, revokedAt } = row;
-    const fact = obj(row.fact);
-    const kind = str(fact.kind) || undefined;
-    const v = obj(fact.value);
-    const entityType = [v.entityType, v.type].map(str).find(Boolean);
-    const entityId = str(v.id) || id;
-    const name = act === "move" ? "relation.updated" : topic(kind, !!revokedAt || act === "unlink", live.has(id));
-    const summary = [v.title, v.name].map(str).find(Boolean) ?? entityId;
-    const edgeFields = kind === "edge" ? edgeEventFields(v) : undefined;
-    const payload = {
-      id,
-      ownerApproval: fact.ownerApproval,
-      coverageGap: fact.coverageGap,
-      kind,
-      entityType,
-      version: v.version,
-      revokedAt,
-      ...edgeFields,
-    };
-    const fields = Object.fromEntries(Object.entries(payload).filter(([, x]) => x !== undefined));
-    const entry = { ...base, id: `${req}:${String(i)}`, topic: name, entityId, summary, payload: fields };
-    if (!entityType) return entry;
-    return { ...entry, entityType, ...translationHint(kind, row, v, live.get(id)) };
-  });
+  return rows.map((row, i) => eventEntry(base, req, i, row, live, act));
 }
 const current = (r: J | undefined, at: number) =>
   r && !r.revokedAt && isVisible(r, at) && kindOf(r) === "node" ? body(r) : undefined;

@@ -17,11 +17,11 @@ const STATE_STATUS_LATERAL = `
       (e.topic = 'operation.receipt' AND COALESCE(NULLIF(e.payload->>'operation', ''),
         substring(e.summary FROM '^([a-zA-Z][a-zA-Z0-9_.-]*)[[:space:]]*[(][a-zA-Z_]+[)]$'), '') = 'graph.write')
         AS graph_write,
-      (e.topic = 'operation.receipt' AND COALESCE(NULLIF(e.payload->>'operation', ''),
+      COALESCE(e.topic = 'operation.receipt' AND COALESCE(NULLIF(e.payload->>'operation', ''),
         substring(e.summary FROM '^([a-zA-Z][a-zA-Z0-9_.-]*)[[:space:]]*[(][a-zA-Z_]+[)]$'), '')
-        IN ('data-query.ensure-defaults', 'automation.rule.ensure-defaults'))
+        IN ('data-query.ensure-defaults', 'automation.rule.ensure-defaults'), FALSE)
         AS system_default_op,
-      (e.entity_type IN ('data-query', 'saved-view') AND e.audit->>'via' = 'system')
+      COALESCE(e.entity_type IN ('data-query', 'saved-view') AND e.audit->>'via' = 'system', FALSE)
         AS system_ui_state
   ) state
   CROSS JOIN LATERAL (

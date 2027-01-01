@@ -149,6 +149,20 @@ const SYSTEM_INIT_EVENTS = [
     entityId: "tbl-1",
     summary: "users",
   }),
+  mkInitEvent("op-no-type", "operation.receipt", "2027-01-01T10:00:07Z", userAudit, {
+    summary: "task.update (committed)",
+    payload: { operation: "task.update", mode: "write", outcome: "committed" },
+  }),
+  {
+    id: "sv-no-via",
+    workspaceId: "ws-init",
+    topic: "entity.updated",
+    entityType: "saved-view",
+    entityId: "sv-hist",
+    summary: "Historical view",
+    payload: {},
+    occurredAt: "2027-01-01T10:00:08Z",
+  },
 ];
 
 async function assertMemoryCategories(store: import("../packages/contracts/graph/src/index.ts").GraphStorage) {
@@ -158,7 +172,7 @@ async function assertMemoryCategories(store: import("../packages/contracts/graph
   const changes = await store.listEvents?.(scope, { category: "changes", limit: 20 }, sig);
   assert.deepEqual(
     changes?.items.map((e) => e.id),
-    ["table-user", "sv-user", "op-dq-err"],
+    ["sv-no-via", "op-no-type", "table-user", "sv-user", "op-dq-err"],
   );
   const technical = await store.listEvents?.(scope, { category: "technical", limit: 20 }, sig);
   assert.deepEqual(
@@ -244,7 +258,7 @@ void test("eventHeading formats system initialization and domain events clearly 
   }
 });
 
-const DOMAIN_DETAIL_EVENT: EventItem & { changedTextFields?: string[] } = {
+const DOMAIN_DETAIL_EVENT: EventItem = {
   seq: 10,
   id: "ev-domain-1",
   workspaceId: "ws-1",
@@ -252,8 +266,14 @@ const DOMAIN_DETAIL_EVENT: EventItem & { changedTextFields?: string[] } = {
   entityType: "table",
   entityId: "tbl-42",
   summary: "orders",
-  payload: { id: "node:tbl-42", kind: "node", entityType: "table", version: 3, schema: "public" },
-  changedTextFields: ["title", "description"],
+  payload: {
+    id: "node:tbl-42",
+    kind: "node",
+    entityType: "table",
+    version: 3,
+    schema: "public",
+    changedTextFields: ["title", "description"],
+  },
   occurredAt: "2027-01-01T12:00:00Z",
   audit: systemAudit,
 };

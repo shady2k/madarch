@@ -781,44 +781,87 @@ const INIT_USER_AUDIT = {
   via: "web" as const,
   effectivePrincipal: { id: "u1", revision: "1", scope: { permissions: [] } },
 };
-function systemInitFilterEntries(workspaceId: string): EventLogEntry[] {
-  const mk = (
-    id: string,
-    topic: string,
-    occurredAt: string,
-    audit: typeof INIT_SYS_AUDIT | typeof INIT_USER_AUDIT,
-    extra: Partial<EventLogEntry>,
-  ): EventLogEntry => ({ id, workspaceId, topic, payload: {}, occurredAt, audit, ...extra });
-  return [
-    mk("dq-sys", "entity.updated", "2027-01-01T10:00:00Z", INIT_SYS_AUDIT, {
-      entityType: "data-query",
-      entityId: "qdef-1",
-      summary: "Tables",
-    }),
-    mk("sv-sys", "entity.created", "2027-01-01T10:00:01Z", INIT_SYS_AUDIT, {
-      entityType: "saved-view",
-      entityId: "sv-1",
-      summary: "Tables",
-    }),
-    mk("op-dq-web", "operation.receipt", "2027-01-01T10:00:02Z", INIT_USER_AUDIT, {
+function makeInitEntry(
+  workspaceId: string,
+  id: string,
+  topic: string,
+  occurredAt: string,
+  audit: typeof INIT_SYS_AUDIT | typeof INIT_USER_AUDIT | undefined,
+  extra: Partial<EventLogEntry>,
+): EventLogEntry {
+  return { id, workspaceId, topic, payload: {}, occurredAt, ...(audit ? { audit } : {}), ...extra };
+}
+const INIT_FIXTURES: ReadonlyArray<
+  readonly [string, string, string, typeof INIT_SYS_AUDIT | typeof INIT_USER_AUDIT | undefined, Partial<EventLogEntry>]
+> = [
+  [
+    "dq-sys",
+    "entity.updated",
+    "2027-01-01T10:00:00Z",
+    INIT_SYS_AUDIT,
+    { entityType: "data-query", entityId: "qdef-1", summary: "Tables" },
+  ],
+  [
+    "sv-sys",
+    "entity.created",
+    "2027-01-01T10:00:01Z",
+    INIT_SYS_AUDIT,
+    { entityType: "saved-view", entityId: "sv-1", summary: "Tables" },
+  ],
+  [
+    "op-dq-web",
+    "operation.receipt",
+    "2027-01-01T10:00:02Z",
+    INIT_USER_AUDIT,
+    {
       summary: "data-query.ensure-defaults (committed)",
       payload: { operation: "data-query.ensure-defaults", mode: "write", outcome: "committed" },
-    }),
-    mk("op-dq-err", "operation.receipt", "2027-01-01T10:00:03Z", INIT_SYS_AUDIT, {
+    },
+  ],
+  [
+    "op-dq-err",
+    "operation.receipt",
+    "2027-01-01T10:00:03Z",
+    INIT_SYS_AUDIT,
+    {
       summary: "data-query.ensure-defaults (failed)",
       payload: { operation: "data-query.ensure-defaults", mode: "write", outcome: "failed" },
-    }),
-    mk("sv-user", "entity.updated", "2027-01-01T10:00:04Z", INIT_USER_AUDIT, {
-      entityType: "saved-view",
-      entityId: "sv-u1",
-      summary: "My view",
-    }),
-    mk("table-user", "entity.updated", "2027-01-01T10:00:05Z", INIT_USER_AUDIT, {
-      entityType: "table",
-      entityId: "tbl-1",
-      summary: "users",
-    }),
-  ];
+    },
+  ],
+  [
+    "sv-user",
+    "entity.updated",
+    "2027-01-01T10:00:04Z",
+    INIT_USER_AUDIT,
+    { entityType: "saved-view", entityId: "sv-u1", summary: "My view" },
+  ],
+  [
+    "table-user",
+    "entity.updated",
+    "2027-01-01T10:00:05Z",
+    INIT_USER_AUDIT,
+    { entityType: "table", entityId: "tbl-1", summary: "users" },
+  ],
+  [
+    "op-no-type",
+    "operation.receipt",
+    "2027-01-01T10:00:06Z",
+    INIT_USER_AUDIT,
+    {
+      summary: "task.update (committed)",
+      payload: { operation: "task.update", mode: "write", outcome: "committed" },
+    },
+  ],
+  [
+    "sv-no-via",
+    "entity.updated",
+    "2027-01-01T10:00:07Z",
+    undefined,
+    { entityType: "saved-view", entityId: "sv-hist", summary: "Historical view" },
+  ],
+];
+function systemInitFilterEntries(workspaceId: string): EventLogEntry[] {
+  return INIT_FIXTURES.map(([id, topic, at, audit, extra]) => makeInitEntry(workspaceId, id, topic, at, audit, extra));
 }
 
 void test("changes feed classifies system init data-query, saved-view, and ensure-defaults receipts as technical", async () => {
@@ -831,7 +874,7 @@ void test("changes feed classifies system init data-query, saved-view, and ensur
     const changes = await list({ category: "changes", limit: 20 });
     assert.deepEqual(
       changes.items.map(({ id }) => id),
-      ["table-user", "sv-user", "op-dq-err"],
+      ["sv-no-via", "op-no-type", "table-user", "sv-user", "op-dq-err"],
     );
     const technical = await list({ category: "technical", limit: 20 });
     assert.deepEqual(
