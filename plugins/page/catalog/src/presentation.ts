@@ -1,12 +1,16 @@
 import { localization, lookupLabel } from "@madarch/contract-i18n";
 import {
   ownerPresentation,
-  record,
+  jsonObject,
+  type JsonObject,
+  type JsonValue,
   relationSources,
   resolveRelationLabel,
   type UiComponentContext,
   type UiPresentation,
 } from "@madarch/contract-ui";
+
+type Json = JsonValue | undefined;
 
 export type OpDesc = UiComponentContext["operations"][number];
 export type Presentation = UiPresentation;
@@ -28,8 +32,10 @@ export interface CatalogRelationGroup {
   readonly items: readonly CatalogRelation[];
 }
 
-export function stringItems(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+export function stringItems(value: Json): string[] {
+  return Array.isArray(value)
+    ? (value as readonly JsonValue[]).filter((item): item is string => typeof item === "string")
+    : [];
 }
 
 function lookup(source: UiPresentation, key: string): string | undefined {
@@ -44,49 +50,49 @@ interface RelationTriple {
   readonly from: string;
   readonly relation: string;
   readonly to: string;
-  readonly labels?: unknown;
+  readonly labels?: Json;
 }
 
-function readTriples(value: unknown): readonly RelationTriple[] {
+function readTriples(value: Json): readonly RelationTriple[] {
   if (!Array.isArray(value)) return [];
-  return (value as unknown[]).flatMap((value) => {
-    const edge = record(value);
+  return (value as JsonValue[]).flatMap((value) => {
+    const edge = jsonObject(value);
     return edge && typeof edge.from === "string" && typeof edge.to === "string" && typeof edge.relation === "string"
       ? [{ from: edge.from, to: edge.to, relation: edge.relation, labels: edge.labels }]
       : [];
   });
 }
 
-function permitsTriple(edge: RelationTriple, schema: Record<string, unknown> | undefined): boolean {
-  const rules = record(schema?.relations);
-  const exact = Array.isArray(rules?.exact) ? (rules.exact as unknown[]).map(record) : [];
+function permitsTriple(edge: RelationTriple, schema: JsonObject | undefined): boolean {
+  const rules = jsonObject(schema?.relations);
+  const exact = Array.isArray(rules?.exact) ? (rules.exact as JsonValue[]).map(jsonObject) : [];
   const allowed = exact.filter((item) => item?.relation === edge.relation);
   return allowed.length === 0 || allowed.some((item) => item?.to === edge.to);
 }
 
-function matchingKey(schema: Record<string, unknown> | undefined, id: string, peer: string, side: string) {
-  const key = record(schema?.keyEdge);
+function matchingKey(schema: JsonObject | undefined, id: string, peer: string, side: string) {
+  const key = jsonObject(schema?.keyEdge);
   return key?.relationType === id && key.target === peer && key.side === side ? key : undefined;
 }
 
-function isRequiredTarget(rules: Record<string, unknown> | undefined, id: string, to: string): boolean {
-  const targets = record(record(rules?.required)?.[id])?.target;
+function isRequiredTarget(rules: JsonObject | undefined, id: string, to: string): boolean {
+  const targets = jsonObject(jsonObject(rules?.required)?.[id])?.target;
   return targets === to || stringItems(targets).includes(to);
 }
 
-function keyRequired(key: Record<string, unknown> | undefined): boolean {
+function keyRequired(key: JsonObject | undefined): boolean {
   return key !== undefined && key.optional !== true;
 }
 
 function relationFlags(
   edge: RelationTriple,
   direction: CatalogRelation["direction"],
-  schemas: ReadonlyMap<string, Record<string, unknown> | undefined>,
+  schemas: ReadonlyMap<string, JsonObject | undefined>,
 ) {
   const source = schemas.get(edge.from);
   const target = schemas.get(edge.to);
-  const sourceRules = record(source?.relations);
-  const ownRules = direction === "forward" ? sourceRules : record(target?.relations);
+  const sourceRules = jsonObject(source?.relations);
+  const ownRules = direction === "forward" ? sourceRules : jsonObject(target?.relations);
   const sourceKey = matchingKey(source, edge.relation, edge.to, "from");
   const targetKey = matchingKey(target, edge.relation, edge.from, "to");
   return {
@@ -103,7 +109,7 @@ function relationLabel(
   preset?: UiPresentation,
 ): string {
   const language = localization()?.language().split("-")[0] === "ru" ? "ru" : "en";
-  const labels = stringItems(record(edge.labels)?.[language]);
+  const labels = stringItems(jsonObject(edge.labels)?.[language]);
   return (
     labels[direction === "forward" ? 0 : 1] ??
     resolveRelationLabel(edge.relation, lookup, {
@@ -117,12 +123,12 @@ function relationLabel(
   );
 }
 
-function schemaTriples(schema: Record<string, unknown> | undefined): readonly RelationTriple[] {
-  const directed = record(schema?.directedRelations);
+function schemaTriples(schema: JsonObject | undefined): readonly RelationTriple[] {
+  const directed = jsonObject(schema?.directedRelations);
   return [...readTriples(directed?.outgoing), ...readTriples(directed?.inverse)];
 }
 
-function selectTriples(schemas: ReadonlyMap<string, Record<string, unknown> | undefined>) {
+function selectTriples(schemas: ReadonlyMap<string, JsonObject | undefined>) {
   const triples = new Map<string, RelationTriple>();
   for (const edge of [...schemas.values()].flatMap(schemaTriples)) {
     if (!schemas.has(edge.from) || !schemas.has(edge.to) || !permitsTriple(edge, schemas.get(edge.from))) continue;
@@ -133,7 +139,7 @@ function selectTriples(schemas: ReadonlyMap<string, Record<string, unknown> | un
 }
 
 export function catalogRelations(
-  schemas: ReadonlyMap<string, Record<string, unknown> | undefined>,
+  schemas: ReadonlyMap<string, JsonObject | undefined>,
   typeLabels: ReadonlyMap<string, string>,
   sources: ReadonlyMap<string, UiPresentation | undefined>,
   preset?: UiPresentation,
