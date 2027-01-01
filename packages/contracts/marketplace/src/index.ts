@@ -1,3 +1,5 @@
+import { defineOperation } from "@madarch/contract-operations";
+import { isJsonValue, type JsonValue } from "@madarch/contract-object";
 import type { ExtensionDeclaration, ServiceToken } from "@madarch/plugin-api";
 
 export interface ContractRef {
@@ -57,3 +59,8 @@ export const marketplaceCatalog: ServiceToken<MarketplaceCatalog> = {
   version: "1.0.0",
   contract: { requiredMethods: ["catalog", "builtin"], controls: { catalog: { 0: "signal" } } },
 };
+
+export const marketplaceListOperation = defineOperation<
+  { readonly kind?: "all" | "templates" | "plugins"; readonly source?: string },
+  JsonValue | undefined
+>("marketplace.list", (raw) => (isJsonValue(raw) ? raw : undefined));

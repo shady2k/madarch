@@ -1,13 +1,15 @@
+import {
+  workspaceCurrentOperation,
+  workspaceListOperation,
+  type WorkspaceSummary,
+} from "@madarch/contract-workspace-state";
+import { marketplaceListOperation } from "@madarch/contract-marketplace";
 import { useEffect, useState } from "react";
 import { type UiComponentContext, jsonObject, type JsonObject, type JsonValue } from "@madarch/contract-ui";
 
 type Json = JsonValue | undefined;
 
-export interface WorkspaceSummary {
-  readonly id: string;
-  readonly name: string;
-  readonly template?: string;
-}
+export type { WorkspaceSummary } from "@madarch/contract-workspace-state";
 
 export interface TemplateLocale {
   readonly title?: string;
@@ -42,27 +44,9 @@ const text = (value: Json) => (typeof value === "string" ? value : "");
 const strings = (value: Json) =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 
-type WorkspaceRaw = Partial<Record<"id" | "name" | "template", Json>>;
 type TemplateRaw = Partial<Record<"id" | "title" | "description" | "locales" | "plugins", Json>>;
 type TemplateLocaleRaw = Partial<Record<"title" | "description", Json>>;
 type PluginRaw = Partial<Record<"id" | "category", Json>>;
-
-function toWorkspace(raw: WorkspaceRaw): WorkspaceSummary | undefined {
-  const id = text(raw.id);
-  if (!id) return undefined;
-  const template = text(raw.template);
-  const name = text(raw.name) || id;
-  return { id, name, ...(template ? { template } : {}) };
-}
-
-function toWorkspaces(value: Json): readonly WorkspaceSummary[] {
-  return records(value, "workspaces").flatMap((item) => toWorkspace(item) ?? []);
-}
-
-function toCurrent(value: Json): WorkspaceSummary | null {
-  const workspace = jsonObject(jsonObject(value)?.workspace);
-  return workspace ? (toWorkspace(workspace) ?? null) : null;
-}
 
 function parseLocaleEntry(lang: string, raw: Json): readonly [string, TemplateLocale] | undefined {
   const item = jsonObject(raw) as TemplateLocaleRaw | undefined;
@@ -120,21 +104,17 @@ function toPlugins(value: Json): readonly CatalogPlugin[] {
   return records(value, "plugins").flatMap((item) => toPlugin(item) ?? []);
 }
 
-function parseData(current: unknown, list: unknown, catalog: unknown): OnboardingData {
-  return {
-    workspaces: toWorkspaces(list as Json),
-    templates: toTemplates(catalog as Json),
-    plugins: toPlugins(catalog as Json),
-    current: toCurrent(current as Json),
-  };
-}
-
 function loadData(context: UiComponentContext, signal: AbortSignal): Promise<OnboardingData> {
+  const operations = {
+    invoke: (name: string, input: Parameters<UiComponentContext["invoke"]>[1]) => context.invoke(name, input, signal),
+  };
   return Promise.all([
-    context.invoke("workspace.current", {}, signal).catch(() => ({})),
-    context.invoke(["workspace", "list"].join("."), {}, signal).catch(() => ({ workspaces: [] })),
-    context.invoke("marketplace.list", { kind: "all" }, signal).catch(() => ({ templates: [], plugins: [] })),
-  ]).then(([current, list, catalog]) => parseData(current, list, catalog));
+    workspaceCurrentOperation.call(operations, {}).catch(() => ({ workspace: undefined })),
+    workspaceListOperation.call(operations, {}).catch(() => ({ workspaces: [] })),
+    marketplaceListOperation.call(operations, { kind: "all" }).catch(() => undefined),
+  ]).then(([{ workspace }, { workspaces }, catalog]) => {
+    return { workspaces, templates: toTemplates(catalog), plugins: toPlugins(catalog), current: workspace ?? null };
+  });
 }
 
 export function useOnboardingData(context: UiComponentContext): OnboardingData | null {

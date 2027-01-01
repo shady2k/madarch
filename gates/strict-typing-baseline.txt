@@ -495,11 +495,6 @@ plugins/page/object/src/translation.ts	strict-typing/unknown	d9c82ebbfe46c0c5c42
 plugins/page/object/src/translation.ts	strict-typing/unknown	feadbfa9c187e514072dc8de
 plugins/page/onboarding/src/cards.tsx	strict-typing/string-invoke	0f3f9612d6472a923769c862
 plugins/page/onboarding/src/cards.tsx	strict-typing/string-invoke	999a216828bc18c478003229
-plugins/page/onboarding/src/data.ts	strict-typing/string-invoke	aa31aeba0da7cff1481b42c7
-plugins/page/onboarding/src/data.ts	strict-typing/string-invoke	e55791f66974afbbd88f51ef
-plugins/page/onboarding/src/data.ts	strict-typing/unknown	1f4ea2e6b0b546e809cebd60
-plugins/page/onboarding/src/data.ts	strict-typing/unknown	2df16bbd6436467d91bf9b1f
-plugins/page/onboarding/src/data.ts	strict-typing/unknown	4f9a25e0818e249150ed2263
 plugins/page/settings/src/admin-navigation.tsx	strict-typing/string-invoke	d115359047d4eeffe7172a5e
 plugins/page/settings/src/admin-navigation.tsx	strict-typing/string-operation-filter	24bc5f76615075fe436498fc
 plugins/page/settings/src/admin-space.tsx	strict-typing/string-invoke	982eb2f328e445f4e9bd2849

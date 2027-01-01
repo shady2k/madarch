@@ -1,4 +1,9 @@
-import { marketplaceCatalog, type CatalogItem, type CatalogSnapshot } from "@madarch/contract-marketplace";
+import {
+  marketplaceListOperation,
+  marketplaceCatalog,
+  type CatalogItem,
+  type CatalogSnapshot,
+} from "@madarch/contract-marketplace";
 import {
   marketplaceFiles,
   type MarketplaceFiles as Files,
@@ -67,7 +72,7 @@ const filterItems = (items: readonly CatalogItem[], source?: string): readonly C
   source ? items.filter((item) => item.source === source) : items;
 function listOp(opts: MarketOpts, src: MarketplaceSourceRecord[], net: GetNetwork, files: GetFiles): OperationSpec {
   return {
-    name: "marketplace.list",
+    name: marketplaceListOperation.name,
     description: "List built-in and external templates and plugins without executing plugin code",
     locales: { en: { title: "List marketplace items" }, ru: { title: "Список каталога расширений" } },
     permission: "marketplace.read",
