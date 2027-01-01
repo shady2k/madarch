@@ -143,9 +143,11 @@ function parseRelationFilter(obj: JsonRecord): Pick<TaskListInput, "relatedTo" |
   if (relationType !== undefined) throw new Error("relationType requires relatedTo or partOf");
   return {};
 }
-export function normalizeTaskList(raw: unknown): TaskListInput {
-  const input = withPage(raw as Partial<TaskListInput> & JsonRecord);
-  return { ...input, ...parseRelationFilter(input) };
+export type TaskListFields = Partial<TaskListInput> & { readonly partOf?: string; readonly milestone?: string };
+
+export function normalizeTaskList(raw: TaskListFields): TaskListInput {
+  const input = withPage(raw);
+  return { ...input, ...parseRelationFilter({ ...input }) };
 }
 const buildTask = (
   meta: EntityBase,
