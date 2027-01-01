@@ -1,3 +1,4 @@
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import type { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { ReactElement } from "react";
 import {
@@ -58,4 +59,24 @@ export function fixtureUiContext(
     ...options,
   };
   return context;
+}
+
+export function captureFixtureUi(plugin: Plugin, name: string): readonly UiModule[] {
+  let modules: readonly UiModule[] = [];
+  void plugin.setup({
+    provide: (token, value) => {
+      if (token.name !== name) throw new Error(`Unexpected fixture service ${token.name}`);
+      const contribution = value as UiModule | readonly UiModule[];
+      modules = "slot" in contribution ? [contribution] : contribution;
+      return () => {};
+    },
+    get: () => undefined,
+    effect: () => {
+      throw new Error("Unexpected fixture effect");
+    },
+    log: { log: () => {} },
+    withSpan: async (_name, work) => work(),
+    signal: new AbortController().signal,
+  });
+  return modules;
 }

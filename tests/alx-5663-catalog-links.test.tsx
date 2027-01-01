@@ -1,25 +1,30 @@
 import { catalogRelation as rel } from "../test-support/catalog-relation.ts";
 import { expect, test } from "bun:test";
-import { createElement, type ComponentType, type ReactNode } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import { fixtureProps, fixtureUiContext } from "../test-support/ui-fixture-component.ts";
+import type {
+  UiActionBindingProps,
+  UiBadgeProps,
+  UiButtonProps,
+  UiComponentContext,
+  UiPageHeaderProps,
+  UiRecordHeaderProps,
+} from "../packages/contracts/ui/src/index.ts";
 import { catalogTypeHref, type CatalogEntry } from "../plugins/page/catalog/src/model.ts";
 import { CatalogTypePage } from "../plugins/page/catalog/src/type-page.tsx";
 
-type StubProps = Readonly<Record<string, unknown>>;
-type StubComponent = ComponentType<StubProps>;
 type NavPages = NonNullable<UiComponentContext["pages"]>;
 
 const catalogPages: NavPages = [
   {
-    id: "catalog",
-    label: "Каталог",
+    pageId: "catalog",
     href: "#catalog",
     page: {
       id: "catalog",
       nodes: [
         {
-          id: "cat",
+          instanceId: "cat",
           componentId: "page.catalog",
           props: {
             catalog: {
@@ -32,7 +37,7 @@ const catalogPages: NavPages = [
         },
       ],
     },
-  } as unknown as NavPages[number],
+  },
 ];
 
 function makeEntry(
@@ -59,31 +64,24 @@ function makeEntry(
   };
 }
 
-const asText = (value: unknown): string => (typeof value === "string" ? value : "");
-
-function makeContext(pages: UiComponentContext["pages"]): UiComponentContext {
-  const registry: Record<string, StubComponent> = {
-    "ui.page-header": (p) => createElement("h2", {}, asText(p.title)),
-    "ui.record-header": (p) => createElement("h1", {}, asText(p.title)),
-    "ui.badge": (p) => createElement("span", { "data-badge": "" }, p.children as ReactNode),
-    "ui.card": (p) => createElement("div", { "data-card": "" }, p.content as ReactNode),
-    "ui.collection-view": () => createElement("div"),
-    "ui.action-binding": (p) => createElement("a", { href: p.href }, asText(p.label)),
-    "ui.button": (p) =>
-      typeof p.href === "string"
-        ? createElement("a", { href: p.href, "data-testid": p["data-testid"] }, p.children as ReactNode)
-        : createElement("button", { type: "button", "data-testid": p["data-testid"] }, p.children as ReactNode),
-  };
-  return {
-    component: (name: string) => registry[name] ?? (() => null),
-    hasReactComponent: (name: string) => Object.hasOwn(registry, name),
-    operations: [],
-    pages,
-    route: [],
-    theme: "dark",
-    invoke: () => Promise.resolve({}),
-    renderBlock: () => document.createElement("div"),
-  } as unknown as UiComponentContext;
+function makeContext(pages: NavPages): UiComponentContext {
+  return fixtureUiContext(
+    {
+      "ui.page-header": fixtureProps<UiPageHeaderProps>((p) => createElement("h2", {}, p.title)),
+      "ui.record-header": fixtureProps<UiRecordHeaderProps>((p) => createElement("h1", {}, p.title)),
+      "ui.badge": fixtureProps<UiBadgeProps>((p) => createElement("span", { "data-badge": "" }, p.children)),
+      "ui.card": fixtureProps<{ content?: ReactNode }>((p) => createElement("div", { "data-card": "" }, p.content)),
+      "ui.collection-view": () => createElement("div"),
+      "ui.action-binding": fixtureProps<UiActionBindingProps>((p) => createElement("a", { href: p.href }, p.label)),
+      "ui.button": fixtureProps<UiButtonProps>((p) =>
+        typeof p.href === "string"
+          ? createElement("a", { href: p.href, "data-testid": p["data-testid"] }, p.children)
+          : createElement("button", { type: "button", "data-testid": p["data-testid"] }, p.children),
+      ),
+    },
+    { pages },
+    () => null,
+  );
 }
 
 test("catalogTypeHref builds stable type links for enabled entries only", () => {

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { UiComponentContext, UiObjectModel } from "../packages/contracts/ui/src/index.ts";
+import type { UiComponentContext, UiObjectBinding, UiObjectModel } from "../packages/contracts/ui/src/index.ts";
 import { CatalogTypePage } from "../plugins/page/catalog/src/type-page.tsx";
 import { BaseLayoutView } from "../plugins/page/object/src/layout-renderer.tsx";
 import { ListTitleRegion } from "../plugins/page/object/src/list-title.tsx";
@@ -26,7 +26,7 @@ const ENTRY = {
   queryHref: "#object/task/list",
 };
 
-const MODEL = {
+const MODEL: UiObjectModel = {
   ref: { entityKind: "task", id: "t-1" },
   owner: "task",
   revision: 1,
@@ -34,6 +34,8 @@ const MODEL = {
     entityType: "task",
     kind: "task",
     titleField: "title",
+    keyFields: [],
+    bodyFields: [],
     fieldRules: { title: { type: "text" } },
     acceptsBlocks: false,
   },
@@ -41,9 +43,9 @@ const MODEL = {
   properties: { title: "Task One" },
   body: [],
   relations: [],
-} as unknown as UiObjectModel;
+};
 
-const BINDING = {
+const BINDING: UiObjectBinding = {
   owner: "task",
   entityKind: "task",
   listOperation: "task.list",
@@ -77,9 +79,7 @@ test("page/catalog requires ui.type-definition for type pages", () => {
 
 test("page/object base layout requires ui.entity-page", () => {
   const context = makeContext();
-  const html = renderToStaticMarkup(
-    createElement(BaseLayoutView, { context, model: MODEL, binding: BINDING } as never),
-  );
+  const html = renderToStaticMarkup(createElement(BaseLayoutView, { context, model: MODEL, binding: BINDING }));
   expect(html).toContain('data-entity-page="1"');
   expect(html).toContain('data-record-header="Task One"');
   expect(html).toContain('data-has-properties="false"');
@@ -90,7 +90,7 @@ test("page/object base layout requires ui.entity-page", () => {
         context: makeContext(["ui.entity-page"]),
         model: MODEL,
         binding: BINDING,
-      } as never),
+      }),
     ),
   ).toThrow();
 });
@@ -105,35 +105,33 @@ test("page/object list workspace requires ui.entity-workspace", () => {
     viewTitle: "Tasks view",
     renderBody: () => createElement("div", { "data-body": "1" }),
   };
-  const html = renderToStaticMarkup(createElement(ListTitleRegion, props as never));
+  const html = renderToStaticMarkup(createElement(ListTitleRegion, props));
   expect(html).toContain('data-entity-workspace="Task One"');
   expect(html).toContain('data-active-tab="records"');
   expect(html).toContain('data-body="1"');
   expect(html).toContain('data-badge="1"');
   expect(() =>
-    renderToStaticMarkup(
-      createElement(ListTitleRegion, { ...props, context: makeContext(["ui.entity-workspace"]) } as never),
-    ),
+    renderToStaticMarkup(createElement(ListTitleRegion, { ...props, context: makeContext(["ui.entity-workspace"]) })),
   ).toThrow();
 });
 
 test("page/object list body hoists description under EntityWorkspace title", () => {
   const context = makeContext();
-  const listModel = {
+  const listModel: UiObjectModel = {
     ...MODEL,
     title: "Active tasks",
     body: [
       { kind: "value", id: "description", format: "markdown", value: "Long collection description" },
       { kind: "embed", id: "self-embed", ref: { source: MODEL.ref } },
     ],
-  } as unknown as UiObjectModel;
+  };
   const html = renderToStaticMarkup(
     createElement(BodyRegion, {
       context,
       model: listModel,
       binding: BINDING,
       listTitle: { context, model: listModel, binding: BINDING },
-    } as never),
+    }),
   );
   const titleIdx = html.indexOf('data-entity-workspace="Active tasks"');
   const descIdx = html.indexOf('data-body-item="description"');
