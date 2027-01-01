@@ -42,6 +42,11 @@ export interface InventoryCheckResult {
   readonly errors: readonly string[];
 }
 
+interface SnapshotDoc {
+  readonly id?: string;
+  readonly sources?: readonly string[];
+}
+
 interface DeclarationInfo {
   readonly prefix: string | null;
   readonly catalogId: string | null;
@@ -403,7 +408,7 @@ function readGitSnapshot(
   root: string,
   ref: string,
   excludedPaths: readonly string[],
-): ReadonlyMap<string, Record<string, unknown>> {
+): ReadonlyMap<string, SnapshotDoc> {
   const files = execFileSync("git", ["ls-tree", "-r", "--name-only", ref, "catalog/"], {
     cwd: root,
     encoding: "utf8",
@@ -417,7 +422,7 @@ function readGitSnapshot(
     input,
     maxBuffer: 50 * 1024 * 1024,
   });
-  const docs = new Map<string, Record<string, unknown>>();
+  const docs = new Map<string, SnapshotDoc>();
   let offset = 0;
   for (const file of files) {
     const nl = raw.indexOf(10, offset);
@@ -426,22 +431,19 @@ function readGitSnapshot(
     const body = raw.subarray(nl + 1, nl + 1 + size).toString("utf8");
     offset = nl + 1 + size + 1;
     const parsed = Bun.YAML.parse(body);
-    docs.set(
-      file,
-      parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as Record<string, unknown>) : {},
-    );
+    docs.set(file, parsed && typeof parsed === "object" && !Array.isArray(parsed) ? (parsed as SnapshotDoc) : {});
   }
   return docs;
 }
 
-function expectedSnapshotId(entry: InventoryEntry, doc: Record<string, unknown>): string {
+function expectedSnapshotId(entry: InventoryEntry, doc: SnapshotDoc): string {
   if (entry.entryKind === "policy") return `policy:${path.basename(entry.legacyPath, ".yaml")}`;
   return typeof doc["id"] === "string" ? doc["id"] : "";
 }
 
 function checkSnapshotEntry(
   entry: InventoryEntry,
-  docs: ReadonlyMap<string, Record<string, unknown>>,
+  docs: ReadonlyMap<string, SnapshotDoc>,
   sourceRef: string,
   errors: string[],
 ): void {
@@ -477,7 +479,7 @@ function checkPinnedSnapshotMetadata(manifest: LegacyInventoryManifest, errors: 
 }
 
 function checkAgainstSnapshot(root: string, manifest: LegacyInventoryManifest, errors: string[]): void {
-  let docs: ReadonlyMap<string, Record<string, unknown>>;
+  let docs: ReadonlyMap<string, SnapshotDoc>;
   try {
     docs = readGitSnapshot(root, PINNED_LEGACY_SOURCE_REF, PINNED_LEGACY_EXCLUDED_PATHS);
   } catch (error) {

@@ -51,7 +51,7 @@ function readDeclarations(root: string) {
     stdin: Buffer.from(declarationEntry(files, entityFiles)),
   });
   if (result.exitCode !== 0) throw new Error(`Cannot load operation schemas: ${result.stderr.toString()}`);
-  const modules = JSON.parse(result.stdout.toString()) as [string, unknown[]][];
+  const modules = JSON.parse(result.stdout.toString()) as [string, object[]][];
   return modules.flatMap(([file, schemas]) =>
     schemas.map((schema, index) => ({
       location: `${file}:operationSchemas[${String(index)}]`,
