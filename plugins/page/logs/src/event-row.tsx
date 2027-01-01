@@ -1,3 +1,4 @@
+import type { EventPurpose } from "@madarch/contract-event-log";
 import type { Audit } from "@madarch/contract-audit";
 import {
   localization,
@@ -32,6 +33,7 @@ export type EventItem = {
   records?: unknown;
   progress?: unknown;
   audit?: Audit;
+  purpose?: EventPurpose;
   workspaceId?: string;
 } & Partial<Record<"entityType" | "entityId" | "actor" | "summary", string>>;
 export function isEventItem(row: Record<string, unknown> | undefined): row is Record<string, unknown> & EventItem {
@@ -122,13 +124,19 @@ function operationTitle(ctx: UiComponentContext, opName: string): string {
   missingLabel(namespace, opName, "title");
   return t("operation-historical");
 }
+function localizedEntityLabel(owner: string, entityType: string, locales: unknown): string | undefined {
+  if (!locales) return undefined;
+  return (
+    lookupMetadataTitle(owner, entityType, locales) ??
+    lookupLabel(`${owner}:${entityType}`, locales as Parameters<typeof lookupLabel>[1], "label")
+  );
+}
 function entityTypeLabel(ctx: UiComponentContext, entityType: string): string | undefined {
   if (entityType === "automation.run") return t("entity-automation-run");
   if (entityType.startsWith("auth.")) return undefined;
   const op = ctx.operations.find((o) => o.entityType === entityType && o.collection);
   if (!op) return undefined;
-  const locales = op.collection?.locales ?? op.locales;
-  return locales ? lookupMetadataTitle(op.owner, entityType, locales) : undefined;
+  return localizedEntityLabel(op.owner, entityType, op.collection?.locales ?? op.locales) ?? op.collection?.label;
 }
 function actorLabel(actor?: string): string | undefined {
   if (actor?.toLowerCase() === "system") return t("actor-kind-system");
@@ -226,6 +234,16 @@ function receiptTitle(ctx: UiComponentContext, i: EventItem, catalog?: EventCata
   const operation = parseReceipt(i)?.operation;
   return operation ? operationTitle(ctx, operation) : topicTitle(i.topic, catalog);
 }
+function isDomainEntityEvent(i: EventItem): boolean {
+  if (i.topic === "operation.receipt" || i.topic.startsWith("auth.") || i.topic === "fill.chunk.completed") {
+    return false;
+  }
+  return i.topic.startsWith("entity.") || i.topic.startsWith("relation.");
+}
+function recordOrTopicTitle(i: EventItem, names?: Names, catalog?: EventCatalog): string {
+  const fromEntity = i.entityId ? eventRecordTitle(i.entityId, i.summary, names) : undefined;
+  return fromEntity ?? nonEmpty(i.summary) ?? topicTitle(i.topic, catalog);
+}
 function entityTitle(
   ctx: UiComponentContext,
   i: EventItem,
@@ -238,9 +256,7 @@ function entityTitle(
     receiptTitle(ctx, i, catalog) ??
     edgeTitle(ctx, i, catalog) ??
     automationRunTitle(i, automations) ??
-    (i.entityId ? eventRecordTitle(i.entityId, i.summary, names) : undefined) ??
-    nonEmpty(i.summary) ??
-    topicTitle(i.topic, catalog)
+    recordOrTopicTitle(i, names, catalog)
   );
 }
 function runEventHref(item: EventItem): string | undefined {
@@ -462,13 +478,41 @@ export function toFeedItem(
     tag,
     code: item.entityId ? nonEmpty(eventRecord(item, item.entityId)?.code) : undefined,
     endpoints: relationEndpoints(ctx, item, names),
+    systemInit: item.purpose === "system-initialization",
+    domain: isDomainEntityEvent(item),
   };
 }
 export type FeedItem = ReturnType<typeof toFeedItem>;
-export const eventHeading = ({ code, tag, title }: FeedItem): string =>
-  code && tag ? `${tag} · ${code}` : (code ?? title);
-export const eventCaption = ({ code, title, tag }: FeedItem): string | undefined =>
-  code && code !== title ? title : tag;
+export function eventRecordLabel({ code, title }: Pick<FeedItem, "code" | "title">): string {
+  if (!title) return code ?? "";
+  return code && code !== title ? `${code} · ${title}` : title;
+}
+
+function formatDomainActionHeading(action: string, type: string | undefined, title: string): string {
+  return type ? t("domain-heading-typed", { action, type, title }) : t("domain-heading-plain", { action, title });
+}
+function domainHeading(item: FeedItem): string | undefined {
+  if (item.systemInit) {
+    return item.tag
+      ? t("system-init-typed", { type: item.tag, title: item.title })
+      : t("system-init-heading", { title: item.title });
+  }
+  if (!item.domain) return undefined;
+  const action = item.badge.label || item.result;
+  const subject = eventRecordLabel(item);
+  return action && subject && subject !== action ? formatDomainActionHeading(action, item.tag, subject) : undefined;
+}
+export const eventHeading = (item: FeedItem): string => {
+  const domain = domainHeading(item);
+  if (domain) return domain;
+  const { code, tag, title } = item;
+  return code && tag ? `${tag} · ${code}` : (code ?? title);
+};
+export const eventCaption = ({ code, title, tag, domain, systemInit }: FeedItem): string | undefined => {
+  if (domain || systemInit) return undefined;
+  if (code && code !== title) return title;
+  return tag;
+};
 const opt = (value: string, label: string) => ({ value, label });
 export const topicFacets = (catalog?: EventCatalog) => {
   const options = catalog ? Object.entries(catalog).map(([value, label]) => opt(value, label)) : [];

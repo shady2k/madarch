@@ -72,13 +72,14 @@ const isTrustedDeterministicAudit = (
 export const resolveScope = (
   ctx: Pick<
     import("@madarch/contract-operations").OperationContext,
-    "workspaceId" | "principal" | "revision" | "audit"
+    "workspaceId" | "principal" | "revision" | "audit" | "eventPurpose"
   >,
 ) => {
   const trusted = isTrustedDeterministicAudit(ctx.audit);
   const audit = trusted ? deterministicAudit(ctx.audit) : ctx.audit;
   return {
     graphId: ctx.workspaceId,
+    ...(ctx.eventPurpose && { eventPurpose: ctx.eventPurpose }),
     ...(audit && { audit }),
     ...(trusted ? { trustedDeterministicImport: true } : {}),
     subject: ctx.principal.id,

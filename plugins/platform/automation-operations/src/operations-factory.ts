@@ -15,7 +15,7 @@ export function operation<In, Out extends object>(
   inputSchema: O.OperationSpec["inputSchema"],
   parse: O.OperationImplementation<In, Out>["parseInput"],
   handler: (value: In, context: O.OperationContext) => Promise<Out>,
-  options?: Pick<O.OperationSpec, "optionalInput" | "validate">,
+  options?: Pick<O.OperationSpec, "optionalInput" | "validate" | "eventPurpose">,
 ): AutomationOperation<Out> {
   return {
     name,

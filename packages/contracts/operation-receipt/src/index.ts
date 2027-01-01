@@ -1,3 +1,4 @@
+import type { EventPurpose } from "@madarch/contract-event-log";
 import type { Audit, SafeJson } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
 /** Closed vocabulary only: no handler text, keys or values belong in the journal. */
@@ -21,6 +22,7 @@ export type ReceiptResponse = {
 };
 
 export interface OperationReceipt {
+  readonly purpose?: EventPurpose | undefined;
   readonly id: string;
   readonly workspaceId: string;
   readonly audit?: Audit;

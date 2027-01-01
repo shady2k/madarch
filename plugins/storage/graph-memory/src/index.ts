@@ -42,25 +42,19 @@ function outcome(e: EventRecord): NonNullable<EventQuery["outcome"]> {
 const isRead = (e: EventRecord) => isReceipt(e) && eventPayload(e)?.mode === "read";
 const isSystemReceipt = (e: Parameters<typeof isRead>[0]) =>
   e.topic === "operation.receipt" && e.audit?.via === "system";
-const isEnsureDefaultsReceipt = (e: EventRecord) =>
-  isReceipt(e) &&
-  (eventPayload(e)?.operation === "data-query.ensure-defaults" ||
-    eventPayload(e)?.operation === "automation.rule.ensure-defaults");
-const isSystemDefault = (e: EventRecord) =>
-  isEnsureDefaultsReceipt(e) ||
-  (e.audit?.via === "system" &&
-    (e.entityType === "data-query" || e.entityType === "saved-view") &&
-    (e.topic === "entity.created" || e.topic === "entity.updated"));
 const isRunEvent = (e: EventRecord) => Boolean(e.audit?.runId ?? eventPayload(e)?.runId);
-const isGraphWriteReceipt = (e: EventRecord) =>
-  isReceipt(e) &&
-  (eventPayload(e)?.operation || e.summary?.match(/^([a-z][a-z0-9_.-]*)\s*\([a-z_]+\)$/i)?.[1]) === "graph.write";
-const isTechnical = (e: EventRecord) => isRead(e) || isGraphWriteReceipt(e) || isSystemReceipt(e) || isSystemDefault(e);
+const receiptOperation = (e: EventRecord) =>
+  isReceipt(e)
+    ? eventPayload(e)?.operation || e.summary?.match(/^([a-z][a-z0-9_.-]*)\s*\([a-z_]+\)$/i)?.[1]
+    : undefined;
+const isGraphWriteReceipt = (e: EventRecord) => receiptOperation(e) === "graph.write";
+const isInitialization = (e: EventRecord) => e.purpose === "system-initialization";
+const isTechnical = (e: EventRecord) =>
+  isRead(e) || isGraphWriteReceipt(e) || isSystemReceipt(e) || isInitialization(e);
 const matchesChanges = (e: EventRecord, latest: ReadonlySet<number>) =>
   !isRead(e) &&
   !isGraphWriteReceipt(e) &&
-  (!isSystemReceipt(e) || outcome(e) === "error") &&
-  (!isSystemDefault(e) || outcome(e) === "error") &&
+  ((!isSystemReceipt(e) && !isInitialization(e)) || outcome(e) === "error") &&
   latestOrRegular(e, latest);
 function matchesCategory(e: EventRecord, category: EventQuery["category"], latest: ReadonlySet<number>) {
   if (category === "errors") return outcome(e) === "error";
@@ -277,8 +271,7 @@ function makeTx(
 function createMemoryStorage(seed?: MemoryGraphSeed): GraphStorage {
   const rows = new Map<string, Map<string, Justification>>();
   const receipts = new Map<string, Map<string, string>>();
-  const events = new Map<string, EventRecord[]>(),
-    acquire = createGraphLock();
+  const [events, acquire] = [new Map<string, EventRecord[]>(), createGraphLock()];
   let seq = 0;
   if (seed?.items.length) rows.set(seed.graphId, new Map(seed.items.map((item) => [item.id, item])));
   return {
@@ -303,14 +296,13 @@ function createMemoryStorage(seed?: MemoryGraphSeed): GraphStorage {
     getByIds: ({ graphId }, ids) => Promise.resolve(ids.flatMap((id) => rows.get(graphId)?.get(id) ?? [])),
     getByIdPrefix: ({ graphId }, prefix, _signal, page) => {
       if (!prefix.length) return Promise.resolve([]);
-      const at = page?.at;
+      const { at, afterId, limit } = page ?? {};
       const items = [...(rows.get(graphId)?.values() ?? [])]
         .filter((r) => r.id.startsWith(prefix) && (at === undefined || live(r, at)))
         .sort((a, b) => Buffer.compare(Buffer.from(a.id), Buffer.from(b.id)));
-      const afterId = page?.afterId;
       const after = afterId === undefined ? undefined : Buffer.from(afterId);
       const filtered = after ? items.filter((r) => Buffer.compare(Buffer.from(r.id), after) > 0) : items;
-      return Promise.resolve(page?.limit !== undefined ? filtered.slice(0, page.limit) : filtered);
+      return Promise.resolve(limit !== undefined ? filtered.slice(0, limit) : filtered);
     },
     listEvents: (scope, q) => Promise.resolve(queryEvents(events.get(scope.graphId), q)),
   };
