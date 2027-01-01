@@ -12,6 +12,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "breadcrumb"
+    "id": "breadcrumb",
+    "locales": {
+      "ru": {
+        "title": "Путь навигации",
+        "description": "Компонент интерфейса «Путь навигации»."
+      },
+      "en": {
+        "title": "Breadcrumb",
+        "description": "Interface component for breadcrumb."
+      }
+    }
   }
 }

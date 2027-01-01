@@ -1,9 +1,12 @@
+import type { EntityCall } from "../test-support/entity-test-operations.ts";
+import { type GraphRow, graphRow } from "../packages/contracts/graph/src/index.ts";
+import { entityRegressionCalls, entityRegressionOps } from "../test-support/entity-regression-operations.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { graph, type Change, type Graph, type Page, type Query } from "../packages/contracts/graph/src/index.ts";
 import type { Scope } from "../packages/contracts/graph/src/index.ts";
-import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
+import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
 import { createEntityComponent, entityComponent } from "../plugins/entity/component/src/index.ts";
@@ -18,10 +21,8 @@ import { createEntityTask, entityTask } from "../plugins/entity/task/src/index.t
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createTestHost } from "./dev-workspace-graph.ts";
 
-type Row = { readonly kind: string; readonly value: Record<string, unknown> };
+type Row = { readonly kind: string; readonly value: GraphRow };
 type Stats = { byIds: number; byType: number; fullScans: number };
-type WriteRes = { readonly outcome: string; readonly value: { readonly entity: { readonly id: string } } };
-type Call = <T>(name: string, input: unknown) => Promise<T>;
 
 function putRow(byId: Map<string, Row>, byType: Map<string, Map<string, Row>>, key: string, row: Row): void {
   byId.set(key, row);
@@ -89,8 +90,9 @@ function makeIndexedGraph(fileCount: number, edgeCount: number) {
   seedRows(byId, byType, fileCount, edgeCount);
   const apply = (_s: Scope, _r: string, changes: readonly Change[]) => {
     for (const c of changes) {
-      const val = c.value as Record<string, unknown>;
-      putRow(byId, byType, `${c.kind}:${String(val["id"])}`, { kind: c.kind, value: val });
+      const val = graphRow.parse(c.value);
+      assert.ok(typeof val.id === "string");
+      putRow(byId, byType, `${c.kind}:${val.id}`, { kind: c.kind, value: val });
     }
     return Promise.resolve({ outcome: "committed" as const });
   };
@@ -152,8 +154,7 @@ async function boot() {
     },
   });
   await kernel.start();
-  const call: Call = <T>(name: string, input: unknown) =>
-    kernel.use(operations, (ops: Operations) => ops.invoke(name, input)) as Promise<T>;
+  const call = entityRegressionCalls(kernel);
   return { kernel, call, store };
 }
 
@@ -178,9 +179,9 @@ const REQ_BODY = [
   ["requirement", { identifier: "REQ1", statement: "Fast writes" }, { statement: "Fast v2" }],
 ] as const;
 
-async function verifyWrites(call: Call, store: Store): Promise<void> {
+async function verifyWrites(call: EntityCall, store: Store): Promise<void> {
   const svc = await timed("service.create", store, () =>
-    call<WriteRes>("service.create", { requestId: "svc-1", name: "core" }),
+    call(entityRegressionOps.create("service.create"), { requestId: "svc-1", name: "core" }),
   );
   const cmpData = {
     requestId: "cmp-1",
@@ -189,40 +190,88 @@ async function verifyWrites(call: Call, store: Store): Promise<void> {
     componentKind: "plugin",
     ownerId: svc.value.entity.id,
   };
-  const cmp = await timed("component.create", store, () => call<WriteRes>("component.create", cmpData));
+  const cmp = await timed("component.create", store, () =>
+    call(entityRegressionOps.create("component.create"), cmpData),
+  );
   await timed("component.resolve", store, () =>
-    call("component.resolve", { name: "engine", ownerId: svc.value.entity.id }),
+    call(entityRegressionOps.discard("component.resolve"), { name: "engine", ownerId: svc.value.entity.id }),
   );
   await timed("component.update", store, () =>
-    call("component.update", { requestId: "cmp-u1", id: cmp.value.entity.id, patch: { title: "Engine v2" } }),
+    call(entityRegressionOps.discard("component.update"), {
+      requestId: "cmp-u1",
+      id: cmp.value.entity.id,
+      patch: { title: "Engine v2" },
+    }),
   );
   for (const [prefix, data, patch] of REQ_BODY) {
     const created = await timed(`${prefix}.create`, store, () =>
-      call<WriteRes>(`${prefix}.create`, { requestId: `${prefix}-c`, ...data }),
+      call(entityRegressionOps.create(`${prefix}.create`), { requestId: `${prefix}-c`, ...data }),
     );
     await timed(`${prefix}.update`, store, () =>
-      call(`${prefix}.update`, { requestId: `${prefix}-u`, id: created.value.entity.id, patch }),
+      call(entityRegressionOps.discard(`${prefix}.update`), {
+        requestId: `${prefix}-u`,
+        id: created.value.entity.id,
+        patch,
+      }),
     );
   }
 }
 
-async function verifyGuardsAndReads(call: Call, store: Store): Promise<void> {
+async function verifyReads(call: EntityCall, store: Store): Promise<void> {
+  const detailOps = ["adr.get", "task.get", "diagram.get", "component.get", "milestone.get"].map(
+    entityRegressionOps.missing,
+  );
+  for (const op of detailOps) {
+    assert.equal(await timed(`${op.name}(missing)`, store, () => call(op, { id: "no-such-id" })), null);
+  }
+  const searches = ["adr.search", "task.search", "diagram.search", "component.search", "milestone.search"];
+  for (const name of searches) {
+    const op = entityRegressionOps.discard(name);
+    await timed(op.name, store, () => call(op, { query: "v2" }));
+  }
+  const diagramList = entityRegressionOps.list("diagram.list");
+  await timed(diagramList.name, store, () => call(diagramList, {}));
+}
+
+async function verifyGuardsAndReads(call: EntityCall, store: Store): Promise<void> {
+  const causeId = (
+    await call(entityRegressionOps.create("requirement.create"), {
+      requestId: "task-cause",
+      identifier: "FR-TASK-CAUSE",
+      statement: "Task fixture requirement",
+    })
+  ).value.entity.id;
   await timed("task.create(ext)", store, () =>
-    call("task.create", { requestId: "tk-ext", id: "tsk-ext", title: "GH", tracker: "gh", externalKey: "1" }),
+    call(entityRegressionOps.discard("task.create"), {
+      causeId,
+      requestId: "tk-ext",
+      id: "tsk-ext",
+      title: "GH",
+      tracker: "gh",
+      externalKey: "1",
+    }),
   );
   store.resetStats();
   await assert.rejects(() =>
-    call("adr.create", { requestId: "dup", id: "file-0", title: "X", context: "C", decision: "D" }),
+    call(entityRegressionOps.discard("adr.create"), {
+      requestId: "dup",
+      id: "file-0",
+      title: "X",
+      context: "C",
+      decision: "D",
+    }),
   );
   await assert.rejects(() =>
-    call("task.create", { requestId: "tk-dup", title: "GH2", tracker: "gh", externalKey: "1" }),
+    call(entityRegressionOps.discard("task.create"), {
+      causeId,
+      requestId: "tk-dup",
+      title: "GH2",
+      tracker: "gh",
+      externalKey: "1",
+    }),
   );
   assert.equal(store.stats.fullScans, 0);
-  for (const op of ["adr.get", "task.get", "diagram.get", "component.get", "milestone.get"]) {
-    assert.equal(await timed(`${op}(missing)`, store, () => call(op, { id: "no-such-id" })), null);
-  }
-  const reads = ["adr.search", "task.search", "diagram.search", "diagram.list", "component.search", "milestone.search"];
-  for (const op of reads) await timed(op, store, () => call(op, op.endsWith(".list") ? {} : { query: "v2" }));
+  await verifyReads(call, store);
 }
 
 void describe("entity scale regression (10k graph rows)", () => {

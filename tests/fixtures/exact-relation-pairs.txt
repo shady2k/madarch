@@ -1,0 +1,61 @@
+acceptance-criterion verifies
+account belongsTo maintainedBy
+adr doc.adr-system informs partOf supersedes
+api-operation code.operation-contract
+block has-statement
+bounded-context ddd.context-domain
+ci-job code.ci-job-workflow
+ci-workflow code.ci-workflow-repository
+commit authoredBy code.commit-repository
+component component.implemented-by has-statement
+contract code.contract-repository
+database code.database-repository
+defect affects
+deployment authoredBy deployedTo deploysCommit deploysRelease
+design-frame design.frame-screen usesComponent
+directory code.contains code.directory-repository
+document authoredBy
+domain domain.contains
+environment hostedOn
+external-system c4.uses
+feature delivers forPersona implements inMilestone
+file code.file-repository code.writes-table imports
+hypothesis appliesTo has-statement
+idea leads-to partOf
+incident affects hasPart
+known-issue known-issue-scope
+milestone milestone-product
+module code.module-folder code.module-repository code.module.contains
+open-question affects owned-by partOf resolved-by
+organization owns
+person approves assigns authored executes holds memberOf owns
+persona partOf
+practice enforcedBy
+product hasGoal hasSystem
+pull-request contains implements pr-repository
+release ops.release-repository
+repository code.contains
+requirement has-statement partOf
+research identifies investigates partOf supersedes
+review-finding targets
+risk mitigatedBy
+role partOf
+rule based-on enforced-by has-statement partOf
+rule-check rule-check-rule
+runtime-scenario arc42.runtime-scenario-system implements
+scenario-step scenario-step-scenario
+screen supports usesComponent
+service code.service.contains container.contains-component service-system
+software-system architecture.serves-domain software-system.contains
+state state-belongs-to-machine
+symbol code.calls code.implements code.inherits code.reads-table code.symbol-file code.writes-table
+table code.references-table code.table-database
+task implements
+team memberOf owns
+test-case checks code.test-case-file verifies
+test-result test-result-test
+transition transition-event transition-from transition-machine transition-to
+ui-component realises
+use-case doc.use-case-system forPersona primaryActor
+user-journey journey-use-case partOf primaryActor
+user-story forPersona partOf

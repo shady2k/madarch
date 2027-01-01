@@ -13,6 +13,7 @@ import {
   runParsePull,
 } from "./cli-commands.ts";
 import { fetchLiveTokensCss, fetchLiveTokensSnapshot, parseTimeoutMs, parseTokensCssToSnapshotTokens } from "./live.ts";
+import { runScreenSpec } from "./screen-spec.ts";
 import { assertSafeCanvasId } from "./security.ts";
 import { runSyncStorybook } from "./storybook-cli.ts";
 import { loadSnapshot } from "./types.ts";
@@ -124,6 +125,7 @@ const SYNC_DISPATCH: Record<string, (args: readonly string[], out: Writer) => nu
   drift: runDriftSync,
   "sync-tokens": runSyncSync,
   "parse-pull": runParsePull,
+  "screen-spec": runScreenSpec,
   "sync-storybook": runSyncStorybook,
   sync_storybook: runSyncStorybook,
   "fetch-tokens": () => {
@@ -136,6 +138,7 @@ const ASYNC_DISPATCH: Record<string, (args: readonly string[], out: Writer, deps
   "sync-tokens": runSyncAsync,
   "fetch-tokens": runFetchTokens,
   "parse-pull": (args, out) => Promise.resolve(runParsePull(args, out)),
+  "screen-spec": (args, out) => Promise.resolve(runScreenSpec(args, out)),
   "sync-storybook": (args, out) => Promise.resolve(runSyncStorybook(args, out)),
   sync_storybook: (args, out) => Promise.resolve(runSyncStorybook(args, out)),
 };

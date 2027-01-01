@@ -1,14 +1,17 @@
+import { z } from "zod";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { operations, type OperationProvider } from "../packages/contracts/operations/src/index.ts";
+import { defineOperation, operations, type OperationProvider } from "../packages/contracts/operations/src/index.ts";
 import { uiPlugin, type UiToken } from "../packages/contracts/ui/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { createWeb } from "../plugins/interface/web/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 
-const testValidator = {
-  compile: () => (input: unknown) => {
+const sampleRead = defineOperation<string | null, string>("sample.read", (raw) => z.string().parse(raw));
+
+const testValidator: NonNullable<Parameters<typeof createOperations>[0]["validator"]> = {
+  compile: () => (input) => {
     if (typeof input !== "string" && input !== null) throw new Error("Invalid input");
   },
   assertInput: () => {},
@@ -28,8 +31,9 @@ function provider(handler: OperationProvider["operations"][number]["handler"], s
         prefix: "sample",
         operations: [
           {
-            name: "sample.read",
+            name: sampleRead.name,
             description: "Read sample",
+            locales: { en: { title: "Read sample" }, ru: { title: "Чтение примера" } },
             permission: "read",
             inputSchema: { type: "string" },
             handler,
@@ -73,8 +77,8 @@ function createFixture(port: number, initial: Plugin) {
 function client(port: number) {
   const origin = `http://127.0.0.1:${String(port)}`;
   return {
-    invoke: (input: string) =>
-      fetch(`${origin}/api/operations/invoke?name=sample.read`, {
+    read: (input: string) =>
+      fetch(`${origin}/api/operations/invoke?name=${encodeURIComponent(sampleRead.name)}`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-madarch-request": "invoke" },
         body: JSON.stringify(input),
@@ -111,7 +115,7 @@ void test("unsafe replacement leaves an in-flight and later HTTP operation on th
   const kernel = createFixture(port, initial);
   await kernel.start();
   const http = client(port);
-  const held = http.invoke("held");
+  const held = http.read("held");
   let setups = 0;
   try {
     await entered.promise;
@@ -121,15 +125,14 @@ void test("unsafe replacement leaves an in-flight and later HTTP operation on th
         setups++;
       },
     );
-    const failure = await kernel.replace(candidate).catch((error: unknown) => error);
-    const next = await http.invoke("new");
+    await assert.rejects(() => kernel.replace(candidate), /required consumer.*operations/);
+    const next = await http.read("new");
     release.resolve(undefined);
     const first = await held;
     for (const response of [first, next]) {
       assert.equal(response.status, 200);
       assert.deepEqual(await response.json(), { value: "original" });
     }
-    assert.match(String(failure), /required consumer.*operations/);
     assert.equal(setups, 0);
     await swapTheme(kernel, http);
   } finally {
@@ -148,5 +151,5 @@ void test("kernel stop invalidates a retained operations registry", async () => 
   const registry = await kernel.use(operations, (value) => value);
   await kernel.stop();
   assert.throws(() => registry.list(), /Operations registry stopped/);
-  await assert.rejects(registry.invoke("sample.read", null), /Operations registry stopped/);
+  await assert.rejects(sampleRead.call(registry, null), /Operations registry stopped/);
 });

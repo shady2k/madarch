@@ -1,3 +1,7 @@
+import { z } from "zod";
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation, entityTestOperations } from "../test-support/entity-test-operations.ts";
+import { entityRegressionCalls, entityRegressionOps } from "../test-support/entity-regression-operations.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
@@ -58,29 +62,27 @@ async function boot(harness = createMemoryGraph(), skip?: string) {
     },
   });
   await kernel.start();
-  const call = <T>(name: string, input: unknown) =>
-    kernel.use(operations, (api) => api.invoke(name, input)) as Promise<T>;
+  const call = entityRegressionCalls(kernel);
   let request = 0;
   const write = (name: string, input: object) =>
-    call<{ outcome: string; value: { entity: { id: string } } }>(name, { requestId: crypto.randomUUID(), ...input });
+    call(entityRegressionOps.create(name), { requestId: crypto.randomUUID(), ...input });
   const create = async (prefix: string, fields: object) => {
     const result = await write(`${prefix}.create`, fields);
     assert.equal(result.outcome, "committed");
     return result.value.entity.id;
   };
   const link = (prefix: string, relationType: string, fromId: string, toId: string, evidence: string) =>
-    call(`${prefix}.relation.link`, { requestId: `link-${String(++request)}`, relationType, fromId, toId, evidence });
+    call(entityRegressionOps.discard(`${prefix}.relation.link`), {
+      requestId: `link-${String(++request)}`,
+      relationType,
+      fromId,
+      toId,
+      evidence,
+    });
   return { kernel, call, create, link, write };
 }
 
 type Env = Awaited<ReturnType<typeof boot>>;
-interface EdgeView {
-  readonly relationType: string;
-  readonly fromId: string;
-  readonly toId: string;
-  readonly updatedBy: string;
-  readonly evidence: string | null;
-}
 
 async function scopedKeys(env: Env, kind: string, owner: string, fields: object, relation: string, incoming = false) {
   const fieldsForOwner = owner === "database" ? { migrations: "" } : {};
@@ -89,7 +91,7 @@ async function scopedKeys(env: Env, kind: string, owner: string, fields: object,
   const one = await env.create(kind, { ...fields, ownerId: first });
   const two = await env.create(kind, { ...fields, ownerId: second });
   assert.notEqual(one, two);
-  const view = await env.call<{ incoming: EdgeView[]; outgoing: EdgeView[] }>(`${kind}.get`, { id: one });
+  const view = await env.call(entityRegressionOps.detail(`${kind}.get`), { id: one });
   const [edge] = incoming ? view.incoming : view.outgoing;
   assert.deepEqual(
     [edge?.relationType, edge?.fromId, edge?.toId],
@@ -142,11 +144,16 @@ async function addO4Fixture(env: Env) {
   return table;
 }
 
+const tableReaders = defineEntityTestOperation(
+  "table.readers",
+  z.object({
+    items: z.array(
+      z.object({ module: z.object({ name: z.string() }), witnesses: z.array(z.object({ edges: graphRow.array() })) }),
+    ),
+  }),
+);
 async function expectReaders(env: Env, id: string) {
-  const result = await env.call<{ items: { module: { name: string }; witnesses: { edges: EdgeView[] }[] }[] }>(
-    "table.readers",
-    { id },
-  );
+  const result = await env.call(tableReaders, { id });
   assert.deepEqual(
     result.items.map(({ module }) => module.name),
     ["adapters"],
@@ -172,12 +179,16 @@ void it("answers O4 with authored evidence and keeps stored links after disablin
   }
   const second = await boot(harness, "symbol");
   try {
-    const names = await second.kernel.use(operations, (api) => api.list());
+    const descriptors = await second.kernel.use(operations, (api) => api.describeAll?.() ?? []);
+    const names = descriptors.map(({ name }) => name);
     assert.equal(
-      names.some((name) => name.startsWith("symbol.")),
+      descriptors.some(({ owner }) => owner === "symbol"),
       false,
     );
-    assert.ok(names.includes("file.get") && names.includes("milestone.create"));
+    assert.ok(
+      names.includes(entityRegressionOps.detail("file.get").name) &&
+        names.includes(entityTestOperations("milestone").create.name),
+    );
     await expectReaders(second, table);
   } finally {
     await second.kernel.stop();

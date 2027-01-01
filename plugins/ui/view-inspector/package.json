@@ -12,6 +12,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "view-inspector"
+    "id": "view-inspector",
+    "locales": {
+      "ru": {
+        "title": "Настройка представления",
+        "description": "Компонент интерфейса «Настройка представления»."
+      },
+      "en": {
+        "title": "View inspector",
+        "description": "Interface component for view inspector."
+      }
+    }
   }
 }

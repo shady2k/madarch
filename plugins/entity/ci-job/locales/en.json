@@ -7,10 +7,12 @@
   "menu": "CI jobs",
   "rel-code.ci-job-workflow:forward": "Job in workflow",
   "rel-code.ci-job-workflow:inverse": "Has CI job",
-  "rel-hasPart:forward": "Has part",
-  "rel-hasPart:inverse": "Part of",
-  "rel-partOf:forward": "Part of",
-  "rel-partOf:inverse": "Has part",
   "space": "Entities",
-  "title": "CI job"
+  "title": "CI job",
+  "field-name-purpose": "Name of the CI job.",
+  "field-steps-purpose": "Ordered commands and actions executed by the job.",
+  "field-uses-purpose": "Reusable workflow or action invoked by the job.",
+  "field-working_directory-purpose": "Directory where job commands are executed.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

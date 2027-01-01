@@ -1,4 +1,4 @@
-import { isIPv4 } from "node:net";
+import { record } from "@madarch/contract-ui";
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -7,18 +7,11 @@ const configDir = () => join(process.env.XDG_CONFIG_HOME || join(homedir(), ".co
 type Profile = { origin: string; token: string; expiresAt: string };
 
 const INVALID_PROFILE = "Invalid CLI profile. Run madarch connect again.";
-async function readJson(file: ReturnType<typeof Bun.file>): Promise<Partial<Profile> | null> {
+async function parseProfile(file: Blob): Promise<Profile> {
   try {
-    return (await file.json()) as Partial<Profile> | null;
-  } catch {
-    throw new Error(INVALID_PROFILE);
-  }
-}
-function parseProfile(value: Partial<Profile> | null): Profile {
-  const { origin, token, expiresAt } = value ?? {};
-  if (typeof origin !== "string" || typeof token !== "string" || typeof expiresAt !== "string")
-    throw new Error(INVALID_PROFILE);
-  try {
+    const { origin, token, expiresAt } = record(await file.json()) ?? {};
+    if (typeof origin !== "string" || typeof token !== "string" || typeof expiresAt !== "string")
+      throw new Error(INVALID_PROFILE);
     return { origin: serverOrigin(origin), token, expiresAt };
   } catch {
     throw new Error(INVALID_PROFILE);
@@ -27,7 +20,7 @@ function parseProfile(value: Partial<Profile> | null): Profile {
 export async function readProfile(adapter: "cli" | "mcp" = "cli"): Promise<Profile | undefined> {
   const file = Bun.file(join(configDir(), adapter === "cli" ? "active.json" : "mcp.json"));
   if (!(await file.exists())) return undefined;
-  return parseProfile(await readJson(file));
+  return parseProfile(file);
 }
 
 export async function saveProfile(profile: Profile, adapter: "cli" | "mcp" = "cli") {
@@ -57,21 +50,26 @@ export function serverOrigin(raw: string) {
 
 const hasExtra = (url: URL) => url.username || url.password || url.pathname !== "/" || url.search || url.hash;
 
+const IPV4_OCTET = /^(?:0|[1-9]\d{0,2})$/;
+const LOOPBACK_HOSTS = new Set(["localhost", "[::1]", "::1"]);
+
+function parseIpv4(hostname: string): readonly [number, number] | undefined {
+  const parts = hostname.split(".");
+  if (parts.length !== 4 || parts.some((p) => !IPV4_OCTET.test(p))) return undefined;
+  const nums = parts.map(Number);
+  return nums.every((n) => n <= 255) ? [nums[0] ?? -1, nums[1] ?? -1] : undefined;
+}
+
+function isLocalIpv4(first: number, second: number): boolean {
+  if (first === 127 || first === 10) return true;
+  if (first === 172) return second >= 16 && second <= 31;
+  return first === 192 && second === 168;
+}
+
 export function isLocalHostname(hostname: string) {
-  if (["localhost", "[::1]", "::1"].includes(hostname)) return true;
-  if (!isIPv4(hostname)) return false;
-  const [first, second] = hostname.split(".");
-  switch (first) {
-    case "127":
-    case "10":
-      return true;
-    case "172":
-      return Number(second) >= 16 && Number(second) <= 31;
-    case "192":
-      return second === "168";
-    default:
-      return false;
-  }
+  if (LOOPBACK_HOSTS.has(hostname)) return true;
+  const octets = parseIpv4(hostname);
+  return octets ? isLocalIpv4(octets[0], octets[1]) : false;
 }
 
 export function allowsHttp(hostname: string) {

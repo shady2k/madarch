@@ -61,7 +61,7 @@ function createTranslationService(
         owner: prefix,
         operations: createOwnerTranslationOps(prefix, backend),
       })),
-      { owner: "translation", operations: [createTranslationRunOp(service)] },
+      { owner: "translation", operations: [createTranslationRunOp(service, backend)] },
     ],
   };
   return service;

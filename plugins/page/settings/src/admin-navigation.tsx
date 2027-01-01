@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import {
-  DEFAULT_COLLECTION_VIEW,
   NAVIGATION_PINS_EVENT,
   defaultWorkspaceNavigation,
   invokeFormWrite,
@@ -19,7 +18,7 @@ import {
 } from "@madarch/contract-ui";
 import { SECTION_CLS } from "./layout.ts";
 import { t } from "./messages.ts";
-import { buildNavigationOptions } from "./navigation-options.ts";
+import { buildNavigationOptions, unavailableView, useCollectionLabels } from "./navigation-options.ts";
 
 type Feedback = NonNullable<UiWorkspaceNavigationProps["status"]>;
 
@@ -74,11 +73,17 @@ function usePinnedRaw(scope: UiNavigationPinScope): string {
   return raw;
 }
 
-function NavigationUnavailable({ context }: { readonly context: UiComponentContext }): ReactElement {
+function NavigationUnavailable({
+  context,
+  headingId,
+}: {
+  readonly context: UiComponentContext;
+  readonly headingId: string;
+}): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   return (
     <section className={SECTION_CLS}>
-      <PageHeader variant="section" title={t("navigation")} description={t("navigation-desc")} className="mb-2.5" />
+      <PageHeader id={headingId} title={t("navigation")} description={t("navigation-desc")} className="mb-2.5" />
       <p className="text-small text-muted">{t("navigation-unavailable")}</p>
     </section>
   );
@@ -129,24 +134,18 @@ type EditorProps = {
   readonly workspaceId: string;
   readonly counts?: ReadonlyMap<string, number>;
   readonly onSaved: () => void;
+  readonly headingId: string;
 };
 
 function pinnedViewOptions(
+  context: UiComponentContext,
   pinsRaw: string,
   views: readonly UiWorkspaceNavigationViewOption[],
 ): readonly UiWorkspaceNavigationViewOption[] {
   const entries = parseNavigationPins(pinsRaw);
   if (!entries.length) return [];
   const byKey = new Map(views.map((view) => [navigationViewKey(view), view]));
-  return entries.map((pin): UiWorkspaceNavigationViewOption => {
-    const found = byKey.get(navigationViewKey(pin));
-    if (found) return found;
-    return {
-      ...pin,
-      label: pin.view === DEFAULT_COLLECTION_VIEW ? pin.operation : `${pin.operation} · ${pin.view}`,
-      group: pin.operation,
-    };
-  });
+  return entries.map((pin) => byKey.get(navigationViewKey(pin)) ?? unavailableView(context, pin));
 }
 
 function useNavigationEditorState({
@@ -160,7 +159,11 @@ function useNavigationEditorState({
   readonly workspaceId: string;
   readonly onSaved: () => void;
 }) {
-  const options = useMemo(() => buildNavigationOptions(context, snapshot.navigation), [context, snapshot.navigation]);
+  const collectionLabels = useCollectionLabels(context);
+  const options = useMemo(
+    () => buildNavigationOptions(context, snapshot.navigation, collectionLabels),
+    [context, snapshot.navigation, collectionLabels],
+  );
   const initial = useMemo(
     () => snapshot.navigation ?? defaultWorkspaceNavigation(options.pages, options.views, context.operations),
     [snapshot.navigation, options, context.operations],
@@ -170,7 +173,7 @@ function useNavigationEditorState({
     [workspaceId, snapshot.principalId],
   );
   const pinsRaw = usePinnedRaw(scope);
-  const pinned = useMemo(() => pinnedViewOptions(pinsRaw, options.views), [pinsRaw, options.views]);
+  const pinned = useMemo(() => pinnedViewOptions(context, pinsRaw, options.views), [context, pinsRaw, options.views]);
   const [saved, setSaved] = useState<WorkspaceNavigation>(initial);
   const [draft, setDraft] = useState<WorkspaceNavigation>(initial);
   useEffect(() => {
@@ -197,7 +200,7 @@ function NavigationEditor(props: EditorProps): ReactElement {
   const status: UiWorkspaceNavigationStatus | undefined = editor.state.feedback;
   return (
     <section className={SECTION_CLS}>
-      <PageHeader variant="section" title={t("navigation")} description={t("navigation-desc")} className="mb-2.5" />
+      <PageHeader id={props.headingId} title={t("navigation")} description={t("navigation-desc")} className="mb-2.5" />
       <Navigation
         pages={editor.options.pages}
         views={editor.options.views}
@@ -228,15 +231,19 @@ export function WorkspaceNavigationSection({
   workspaceId,
   counts,
   onSaved,
+  headingId,
 }: {
   readonly context: UiComponentContext;
   readonly workspaceId?: string;
   readonly counts?: ReadonlyMap<string, number>;
   readonly onSaved: () => void;
+  readonly headingId: string;
 }): ReactElement {
   const snapshot = context.navigation;
   const resolvedWorkspaceId = snapshot?.workspaceId || workspaceId;
-  if (!snapshot || !resolvedWorkspaceId) return <NavigationUnavailable context={context} />;
+  if (!snapshot || !resolvedWorkspaceId) {
+    return <NavigationUnavailable context={context} headingId={headingId} />;
+  }
   return (
     <NavigationEditor
       context={context}
@@ -244,6 +251,7 @@ export function WorkspaceNavigationSection({
       workspaceId={resolvedWorkspaceId}
       counts={counts ?? EMPTY_COUNTS}
       onSaved={onSaved}
+      headingId={headingId}
     />
   );
 }

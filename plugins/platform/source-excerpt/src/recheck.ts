@@ -1,8 +1,19 @@
-import type { OperationContext, OperationProvider, Operations, OperationSpec } from "@madarch/contract-operations";
+import {
+  defineOperation,
+  type OperationContext,
+  type OperationProvider,
+  type Operations,
+  type OperationSpec,
+} from "@madarch/contract-operations";
 import type { SourceProvider } from "@madarch/contract-source";
 import { recheckSchema } from "./excerpt.operation-schemas.ts";
 import { recheckInput } from "./recheck-input.ts";
 import { authorized, buildChecks, object, resolvedCommit } from "./recheck-compare.ts";
+
+const recheckSource = defineOperation<
+  { sourceId: string; requestId: string; commitSha: string; checks: Awaited<ReturnType<typeof buildChecks>> },
+  object
+>("statement.recheck-source", (raw) => (object(raw) ? raw : {}));
 
 export function recheckOperation(git: SourceProvider, ops: Operations, entityKind?: string): OperationProvider {
   const operation: OperationSpec = {
@@ -13,7 +24,7 @@ export function recheckOperation(git: SourceProvider, ops: Operations, entityKin
     ...(entityKind ? { entityKind } : {}),
     mode: "write",
     inputSchema: recheckSchema,
-    async handler(input: unknown, context: OperationContext) {
+    async handler(input, context: OperationContext) {
       const r = recheckInput(input);
       const { path, edges } = await authorized(ops, r, context);
       if (!edges.length)
@@ -32,12 +43,12 @@ export function recheckOperation(git: SourceProvider, ops: Operations, entityKin
       const commitSha = resolvedCommit(snap, r.commitSha);
       const file = snap.files.find((item) => item.path === path);
       const checks = await buildChecks(git, path, r, edges, file, commitSha, context.signal);
-      const result = await ops.invoke(
-        "statement.recheck-source",
+      const result = await recheckSource.call(
+        ops,
         { sourceId: r.sourceId, requestId: r.requestId, commitSha, checks },
         context.signal,
       );
-      return { ...(object(result) ? result : {}), commitSha, checked: checks.length };
+      return { ...result, commitSha, checked: checks.length };
     },
   };
   return { owner: "source", prefix: "source", operations: [operation] };

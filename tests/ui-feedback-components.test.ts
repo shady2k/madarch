@@ -1,3 +1,4 @@
+import type { UiReactComponent } from "../packages/contracts/ui/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -20,7 +21,10 @@ const lookup = createComponentLookup(
   new Map([["ui.tooltip", { render: TooltipStub as never, framework: "react" as const }]]),
 );
 
-function contextFor(props: Record<string, unknown>, extra?: Partial<UiComponentContext>): UiComponentContext {
+function contextFor(
+  props: NonNullable<UiComponentContext["props"]>,
+  extra?: Partial<UiComponentContext>,
+): UiComponentContext {
   return {
     instanceId: "feedback-test",
     componentId: "ui.confirmation-panel",
@@ -35,11 +39,11 @@ function contextFor(props: Record<string, unknown>, extra?: Partial<UiComponentC
   };
 }
 
-async function render(component: unknown, context: UiComponentContext): Promise<HTMLElement> {
+async function render(component: UiReactComponent, context: UiComponentContext): Promise<HTMLElement> {
   const host = document.createElement("div");
   document.body.append(host);
   await SharedReact.act(async () => {
-    host.append(mountReactComponent(component as never, context));
+    host.append(mountReactComponent(component, context));
     await Promise.resolve();
   });
   return host;
@@ -73,16 +77,18 @@ void test("confirmation panel renders supplied content", async () => {
   }
 });
 
-void test("page loading renders cold spinner and animated strip states", async () => {
-  const pageHost = await render(PageLoading, contextFor({ label: "Loading…" }));
+void test("page loading always renders animated strip state with no spinner", async () => {
+  const defaultHost = await render(PageLoading, contextFor({ label: "Loading…" }));
   try {
-    const page = pageHost.querySelector('[data-testid="page-loading"]');
-    assert.ok(page);
-    assert.equal(page.getAttribute("role"), "status");
-    assert.ok(page.querySelector(".page-loading-spinner"));
-    assert.match(page.textContent, /Loading…/);
+    const strip = defaultHost.querySelector('[data-testid="page-loading-strip"]');
+    assert.ok(strip);
+    assert.equal(strip.getAttribute("role"), "progressbar");
+    assert.equal(strip.getAttribute("aria-label"), "Loading…");
+    assert.equal(defaultHost.querySelector(".page-loading-spinner"), null);
+    assert.equal(defaultHost.querySelector(".page-loading-cold"), null);
+    assert.equal(defaultHost.textContent, "");
   } finally {
-    pageHost.remove();
+    defaultHost.remove();
   }
   const stripHost = await render(PageLoading, contextFor({ label: "Loading…", variant: "strip" }));
   try {

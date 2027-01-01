@@ -18,5 +18,9 @@
   "rel-transition-to:forward": "Целевое состояние",
   "rel-transition-to:inverse": "Входящий переход",
   "space": "Сущности",
-  "title": "Состояние"
+  "title": "Состояние",
+  "field-final-purpose": "Признак конечного состояния.",
+  "field-initial-purpose": "Признак начального состояния.",
+  "field-name-purpose": "Внутреннее имя состояния.",
+  "field-stateLabel-purpose": "Отображаемая подпись состояния."
 }

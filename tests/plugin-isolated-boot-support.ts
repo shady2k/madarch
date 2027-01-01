@@ -15,13 +15,13 @@ const CYCLED = ["loading", "active", "unloading", "pending", "loading", "active"
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const formatMissing = (refs: readonly CapabilityRef[]): string[] => refs.map((ref) => `${ref.name}@${ref.version}`);
 export const snapOf = (kernel: Kernel, id: string) => kernel.plugins().find((item) => item.id === id);
-export const statesOf = (kernel: Kernel, id: string): unknown[] =>
+export const statesOf = (kernel: Kernel, id: string) =>
   kernel.observability
     .records()
     .flatMap(({ message, fields }) => (message === "plugin.status" && fields.plugin === id ? [fields.state] : []));
 const okSnap = (id: string, state: string) => ({ id, state, missingRequires: undefined, errors: undefined });
 
-function reqStub(name: string): unknown {
+function reqStub(name: string) {
   if (name === "network") return { serve: () => ({ port: 0, close: () => Promise.resolve() }), register: () => noop };
   if (name === "queue")
     return { register: () => noop, enqueue: () => Promise.resolve("id"), subscribe: () => noop, consume: () => noop };
@@ -29,7 +29,7 @@ function reqStub(name: string): unknown {
   if (name === "graph.storage") return { transaction: okTx };
   if (name === "workspace.state") {
     const state = { lastWorkspaceId: null, workspaces: [] };
-    return { read: () => state, transact: (_file: string, change: (s: typeof state) => unknown) => change(state) };
+    return { read: () => state, transact: <T>(_file: string, change: (s: typeof state) => T) => change(state) };
   }
   if (name === "marketplace.files")
     return {

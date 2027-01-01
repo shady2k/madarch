@@ -1,10 +1,12 @@
+import { type GraphValue } from "../packages/contracts/graph/src/index.ts";
+import { entityRegressionCalls, entityRegressionOps } from "../test-support/entity-regression-operations.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
-import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
+import { operations } from "../packages/contracts/operations/src/index.ts";
 import { validateSchema, type EntitySchema } from "../packages/entity-runtime/src/schema.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
@@ -24,12 +26,10 @@ const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; rev
 
 const PERMS = ["task", "adr", "component", "service", "repository", "file"].flatMap((p) => [`${p}.read`, `${p}.write`]);
 
-type ListOut = { items: Array<{ id: string; relationType: string }>; total: number };
-type EntityOut = { outcome: string; value?: { entity: { id: string } } };
 type Grant = { read: Plugin["manifest"]["provides"]; provide: Plugin["manifest"]["provides"] };
 
 async function boot(taskPaging?: { maxPages?: number; pageSize?: number }) {
-  const graphHarness = createMemoryGraph();
+  const graphHarness = createMemoryGraph("graph-rel-reg");
   const host = createTestHost("alice", "graph-rel-reg", PERMS);
   const plugins = [
     ["task", entityTask, () => createEntityTask({ resolveScope, ...taskPaging })],
@@ -59,13 +59,12 @@ async function boot(taskPaging?: { maxPages?: number; pageSize?: number }) {
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
   });
   await kernel.start();
-  const call = <T>(name: string, input: unknown) =>
-    kernel.use(operations, (ops: Operations) => ops.invoke(name, input)) as Promise<T>;
+  const call = entityRegressionCalls(kernel);
   return { kernel, call };
 }
 
-function baseSchema(endpoints: unknown): EntitySchema {
-  return {
+function baseSchema(endpoints: GraphValue): EntitySchema {
+  const schema: EntitySchema = {
     prefix: "widget",
     catalogId: "acme.widget",
     kind: "acme.widget",
@@ -74,18 +73,23 @@ function baseSchema(endpoints: unknown): EntitySchema {
     titleField: "name",
     key: ["name"],
     fields: { name: { type: "text" } },
-    relations: { out: ["x.y"], in: [], endpoints } as EntitySchema["relations"],
+    relations: { out: ["x.y"], in: [] },
   };
+  Reflect.set(schema.relations, "endpoints", endpoints);
+  return schema;
 }
 
 async function assertMixedList(): Promise<void> {
   const env = await boot();
   try {
-    const repo = (await env.call<EntityOut>("repository.create", { requestId: "r1", name: "repo" })).value?.entity.id;
-    await env.call<EntityOut>("file.create", { requestId: "r2", path: "a.ts", ownerId: repo });
-    const svc = (await env.call<EntityOut>("service.create", { requestId: "r3", name: "core" })).value?.entity.id;
+    const repo = (
+      await env.call(entityRegressionOps.writeEntity("repository.create"), { requestId: "r1", name: "repo" })
+    ).value?.entity.id;
+    await env.call(entityRegressionOps.writeEntity("file.create"), { requestId: "r2", path: "a.ts", ownerId: repo });
+    const svc = (await env.call(entityRegressionOps.writeEntity("service.create"), { requestId: "r3", name: "core" }))
+      .value?.entity.id;
     const comp = (
-      await env.call<EntityOut>("component.create", {
+      await env.call(entityRegressionOps.writeEntity("component.create"), {
         requestId: "r4",
         title: "Comp",
         name: "comp",
@@ -93,19 +97,42 @@ async function assertMixedList(): Promise<void> {
         ownerId: svc,
       })
     ).value?.entity.id;
-    await env.call<EntityOut>("task.create", { requestId: "r5", id: "tsk-1", title: "Task" });
-    await env.call("task.relation.link", {
+    await env.call(entityRegressionOps.writeEntity("task.create"), {
+      causeId: "fixture-cause",
+      requestId: "r5",
+      id: "tsk-1",
+      title: "Task",
+    });
+    await env.call(entityRegressionOps.discard("task.relation.link"), {
       requestId: "r6",
       relationType: "implements",
       fromId: "tsk-1",
       toId: comp,
     });
-    const listed = await env.call<ListOut>("task.relation.list", {});
+    const listed = await env.call(entityRegressionOps.list("task.relation.list"), {});
     assert.deepEqual(
       listed.items.map((e) => e.relationType),
-      ["implements"],
+      ["implements", "implements"],
     );
-    assert.equal(listed.total, 1);
+    assert.equal(listed.total, 2);
+  } finally {
+    await env.kernel.stop();
+  }
+}
+
+async function assertTaskCauseGuard(): Promise<void> {
+  const env = await boot();
+  try {
+    const task = { requestId: "cause-guard", id: "guarded-task", title: "Guarded task" };
+    await assert.rejects(() => env.call(entityRegressionOps.discard("task.create"), task), /Invalid input/);
+    await assert.rejects(
+      () => env.call(entityRegressionOps.discard("task.create"), { ...task, causeId: "missing" }),
+      /Operation failed/,
+    );
+    assert.equal(await env.call(entityRegressionOps.missing("task.get"), { id: task.id }), null);
+    await env.call(entityRegressionOps.discard("task.create"), { ...task, causeId: "fixture-cause" });
+    const created = await env.call(entityRegressionOps.detail("task.get"), { id: task.id });
+    assert.ok(created.outgoing.some((edge) => edge.relationType === "implements" && edge.toId === "fixture-cause"));
   } finally {
     await env.kernel.stop();
   }
@@ -116,11 +143,23 @@ async function assertPaging(): Promise<void> {
   const envWide = await boot({ pageSize: 1, maxPages: 10 });
   try {
     for (const id of ["t1", "t2", "t3"]) {
-      await env.call("task.create", { requestId: `a-${id}`, id, title: id });
-      await envWide.call("task.create", { requestId: `b-${id}`, id, title: id });
+      await env.call(entityRegressionOps.discard("task.create"), {
+        causeId: "fixture-cause",
+        requestId: `a-${id}`,
+        identifier: id,
+        id,
+        title: id,
+      });
+      await envWide.call(entityRegressionOps.discard("task.create"), {
+        causeId: "fixture-cause",
+        requestId: `b-${id}`,
+        identifier: id,
+        id,
+        title: id,
+      });
     }
-    await assert.rejects(() => env.call("task.relation.list", {}), /Operation failed/);
-    assert.equal((await envWide.call<ListOut>("task.relation.list", {})).total, 0);
+    await assert.rejects(() => env.call(entityRegressionOps.discard("task.relation.list"), {}), /Operation failed/);
+    assert.equal((await envWide.call(entityRegressionOps.list("task.relation.list"), {})).total, 3);
   } finally {
     await env.kernel.stop();
     await envWide.kernel.stop();
@@ -130,9 +169,20 @@ async function assertPaging(): Promise<void> {
 async function assertRequestId(): Promise<void> {
   const env = await boot();
   try {
-    await env.call("adr.create", { requestId: "a1", id: "adr-1", title: "A", context: "C", decision: "D" });
-    await env.call("task.create", { requestId: "t1", id: "tsk-1", title: "T" });
-    await env.call("adr.relation.link", {
+    await env.call(entityRegressionOps.discard("adr.create"), {
+      requestId: "a1",
+      id: "adr-1",
+      title: "A",
+      context: "C",
+      decision: "D",
+    });
+    await env.call(entityRegressionOps.discard("task.create"), {
+      causeId: "fixture-cause",
+      requestId: "t1",
+      id: "tsk-1",
+      title: "T",
+    });
+    await env.call(entityRegressionOps.discard("adr.relation.link"), {
       requestId: "l1",
       relationType: "decides",
       fromId: "adr-1",
@@ -142,7 +192,7 @@ async function assertRequestId(): Promise<void> {
     for (const bad of [{}, { requestId: "   " }]) {
       await assert.rejects(
         () =>
-          env.call("adr.relation.link", {
+          env.call(entityRegressionOps.discard("adr.relation.link"), {
             ...bad,
             relationType: "decides",
             fromId: "adr-1",
@@ -174,11 +224,11 @@ function assertEndpoints(): void {
 }
 
 function assertRequiredTargets(): void {
-  const withRequired = (target: unknown): EntitySchema => {
+  const withRequired = (target: string | readonly string[]): EntitySchema => {
     const base = baseSchema({ "x.y": [["widget"], ["a", "b"]] });
     return {
       ...base,
-      relations: { ...base.relations, required: { "x.y": { target: target as string, count: 1 } } },
+      relations: { ...base.relations, required: { "x.y": { target, count: 1 } } },
     };
   };
   for (const bad of ["", "   ", [], ["a", "a"], ["a", ""]]) {
@@ -188,7 +238,15 @@ function assertRequiredTargets(): void {
   assert.doesNotThrow(() => validateSchema(withRequired(["a", "b"])));
 }
 
+void it("rejects sparse relation name lists and endpoint kinds", () => {
+  const sparse = new Array<string>(1);
+  const base = baseSchema({ "x.y": [["a"], ["b"]] });
+  assert.throws(() => validateSchema({ ...base, relations: { ...base.relations, out: sparse } }), /Invalid relations/);
+  assert.throws(() => validateSchema(baseSchema({ "x.y": [sparse, ["b"]] })), /Invalid endpoint: x.y/);
+});
+
 void describe("ALX-4810 review regressions", () => {
+  void it("requires an existing cause and commits the task and link together", assertTaskCauseGuard);
   void it("filters relation.list({}) by declared types on a mixed graph", assertMixedList);
   void it("forwards plugin maxPages and pageSize to relation.list", assertPaging);
   void it("rejects repeated link without valid requestId before unchanged branch", assertRequestId);

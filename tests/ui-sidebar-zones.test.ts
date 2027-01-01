@@ -1,3 +1,4 @@
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -169,7 +170,7 @@ function assertZones(sidebar: Element | null): void {
 
 function invokeSidebarFixture(op: string) {
   return Promise.resolve(
-    op === "graph.counts"
+    op === graphOperation.counts.name
       ? { "task.list": 2, "service.list": 1 }
       : {
           items: ["task.list", "service.list"].map((name) => ({ id: name, sourceOperation: name })),

@@ -1,5 +1,6 @@
+import { internalEntityCatalogSource } from "@madarch/entity-runtime";
 import { t } from "./messages.ts";
-import { countActiveRelations } from "@madarch/entity-runtime";
+import { countActiveRelations, readView } from "@madarch/entity-runtime";
 import { makeMeta, patchMeta, stripProv } from "./meta.ts";
 import { RELATION_RULES, RELATION_TYPES, initCounts, type EntityBase, type EntitySnapshot } from "./store.ts";
 import { assertAllowedKeys, checkEntityId, optEnum, optString, reqString, type JsonRecord } from "./validators.ts";
@@ -90,19 +91,61 @@ const BODY_FIELDS = Object.freeze([
   Object.freeze({ field: "body", format: "markdown" }),
 ]);
 export const ADR_TYPE_RULE = Object.freeze({
+  dag: { root: false, dependencies: [] } as const,
   pluginId: "system.entity.adr",
   entityType: "adr",
   kind: "doc.adr",
   title: t("title"),
   owner: "adr",
+  sources: [internalEntityCatalogSource] as const,
   prefix: "adr",
-  createIdPrefix: "adr-",
+  createIdPrefix: "ADR",
+  idPrefix: "ADR",
   key: Object.freeze(["identifier"]),
   fields: FIELDS,
+  authoringGuide: {
+    fallback: "en",
+    locales: {
+      en: {
+        hints: {
+          context: "Explain the problem, constraints, and alternatives considered.",
+          decision: "State one choice and why it beats the alternatives.",
+          status: "State whether the decision is proposed, accepted, or no longer current.",
+          consequences: "Record benefits, trade-offs, and follow-up work.",
+        },
+        avoid: [
+          "Do not record a choice without its rationale or alternatives.",
+          "Do not hide the costs of the chosen option.",
+        ],
+        example:
+          "docToolchain ADR-16 (accepted): look for marked scripts in the project before the installation, rather than keeping a config list or editing the shared installation. Overrides stay local but can change task behaviour, so dtcw warns when one is used.",
+      },
+      ru: {
+        hints: {
+          context: "Опишите проблему, ограничения и рассмотренные альтернативы.",
+          decision: "Запишите один выбор и объясните, почему он предпочтительнее альтернатив.",
+          status: "Укажите, предложено ли решение, принято или уже не действует.",
+          consequences: "Зафиксируйте выгоды, компромиссы и дальнейшие действия.",
+        },
+        avoid: ["Не записывайте выбор без причин и альтернатив.", "Не скрывайте издержки выбранного варианта."],
+        example:
+          "docToolchain, ADR-16 (принято): искать помеченные скрипты сначала в проекте, а не вести реестр в конфигурации или менять общую установку. Переопределение локально, но меняет поведение задачи, поэтому dtcw предупреждает о нём.",
+      },
+    },
+  } as const,
   statuses: ADR_STATUSES,
   relationTypes: RELATION_TYPES,
   relations: RELATION_RULES,
   presentation: Object.freeze({ version: "1.0.0" as const, bodyFields: BODY_FIELDS, acceptsBlocks: true }),
+  grounding: Object.freeze({
+    publication: { field: ADR_FIELD_KEYS.status, values: ["accepted"] satisfies readonly AdrStatus[] },
+    blocks: Object.freeze([
+      Object.freeze({ field: "context", kind: "field" as const }),
+      Object.freeze({ field: "decision", kind: "field" as const }),
+      Object.freeze({ field: "consequences", kind: "field" as const }),
+      Object.freeze({ field: "body", kind: "field" as const }),
+    ]),
+  }),
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
 });
 function optCompat(
@@ -145,16 +188,41 @@ export function patchAdr(existing: AdrEntity, patch: JsonRecord, actor: string, 
     ...optCompat(patch, existing),
   });
 }
-function matchesAdr(adr: AdrEntity, input: AdrListInput): boolean {
+export function matchesAdr(adr: AdrEntity, input: AdrListInput): boolean {
   if (input.status !== undefined && adr.status !== input.status) return false;
   if (input.identifier !== undefined && adr.identifier !== input.identifier) return false;
   return input.tag === undefined || adr.tags.includes(input.tag);
+}
+export type AdrListItem = Omit<AdrEntity, "context" | "decision" | "consequences" | "summary" | "createdBy"> & {
+  readonly shortId: string | null;
+  readonly summary: string | null;
+  readonly createdBy: string | null;
+};
+const ADR_READ_VIEW = { idPrefix: ADR_TYPE_RULE.createIdPrefix, summaryField: "summary" } as const;
+function toAdrListItem(adr: AdrEntity): AdrListItem {
+  const { context: _c, decision: _d, consequences: _q, ...rest } = adr;
+  void _c;
+  void _d;
+  void _q;
+  const view = readView(ADR_READ_VIEW, { ...adr });
+  const out = {
+    ...rest,
+    shortId: typeof view["shortId"] === "string" ? view["shortId"] : null,
+    summary: typeof view["summary"] === "string" ? view["summary"] : null,
+    createdBy: typeof view["createdBy"] === "string" ? view["createdBy"] : null,
+  };
+  if (Object.hasOwn(view, "confirmation") && Reflect.get(view, "confirmation") !== undefined) {
+    Object.assign(out, { confirmation: view["confirmation"] });
+  } else {
+    Reflect.deleteProperty(out, "confirmation");
+  }
+  return Object.freeze(out);
 }
 export function filterAdrs(snapshot: EntitySnapshot<AdrEntity>, input: AdrListInput) {
   const matched = [...snapshot.entities.values()]
     .filter((adr) => matchesAdr(adr, input))
     .sort((a, b) => a.id.localeCompare(b.id));
-  return { items: matched.slice(input.offset, input.offset + input.limit), total: matched.length };
+  return { items: matched.slice(input.offset, input.offset + input.limit).map(toAdrListItem), total: matched.length };
 }
 function adrSearchText(a: AdrEntity): string {
   const parts = [a.id, a.identifier ?? "", a.title, a.summary ?? "", a.body ?? "", ...a.tags, a.status, a.context];

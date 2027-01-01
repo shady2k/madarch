@@ -1,4 +1,8 @@
+import { isJsonValue, type JsonValue } from "@madarch/contract-object";
 import type { OperationSchema } from "@madarch/contract-operations";
+import { z } from "zod";
+import { isRecord } from "./graph.ts";
+import { string } from "./schema.ts";
 
 export const text = { type: "string" } as const;
 export const nonBlank = { ...text, pattern: "\\S" } as const;
@@ -35,7 +39,7 @@ export const provenanceInput = {
   fillMode: choices(["deterministic", "agent"]),
 };
 export const expectedVersion = integerInput(1, Number.MAX_SAFE_INTEGER);
-export const pageInput = { limit: integerInput(1, 500), offset: integerInput(0, 100000) };
+export const pageInput = { limit: integerInput(1, 500), offset: integerInput(0, Number.MAX_SAFE_INTEGER) };
 export const emptyInput = closed({});
 export const idInput = closed({ id: entityIdInput }, ["id"]);
 export const searchInput = closed({ query: nonBlank, limit: integerInput(1, 200) }, ["query"]);
@@ -55,10 +59,19 @@ export const updateInput = (fields: Readonly<Record<string, OperationSchema>>) =
     "patch",
   ]);
 
-type CreateData = Readonly<Record<string, unknown>> & { requestId: string; id?: string };
-export function unpackCreate(raw: unknown) {
-  const data = raw as CreateData;
-  return { requestId: data.requestId, id: data.id, data };
+const createFields = z.custom<Readonly<Record<string, JsonValue | undefined>>>(
+  (value) =>
+    isRecord(value) &&
+    (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null) &&
+    isJsonValue(Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined))),
+);
+
+export function unpackCreate(raw: Parameters<typeof createFields.safeParse>[0]) {
+  const parsed = createFields.safeParse(raw);
+  if (!parsed.success) throw new Error("Expected object with JSON fields");
+  const data = parsed.data;
+  const { requestId, id } = data;
+  return { requestId: string(requestId), id: id === undefined ? undefined : string(id), data };
 }
 
 export function withPage<T extends { limit?: number; offset?: number }>(input: T) {
