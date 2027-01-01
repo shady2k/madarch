@@ -2,6 +2,7 @@ import type { OperationContext, OperationProvider } from "@madarch/contract-oper
 import type { Scope } from "@madarch/contract-graph";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { entityLabelKeys, missingEntityLabels } from "@madarch/contract-i18n";
+import { z } from "zod";
 import type { IdPrefixOverrides } from "./id-prefix.ts";
 import { relationTypes } from "./relation-inputs.ts";
 import { validateSchema, type EntitySchema } from "./schema.ts";
@@ -70,26 +71,29 @@ function assertAllowedKeys(obj: Record<string, unknown>, allowed: ReadonlySet<st
   }
 }
 
-function readPackId(raw: unknown, label: string): string {
-  if (typeof raw !== "string" || !PACK_ID_RE.test(raw)) {
-    throw new Error(`Invalid domain pack ${label}: must match ${PACK_ID_RE.source}`);
-  }
-  return raw;
+const packId = z.string().regex(PACK_ID_RE);
+const packVersion = z.string().regex(SEMVER_RE);
+const packDependencies = z.array(packId);
+function readPackId(raw: Parameters<typeof packId.safeParse>[0], label: string): string {
+  const parsed = packId.safeParse(raw);
+  if (!parsed.success) throw new Error(`Invalid domain pack ${label}: must match ${PACK_ID_RE.source}`);
+  return parsed.data;
 }
 
-function readVersion(raw: unknown): string {
-  if (typeof raw !== "string" || !SEMVER_RE.test(raw)) {
-    throw new Error(`Invalid domain pack version: must be semver`);
-  }
-  return raw;
+function readVersion(raw: Parameters<typeof packVersion.safeParse>[0]): string {
+  const parsed = packVersion.safeParse(raw);
+  if (!parsed.success) throw new Error("Invalid domain pack version: must be semver");
+  return parsed.data;
 }
 
-function readRequiresPacks(raw: unknown): readonly string[] {
+function readRequiresPacks(raw: Parameters<typeof packDependencies.safeParse>[0]): readonly string[] {
   if (raw === undefined) return [];
   if (!Array.isArray(raw)) throw new Error("Invalid domain pack requiresPacks: expected array");
-  const out = raw.map((item) => readPackId(item, "requiresPacks item"));
-  if (new Set(out).size !== out.length) throw new Error("Invalid domain pack requiresPacks: duplicate id");
-  return [...out].sort();
+  const parsed = packDependencies.safeParse(raw);
+  if (!parsed.success) throw new Error(`Invalid domain pack requiresPacks item: must match ${PACK_ID_RE.source}`);
+  if (new Set(parsed.data).size !== parsed.data.length)
+    throw new Error("Invalid domain pack requiresPacks: duplicate id");
+  return parsed.data.sort();
 }
 
 function validatePackEntityLabels(def: EntitySchema): void {
@@ -106,18 +110,23 @@ function validatePackEntityLabels(def: EntitySchema): void {
   }
 }
 
-function readNonEmptyString(raw: unknown, label: string): string {
-  if (typeof raw !== "string" || !raw.trim()) {
-    throw new Error(`Invalid domain pack ${label}: must be a non-empty string`);
-  }
-  return raw;
+const nonBlankText = z.string().refine((value) => value.trim().length > 0);
+const nonBlankTexts = z.array(nonBlankText);
+function readNonEmptyString(raw: Parameters<typeof nonBlankText.safeParse>[0], label: string): string {
+  const parsed = nonBlankText.safeParse(raw);
+  if (!parsed.success) throw new Error(`Invalid domain pack ${label}: must be a non-empty string`);
+  return parsed.data;
 }
 
-function assertNonEmptyStringArray(raw: unknown, label: string, allowEmpty = false): void {
+function assertNonEmptyStringArray(
+  raw: Parameters<typeof nonBlankTexts.safeParse>[0],
+  label: string,
+  allowEmpty = false,
+): void {
   if (!Array.isArray(raw) || (!allowEmpty && raw.length === 0)) {
     throw new Error(`Invalid domain pack ${label}: must be a ${allowEmpty ? "" : "non-empty "}array of strings`);
   }
-  if (raw.some((item) => typeof item !== "string" || !item.trim())) {
+  if (!nonBlankTexts.safeParse(raw).success) {
     throw new Error(`Invalid domain pack ${label}: items must be non-empty strings`);
   }
 }
