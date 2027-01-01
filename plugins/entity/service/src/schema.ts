@@ -77,8 +77,8 @@ export const schema = {
         relation: "container.contains-component",
         to: "component",
         labels: {
-          en: ["Contains component", "Incoming: Contains component"],
-          ru: ["Содержит компонент", "Входящая: Содержит компонент"],
+          en: ["Contains component", "Contains component"],
+          ru: ["Содержит компонент", "Содержит компонент"],
         },
       },
       {

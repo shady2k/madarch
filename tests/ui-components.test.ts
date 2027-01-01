@@ -180,7 +180,7 @@ void test("provenance-badge shows commit, date, tooltip, and honest unknown valu
   });
   assert.equal(tooltip.hidden, true);
   assert.equal(unknown.dataset.freshness, "unknown");
-  assert.equal(unknown.textContent.split("unknown").length - 1, 3);
+  assert.equal(unknown.textContent.split("none").length - 1, 3);
   assert.equal(unknown.querySelectorAll("[aria-hidden='true']").length, 2);
   assert.equal(parts.querySelector("a")?.getAttribute("href"), "#source");
   assert.equal(parts.querySelectorAll("[aria-hidden='true']").length, 1);
