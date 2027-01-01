@@ -16,6 +16,7 @@ interface Call {
   readonly activeId?: string;
   readonly badge?: ReactNode;
   readonly children?: ReactNode;
+  readonly content?: ReactNode;
   readonly collection?: { data?: { total?: number } };
   readonly data?: { total?: number };
   readonly description?: string;
@@ -65,6 +66,7 @@ const STUBS: Record<string, Stub> = {
       "article",
       { "data-card": s(p.variant), "data-title": s(p.title), "data-description": s(p.description) },
       rows(p).map((i, n) => h("i", { key: n, "data-href": s(i.href) }, s(i.label))),
+      p.content,
       kids(p),
     ),
   "ui.charts": (p) =>

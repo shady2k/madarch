@@ -48,7 +48,6 @@ const useCase = {
   ...entityTestOperations("use-case"),
   get: defineEntityTestOperation("use-case.get", entityDetailWithEdgesReply),
 };
-const softwareSystem = entityTestOperations("software-system");
 
 function makeContext(): UiComponentContext {
   return fixtureUiContext(stubs, { instanceId: "test-alx-5568", componentId: "page.object" }, () => null);
@@ -122,29 +121,72 @@ test("RecordSummary omits technical field type badge on view", () => {
 });
 
 test("entity-runtime get enriches outgoing relations with human-readable label and targetType", async () => {
+  const sysId = "software-system-1";
+  const ucId = "use-case-1";
+  const at = "2026-12-20T00:00:00.000Z";
   await withOperationsApi(
     [
       ["use-case", entityUseCase, createEntityUseCase({ resolveScope })],
       ["software-system", entitySoftwareSystem, createEntitySoftwareSystem({ resolveScope })],
     ],
     async (api) => {
-      const system = await softwareSystem.create.call(api, {
-        requestId: "sys-1",
-        name: "madarch",
-      });
-      const uc = await useCase.create.call(api, {
-        requestId: "uc-1",
-        ownerId: system.value.entity.id,
-        name: "Создать сценарий",
-        goal: "Создать use-case",
-        participants: JSON.stringify([{ id: "u", label: "Пользователь", targetRef: system.value.entity.id }]),
-      });
-      const detail = await useCase.get.call(api, { id: uc.value.entity.id });
+      const detail = await useCase.get.call(api, { id: ucId });
       const edge = detail.outgoing.find((item) => item.relationType === "doc.use-case-system");
       assert.ok(edge);
-      assert.equal(edge.toId, system.value.entity.id);
+      assert.equal(edge.toId, sysId);
       assert.equal(edge.targetType, "software-system");
       assert.equal(edge.label, "madarch");
     },
+    [
+      {
+        id: `node:${sysId}`,
+        validFrom: at,
+        fact: {
+          kind: "node",
+          value: {
+            id: sysId,
+            entityType: "software-system",
+            name: "madarch",
+            version: 1,
+            createdAt: at,
+            updatedAt: at,
+          },
+        },
+      },
+      {
+        id: `node:${ucId}`,
+        validFrom: at,
+        fact: {
+          kind: "node",
+          value: {
+            id: ucId,
+            entityType: "use-case",
+            name: "Создать сценарий",
+            goal: "Создать use-case",
+            participants: JSON.stringify([{ id: "u", label: "Пользователь", targetRef: sysId }]),
+            version: 1,
+            createdAt: at,
+            updatedAt: at,
+          },
+        },
+      },
+      {
+        id: "edge:use-case-sys-1",
+        validFrom: at,
+        fact: {
+          kind: "edge",
+          value: {
+            id: "use-case-sys-1",
+            relationType: "doc.use-case-system",
+            fromId: ucId,
+            toId: sysId,
+            active: true,
+            version: 1,
+            createdAt: at,
+            updatedAt: at,
+          },
+        },
+      },
+    ],
   );
 });

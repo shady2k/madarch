@@ -32,6 +32,9 @@ type StubProps = Partial<
       | "fields"
       | "relations"
       | "header"
+      | "main"
+      | "aside"
+      | "after"
       | "properties"
       | "document"
       | "lead"
@@ -39,7 +42,9 @@ type StubProps = Partial<
       | "text",
       ReactNode
     > &
-    Record<"items" | "trail" | "tabs", readonly object[]>
+    Record<"items" | "trail" | "tabs", readonly object[]> & {
+      asideDisclosure?: { renderHeader?: (trailing: ReactNode) => ReactNode };
+    }
 >;
 type Stub = (props: StubProps) => ReactElement;
 const str = (value: ReactNode): string => (typeof value === "string" ? value : "");
@@ -73,6 +78,10 @@ export const STUBS: Record<string, Stub> = {
       ? createElement("a", { href: str(p.href), "data-button": "link" }, p.children)
       : createElement("button", { "data-button": "action" }, p.children),
   "ui.badge": (p) => createElement("span", { "data-badge": "1" }, p.children),
+  "ui.type-authoring-guide": () => createElement("section", { "data-authoring-guide": "1" }),
+  "ui.relation-rail": () => createElement("aside", { "data-relation-rail": "1" }),
+  "ui.definition-list": () => createElement("dl"),
+  "ui.reading-layout": (p) => createElement("section", { "data-reading-layout": "1" }, p.main, p.aside, p.after),
   "ui.breadcrumb": (p) => createElement("nav", { "data-breadcrumb": JSON.stringify(p.items ?? []) }),
   "ui.inline-content": (p) => createElement("span", { "data-inline": str(p.source) }),
   "ui.typography": (p) => createElement("p", { "data-typography": "1" }, p.children),
@@ -115,7 +124,7 @@ export const STUBS: Record<string, Stub> = {
         "data-has-properties": String(p.properties !== undefined),
         "data-has-relations": String(p.relations !== undefined),
       },
-      p.header,
+      p.header ?? p.asideDisclosure?.renderHeader?.(null),
       p.properties,
       p.document,
       p.relations,

@@ -55,7 +55,7 @@ function statement({ key, create }: GroundedWriteInput, context: OperationContex
     label: "statement",
     binding: { target: "entity", field, id: field },
     input: {
-      name: `write-${name}`,
+      name: `Write ${name}`,
       page: create.type,
       order: 0,
       text,
