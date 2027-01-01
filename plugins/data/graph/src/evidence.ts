@@ -887,9 +887,6 @@ function pendingStatement(row: Justification, value: Row) {
 const handledByBlockPolicy = (row: Justification, value: Row, policy?: NodeWritePolicy) =>
   kind(row) === "node" && Boolean(policy?.(value)?.groundingBlocks?.length);
 
-const isValidPendingProposal = (row: Justification, value: Row, id: unknown): id is string =>
-  typeof id === "string" && row.id === `node:${id}` && value["acceptance"] === "proposed";
-
 const matchesApprovalBinding = (row: Justification, value: Row): boolean => {
   const approval = object(object(row.fact)["ownerApproval"]);
   return (
@@ -900,13 +897,14 @@ const matchesApprovalBinding = (row: Justification, value: Row): boolean => {
   );
 };
 
-const isOwnerApprovedStatement = (scope: Scope, row: Justification, value: Row, id: unknown): id is string =>
-  authorizedOwner(scope) &&
-  isStatement(value) &&
-  typeof id === "string" &&
-  row.id === `node:${id}` &&
-  value["acceptance"] === "accepted" &&
-  matchesApprovalBinding(row, value);
+const isOwnerApprovedStatement = (scope: Scope, row: Justification, value: Row): boolean =>
+  authorizedOwner(scope) && value["acceptance"] === "accepted" && matchesApprovalBinding(row, value);
+
+function pendingStatementId(scope: Scope, row: Justification, value: Row): string | undefined {
+  const id = value["id"];
+  if (typeof id !== "string" || row.id !== `node:${id}`) return undefined;
+  return value["acceptance"] === "proposed" || isOwnerApprovedStatement(scope, row, value) ? id : undefined;
+}
 
 function isInternalSystemScope(scope: Scope) {
   const audit = scope.audit;
@@ -940,8 +938,8 @@ async function acceptRow(
   if (kind(row) === "node" && value["entityType"] === "quote") return true;
   if (isExemptRow(scope, row, value, policy)) return true;
   if (!pendingStatement(row, value)) return backed(state, row);
-  const id = value["id"];
-  if (!isValidPendingProposal(row, value, id) && !isOwnerApprovedStatement(scope, row, value, id)) return false;
+  const id = pendingStatementId(scope, row, value);
+  if (id === undefined) return false;
   pending.push(id);
   return true;
 }
