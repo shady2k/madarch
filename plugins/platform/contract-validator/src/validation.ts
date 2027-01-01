@@ -1,4 +1,4 @@
-import { readOwnData, type JsonData, type JsonObject, type RawJsonInput } from "./json-data.ts";
+import { isJsonArray, isJsonObject, readOwnData, type JsonData, type RawJsonInput } from "./json-data.ts";
 
 type IssueParams = {
   readonly missingProperty?: string;
@@ -45,11 +45,8 @@ const SCHEMA_NAME_ARRAY_KEYS = new Set(["required"]);
 const SCHEMA_NESTED_KEYS = new Set(["items", "additionalProperties", "not", "if", "then", "else", "contains"]);
 const SCHEMA_LIST_KEYS = new Set(["anyOf", "oneOf", "allOf", "prefixItems"]);
 
-const isJsonObject = (value: JsonData | undefined): value is JsonObject =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
-
 function collectStrings(value: JsonData | undefined, out: Set<string>): void {
-  if (!Array.isArray(value)) return;
+  if (!isJsonArray(value)) return;
   for (const item of value) {
     if (typeof item === "string") out.add(item);
   }
@@ -77,7 +74,7 @@ function collectMapChildren(value: JsonData | undefined, out: Set<string>, seen:
 }
 
 function collectListChildren(value: JsonData | undefined, out: Set<string>, seen: Set<object>, depth: number): void {
-  if (!Array.isArray(value)) return;
+  if (!isJsonArray(value)) return;
   for (const item of value) walkSchemaNames(item, out, seen, depth + 1);
 }
 
@@ -106,7 +103,7 @@ function walkSchemaEntry(
 function walkSchemaNames(node: JsonData | undefined, out: Set<string>, seen: Set<object>, depth: number): void {
   if (!node || typeof node !== "object" || depth > MAX_SCHEMA_DEPTH || seen.has(node)) return;
   seen.add(node);
-  if (Array.isArray(node)) {
+  if (isJsonArray(node)) {
     for (const item of node) walkSchemaNames(item, out, seen, depth + 1);
     return;
   }
@@ -127,7 +124,7 @@ function text(value: string | undefined, fallback = ""): string {
 
 function jsonType(value: JsonData | undefined): string {
   if (value === null) return "null";
-  return Array.isArray(value) ? "array" : typeof value;
+  return isJsonArray(value) ? "array" : typeof value;
 }
 
 function pointerSegments(raw: string): readonly string[] {
@@ -170,7 +167,7 @@ function arrayStep(current: readonly JsonData[], raw: string): JsonData | undefi
 function valueAt(input: JsonData, segments: readonly string[]): JsonData | undefined {
   let current: JsonData | undefined = input;
   for (const raw of segments) {
-    if (Array.isArray(current)) current = arrayStep(current, raw);
+    if (isJsonArray(current)) current = arrayStep(current, raw);
     else if (isJsonObject(current) && Object.hasOwn(current, raw)) current = current[raw];
     else return undefined;
   }
