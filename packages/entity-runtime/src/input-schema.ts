@@ -1,5 +1,8 @@
+import { isJsonValue, type JsonValue } from "@madarch/contract-object";
 import type { OperationSchema } from "@madarch/contract-operations";
-import { record, string } from "./schema.ts";
+import { z } from "zod";
+import { isRecord } from "./graph.ts";
+import { string } from "./schema.ts";
 
 export const text = { type: "string" } as const;
 export const nonBlank = { ...text, pattern: "\\S" } as const;
@@ -56,8 +59,17 @@ export const updateInput = (fields: Readonly<Record<string, OperationSchema>>) =
     "patch",
   ]);
 
-export function unpackCreate(raw: unknown) {
-  const data = record(raw);
+const createFields = z.custom<Readonly<Record<string, JsonValue | undefined>>>(
+  (value) =>
+    isRecord(value) &&
+    (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null) &&
+    isJsonValue(Object.fromEntries(Object.entries(value).filter(([, field]) => field !== undefined))),
+);
+
+export function unpackCreate(raw: Parameters<typeof createFields.safeParse>[0]) {
+  const parsed = createFields.safeParse(raw);
+  if (!parsed.success) throw new Error("Expected object with JSON fields");
+  const data = parsed.data;
   const { requestId, id } = data;
   return { requestId: string(requestId), id: id === undefined ? undefined : string(id), data };
 }
