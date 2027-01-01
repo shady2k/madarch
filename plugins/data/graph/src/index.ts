@@ -7,6 +7,7 @@ import {
   graphStorage,
   type Graph,
   type GraphStorage,
+  type GraphValue,
 } from "@madarch/contract-graph";
 import type { Justification as J, Query, Scope } from "@madarch/contract-graph";
 import { batchTranslationProgress, checkScope, listBatchTranslationTargets, write } from "./write.ts";
@@ -29,13 +30,13 @@ type CursorEntry = {
   readonly at: number;
 };
 type FieldSpec = NonNullable<Query["nodeFields"]>[number];
-const isStr = (x: unknown): x is string => typeof x === "string";
-const nonempty = (x: unknown) => isStr(x) && x.length > 0;
+const isStr = (x: GraphValue | undefined): x is string => typeof x === "string";
+const nonempty = (x: GraphValue | undefined) => isStr(x) && x.length > 0;
 const norm = (v: string, ic?: boolean) => (ic ? v.trim().toLowerCase() : v.trim());
 const badField = (p?: FieldSpec) =>
   !p || !nonempty(p.field) || !isStr(p.value) || !(p.ignoreCase === undefined || typeof p.ignoreCase === "boolean");
 const badFields = (fs: Query["nodeFields"]) => fs !== undefined && (!Array.isArray(fs) || fs.some(badField));
-const unwrap = (i: J): unknown => (/^(node|edge|overlay):/.test(i.id) ? i.fact : i);
+const unwrap = (i: J) => (/^(node|edge|overlay):/.test(i.id) ? i.fact : i);
 function checkQuery(q: Query) {
   if (q.asOf !== undefined && !Number.isFinite(Date.parse(q.asOf))) throw new Error("Invalid asOf");
   if (q.idPrefix !== undefined && !nonempty(q.idPrefix)) throw new Error("Invalid idPrefix");
@@ -80,6 +81,27 @@ const pageReader = (st: GraphStorage, q: Query) =>
     : st.readNodes?.bind(st);
 
 const MAX_PREFIX_BATCH = 1024;
+function prefixPageReader(st: GraphStorage, q: Query) {
+  if (q.ids !== undefined || q.nodeType !== undefined || q.edgeEndpointId !== undefined || q.nodeFields !== undefined)
+    return undefined;
+  const prefix = q.idPrefix;
+  const read = st.getByIdPrefix?.bind(st);
+  if (prefix === undefined || !read) return undefined;
+  return (sc: Scope, sig: AbortSignal, options: NonNullable<Parameters<typeof read>[3]>) =>
+    read(sc, prefix, sig, options);
+}
+
+function collectPrefixRows(rows: J[], batch: readonly J[], q: Query, at: number, limit: number): boolean {
+  let filtered = false;
+  for (const item of batch) {
+    if (!matchesRead(item, q, at)) filtered = true;
+    else if (rows.length <= limit) rows.push(item);
+  }
+  return filtered;
+}
+
+const lastRowId = (rows: readonly J[]) => rows.at(-1)?.id;
+
 async function readPrefixPage(
   st: GraphStorage,
   sc: Scope,
@@ -89,34 +111,20 @@ async function readPrefixPage(
   at: number,
   afterId?: string,
 ) {
-  if (
-    q.ids !== undefined ||
-    q.idPrefix === undefined ||
-    q.nodeType !== undefined ||
-    q.edgeEndpointId !== undefined ||
-    q.nodeFields !== undefined ||
-    !st.getByIdPrefix
-  )
-    return undefined;
+  const read = prefixPageReader(st, q);
+  if (!read) return undefined;
   const rows: J[] = [];
   let fetchLimit = limit + 1;
   while (rows.length <= limit) {
-    const batch = await st.getByIdPrefix(sc, q.idPrefix, sig, {
+    const batch = await read(sc, sig, {
       limit: fetchLimit,
       at,
       ...continuation(afterId),
     });
     if (batch.length > fetchLimit || batch.some((item) => item.id === afterId)) return undefined;
-    let filtered = false;
-    for (const item of batch) {
-      if (matchesRead(item, q, at)) {
-        if (rows.length <= limit) rows.push(item);
-      } else {
-        filtered = true;
-      }
-    }
+    const filtered = collectPrefixRows(rows, batch, q, at, limit);
     if (batch.length < fetchLimit) break;
-    const next = batch.at(-1)?.id;
+    const next = lastRowId(batch);
     if (next === undefined) return undefined;
     afterId = next;
     const needed = limit + 1 - rows.length;
@@ -159,7 +167,7 @@ async function readNodePage(
     if (batch.length > wanted || batch.some((item) => item.id === afterId)) return undefined;
     rows.push(...batch.filter((item) => matchesRead(item, q, at)));
     if (batch.length < wanted) break;
-    const next = batch.at(-1)?.id;
+    const next = lastRowId(batch);
     afterId = next;
   }
   return rows;
@@ -248,9 +256,10 @@ function fragmentMethods(
   policy: Parameters<typeof write>[3],
 ): Pick<Graph, "fragmentDigests" | "digestFragments" | "digestNewBinding"> {
   const digestFragments: NonNullable<Graph["digestFragments"]> = async (value, fields) => {
-    const blocks = (policy?.(value)?.groundingBlocks ?? []).filter(({ field }) => fields.includes(field));
+    const row = obj(value);
+    const blocks = (policy?.(row)?.groundingBlocks ?? []).filter(({ field }) => fields.includes(field));
     return Promise.all(
-      extractDeclaredFragments(value, blocks).map(async ({ field, id, text }) => ({
+      extractDeclaredFragments(row, blocks).map(async ({ field, id, text }) => ({
         field,
         id,
         digest: await fragmentDigestWithRefs(text),
@@ -267,8 +276,9 @@ function fragmentMethods(
     },
     digestFragments,
     async digestNewBinding(value, field, id) {
-      const blocks = policy?.(value)?.groundingBlocks ?? [];
-      const fragment = extractDeclaredFragments(value, blocks).find((item) => item.field === field && item.id === id);
+      const row = obj(value);
+      const blocks = policy?.(row)?.groundingBlocks ?? [];
+      const fragment = extractDeclaredFragments(row, blocks).find((item) => item.field === field && item.id === id);
       return fragment?.text.trim() ? fragmentDigestWithRefs(fragment.text) : undefined;
     },
   };
