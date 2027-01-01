@@ -1,3 +1,4 @@
+import type { ReactNode } from "./runtime.ts";
 import type { UiHtmlProps, UiInputChangeEvent, UiRef } from "./components.ts";
 
 export interface UiTextareaProps extends UiHtmlProps {
@@ -42,16 +43,16 @@ export interface UiFormProps extends UiHtmlProps {
   readonly stacked?: boolean;
   readonly embedded?: boolean;
   readonly onSubmit?: (event: { preventDefault: () => void }) => void;
-  readonly children?: unknown;
+  readonly children?: ReactNode;
 }
 
 export interface UiFormActionsProps extends UiHtmlProps {
-  readonly children?: unknown;
+  readonly children?: ReactNode;
 }
 
 export interface UiFormLayoutProps extends UiHtmlProps {
   readonly variant?: "default" | "field-action" | "inline";
-  readonly children?: unknown;
+  readonly children?: ReactNode;
 }
 
 export interface UiFormFieldProps extends UiHtmlProps {
@@ -61,7 +62,7 @@ export interface UiFormFieldProps extends UiHtmlProps {
   readonly error?: string;
   readonly required?: boolean;
   readonly layout?: "default" | "compact";
-  readonly children?: unknown;
+  readonly children?: ReactNode;
 }
 
 export interface UiFieldLabelProps extends UiHtmlProps {
@@ -74,7 +75,7 @@ export interface UiFieldLabelProps extends UiHtmlProps {
   readonly muted?: boolean;
   readonly emphasis?: boolean;
   readonly pushed?: boolean;
-  readonly children?: unknown;
+  readonly children?: ReactNode;
 }
 
 export type UiAlertVariant = "default" | "problem" | "warning";
@@ -82,7 +83,7 @@ export type UiAlertVariant = "default" | "problem" | "warning";
 export interface UiAlertProps extends UiHtmlProps {
   readonly variant?: UiAlertVariant;
   readonly title?: string;
-  readonly children?: unknown;
+  readonly children?: ReactNode;
 }
 
 export interface UiTabItem {
