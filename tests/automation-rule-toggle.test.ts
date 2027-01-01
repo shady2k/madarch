@@ -11,8 +11,13 @@ import {
   automationOperations,
   createAutomationOperations,
 } from "../plugins/platform/automation-operations/src/index.ts";
+import { createAutomationRule } from "../plugins/platform/automation-operations/src/write-operations.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
+
+function unexpectedStoreCall(): never {
+  throw new Error("Unexpected automation storage call in rule toggle test");
+}
 
 function memoryStore(): AutomationStore {
   const rules = new Map<string, AutomationRule>();
@@ -40,10 +45,18 @@ function memoryStore(): AutomationStore {
       rules.delete(ruleId);
       return Promise.resolve(true);
     },
-    listRuns: () => Promise.resolve([]),
-    getRun: () => Promise.resolve(undefined),
-    listProgress: () => Promise.resolve([]),
-  } as unknown as AutomationStore;
+    schedules: unexpectedStoreCall,
+    cancelRunningRun: unexpectedStoreCall,
+    listRuns: unexpectedStoreCall,
+    getRun: unexpectedStoreCall,
+    createRun: unexpectedStoreCall,
+    queueRun: unexpectedStoreCall,
+    claimRun: unexpectedStoreCall,
+    cancelQueuedRun: unexpectedStoreCall,
+    finishRun: unexpectedStoreCall,
+    appendProgress: unexpectedStoreCall,
+    listProgress: unexpectedStoreCall,
+  };
 }
 
 function makeKernel(store: AutomationStore, principalId: () => string, permissions: readonly string[]) {
@@ -81,13 +94,13 @@ function makeKernel(store: AutomationStore, principalId: () => string, permissio
 }
 
 async function exerciseToggle(ops: Operations, setActor: (id: string) => void) {
-  const created = (await ops.invoke("automation.rule.create", {
+  const created = await createAutomationRule.call(ops, {
     name: "Sources sync",
     enabled: true,
     trigger: { topic: "source.changed" },
     operation: "fill.run",
     input: { revision: "HEAD", extra: 42 },
-  })) as { value: AutomationRule };
+  });
   const { ruleId: id, revision } = created.value;
   const toggled = (await ops.invoke("automation.rule.update", {
     id,

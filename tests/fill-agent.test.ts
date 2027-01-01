@@ -184,7 +184,9 @@ async function assertAdrPreserved(ops: Operations, dir: string) {
     value: { producers: { nodes: number }[] };
   };
   assert.equal(rep.value.producers.at(-1)?.nodes, 0);
-  const adr = ((await ops.invoke("adr.list", {})) as { items: AdrItem[] }).items[0];
+  const listed = ((await ops.invoke("adr.list", {})) as { items: { id: string }[] }).items[0];
+  assert.ok(listed);
+  const adr = ((await ops.invoke("adr.get", { id: listed.id })) as { entity: AdrItem }).entity;
   assert.ok(adr);
   assert.deepEqual([adr.status, adr.context, adr.decision, adr.fillMode], ["accepted", "C.", "D.", "deterministic"]);
   const docId = ((await ops.invoke("document.list", {})) as { items: { id: string }[] }).items[0]?.id ?? "";

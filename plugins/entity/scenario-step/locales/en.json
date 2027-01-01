@@ -14,5 +14,9 @@
   "rel-triggers:forward": "Triggers",
   "rel-triggers:inverse": "Triggered by",
   "space": "Entities",
-  "title": "Scenario step"
+  "title": "Scenario step",
+  "field-asynchronous-purpose": "Whether the step executes asynchronously.",
+  "field-name-purpose": "Short name of the scenario step.",
+  "field-order-purpose": "Sequential position of the step.",
+  "field-stepMessage-purpose": "Message or call sent during the step."
 }

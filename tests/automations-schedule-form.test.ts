@@ -11,6 +11,7 @@ import {
   setInputValue,
   setSelectValue,
 } from "./automations-workflow-harness.ts";
+import { previewAutomationSchedule } from "../plugins/platform/automation-operations/src/rule-operations.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 type Call = { op: string; input: unknown };
@@ -38,7 +39,7 @@ function scheduleInvoke(calls: Call[]): UiComponentContext["invoke"] {
     calls,
   );
   return (name, input, signal) => {
-    if (name !== "automation.schedule.preview") return base(name, input, signal);
+    if (name !== previewAutomationSchedule.name) return base(name, input, signal);
     calls.push({ op: name, input });
     const cron = (input as { cron?: unknown }).cron;
     const occurrence = cron === "0 9 * * 1-5" ? "2027-01-04T06:00:00.000Z" : "2027-01-04T07:00:00.000Z";
@@ -119,7 +120,7 @@ void test("clearing all weekdays clears the cron schedule and disables save", as
     assert.match(host.textContent, /Example: 0 9 \* \* 1-5/);
     assert.equal(submitOf(host)?.disabled, true);
     assert.equal(previewOf(host), null);
-    assert.equal(calls.filter((call) => call.op === "automation.schedule.preview").length, 0);
+    assert.equal(calls.filter((call) => call.op === previewAutomationSchedule.name).length, 0);
   } finally {
     host.remove();
   }

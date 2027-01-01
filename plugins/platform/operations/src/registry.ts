@@ -1,5 +1,6 @@
 import type { ServiceToken } from "@madarch/plugin-api";
 import type { OperationRegistry, OperationProvider as Prov } from "@madarch/contract-operations";
+import { isLocaleOverlay } from "@madarch/contract-i18n";
 import { assertBindingId, compileSpec, type CompiledOperation, type OperationBase } from "@madarch/operation-spec";
 export type { CompiledOperation };
 export type ProviderBinding = { token: ServiceToken<Prov>; owner: string; prefix: string };
@@ -16,28 +17,79 @@ export function validateBindings(bs: readonly ProviderBinding[]): readonly Provi
   }
   return Object.freeze(bs.map((b) => Object.freeze({ ...b })));
 }
+const REQUIRED_LOCALES = ["en", "ru"] as const;
+const TITLE_KEY = "title";
+const FALLBACK_TITLES = new Set(["Label unavailable", "Название недоступно"]);
+const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
+const readLocaleTitle = (dicts: Record<string, unknown>, lang: string): string => {
+  const dict = dicts[lang];
+  const title = isRecord(dict) && Object.hasOwn(dict, "title") ? dict["title"] : undefined;
+  return typeof title === "string" ? title.trim() : "";
+};
+function assertOperationLocales(name: string, locales: unknown): void {
+  if (!isRecord(locales)) throw new Error(`Invalid operation locales for ${name}: missing locales`);
+  if (!isLocaleOverlay({ [`operation.${name}:${name}`]: locales }))
+    throw new Error(`Invalid operation locales for ${name}: invalid locale dictionary shape`);
+  for (const lang of REQUIRED_LOCALES) {
+    const title = readLocaleTitle(locales, lang);
+    if (!title) throw new Error(`Invalid operation locales for ${name}: missing ${lang}.title`);
+    if (title === TITLE_KEY)
+      throw new Error(`Invalid operation locales for ${name}: ${lang}.title must not equal message key`);
+    if (title === name)
+      throw new Error(`Invalid operation locales for ${name}: ${lang}.title must not equal operation name`);
+    if (FALLBACK_TITLES.has(title))
+      throw new Error(`Invalid operation locales for ${name}: ${lang}.title must not use fallback placeholder`);
+  }
+}
 function addProvider(table: OperationTable, b: OperationBase, p: Prov, compile: Compile): CompiledOperation[] {
   if (p.owner !== b.owner || p.prefix !== b.prefix) throw new Error(`Provider binding mismatch: ${p.owner}`);
   const [added, seen] = [p.operations.map((s) => compileSpec(b, s, compile)), new Set(table.keys())];
   for (const c of added) {
+    assertOperationLocales(c.descriptor.name, c.descriptor.locales);
     if (seen.has(c.descriptor.name)) throw new Error(`Duplicate operation: ${c.descriptor.name}`);
     seen.add(c.descriptor.name);
   }
   for (const c of added) table.set(c.descriptor.name, c);
   return added;
 }
-function registerProvider(table: OperationTable, b: OperationBase, p: Prov, compile: Compile): () => void {
-  assertBindingId(b);
-  const added = addProvider(table, b, p, compile);
-  return () => {
-    for (const c of added) if (table.get(c.descriptor.name) === c) table.delete(c.descriptor.name);
-  };
+export type EntityRegistry = { writes: OperationTable; schemas: OperationTable; lists: OperationTable };
+
+const entityRegistry = (): EntityRegistry => ({ writes: new Map(), schemas: new Map(), lists: new Map() });
+
+const listType = (entry: CompiledOperation) =>
+  entry.internalToWorkspace && entry.descriptor.collection ? entry.descriptor.entityType : undefined;
+
+function indexEntityEntries(added: readonly CompiledOperation[], entities: EntityRegistry) {
+  for (const entry of added) {
+    const name = entry.descriptor.name;
+    if (entry.universalWrite) entities.writes.set(name, entry);
+    if (entry.entitySchema) entities.schemas.set(name, entry);
+    const type = listType(entry);
+    if (type) entities.lists.set(type, entry);
+  }
 }
-export function registryApi(table: OperationTable, check: () => void, compile: Compile): OperationRegistry {
+export function registryApi(
+  table: OperationTable,
+  check: () => void,
+  compile: Compile,
+  entities: EntityRegistry = entityRegistry(),
+): OperationRegistry {
   return Object.freeze({
     register(provider: Prov, binding: OperationBase) {
       check();
-      return registerProvider(table, binding, provider, compile);
+      assertBindingId(binding);
+      const added = addProvider(table, binding, provider, compile);
+      indexEntityEntries(added, entities);
+      return () => {
+        for (const entry of added) {
+          const name = entry.descriptor.name;
+          if (table.get(name) === entry) table.delete(name);
+          if (entities.writes.get(name) === entry) entities.writes.delete(name);
+          if (entities.schemas.get(name) === entry) entities.schemas.delete(name);
+          const type = listType(entry);
+          if (type && entities.lists.get(type) === entry) entities.lists.delete(type);
+        }
+      };
     },
   });
 }
@@ -47,12 +99,13 @@ export function buildTable(
   compile: Compile,
 ) {
   const table: OperationTable = new Map();
+  const entities = entityRegistry();
   for (const b of bs) {
     const p = resolve(b.token);
     if (!p) throw new Error(`Missing operation provider: ${b.owner}`);
-    addProvider(table, b, p, compile);
+    indexEntityEntries(addProvider(table, b, p, compile), entities);
   }
-  return table;
+  return { table, entities };
 }
 export const readOutcome = (r: unknown) => {
   const o = r && typeof r === "object" && Object.hasOwn(r, "outcome") ? (r as { outcome: unknown }).outcome : undefined;

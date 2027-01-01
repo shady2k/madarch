@@ -65,6 +65,23 @@ function decodeBatch(data: Buffer, group: readonly Blob[], signal: AbortSignal):
   });
 }
 
+const MAX_EXACT_BLOB_BYTES = 1024 * 1024;
+
+function tooLargeFile(blob: Blob): SourceFile {
+  return Object.freeze({ path: blob.path, content: "", bytes: blob.size, binary: false, digest: "", tooLarge: true });
+}
+
+function selectBlobs(blobs: readonly Blob[], exact: string | undefined, includeTooLarge = false) {
+  if (exact === undefined) return { readable: blobs, oversized: [] as SourceFile[] };
+  const exactMatches = blobs.filter(({ path }) => path === exact);
+  return {
+    readable: exactMatches.filter(({ size }) => size <= MAX_EXACT_BLOB_BYTES),
+    oversized: includeTooLarge
+      ? exactMatches.filter(({ size }) => size > MAX_EXACT_BLOB_BYTES).map(tooLargeFile)
+      : ([] as SourceFile[]),
+  };
+}
+
 export async function readFiles(
   root: string,
   commitSha: string,
@@ -73,13 +90,15 @@ export async function readFiles(
 ): Promise<readonly SourceFile[]> {
   if (selection.consumers?.length === 0) return [];
   const exact = selection.exactPath;
-  const pathspec = exact === undefined ? [] : ["--", `:(literal)${exact}`];
-  const tree = await git(root, ["ls-tree", exact === undefined ? "-rzl" : "-zl", commitSha, ...pathspec], signal);
-  const blobs = blobsFromTree(tree, selection);
-  const files: SourceFile[] = [];
-  for (const { group, byteLimit } of batches(
-    exact === undefined ? blobs : blobs.filter(({ path, size }) => path === exact && size <= 1024 * 1024),
-  )) {
+  const args =
+    exact === undefined ? ["ls-tree", "-rzl", commitSha] : ["ls-tree", "-zl", commitSha, "--", `:(literal)${exact}`];
+  const { readable, oversized } = selectBlobs(
+    blobsFromTree(await git(root, args, signal), selection),
+    exact,
+    selection.includeTooLarge,
+  );
+  const files: SourceFile[] = [...oversized];
+  for (const { group, byteLimit } of batches(readable)) {
     const data = await git(
       root,
       ["cat-file", "--batch"],

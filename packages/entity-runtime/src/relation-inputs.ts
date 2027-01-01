@@ -2,6 +2,7 @@ import {
   choices,
   closed,
   entityIdInput,
+  integerInput,
   evidenceWithOptionalVerification,
   nonBlank,
   provenanceInput,
@@ -21,6 +22,7 @@ export function relationInputs(rule: RelationRule & { readonly stampsRelationEvi
     {
       ...write,
       note: text,
+      ...(rule.relations.ordered?.length ? { order: integerInput(1, Number.MAX_SAFE_INTEGER) } : {}),
       ...provenanceInput,
       ...(rule.stampsRelationEvidence ? { evidence: evidenceWithOptionalVerification } : {}),
     },

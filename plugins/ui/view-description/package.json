@@ -18,6 +18,16 @@
         "name": "ui.view-description",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Описание представления",
+        "description": "Компонент интерфейса «Описание представления»."
+      },
+      "en": {
+        "title": "View description",
+        "description": "Interface component for view description."
+      }
+    }
   }
 }

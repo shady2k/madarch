@@ -55,7 +55,15 @@ function addHierarchy(ctx: BuildCtx): void {
     const parent = parentDirOf(dir);
     const parentRef = parent ? refFor(ctx.kinds.directory, ctx.meta.name, parent) : ctx.repoRef;
     const parentKind = parent ? ctx.kinds.directory : ctx.kinds.repository;
-    addRelation(ctx, ctx.relations.contains, parentRef, parentKind, dirRef, ctx.kinds.directory, dirEv);
+    addRelation(
+      ctx,
+      ctx.relations.codeContains ?? ctx.relations.contains,
+      parentRef,
+      parentKind,
+      dirRef,
+      ctx.kinds.directory,
+      dirEv,
+    );
   }
 }
 
@@ -73,9 +81,7 @@ function maybeAddModule(ctx: BuildCtx, rel: string, parent: string, content: str
   const modName = moduleNameFor(parent || ctx.meta.name, content);
   const modRef = refFor(ctx.kinds.module, modName);
   const targetRef = parent ? refFor(ctx.kinds.directory, ctx.meta.name, parent) : ctx.repoRef;
-  const targetKind = parent ? ctx.kinds.directory : ctx.kinds.repository;
-  addEntity(ctx, ctx.kinds.module, modRef, { name: modName }, ev);
-  addRelation(ctx, ctx.relations.contains, modRef, ctx.kinds.module, targetRef, targetKind, ev);
+  addEntity(ctx, ctx.kinds.module, modRef, { name: modName }, ev, { ref: ctx.repoRef, kind: ctx.kinds.repository });
   if (parent)
     addRelation(ctx, ctx.relations.moduleFolder, modRef, ctx.kinds.module, targetRef, ctx.kinds.directory, ev);
 }
@@ -102,7 +108,7 @@ function addOneFile(ctx: BuildCtx, file: SourceFile): void {
   const ownerRef = parent ? refFor(ctx.kinds.directory, ctx.meta.name, parent) : ctx.repoRef;
   addRelation(
     ctx,
-    ctx.relations.contains,
+    ctx.relations.codeContains ?? ctx.relations.contains,
     ownerRef,
     parent ? ctx.kinds.directory : ctx.kinds.repository,
     fileRef,

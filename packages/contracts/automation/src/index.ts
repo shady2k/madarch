@@ -11,7 +11,7 @@ export interface AutomationWorkflow {
   readonly name: string;
   readonly titles?: Readonly<Record<string, string>>;
   readonly operation: string;
-  readonly input?: unknown;
+  readonly input?: SafeJson;
 }
 
 export interface AutomationRule {
@@ -25,7 +25,7 @@ export interface AutomationRule {
   readonly titles?: Readonly<Record<string, string>>;
   readonly operation: string;
   readonly permissions: readonly string[];
-  readonly input?: unknown;
+  readonly input?: SafeJson;
   readonly retryLimit?: number;
   /** Computed when reading rules: true if the trigger's event topic is currently unregistered or non-triggerable. */
   readonly autostartBlocked?: boolean;
@@ -108,11 +108,13 @@ export interface AutomationStore {
   listProgress(workspaceId: string, runId: string, signal: AbortSignal): Promise<readonly AutomationProgress[]>;
 }
 
+export type AutomationDispatch = { readonly input: SafeJson };
+
 export interface AutomationRuntime {
   start(
     rule: AutomationRule,
     signal: AbortSignal,
-    dispatch?: { readonly input: unknown },
+    dispatch?: AutomationDispatch,
     initiator?: NonNullable<Audit["causedBy"]>,
     safeParams?: SafeJson,
   ): Promise<AutomationRun>;
@@ -121,3 +123,5 @@ export interface AutomationRuntime {
 
 export const automationStore: ServiceToken<AutomationStore> = { name: "automation.storage", version: "1.0.0" };
 export const automationRuntime: ServiceToken<AutomationRuntime> = { name: "automation.runtime", version: "1.0.0" };
+
+export { automations, fillWorkflow } from "./fill-profile.ts";

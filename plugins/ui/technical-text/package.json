@@ -17,6 +17,16 @@
         "name": "ui.technical-text",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Технический текст",
+        "description": "Компонент интерфейса «Технический текст»."
+      },
+      "en": {
+        "title": "Technical text",
+        "description": "Interface component for technical text."
+      }
+    }
   }
 }

@@ -55,6 +55,22 @@ void test("page.home declares both component and page slots before startup", () 
   ]);
 });
 
+void test("workspace sidebar and customized object page declare live graph counts", () => {
+  const { plugins } = workspaceUiPlugins();
+  for (const id of ["ui.sidebar", "page.object"]) {
+    const plugin = plugins.find(({ manifest }) => manifest.id === id);
+    assert.ok(plugin, id);
+    assert.ok(
+      plugin.manifest.optional?.some(
+        ({ name, extensions }) =>
+          name === "events" &&
+          extensions?.some((ext) => "countProjection" in ext && ext.countProjection === "graph.counts.live"),
+      ),
+      id,
+    );
+  }
+});
+
 void test("uiPlugin derives explicit slot from module, never from token or id prefix", () => {
   const plugin = uiPlugin(
     { name: "page.not-a-page", version: "1.0.0" },
@@ -108,8 +124,47 @@ void test("defineEntity declares entity slot and entityExtensions inspects actua
   const provided = plugin.manifest.provides[0];
   assert.ok(provided && typeof provided !== "string");
   assert.deepEqual(provided.extensions, [{ slot: "entity", id: "Widget" }]);
-  assert.deepEqual(entityExtensions({ operations: [{ entityKind: "Other" }] }), [{ slot: "entity", id: "Other" }]);
   assert.throws(() => entityExtensions({ operations: null }), /Invalid entity provider/);
+});
+
+void test("entityExtensions extracts sorted, unique nonblank kinds from provider operations", () => {
+  const operations = [null, 0, {}, { entityKind: 1 }, { entityKind: " " }, { entityKind: "Z" }, { entityKind: " A " }];
+  operations.push({ entityKind: "A" });
+  assert.deepEqual(entityExtensions({ operations }), [
+    { slot: "entity", id: "A" },
+    { slot: "entity", id: "Z" },
+  ]);
+});
+
+void test("entityExtensions does not read extension metadata from arrays", () => {
+  const malformedOperation = Object.assign([], { entityKind: "Malformed" });
+  const operations = [malformedOperation, { entityKind: "Widget" }];
+  assert.deepEqual(entityExtensions({ operations }), [{ slot: "entity", id: "Widget" }]);
+  assert.throws(() => entityExtensions(Object.assign([], { operations })), /Invalid entity provider/);
+});
+
+void test("kernel rejects undeclared entity kinds from provider operations", async () => {
+  const token: ServiceToken<{ operations: readonly { entityKind: string }[] }> = {
+    name: "entity.widget",
+    version: "1.0.0",
+  };
+  const plugin: Plugin = {
+    manifest: {
+      id: "system.entity.widget",
+      version: "0.1.0",
+      requires: [],
+      provides: [{ ...token, extensions: [{ slot: "entity", id: "Widget" }] }],
+    },
+    setup: (ctx) => void ctx.provide(token, { operations: [{ entityKind: "Widget" }, { entityKind: " Extra " }] }),
+  };
+  const kernel = createKernel({
+    plugins: [plugin],
+    grants: { [plugin.manifest.id]: { provide: plugin.manifest.provides } },
+    inspectExtensions: ({ name }) => (name === token.name ? entityExtensions : undefined),
+  });
+  await assert.rejects(kernel.start(), /Undeclared extension: entity:Extra/);
+  assert.equal(kernel.health().ready, false);
+  await kernel.stop();
 });
 
 void test("host inspector ignores forged token descriptor and rejects undeclared slot", async () => {
