@@ -332,7 +332,8 @@ export const eventsCatalogResult = z.object({
     .catchall(graphValue.optional())
     .array(),
 });
-export const eventsCatalogOperation = defineOperation<Record<string, never>, z.infer<typeof eventsCatalogResult>>(
+export type EventsCatalogResult = z.infer<typeof eventsCatalogResult>;
+export const eventsCatalogOperation = defineOperation<Record<string, never>, EventsCatalogResult>(
   "events.catalog",
   (raw) => eventsCatalogResult.parse(raw),
 );

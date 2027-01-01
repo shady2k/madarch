@@ -1,3 +1,4 @@
+import { eventsCatalogOperation, type EventsCatalogResult } from "@madarch/contract-graph/operations";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { catalogTitle } from "@madarch/contract-i18n";
 import { jsonObject, record, type JsonValue, type UiComponentContext } from "@madarch/contract-ui";
@@ -6,35 +7,25 @@ import { available, type AutomationInvokeError, type Bindings, type EventOption,
 
 type Json = JsonValue | undefined;
 
-const parseCatalog = (raw: unknown): EventOption[] => {
-  const items = jsonObject(raw as Json)?.items;
-  if (!Array.isArray(items)) return [];
-  return (items as JsonValue[]).flatMap((entry) => {
-    const row = jsonObject(entry);
-    if (!row || typeof row.topic !== "string" || row.triggerable === false) return [];
+const parseCatalog = ({ items }: EventsCatalogResult): EventOption[] =>
+  items.flatMap((row) => {
     const topic = row.topic.trim();
-    if (!topic) return [];
-    return [
-      {
-        value: topic,
-        label: catalogTitle(topic, row, "page.automations"),
-      },
-    ];
+    if (!topic || !row.triggerable) return [];
+    return [{ value: topic, label: catalogTitle(topic, row, "page.automations") }];
   });
-};
 function useReadScope(context: UiComponentContext, operation: string) {
   const { invoke, signal } = context;
   const enabled = available(context, operation);
   return useMemo(() => ({ invoke, signal, enabled }), [invoke, signal, enabled]);
 }
 export function useEventCatalog(context: UiComponentContext, enabled = true): readonly EventOption[] {
-  const scope = useReadScope(context, "events.catalog");
+  const scope = useReadScope(context, eventsCatalogOperation.name);
   const [result, set] = useState<{ scope: typeof scope; options: readonly EventOption[] }>();
   useEffect(() => {
     if (!enabled || !scope.enabled) return;
     const controller = new AbortController();
     const signal = AbortSignal.any([scope.signal, controller.signal]);
-    void scope.invoke("events.catalog", {}, signal).then(
+    void eventsCatalogOperation.call({ invoke: (name, input) => scope.invoke(name, input, signal) }, {}).then(
       (reply) => {
         if (!signal.aborted) set({ scope, options: parseCatalog(reply) });
       },
