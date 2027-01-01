@@ -1,4 +1,3 @@
-import { record } from "@madarch/contract-ui";
 import { isEventItem, type EventItem } from "./event-row.tsx";
 
 export type EventFilters = Readonly<Record<string, string>>;
@@ -18,7 +17,7 @@ export type FeedRequest = Readonly<{
   prepend: (items: readonly EventItem[]) => void;
 }>;
 
-export const asRows = (raw: unknown): EventItem[] => {
-  const rows = record(raw)?.items;
+export const asRows = (page: object | undefined): EventItem[] => {
+  const rows = page && "items" in page ? page.items : undefined;
   return Array.isArray(rows) ? rows.filter(isEventItem) : [];
 };

@@ -53,7 +53,7 @@ function useEvent(context: UiComponentContext, operation: string, id: string) {
     const signal = AbortSignal.any([context.signal, abort.signal]);
     void context.invoke(operation, { id, limit: 1, technical: true }, signal).then(
       (raw) => {
-        if (!signal.aborted) setItems(asRows(raw));
+        if (!signal.aborted) setItems(asRows(record(raw)));
       },
       () => {
         if (!signal.aborted) setItems([]);
