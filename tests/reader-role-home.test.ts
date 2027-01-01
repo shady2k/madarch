@@ -2,7 +2,7 @@ import "./dom.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
-import { readerRole, roleSetFromState } from "../packages/contracts/ui/src/index.ts";
+import { readerRole, roleSetFromState, type UiPageHeaderProps } from "../packages/contracts/ui/src/index.ts";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import HomeView from "../plugins/page/home/src/browser.tsx";
 import { PRODUCT_MANAGEMENT_PRESET as PM } from "../plugins/preset/product-management/src/index.ts";
@@ -27,6 +27,7 @@ const OPS = ["component.list", "use-case.list", "milestone.list", "task.list"].m
   entityKind: name.split(".")[0] ?? name,
   collection: { space: "S", label: name, columns: ["title"] },
 }));
+const listsByName = new Map(OPS.map((op) => [op.name, op]));
 const LIST = { kind: "list", operation: "component.list" } as const;
 const CONFIG = {
   projection: { titleFields: ["title"], summaryFields: [], dateField: "updatedAt" },
@@ -49,7 +50,7 @@ const resetRole = () => {
 };
 afterEach(resetRole);
 
-function Stub({ props }: { readonly props?: Record<string, unknown> }) {
+function Stub({ props }: { readonly props?: UiPageHeaderProps }) {
   return SharedReact.createElement("header", null, typeof props?.title === "string" ? props.title : "");
 }
 
@@ -71,7 +72,7 @@ async function mountHome(withRoles = true): Promise<HTMLElement> {
       OPS,
       (name) =>
         Promise.resolve(
-          name.endsWith(".list") ? { items: [{ id: name, title: `Record ${name}`, updatedAt: "2026-01-01" }] } : {},
+          listsByName.has(name) ? { items: [{ id: name, title: `Record ${name}`, updatedAt: "2026-01-01" }] } : {},
         ),
       new AbortController().signal,
       withRoles ? { roles } : {},

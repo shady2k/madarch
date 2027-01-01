@@ -1,3 +1,7 @@
+import { z } from "zod";
+import { graphValue } from "../packages/contracts/graph/src/index.ts";
+import type { AiProviderOpenInput, AiToolGateway } from "../packages/contracts/ai/src/index.ts";
+import { fillRun } from "../test-support/fill-test-operations.ts";
 import {
   operations,
   scopedOperations,
@@ -9,7 +13,7 @@ import type { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { AGENT_PREFIXES, makeKWithHost, makeMdFixture, type MockRunFn } from "./fill-agent-fixture.ts";
 
 const AGENT_ALLOWED_OPS: readonly string[] = [
-  "fill.run",
+  fillRun.name,
   "graph.schema",
   "graph.search",
   "graph.show",
@@ -17,7 +21,7 @@ const AGENT_ALLOWED_OPS: readonly string[] = [
   ...AGENT_PREFIXES.flatMap((p) => [`${p}.schema`, `${p}.resolve`, `${p}.upsert`, `${p}.relation.link`]),
 ];
 const AGENT_WRITE_OPS: readonly string[] = [
-  "fill.run",
+  fillRun.name,
   ...AGENT_PREFIXES.flatMap((p) => [`${p}.upsert`, `${p}.relation.link`]),
 ];
 type HostLike = ReturnType<typeof makeKWithHost>["host"];
@@ -36,14 +40,37 @@ function makeFillAuthority(host: HostLike): RuleAuthority {
   };
   return { ruleId, workspaceId: a.workspaceId, principalId: a.principal.id, runId, runPrincipal: rp };
 }
-const wantsAgent = (name: string, input: unknown) =>
-  name === "fill.run" &&
-  Boolean(
-    input &&
-    typeof input === "object" &&
-    Array.isArray((input as { producers?: unknown }).producers) &&
-    (input as { producers: unknown[] }).producers.includes("agent"),
-  );
+const producerSelection = z.object({ producers: z.array(graphValue) });
+function wantsAgent(name: string, input: Parameters<Operations["invoke"]>[1]) {
+  if (name !== fillRun.name) return false;
+  const parsed = producerSelection.safeParse(input);
+  return parsed.success && parsed.data.producers.includes("agent");
+}
+
+const inventoryMessage = z.object({
+  inventory: z.object({
+    kinds: z.array(
+      z.object({
+        kind: z.string(),
+        schema: z.object({ prefix: z.string().optional() }),
+        observedCount: z.number().optional(),
+      }),
+    ),
+  }),
+});
+
+export function parseInventory(context: AiProviderOpenInput["context"]) {
+  const message = z.string().parse(context.initialMessage);
+  return inventoryMessage.parse(JSON.parse(message)).inventory;
+}
+
+const searchPage = z.object({ items: z.array(z.object({ id: z.string() })).optional() }).optional();
+type ToolOutput = Awaited<ReturnType<AiToolGateway["call"]>>["output"];
+
+export function firstSearchId(output: ToolOutput): string {
+  return searchPage.parse(output)?.items?.[0]?.id ?? "";
+}
+
 export function wrapScopedOps(kernel: ReturnType<typeof createKernel>, host: HostLike, base: Operations): Operations {
   const descAll = base.describeAll?.bind(base);
   return {

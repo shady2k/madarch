@@ -1,17 +1,19 @@
 import type { Disposable } from "@madarch/plugin-api";
 
-export async function record(run: Disposable, errors: unknown[]): Promise<void> {
+type ErrorValue = Error | object | string | number | boolean | bigint | symbol | null | undefined;
+
+export async function record(run: Disposable, errors: ErrorValue[]): Promise<void> {
   try {
     await run();
   } catch (error) {
-    errors.push(error);
+    errors.push(error as ErrorValue);
     throw error;
   }
 }
 export function tracked(
   effect: (setup: () => Disposable | Promise<Disposable>) => Disposable,
   setup: () => Disposable | Promise<Disposable>,
-  errors: unknown[],
+  errors: ErrorValue[],
 ): Disposable {
   let cleanup: Promise<void> | undefined;
   let requested: Promise<void> | undefined;

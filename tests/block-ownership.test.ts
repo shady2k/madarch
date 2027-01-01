@@ -1,9 +1,20 @@
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { expect, test } from "bun:test";
-import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
-import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
+import {
+  operations,
+  PublicOperationError,
+  type OperationContext,
+  type OperationProvider,
+  type OperationSpec,
+} from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createEntityBlock, entityBlock } from "../plugins/entity/block/src/index.ts";
+import { parseInlineRefs } from "../plugins/entity/block/src/list-by-owner.ts";
+import { unwrapDetailEntity } from "../plugins/entity/block/src/list-owner-access.ts";
+import { createEntityGlossaryTerm, entityGlossaryTerm } from "../plugins/entity/glossary-term/src/index.ts";
+import { createEntityOrganization, entityOrganization } from "../plugins/entity/organization/src/index.ts";
+import { createEntityRole, entityRole } from "../plugins/entity/role/src/index.ts";
 import { createEntityMilestone, entityMilestone } from "../plugins/entity/milestone/src/index.ts";
 import { createEntityStatement, entityStatement } from "../plugins/entity/statement/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
@@ -12,6 +23,11 @@ import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/in
 import { createTestHost } from "./dev-workspace-graph.ts";
 
 const resolveScope = (c: OperationContext) => ({
+  audit: {
+    actor: { kind: "user", id: c.principal.id, name: "Fixture user" },
+    via: "web",
+    effectivePrincipal: { id: c.principal.id, revision: c.revision, scope: { permissions: [] } },
+  } as const,
   graphId: c.workspaceId,
   revision: c.revision,
   subject: c.principal.id,
@@ -23,13 +39,63 @@ const ALL_PERMS = [
   "block.write",
   "statement.read",
   "statement.write",
+  "glossary-term.read",
+  "glossary-term.write",
+  "organization.read",
+  "organization.write",
+  "role.read",
+  "role.write",
 ];
 
-async function startFixture(perms: readonly string[] = ALL_PERMS) {
+function withFixtureOperations(
+  plugin: ReturnType<typeof createEntityRole>,
+  transform: (op: OperationSpec) => OperationSpec,
+) {
+  return {
+    ...plugin,
+    setup: (ctx: Parameters<typeof plugin.setup>[0]) =>
+      plugin.setup({
+        ...ctx,
+        provide(token, value, forConsumer) {
+          const provider = value as OperationProvider;
+          const operations = provider.operations.map(transform);
+          return ctx.provide(token, { ...provider, operations } as typeof value, forConsumer);
+        },
+      }),
+  };
+}
+
+const roleReadOperation = "role.get";
+
+function createRoleFixture(options: Parameters<typeof createEntityRole>[0], denyRead: boolean) {
+  const plugin = createEntityRole(options);
+  if (!denyRead) return plugin;
+  return withFixtureOperations(plugin, (op) =>
+    op.name === roleReadOperation
+      ? {
+          ...op,
+          handler: () => {
+            throw new PublicOperationError("access_denied");
+          },
+        }
+      : op,
+  );
+}
+
+function createMilestoneFixture(options: Parameters<typeof createEntityMilestone>[0]) {
+  return withFixtureOperations(createEntityMilestone(options), (op) =>
+    op.entitySchema ? { ...op, name: "milestone.describe-type" } : op,
+  );
+}
+
+async function startFixture(perms: readonly string[] = ALL_PERMS, denyRoleRead = false, renameSchema = false) {
   const defs = [
-    ["milestone", entityMilestone, createEntityMilestone],
+    ["milestone", entityMilestone, renameSchema ? createMilestoneFixture : createEntityMilestone],
     ["block", entityBlock, createEntityBlock],
     ["statement", entityStatement, createEntityStatement],
+    ["glossary-term", entityGlossaryTerm, createEntityGlossaryTerm],
+    ["organization", entityOrganization, createEntityOrganization],
+    ["role", entityRole, (options: Parameters<typeof createEntityRole>[0]) => createRoleFixture(options, denyRoleRead)],
   ] as const;
   const providers = defs.map(([prefix, token]) => ({ prefix, owner: prefix, token }));
   const host = createTestHost("owner", "ws-1", [...perms]);
@@ -40,21 +106,16 @@ async function startFixture(perms: readonly string[] = ALL_PERMS) {
       host.current().permissions.filter((p) => p !== perm),
     );
   };
+  const plugins = [
+    createMemoryGraphStorage(),
+    createGraph(),
+    ...defs.map(([, , create]) => create({ resolveScope })),
+    createOperations({ host, providers, validator: createContractValidator() }),
+  ];
   const kernel = createKernel({
-    plugins: [
-      createMemoryGraphStorage(),
-      createGraph(),
-      ...defs.map(([, , create]) => create({ resolveScope })),
-      createOperations({ host, providers, validator: createContractValidator() }),
-    ],
-    grants: {
-      "graph-storage-memory": { read: [], provide: [graphStorage] },
-      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
-      operations: { read: providers.map(({ token }) => token), provide: [operations] },
-      "system.entity.milestone": { read: [graph], provide: [entityMilestone] },
-      "system.entity.block": { read: [graph], provide: [entityBlock] },
-      "system.entity.statement": { read: [graph], provide: [entityStatement] },
-    },
+    plugins,
+    grants: Object.fromEntries(plugins.map(({ manifest: m }) => [m.id, { read: m.requires, provide: m.provides }])),
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
   });
   await kernel.start();
   const call = <T>(name: string, input: unknown) =>
@@ -63,37 +124,38 @@ async function startFixture(perms: readonly string[] = ALL_PERMS) {
   return { kernel, call, desc, revoke };
 }
 
-async function seedOrderedBlocks(call: <T>(name: string, input: unknown) => Promise<T>) {
+async function seedOrderedBlocks(call: <T>(name: string, input: unknown) => Promise<T>, suffix = "") {
   const ms = await call<{ value: { entity: { id: string } } }>("milestone.create", {
-    requestId: "req-ms",
-    identifier: "M1",
+    requestId: `req-ms${suffix}`,
+    identifier: `M1${suffix}`,
     name: "Milestone 1",
   });
   const b1 = await call<{ value: { entity: { id: string } } }>("block.create", {
-    requestId: "req-b1",
-    name: "b1",
+    requestId: `req-b1${suffix}`,
+    name: `b1${suffix}`,
     title: "Alpha",
   });
   const b2 = await call<{ value: { entity: { id: string } } }>("block.create", {
-    requestId: "req-b2",
-    name: "b2",
+    requestId: `req-b2${suffix}`,
+    name: `b2${suffix}`,
     title: "Beta",
   });
-  const link1 = await call<{ outcome: string }>("block.relation.link", {
-    requestId: "req-l1",
+  const link1 = await call<{ outcome: string; value?: { entity: { note?: string } } }>("block.relation.link", {
+    requestId: `req-l1${suffix}`,
     relationType: "has-block",
     fromId: ms.value.entity.id,
     toId: b1.value.entity.id,
     placement: { at: "last" },
+    note: "Fixture link note",
   });
   const link2 = await call<{ outcome: string }>("block.relation.link", {
-    requestId: "req-l2",
+    requestId: `req-l2${suffix}`,
     relationType: "has-block",
     fromId: ms.value.entity.id,
     toId: b2.value.entity.id,
     placement: { at: "first" },
   });
-  return { msId: ms.value.entity.id, outcomes: [link1.outcome, link2.outcome] };
+  return { msId: ms.value.entity.id, outcomes: [link1.outcome, link2.outcome], note: link1.value?.entity.note };
 }
 
 test("block dynamic ownership publishes acceptsBlocks, links ordered blocks without BLOCK_OWNERS, and lists in order", async () => {
@@ -104,7 +166,8 @@ test("block dynamic ownership publishes acceptsBlocks, links ordered blocks with
     expect(pres?.acceptsBlocks).toBe(true);
     expect((await desc("block.list-by-owner"))?.objectRole).toBe("blocks");
 
-    const { msId, outcomes } = await seedOrderedBlocks(call);
+    const { msId, outcomes, note } = await seedOrderedBlocks(call);
+    expect(note).toBe("Fixture link note");
     expect(outcomes).toEqual(["committed", "committed"]);
 
     const listed = await call<{ items: { id: string; value: string }[]; blocks: { id: string; title: string }[] }>(
@@ -113,6 +176,21 @@ test("block dynamic ownership publishes acceptsBlocks, links ordered blocks with
     );
     expect(listed.blocks.map((b) => b.title)).toEqual(["Beta", "Alpha"]);
     expect(listed.items.map((i) => i.value)).toEqual(["Beta", "Alpha"]);
+  } finally {
+    await kernel.stop();
+  }
+});
+
+test("block placement and listing accept a registered owner schema without a .schema suffix", async () => {
+  const { kernel, call } = await startFixture(ALL_PERMS, false, true);
+  try {
+    const { msId, outcomes, note } = await seedOrderedBlocks(call);
+    expect(outcomes).toEqual(["committed", "committed"]);
+    expect(note).toBe("Fixture link note");
+    const listed = await call<{ blocks: { title: string }[] }>("block.list-by-owner", {
+      owner: { entityKind: "milestone", id: msId },
+    });
+    expect(listed.blocks.map((block) => block.title)).toEqual(["Beta", "Alpha"]);
   } finally {
     await kernel.stop();
   }
@@ -146,10 +224,10 @@ test("block.list-by-owner distinguishes missing owner from empty owner", async (
       identifier: "M-EMPTY",
       name: "Empty Milestone",
     });
-    const res = await call<{ items: unknown[]; blocks: unknown[] }>("block.list-by-owner", {
+    const res = await call<{ items: unknown[]; blocks: unknown[]; statements: unknown[] }>("block.list-by-owner", {
       owner: { entityKind: "milestone", id: emptyMs.value.entity.id },
     });
-    expect(res).toEqual({ items: [], blocks: [] });
+    expect(res).toEqual({ items: [], blocks: [], statements: [] });
     await expectRejects(
       call("block.list-by-owner", {
         owner: { entityKind: "milestone", id: emptyMs.value.entity.id, unexpected: true },
@@ -168,6 +246,8 @@ const stmtPayload = (requestId: string, name: string, text: string) => ({
   section: null,
   order: 1,
   text,
+  fragmentField: "steps",
+  fragmentStepId: "step-1",
   language: "en",
   author: "owner",
   authorKind: "person",
@@ -183,7 +263,7 @@ async function linkFirstBlockStatement(
   reqPrefix: string,
   text: string,
 ) {
-  const seeded = await seedOrderedBlocks(call);
+  const seeded = await seedOrderedBlocks(call, reqPrefix);
   const listed = await call<{ blocks: { id: string }[] }>("block.list-by-owner", {
     owner: { entityKind: "milestone", id: seeded.msId },
   });
@@ -201,19 +281,22 @@ async function linkFirstBlockStatement(
     placement: { at: "last" },
   });
   expect(linkRes.outcome).toBe("committed");
-  return seeded.msId;
+  return { ownerId: seeded.msId, statementId: st.value.entity.id };
 }
 
 test("block.list-by-owner reads target statements amid unrelated noise", async () => {
   const { kernel, call } = await startFixture();
   try {
-    const msId = await linkFirstBlockStatement(call, "noise", "Secret statement text");
+    const { ownerId: msId } = await linkFirstBlockStatement(call, "noise", "Secret statement text");
     await call("statement.create", stmtPayload("req-st-noise", "noise-stmt", "Unrelated statement"));
     await call("block.create", { requestId: "req-b-noise", name: "noise", title: "Unrelated block" });
-    const full = await call<{ items: { value: string }[] }>("block.list-by-owner", {
+    const full = await call<{ items: { value: string }[]; statements: unknown[] }>("block.list-by-owner", {
       owner: { entityKind: "milestone", id: msId },
     });
     expect(full.items.map((i) => i.value)).toEqual(["Secret statement text", "Alpha"]);
+    expect(full.statements).toMatchObject([
+      { statement: { text: "Secret statement text", fragmentField: "steps", fragmentStepId: "step-1" }, grounds: [] },
+    ]);
   } finally {
     await kernel.stop();
   }
@@ -222,13 +305,145 @@ test("block.list-by-owner reads target statements amid unrelated noise", async (
 test("block.list-by-owner rejects when statement.read is denied", async () => {
   const { kernel, call, revoke } = await startFixture();
   try {
-    const msId = await linkFirstBlockStatement(call, "deny", "Protected statement");
+    const { ownerId: msId } = await linkFirstBlockStatement(call, "deny", "Protected statement");
     const before = await call<{ items: { value: string }[] }>("block.list-by-owner", {
       owner: { entityKind: "milestone", id: msId },
     });
     expect(before.items.map((i) => i.value)).toEqual(["Protected statement", "Alpha"]);
     revoke("statement.read");
     await expectRejects(call("block.list-by-owner", { owner: { entityKind: "milestone", id: msId } }));
+  } finally {
+    await kernel.stop();
+  }
+});
+
+async function seedFragmentReferences(
+  call: <T>(name: string, input: unknown) => Promise<T>,
+  first: string,
+  second: string,
+) {
+  type Created = { value: { entity: { id: string } } };
+  const term = await call<Created>("glossary-term.create", {
+    requestId: "term",
+    identifier: "GT-1",
+    name: "Checkpoint",
+    definition: "A saved version",
+    status: "active",
+  });
+  const org = await call<Created>("organization.create", { requestId: "org", name: "Fixture organization" });
+  const role = await call<Created>("role.create", {
+    requestId: "role",
+    name: "Reviewer",
+    status: "active",
+    requiredRelations: { partOf: [org.value.entity.id] },
+  });
+  const link = (fromId: string, toId: string, requestId: string) =>
+    call<{ outcome: string }>("statement.relation.link", { fromId, toId, requestId, relationType: "about" });
+  expect((await link(first, term.value.entity.id, "about-term")).outcome).toBe("committed");
+  expect((await link(second, role.value.entity.id, "about-role")).outcome).toBe("committed");
+}
+
+test("block detail projection validates dynamic graph rows", () => {
+  const detail = { operation: "fixture.read", inputField: "key", idField: "key" };
+  const row = { key: "node", optional: undefined, extra: { flags: [true, null], name: "Nested" } };
+  expect(unwrapDetailEntity(row, detail)).toEqual(row);
+  const wrapped = { ...detail, entityField: "payload" };
+  expect(unwrapDetailEntity({ payload: row, ignored: () => null }, wrapped)).toEqual(row);
+  expect(unwrapDetailEntity({ payload: { key: "node", extra: { invalid: () => null } } }, wrapped)).toBeUndefined();
+});
+
+test("inline fragment references retain valid siblings and reject malformed entries", () => {
+  expect(
+    parseInlineRefs(
+      JSON.stringify([
+        { targetId: " b ", surface: " Beta ", occurrence: 0, extra: true },
+        null,
+        [],
+        { targetId: " ", surface: "Ignored" },
+        { targetId: "b", surface: "Ignored", occurrence: -1 },
+        { targetId: "b", surface: "Ignored", occurrence: Number.MAX_SAFE_INTEGER + 1 },
+        { targetId: "b", surface: "Ignored", occurrence: null },
+        { targetId: "b", surface: "Ignored", occurrence: "1" },
+        { targetId: "a", surface: "Alpha", occurrence: Number.MAX_SAFE_INTEGER },
+        { targetId: "a", surface: "Another mention" },
+      ]),
+    ),
+  ).toEqual([
+    { targetId: "b", surface: "Beta", occurrence: 0 },
+    { targetId: "a", surface: "Alpha", occurrence: Number.MAX_SAFE_INTEGER },
+    { targetId: "a", surface: "Another mention" },
+  ]);
+  expect(parseInlineRefs("{")).toEqual([]);
+  expect(parseInlineRefs('"not an array"')).toEqual([]);
+});
+
+test("fragment references are scoped to the owner and filtered on every read", async () => {
+  const { kernel, call, revoke } = await startFixture();
+  try {
+    const first = await linkFirstBlockStatement(call, "first", "First statement");
+    const second = await linkFirstBlockStatement(call, "second", "Second statement");
+    await seedFragmentReferences(call, first.statementId, second.statementId);
+    const list = (id: string) =>
+      call<{ statements: unknown[] }>("block.list-by-owner", {
+        owner: { entityKind: "milestone", id },
+      });
+    expect((await list(first.ownerId)).statements).toMatchObject([
+      {
+        statement: { fragmentField: "steps", fragmentStepId: "step-1" },
+        references: [{ label: "Checkpoint", description: "A saved version", role: false }],
+      },
+    ]);
+    expect((await list(second.ownerId)).statements).toMatchObject([
+      {
+        statement: { fragmentField: "steps", fragmentStepId: "step-1" },
+        references: [{ label: "Reviewer", role: true }],
+      },
+    ]);
+    revoke("glossary-term.read");
+    expect((await list(first.ownerId)).statements).toMatchObject([{ references: [] }]);
+    expect((await list(second.ownerId)).statements).toMatchObject([{ references: [{ label: "Reviewer" }] }]);
+    revoke("role.read");
+    expect((await list(second.ownerId)).statements).toMatchObject([{ references: [] }]);
+  } finally {
+    await kernel.stop();
+  }
+});
+
+test("a row-level denial hides only the denied fragment reference", async () => {
+  const { kernel, call } = await startFixture(ALL_PERMS, true);
+  try {
+    const { ownerId, statementId } = await linkFirstBlockStatement(call, "denied-role", "First statement");
+    await seedFragmentReferences(call, statementId, statementId);
+    const result = await call<{ statements: { references: { label: string }[] }[] }>("block.list-by-owner", {
+      owner: { entityKind: "milestone", id: ownerId },
+    });
+    expect(result.statements[0]?.references.map(({ label }) => label)).toEqual(["Checkpoint"]);
+  } finally {
+    await kernel.stop();
+  }
+});
+
+test("public confirmation stays on the reviewed version and requires write access", async () => {
+  const { kernel, call, revoke } = await startFixture();
+  try {
+    const { msId: id } = await seedOrderedBlocks(call);
+    const confirm = (requestId: string) => call("milestone.confirm", { id, requestId, expectedVersion: 1 });
+    expect(await confirm("confirm")).toMatchObject({ outcome: "committed" });
+    const read = () => call<{ entity: Record<string, unknown> }>("milestone.get", { id });
+    const confirmed = await read();
+    expect(confirmed.entity).toMatchObject({ version: 1, confirmation: { version: 1, by: "owner" } });
+    expect(Date.parse((confirmed.entity.confirmation as { at: string }).at)).toBeGreaterThan(0);
+    const updated = await call("milestone.update", {
+      id,
+      requestId: "edit",
+      expectedVersion: 1,
+      patch: { name: "Edited milestone" },
+    });
+    expect(updated).toMatchObject({ outcome: "committed" });
+    expect(await confirm("stale")).toMatchObject({ outcome: "rolled_back", conflict: "version" });
+    expect((await read()).entity.confirmation).toBeUndefined();
+    revoke("milestone.write");
+    await expectRejects(call("milestone.confirm", { id, requestId: "denied", expectedVersion: 2 }));
   } finally {
     await kernel.stop();
   }

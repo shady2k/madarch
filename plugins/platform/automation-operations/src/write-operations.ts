@@ -2,6 +2,7 @@ import * as A from "@madarch/contract-automation";
 import * as O from "@madarch/contract-operations";
 import { emptySchema, revisionSchema, ruleSchema, updateSchema } from "./automation.operation-schemas.ts";
 import { operation } from "./operations-factory.ts";
+import { committedId, committedValue, type Committed } from "./receipts.ts";
 import { parseEmpty, parseRevision, parseRule, parseUpdate, validateRule } from "./rule-input.ts";
 import type { ResolveEventCatalog } from "./rule-operations.ts";
 
@@ -27,11 +28,10 @@ async function save(store: A.AutomationStore, rule: A.AutomationRule, expected: 
   if (!(await store.saveRule(rule, expected, signal))) throw new Error("Automation rule changed");
   return { outcome: "committed" as const, value: rule };
 }
-function validateUpdate(raw: unknown): boolean {
-  const rule = raw as Record<string, unknown>;
-  if (!("name" in rule) && typeof rule.enabled === "boolean") return true;
-  return validateRule(raw);
-}
+const validateUpdate: NonNullable<O.OperationSpec["validate"]> = (raw) => {
+  const update = parseUpdate(raw);
+  return !("name" in update) || validateRule(update);
+};
 function updateRule(
   store: A.AutomationStore,
   resolvePermissions: ResolvePermissions,
@@ -93,15 +93,20 @@ function ensureDefaults(store: A.AutomationStore, resolvePermissions: ResolvePer
     { optionalInput: true },
   );
 }
+export const deleteAutomationRule = O.defineOperation<ReturnType<typeof parseRevision>, Committed<{ id: string }>>(
+  "automation.rule.delete",
+  committedId,
+);
+
 function deleteRule(store: A.AutomationStore): O.OperationSpec {
   return operation(
-    "automation.rule.delete",
+    deleteAutomationRule.name,
     "Delete an automation rule",
     { en: { title: "Delete automation rule" }, ru: { title: "Удаление правила автоматизации" } },
     "write",
     revisionSchema,
     parseRevision,
-    async ({ id, revision }, ctx) => {
+    async ({ id, revision }, ctx): Promise<Committed<{ id: string }>> => {
       await ownedRule(store, id, ctx);
       if (!(await store.deleteRule(ctx.workspaceId, id, revision, ctx.signal)))
         throw new Error("Automation rule changed");
@@ -109,6 +114,18 @@ function deleteRule(store: A.AutomationStore): O.OperationSpec {
     },
   );
 }
+export const createAutomationRule = O.defineOperation<
+  ReturnType<typeof parseRule>,
+  Committed<Pick<A.AutomationRule, "ruleId" | "revision">>
+>("automation.rule.create", (raw) => {
+  const value = committedValue(raw);
+  if (value && typeof value === "object" && "ruleId" in value && "revision" in value) {
+    const { id: ruleId, revision } = parseRevision({ id: value.ruleId, revision: value.revision });
+    return { outcome: "committed", value: { ruleId, revision } };
+  }
+  throw new Error("Invalid automation rule receipt");
+});
+
 export function writes(
   store: A.AutomationStore,
   resolvePermissions: ResolvePermissions,
@@ -117,7 +134,7 @@ export function writes(
 ): readonly O.OperationSpec[] {
   return [
     operation(
-      "automation.rule.create",
+      createAutomationRule.name,
       "Create an automation rule",
       { en: { title: "Create automation rule" }, ru: { title: "Создание правила автоматизации" } },
       "write",

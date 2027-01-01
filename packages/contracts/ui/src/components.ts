@@ -1,3 +1,4 @@
+import type { ReactNode } from "./runtime.ts";
 import type { ReactElement, UiRenderOptions } from "./runtime.ts";
 
 export type UiRef<T> = ((instance: T | null) => void) | { current: T | null } | null;
@@ -24,17 +25,19 @@ export interface UiHtmlProps {
   readonly "aria-haspopup"?: boolean | "dialog" | "menu" | "listbox" | "tree" | "grid" | "true" | "false";
   readonly "aria-current"?: boolean | "page" | "step" | "location" | "date" | "time" | "true" | "false";
   readonly "aria-invalid"?: UiAriaBool | "grammar" | "spelling";
+  readonly "aria-required"?: UiAriaBool;
   readonly "aria-keyshortcuts"?: string;
   readonly "data-testid"?: string;
   readonly "data-state"?: string;
 }
 
 export type UiButtonVariant = "default" | "outline" | "ghost" | "link" | "nav";
-export type UiButtonSize = "default" | "sm" | "lg" | "content" | "icon" | "icon-sm";
+export type UiButtonSize = "default" | "sm" | "lg" | "field" | "content" | "icon" | "icon-sm";
 
 interface UiButtonCommonProps extends UiHtmlProps {
   readonly variant?: UiButtonVariant;
   readonly size?: UiButtonSize;
+  readonly underline?: "always" | "hover" | "none";
   readonly type?: "button" | "submit" | "reset";
   readonly target?: string;
   readonly rel?: string;
@@ -42,10 +45,11 @@ interface UiButtonCommonProps extends UiHtmlProps {
   readonly disabledReason?: string;
   readonly fit?: boolean;
   readonly fullWidth?: boolean;
+  readonly selectable?: boolean;
   readonly icon?: string;
   readonly iconTone?: "default" | "muted";
-  readonly trailing?: unknown;
-  readonly children?: unknown;
+  readonly trailing?: ReactNode;
+  readonly children?: ReactNode;
   readonly onClick?: (event: unknown) => void;
   readonly onAuxClick?: (event: unknown) => void;
   readonly onMouseEnter?: (event: unknown) => void;
@@ -62,14 +66,15 @@ export type UiButtonProps = UiButtonCommonProps &
 
 export interface UiDefinitionListItem {
   readonly id: string;
-  readonly label: unknown;
-  readonly value: unknown;
+  readonly label: ReactNode;
+  readonly value: ReactNode;
   readonly mono?: boolean;
+  readonly align?: "start" | "center";
 }
 
 export interface UiDefinitionListProps extends UiHtmlProps {
   readonly items: readonly UiDefinitionListItem[];
-  readonly variant?: "default" | "compact" | "rows";
+  readonly variant?: "default" | "compact" | "rows" | "ruled";
 }
 
 export interface UiCopyKeyProps extends UiHtmlProps {
@@ -114,27 +119,83 @@ export interface UiCriteriaItem {
 export interface UiCriteriaListProps extends UiHtmlProps {
   readonly items?: readonly (string | UiCriteriaItem)[];
   readonly criteria?: readonly (string | UiCriteriaItem)[];
-  readonly empty?: unknown;
+  readonly empty?: ReactNode;
+  readonly testId?: string;
+}
+
+export interface UiTypeAuthoringSource {
+  readonly id?: string;
+  readonly title: string;
+  readonly href?: string;
+  readonly description?: string;
+  readonly note?: string;
+}
+
+export interface UiTypeAuthoringGuideProps extends UiHtmlProps {
+  readonly avoid?: readonly string[];
+  readonly example?: string;
+  readonly schema?: unknown;
+  readonly sources?: readonly UiTypeAuthoringSource[];
+  readonly avoidTitle?: string;
+  readonly exampleTitle?: string;
+  readonly sourcesTitle?: string;
+  readonly testId?: string;
+  readonly sourcesTestId?: string;
+}
+
+export interface UiRelationRailItem {
+  readonly key: string;
+  readonly predicate: string;
+  readonly targetLabel: string;
+  readonly targetHref?: string;
+  readonly direction: "forward" | "inverse";
+  readonly roleLabels?: readonly string[];
+}
+
+export interface UiRelationRailGroup {
+  readonly id: string;
+  readonly title: string;
+  readonly items: readonly UiRelationRailItem[];
+  readonly empty?: string;
+  readonly note?: string;
+}
+
+export interface UiRelationRailProps extends UiHtmlProps {
+  readonly title?: string;
+  readonly groups: readonly UiRelationRailGroup[];
+  readonly defaultExpanded?: boolean;
+  readonly expandLabel?: string;
+  readonly collapseLabel?: string;
+  readonly testId?: string;
+}
+
+export interface UiReadingLayoutProps extends UiHtmlProps {
+  readonly heading?: ReactNode;
+  readonly lead?: ReactNode;
+  readonly main: ReactNode;
+  readonly aside?: ReactNode;
+  readonly after?: ReactNode;
   readonly testId?: string;
 }
 
 export interface UiRecordHeaderProps extends UiHtmlProps {
   readonly title: string;
   readonly variant?: "default" | "entity" | "section";
-  readonly titleStyle?: "serif" | "sans";
+  readonly titleStyle?: "sans";
   readonly hideTitle?: boolean;
   readonly compact?: boolean;
   readonly badgePosition?: "above" | "inline";
-  readonly titleControl?: unknown;
-  readonly lead?: unknown;
+  readonly titleControl?: ReactNode;
+  readonly titleControlBefore?: boolean;
+  readonly lead?: ReactNode;
   readonly description?: string;
-  readonly badge?: unknown;
-  readonly metadata?: unknown;
-  readonly actions?: unknown;
+  readonly badge?: ReactNode;
+  readonly metadata?: ReactNode;
+  readonly actions?: ReactNode;
   readonly breadcrumbs?: unknown;
   readonly trail?: readonly (UiBreadcrumbItem | string)[];
   readonly crumbs?: readonly (UiBreadcrumbItem | string)[];
-  readonly criteria?: unknown;
+  readonly criteria?: ReactNode | readonly (string | UiCriteriaItem)[];
   readonly criteriaItems?: readonly (string | UiCriteriaItem)[];
   readonly criteriaLabel?: string;
   readonly testId?: string;
@@ -143,7 +204,7 @@ export interface UiRecordHeaderProps extends UiHtmlProps {
 export interface UiRecordSummaryItem {
   readonly id: string;
   readonly label: string;
-  readonly value: unknown;
+  readonly value: ReactNode;
   readonly type?: string;
   readonly field?: string;
   readonly fieldKey?: string;
@@ -162,19 +223,19 @@ export interface UiRecordSummaryProps extends UiHtmlProps {
   readonly technicalLabel?: string;
   readonly technicalDefaultOpen?: boolean;
   readonly variant?: "default" | "compact" | "rows";
-  readonly empty?: unknown;
-  readonly children?: unknown;
+  readonly empty?: ReactNode;
+  readonly children?: ReactNode;
   readonly testId?: string;
 }
 
 export interface UiActionBindingProps extends UiHtmlProps {
   readonly command?: string;
   readonly operation?: string;
-  readonly input?: unknown;
+  readonly input?: Readonly<Record<string, string | number | boolean | null | undefined | object>>;
   readonly available?: boolean;
   readonly show?: boolean;
-  readonly label?: unknown;
-  readonly children?: unknown;
+  readonly label?: ReactNode;
+  readonly children?: ReactNode;
   readonly href?: string;
   readonly target?: string;
   readonly rel?: string;
@@ -187,15 +248,17 @@ export interface UiActionBindingProps extends UiHtmlProps {
   readonly fullWidth?: boolean;
   readonly icon?: string;
   readonly iconTone?: "default" | "muted";
-  readonly trailing?: unknown;
+  readonly trailing?: ReactNode;
   readonly onClick?: (event: unknown) => void;
   readonly testId?: string;
 }
 
 export interface UiDisclosureProps {
+  readonly appearance?: "card" | "plain";
   readonly label: string;
   readonly defaultOpen?: boolean;
-  readonly children?: unknown;
+  readonly collapsible?: boolean;
+  readonly children?: ReactNode;
 }
 
 export interface UiSkeletonProps {
@@ -212,12 +275,50 @@ export interface UiReadingContentProps {
   readonly compact?: boolean;
   readonly toc?: readonly { readonly id: string; readonly label: string }[];
   readonly onActivate?: UiRenderOptions["onActivate"];
+  readonly activeFragmentId?: string;
+  readonly children?: ReactNode;
 }
+export interface UiDiagramRelationGroupTarget {
+  readonly id: string;
+  readonly label: string;
+  readonly href?: string;
+}
+
+export interface UiDiagramRelationGroup {
+  readonly id: string;
+  readonly origin: string;
+  readonly relation: string;
+  readonly heading: string;
+  readonly direction: "outgoing" | "inverse";
+  readonly targets: readonly UiDiagramRelationGroupTarget[];
+}
+
 export interface UiDiagramFrameProps {
+  readonly hideTitle?: boolean;
   readonly title: string;
   readonly format: string;
   readonly source: string;
   readonly onActivate?: UiRenderOptions["onActivate"];
+  readonly engines?: readonly {
+    readonly id: string;
+    readonly label: string;
+    readonly format: string;
+    readonly source: string;
+    readonly viewportSource?: string;
+    readonly disabled?: boolean;
+    readonly notice?: string;
+    readonly relationGroups?: readonly UiDiagramRelationGroup[];
+    readonly replaceViewport?: boolean;
+  }[];
+  readonly defaultEngine?: string;
+  readonly activeEngine?: string;
+  readonly onEngineChange?: (engineId: string) => void;
+  readonly defaultMode?: "diagram" | "code";
+  readonly defaultZoom?: "fit" | "actual";
+  readonly mode?: "diagram" | "code";
+  readonly onModeChange?: (mode: "diagram" | "code") => void;
+  readonly error?: string;
+  readonly onRetry?: () => void;
 }
 
 export type UiBadgeVariant = "outline" | "solid" | "neutral" | "arch" | "code" | "proc" | "key" | "attention";
@@ -226,7 +327,7 @@ export interface UiBadgeProps extends UiHtmlProps {
   readonly variant?: UiBadgeVariant;
   readonly status?: boolean;
   readonly wrap?: boolean;
-  readonly children?: unknown;
+  readonly children?: ReactNode;
   readonly ref?: UiRef<HTMLSpanElement>;
 }
 export interface UiInputChangeEvent {
@@ -256,6 +357,7 @@ export interface UiInputProps extends UiHtmlProps {
   readonly placeholder?: string;
   readonly disabled?: boolean;
   readonly readOnly?: boolean;
+  readonly required?: boolean;
   readonly autoFocus?: boolean;
   readonly autoComplete?: string;
   readonly min?: number;
@@ -287,7 +389,7 @@ export interface UiSheetProps {
   readonly title?: string;
   readonly closeLabel?: string;
   readonly className?: string;
-  readonly children?: unknown;
+  readonly children?: ReactNode;
 }
 
 export interface UiBreadcrumbItem {
@@ -306,14 +408,16 @@ export interface UiDialogProps {
   readonly subtitle?: string;
   readonly closeLabel?: string;
   readonly trigger?: ReactElement;
-  readonly children?: unknown;
+  readonly children?: ReactNode;
   readonly open?: boolean;
   readonly defaultOpen?: boolean;
   readonly onOpenChange?: (open: boolean) => void;
   readonly onCloseAutoFocus?: (event: Event) => void;
   readonly className?: string;
   readonly showCloseLabel?: boolean;
-  readonly size?: "default" | "wide" | "picker";
+  readonly size?: "default" | "wide" | "full" | "picker" | "fullscreen";
+  readonly hideHeader?: boolean;
+  readonly overlayClassName?: string;
 }
 
 export interface UiPageHeaderProps extends UiHtmlProps {
@@ -322,13 +426,16 @@ export interface UiPageHeaderProps extends UiHtmlProps {
   readonly badgePosition?: "above" | "inline";
   readonly hideTitle?: boolean;
   readonly compact?: boolean;
-  readonly titleStyle?: "serif" | "sans";
-  readonly titleControl?: unknown;
-  readonly lead?: unknown;
+  readonly titleStyle?: "sans";
+  readonly inlineActions?: boolean;
+  readonly actionsFirstOnMobile?: boolean;
+  readonly titleControl?: ReactNode;
+  readonly titleControlBefore?: boolean;
+  readonly lead?: ReactNode;
   readonly description?: string;
-  readonly badge?: unknown;
-  readonly metadata?: unknown;
+  readonly badge?: ReactNode;
+  readonly metadata?: ReactNode;
   readonly breadcrumbs?: unknown;
-  readonly actions?: unknown;
-  readonly children?: unknown;
+  readonly actions?: ReactNode;
+  readonly children?: ReactNode;
 }

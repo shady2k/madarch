@@ -12,6 +12,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui.reader-role-switcher"
+    "id": "ui.reader-role-switcher",
+    "locales": {
+      "ru": {
+        "title": "Переключатель роли читателя",
+        "description": "Компонент интерфейса «Переключатель роли читателя»."
+      },
+      "en": {
+        "title": "Reader role switcher",
+        "description": "Interface component for reader role switcher."
+      }
+    }
   }
 }

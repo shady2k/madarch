@@ -14,7 +14,7 @@ async function checkDeniedConnection(origin: string, location: string) {
   });
   assert.equal(denied.status, 422);
   assert.deepEqual(await denied.json(), {
-    error: "Operation failed. Check the input and current access.",
+    error: "The source is outside the allowed roots",
     code: "source_root_not_allowed",
   });
 }

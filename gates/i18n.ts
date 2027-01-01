@@ -1,10 +1,25 @@
 import path from "node:path";
 import { runEventLocales } from "./event-locales.ts";
-import { checkForeignRelationLabels, runEntityLocales } from "./entity-locales.ts";
+import {
+  checkForeignRelationLabels,
+  checkSchemaPresentationFieldPurposes,
+  runEntityLocales,
+} from "./entity-locales.ts";
 import { isLocaleDictionary, LOCALE_FILE } from "./locale-format.ts";
 import { runOperationLocales } from "./operation-locales.ts";
 import ts from "typescript";
-import { add, CODE_EXTS, lineOf, loadTsOptions, parseTs, readJson, walkFiles, type Violation } from "./scan.ts";
+import {
+  add,
+  CODE_EXTS,
+  lineOf,
+  loadTsOptions,
+  parseTs,
+  readJson,
+  walkFiles,
+  type JsonObject,
+  type JsonValue,
+  type Violation,
+} from "./scan.ts";
 
 const presentationScope =
   /^plugins\/(entity\/[^/]+|preset\/[^/]+|nav\/[^/]+|ui\/[^/]+|view\/[^/]+|interface\/web)\/src\//;
@@ -15,7 +30,8 @@ const constants = /^(TITLE|DESCRIPTION|ENTITY_SPECS)$/;
 const samples = new Set(["plugins/preset/dev-workspace/src/seed.ts", "plugins/preset/dev-workspace/src/seed-data.ts"]);
 const requiredLanguages = ["en", "ru"];
 const pluralSuffix = /_(zero|one|two|few|many|other)$/;
-type Dictionaries = Map<string, Readonly<Record<string, unknown>>>;
+const singleBracePlaceholder = /(?<!\{)\{\s*[\w-]+\s*\}(?!\})/g;
+type Dictionaries = Map<string, JsonObject>;
 
 function readDictionaries(root: string, out: Violation[]): Map<string, Dictionaries> {
   const plugins = new Map<string, Dictionaries>();
@@ -27,18 +43,18 @@ function readDictionaries(root: string, out: Violation[]): Map<string, Dictionar
       continue;
     }
     const dir = path.dirname(path.dirname(file));
-    const dictionaries = plugins.get(dir) ?? new Map<string, Readonly<Record<string, unknown>>>();
+    const dictionaries = plugins.get(dir) ?? new Map<string, JsonObject>();
     dictionaries.set(tag, readJson(path.join(root, file)));
     plugins.set(dir, dictionaries);
   }
   return plugins;
 }
 
-function hasText(value: unknown): boolean {
+function hasText(value: JsonValue | undefined): boolean {
   return typeof value === "string" && value.trim() !== "";
 }
 
-function hasKey(values: Readonly<Record<string, unknown>>, key: string, language: string, plural: boolean): boolean {
+function hasKey(values: JsonObject, key: string, language: string, plural: boolean): boolean {
   if (!plural) return hasText(values[key]);
   const forms = new Intl.PluralRules(language).resolvedOptions().pluralCategories;
   return forms.every((form) => hasText(values[`${key}_${form}`]));
@@ -58,6 +74,23 @@ function checkParity(dir: string, dictionaries: Dictionaries, out: Violation[]):
     for (const key of pluralRoots) {
       if (!hasKey(values, key, language, true))
         add(out, "i18n/dictionary-parity", `${dir}/locales/${language}.json`, 1, `Missing plural forms: ${key}`);
+    }
+  }
+}
+
+function checkPlaceholders(dir: string, dictionaries: Dictionaries, out: Violation[]): void {
+  for (const [language, values] of dictionaries) {
+    for (const [key, value] of Object.entries(values)) {
+      if (typeof value !== "string") continue;
+      const matches = value.match(singleBracePlaceholder);
+      if (!matches?.length) continue;
+      add(
+        out,
+        "i18n/single-brace-placeholder",
+        `${dir}/locales/${language}.json`,
+        1,
+        `Use double braces for interpolation in ${key}: ${matches.join(", ")}`,
+      );
     }
   }
 }
@@ -132,6 +165,7 @@ function scanFile(source: ts.SourceFile, dictionaries: Dictionaries, out: Violat
   };
   function visit(node: ts.Node): void {
     if (isTranslation(node)) checkCall(node, dictionaries, report, keysFor);
+    checkLookupEntityNamespace(node, report);
     if (presentationScope.test(file) && isHardcodedPresentation(node, file))
       report(node, "hardcoded", "Move presentation text into the plugin locale dictionaries");
     ts.forEachChild(node, visit);
@@ -145,6 +179,30 @@ function hasCount(values: ts.Expression | undefined): boolean {
     ts.isObjectLiteralExpression(values) &&
     values.properties.some((property) => property.name?.getText().replace(/^["']|["']$/g, "") === "count"),
   );
+}
+
+function isLookupLabelCall(node: ts.Node): node is ts.CallExpression {
+  return ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "lookupLabel";
+}
+
+function isLocalesAccess(node: ts.Expression): boolean {
+  return (ts.isPropertyAccessExpression(node) || ts.isPropertyAccessChain(node)) && node.name.text === "locales";
+}
+
+function checkLookupEntityNamespace(
+  node: ts.Node,
+  report: (node: ts.Node, rule: string, message: string) => void,
+): void {
+  if (!isLookupLabelCall(node)) return;
+  const [namespace, dictionaries] = node.arguments;
+  if (!namespace || !dictionaries || !isLocalesAccess(dictionaries)) return;
+  if (ts.isPropertyAccessExpression(namespace) && namespace.name.text === "owner") {
+    report(
+      namespace,
+      "entity-namespace",
+      "Use the canonical entity.<owner> namespace when calling lookupLabel with entity collection locales",
+    );
+  }
 }
 
 function checkCall(
@@ -206,8 +264,27 @@ function scanPluginCalls(root: string, files: readonly string[], plugins: Map<st
   const keysFor = keyResolver(root, files);
   for (const file of files) {
     const dir = file.split("/").slice(0, 3).join("/");
-    const dictionaries = plugins.get(dir) ?? new Map<string, Readonly<Record<string, unknown>>>();
+    const dictionaries = plugins.get(dir) ?? new Map<string, JsonObject>();
     scanFile(parseTs(root, file), dictionaries, out, keysFor);
+  }
+}
+
+function checkDefaultQueryTitleFallback(root: string, out: Violation[]): void {
+  const file = "plugins/page/object/src/model.ts";
+  const full = path.join(root, file);
+  if (!walkFiles(root, CODE_EXTS).includes(file)) return;
+  const source = parseTs(root, file);
+  const text = source.getText();
+  const hasSystemFlag = text.includes("titleSourceOperation") && text.includes("defaultQuerySourceOperation");
+  const hasSystemConfigCheck = text.includes(`"systemConfig"`) && text.includes("defaultEntityId");
+  if (!hasSystemFlag || !hasSystemConfigCheck) {
+    add(
+      out,
+      "i18n/default-query-title",
+      full,
+      1,
+      "Preserve system default-query title localization (systemConfig + deterministic id) in model.ts",
+    );
   }
 }
 
@@ -216,11 +293,16 @@ export function runI18n(root: string): Violation[] {
   const files = walkFiles(root, CODE_EXTS).filter((file) => scope.test(file) && !testFile.test(file));
   if (!files.length) add(out, "i18n/empty-scan", ".", 1, "No plugin source files scanned");
   const plugins = readDictionaries(root, out);
-  for (const [dir, dictionaries] of plugins) checkParity(dir, dictionaries, out);
+  for (const [dir, dictionaries] of plugins) {
+    checkParity(dir, dictionaries, out);
+    checkPlaceholders(dir, dictionaries, out);
+  }
   scanPluginCalls(root, files, plugins, out);
   out.push(...runEventLocales(root, plugins));
   out.push(...runOperationLocales(root));
   checkForeignRelationLabels(plugins, out);
+  checkSchemaPresentationFieldPurposes(out);
+  checkDefaultQueryTitleFallback(root, out);
   out.push(
     ...runEntityLocales(
       root,

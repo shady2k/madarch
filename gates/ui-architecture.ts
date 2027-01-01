@@ -63,11 +63,61 @@ function checkJsxTag(tag: ts.JsxTagNameExpression, file: string, sf: ts.SourceFi
   }
 }
 
+const ALLOWED_DOM_FACTORIES: ReadonlyArray<{
+  readonly file: string;
+  readonly scope: string;
+  readonly tag: string;
+}> = [
+  // Browser utility: hidden textarea fallback for Clipboard API copy on plain HTTP.
+  { file: "plugins/ui/diagram-frame/src/controls.tsx", scope: "copyWithFallback", tag: "textarea" },
+  // Browser utility: temporary anchor click to download a serialized SVG Blob.
+  { file: "plugins/ui/diagram-frame/src/controls.tsx", scope: "downloadDiagramSvg", tag: "a" },
+];
+
+function isInsideFunction(node: ts.Node, name: string): boolean {
+  let cur: ts.Node = node.parent;
+  while (!ts.isSourceFile(cur)) {
+    if (ts.isFunctionDeclaration(cur) && cur.name?.text === name) return true;
+    cur = cur.parent;
+  }
+  return false;
+}
+
+function isAllowedDomFactory(node: ts.CallExpression, file: string, prop: string): boolean {
+  if (prop !== "createElement" || node.arguments.length !== 1) return false;
+  const arg = node.arguments[0];
+  if (!arg || !ts.isStringLiteral(arg)) return false;
+  return ALLOWED_DOM_FACTORIES.some(
+    (entry) => entry.file === file && entry.tag === arg.text && isInsideFunction(node, entry.scope),
+  );
+}
+
+function isAllowedInspectorStyle(attr: ts.JsxAttribute, file: string): boolean {
+  if (file !== "plugins/ui/collection-view/src/browser.tsx" || !isInsideFunction(attr, "InspectorOverlay"))
+    return false;
+  if (!attr.initializer || !ts.isJsxExpression(attr.initializer) || !attr.initializer.expression) return false;
+  return ts.isIdentifier(attr.initializer.expression) && attr.initializer.expression.text === "style";
+}
+
+function isAllowedColumnWidthStyle(attr: ts.JsxAttribute, file: string, sf: ts.SourceFile): boolean {
+  if (file !== "plugins/ui/table/src/browser.tsx") return false;
+  const tag = attr.parent.parent;
+  if (!ts.isJsxSelfClosingElement(tag) || !ts.isIdentifier(tag.tagName) || tag.tagName.text !== "col") return false;
+  const expr = attr.initializer && ts.isJsxExpression(attr.initializer) ? attr.initializer.expression : undefined;
+  return expr !== undefined && expr.getText(sf).includes("columnWidths");
+}
+
+function isAllowedInlineStyle(attr: ts.JsxAttribute, file: string, sf: ts.SourceFile): boolean {
+  return isAllowedInspectorStyle(attr, file) || isAllowedColumnWidthStyle(attr, file, sf);
+}
+
 function checkJsxAttr(attr: ts.JsxAttribute, file: string, sf: ts.SourceFile, out: Violation[]): void {
   const name = ts.isIdentifier(attr.name) ? attr.name.text : "";
   const line = S.lineOf(sf, attr.getStart(sf));
   if (name === "style") {
-    S.add(out, "ui-arch/inline-style", file, line, "inline style forbidden; use theme tokens");
+    if (!isAllowedInlineStyle(attr, file, sf)) {
+      S.add(out, "ui-arch/inline-style", file, line, "inline style forbidden; use theme tokens");
+    }
     return;
   }
   if (name !== "className" || !attr.initializer) return;
@@ -76,12 +126,16 @@ function checkJsxAttr(attr: ts.JsxAttribute, file: string, sf: ts.SourceFile, ou
   }
 }
 
+function isForbiddenDomFactory(node: ts.CallExpression, file: string, prop: string, target: string): boolean {
+  return target === "document" && DOM_FACTORIES.has(prop) && !isAllowedDomFactory(node, file, prop);
+}
+
 function checkDomCall(node: ts.Node, file: string, sf: ts.SourceFile, out: Violation[]): void {
   const line = S.lineOf(sf, node.getStart(sf));
   if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)) {
     const prop = node.expression.name.text;
     const target = node.expression.expression.getText(sf);
-    if (target === "document" && DOM_FACTORIES.has(prop)) {
+    if (isForbiddenDomFactory(node, file, prop, target)) {
       S.add(out, "ui-arch/no-dom-render", file, line, `document.${prop}() forbidden; use React JSX`);
     }
     if (prop === "insertAdjacentHTML") {
