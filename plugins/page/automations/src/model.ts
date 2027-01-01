@@ -1,3 +1,4 @@
+import { workspaceCurrentOperation } from "@madarch/contract-workspace-state";
 import { eventsCatalogOperation, type EventsCatalogResult } from "@madarch/contract-graph/operations";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { catalogTitle } from "@madarch/contract-i18n";
@@ -195,17 +196,15 @@ async function runInvoke(p: InvokeParams): Promise<InvokeResult> {
 
 const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 export function useWorkspaceTimeZone(context: UiComponentContext) {
-  const scope = useReadScope(context, "workspace.current");
+  const scope = useReadScope(context, workspaceCurrentOperation.name);
   const [result, set] = useState<{ scope: typeof scope; zone: string }>();
   useEffect(() => {
     if (!scope.enabled) return;
     const controller = new AbortController();
     const signal = AbortSignal.any([scope.signal, controller.signal]);
-    void scope.invoke("workspace.current", {}, signal).then(
-      (reply) => {
-        const workspace = record(record(reply)?.workspace ?? reply);
-        const value = workspace?.timeZone;
-        if (!signal.aborted && typeof value === "string" && value.trim()) set({ scope, zone: value });
+    void workspaceCurrentOperation.call({ invoke: (name, input) => scope.invoke(name, input, signal) }, {}).then(
+      ({ timeZone }) => {
+        if (!signal.aborted && timeZone) set({ scope, zone: timeZone });
       },
       () => undefined,
     );

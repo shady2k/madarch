@@ -11,6 +11,7 @@
     "@madarch/contract-graph": "workspace:*",
     "@madarch/contract-i18n": "workspace:*",
     "@madarch/contract-ui": "workspace:*",
+    "@madarch/contract-workspace-state": "workspace:*",
     "@madarch/plugin-api": "workspace:*",
     "react": "19.3.0"
   },
