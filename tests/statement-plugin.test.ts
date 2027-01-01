@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { seedWikiStatements } from "./statement-seed.ts";
-import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
-import { operations } from "../packages/contracts/operations/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS, graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { isJsonValue, type JsonValue } from "../packages/contracts/object/src/index.ts";
+import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -12,6 +13,14 @@ import { createEntityStatement, entityStatement } from "../plugins/entity/statem
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
+import {
+  statementEdges,
+  statementEntity,
+  statementKernelCalls,
+  statementOperations as stmt,
+  type StatementCaller,
+  type StatementInput,
+} from "../test-support/statement-operations.ts";
 import { createTestHost } from "./dev-workspace-graph.ts";
 const FULL = ["statement.read", "statement.write", "file.read", "workspace.owner"];
 const ownerAudit = {
@@ -50,8 +59,6 @@ const draft = (name: string) => ({
   acceptance: "proposed",
   freshness: "fresh",
 });
-type Row = ReturnType<typeof draft> & { id: string; version: number };
-type Detail = { entity: Row; outgoing: unknown[]; incoming: unknown[] };
 const sourceStorage = (graphId: string) =>
   createMemoryGraphStorage({
     graphId,
@@ -87,21 +94,20 @@ async function boot() {
     grants,
   });
   await kernel.start();
-  const invoke = <T>(name: string, input: unknown): Promise<T> =>
-    kernel.use(operations, (o) => o.invoke(name, input)) as Promise<T>;
+  const invoke = statementKernelCalls((run) => kernel.use(operations, run));
   return { kernel, host, invoke, ...commands(invoke) };
 }
-function commands(invoke: <T>(name: string, input: unknown) => Promise<T>) {
+function commands(invoke: StatementCaller) {
   const upsert = async (name: string, patch = {}) =>
     (
-      await invoke<{ value: { entity: Row } }>("statement.upsert", {
+      await invoke(stmt.upsert, {
         ...draft(name),
         ...patch,
         requestId: crypto.randomUUID(),
       })
     ).value.entity;
   const link = (fromId: string, toId = source, relationType = "grounded-in") =>
-    invoke("statement.relation.link", {
+    invoke(stmt.link, {
       fromId,
       toId,
       relationType,
@@ -109,9 +115,20 @@ function commands(invoke: <T>(name: string, input: unknown) => Promise<T>) {
       note: "private-note",
       requestId: `link:${fromId}:${toId}:${relationType}`,
     });
-  const get = (id: string) => invoke<Detail>("statement.get", { id });
+  const get = async (id: string) => {
+    const raw = await invoke(stmt.get, { id });
+    assert.ok(raw);
+    return {
+      ...raw,
+      entity: statementEntity(raw),
+      outgoing: statementEdges(raw.outgoing),
+      incoming: statementEdges(raw.incoming),
+    };
+  };
   return { upsert, link, get };
 }
+const statementId = (row: GraphRow) => statementEntity(row).id;
+
 type Fixture = Awaited<ReturnType<typeof boot>>;
 const test = (name: string, run: (f: Fixture) => Promise<void>) =>
   it(name, async () => {
@@ -134,23 +151,7 @@ void test("rejects a statement write when one fragment reference is malformed", 
   );
 });
 
-void test("rewrites the same key and keeps the three judgments independent", async ({
-  upsert,
-  get,
-  invoke,
-  kernel,
-}) => {
-  const before = await upsert("a");
-  const after = await upsert("a", { text: "New wording", availability: "missing", support: "orphan" });
-  assert.equal(after.id, before.id);
-  assert.equal(after.version, before.version + 1);
-  const { entity } = await get(after.id);
-  assert.deepEqual([entity.availability, entity.support, entity.acceptance], ["missing", "orphan", "proposed"]);
-  const result = await invoke<{ items: Detail[] }>("statement.orphans", { page: "home" });
-  assert.deepEqual(
-    result.items.map((v) => v.entity.id),
-    [after.id],
-  );
+async function groundForReview(kernel: Fixture["kernel"], invoke: StatementCaller, statementId: string) {
   const sourceText = "Plugins are registered in composition.ts";
   const realDigest = Array.from(
     new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(sourceText))),
@@ -175,20 +176,37 @@ void test("rewrites the same key and keeps the three judgments independent", asy
       new AbortController().signal,
     );
   });
-  await invoke("statement.relation.link", {
-    fromId: after.id,
+  await invoke(stmt.link, {
+    fromId: statementId,
     toId: "doc-review",
     relationType: "grounded-in",
     evidence: { source: "repo", path, commitSha: "private-sha", lineStart: 1, lineEnd: 1, digest: realDigest },
     requestId: "ground-review",
   });
+}
+
+void test("rewrites the same key and keeps the three judgments independent", async ({
+  upsert,
+  get,
+  invoke,
+  kernel,
+}) => {
+  const before = await upsert("a");
+  const after = await upsert("a", { text: "New wording", availability: "missing", support: "orphan" });
+  assert.equal(after.id, before.id);
+  assert.equal(after.version, before.version + 1);
+  const { entity } = await get(after.id);
+  assert.deepEqual([entity.availability, entity.support, entity.acceptance], ["missing", "orphan", "proposed"]);
+  const result = await invoke(stmt.orphans, { page: "home" });
+  assert.deepEqual(result.items.map(statementId), [after.id]);
+  await groundForReview(kernel, invoke, after.id);
   const key = { id: after.id, expectedVersion: after.version, requestId: "review" };
   const review = { ...key, patch: { acceptance: "accepted" } };
   await assert.rejects(upsert("agent-accept", { acceptance: "accepted" }), {
     code: "statement_review_version_required",
   });
-  await assert.rejects(invoke("statement.update", { ...key, patch: { fillMode: "agent", acceptance: "accepted" } }));
-  await invoke("statement.update", review);
+  await assert.rejects(invoke(stmt.update, { ...key, patch: { fillMode: "agent", acceptance: "accepted" } }));
+  await invoke(stmt.update, review);
   assert.equal((await get(after.id)).entity.acceptance, "accepted");
 });
 void test("invalidates only active grounded dependents with differing evidence", async ({
@@ -202,7 +220,7 @@ void test("invalidates only active grounded dependents with differing evidence",
   await link(dep.id);
   await link(control.id, "file-control");
   await link(unlinked.id);
-  await invoke("statement.relation.unlink", {
+  await invoke(stmt.unlink, {
     relationType: "grounded-in",
     fromId: unlinked.id,
     toId: source,
@@ -211,26 +229,20 @@ void test("invalidates only active grounded dependents with differing evidence",
   const unlinkedAfterUnlink = (await get(unlinked.id)).entity;
   assert.equal(unlinkedAfterUnlink.freshness, "stale");
   assert.equal(unlinkedAfterUnlink.acceptance, "needs-review");
-  const ds = await invoke<{ items: Detail[] }>("statement.dependents", { sourceId: source });
-  assert.deepEqual(
-    ds.items.map((v) => v.entity.id),
-    [dep.id],
-  );
-  await invoke("statement.invalidate-source", { sourceId: source, digest: evidence.digest, requestId: "same" });
+  const ds = await invoke(stmt.dependents, { sourceId: source });
+  assert.deepEqual(ds.items.map(statementId), [dep.id]);
+  await invoke(stmt.invalidate, { sourceId: source, digest: evidence.digest, requestId: "same" });
   assert.equal((await get(dep.id)).entity.version, dep.version);
   const change = { sourceId: source, digest: "new", reason: "Updated fragment", requestId: "changed" };
-  const invalidate = () => invoke("statement.invalidate-source", change);
+  const invalidate = () => invoke(stmt.invalidate, change);
   assert.deepEqual(await invalidate(), { outcome: "committed", invalidatedIds: [dep.id] });
   assert.deepEqual(await invalidate(), { outcome: "committed", invalidatedIds: [] });
   const { entity } = await get(dep.id);
   assert.deepEqual([entity.freshness, entity.version], ["stale", dep.version + 1]);
   assert.deepEqual((await get(control.id)).entity, controlBefore);
   assert.deepEqual((await get(unlinked.id)).entity, unlinkedAfterUnlink);
-  const page = await invoke<{ items: Detail[] }>("statement.page", { page: "home", includeStale: false });
-  assert.deepEqual(
-    page.items.map((v) => v.entity.id),
-    [control.id],
-  );
+  const page = await invoke(stmt.page, { page: "home", includeStale: false });
+  assert.deepEqual(page.items.map(statementId), [control.id]);
 });
 void test("requires statement.read and redacts every field of a restricted relation", async (fixture) => {
   const { host, upsert, link, get, invoke } = fixture;
@@ -242,29 +254,31 @@ void test("requires statement.read and redacts every field of a restricted relat
   host.set("fixture", "statement-test", ["statement.read"]);
   const marker = [{ redacted: true, status: "restricted" }];
   assert.deepEqual((await get(row.id)).outgoing, marker);
-  const { items } = await invoke<{ items: Detail[] }>("statement.orphans", { page: "other" });
-  assert.equal(items[0]?.entity.id, orphan.id);
-  assert.deepEqual(items[0].outgoing, marker);
+  const { items } = await invoke(stmt.orphans, { page: "other" });
+  const [orphanResult] = items;
+  assert.ok(orphanResult);
+  assert.equal(statementEntity(orphanResult).id, orphan.id);
+  assert.deepEqual(orphanResult.outgoing, marker);
   const requests = [
-    ["page", { page: "home" }],
-    ["orphans", { page: "other" }],
-    ["list", {}],
-    ["search", { query: row.text }],
-    ["dependents", { sourceId: source }],
+    [stmt.page, { page: "home" }],
+    [stmt.orphans, { page: "other" }],
+    [stmt.list, {}],
+    [stmt.search, { query: row.text }],
+    [stmt.dependents, { sourceId: source }],
   ] as const;
   for (const [op, input] of requests) {
-    const json = JSON.stringify(await invoke(`statement.${op}`, input));
+    const json = JSON.stringify(await invoke(op, input));
     assert.doesNotMatch(json, /file-private|private[/-]|"(?:lineStart|lineEnd|note)"/);
   }
   host.set("fixture", "statement-test", ["file.read"]);
-  for (const [op, input] of requests) await assert.rejects(invoke(`statement.${op}`, input), /operation not found/i);
+  for (const [op, input] of requests) await assert.rejects(invoke(op, input), /operation not found/i);
   await assert.rejects(get(row.id), /operation not found/i);
 });
 void test("does not disclose evidence without authority discovery", async ({ kernel, upsert, link }) => {
   const row = await upsert("undiscoverable");
   await link(row.id);
   const result = await kernel.use(entityStatement, async (provider) => {
-    const get = provider.operations.find((o) => o.name === "statement.get");
+    const get = provider.operations.find((o) => o.name === stmt.get.name);
     assert.ok(get);
     return get.handler(
       { id: row.id },
@@ -277,34 +291,44 @@ void test("does not disclose evidence without authority discovery", async ({ ker
       },
     );
   });
-  assert.deepEqual((result as Detail).outgoing, [{ redacted: true, status: "restricted" }]);
+  assert.deepEqual(graphRow.parse(result).outgoing, [{ redacted: true, status: "restricted" }]);
 });
 void test("seeds real Git anchors without accepting any proposals; replay does not rewrite them", async ({
   invoke,
   get,
 }) => {
-  const call = (name: string, i: unknown) => invoke(name, i);
+  const seedOperations = new Map<string, (input: StatementInput) => Promise<GraphRow>>([
+    [stmt.upsert.name, (input) => invoke(stmt.upsert, input)],
+    [stmt.link.name, (input) => invoke(stmt.link, input)],
+  ]);
+  const call: Operations["invoke"] = (name, input) => {
+    const operation = seedOperations.get(name);
+    assert.ok(operation, `Unexpected seed operation ${name}`);
+    const data: Record<string, JsonValue> = {};
+    for (const [field, value] of Object.entries(graphRow.parse(input))) {
+      assert.ok(isJsonValue(value));
+      data[field] = value;
+    }
+    return operation(data);
+  };
   const files = [source, "file-control", "file-gate"] as const;
   const ids = await seedWikiStatements(call, files);
-  const read = () => invoke<{ items: Detail[] }>("statement.page", { page: "home", section: "kernel", language: "ru" });
-  await assert.rejects(invoke("statement.page", { page: "home", unexpected: true }), /Invalid input/);
+  const read = () => invoke(stmt.page, { page: "home", section: "kernel", language: "ru" });
+  await assert.rejects(invoke(stmt.page, { page: "home", unexpected: true }), /Invalid input/);
   const before = await read();
-  assert.deepEqual(
-    before.items.map(({ entity }) => entity.id),
-    ids,
-  );
-  assert.ok(before.items.every(({ entity }) => entity.acceptance === "proposed"));
-  assert.equal(before.items[0]?.outgoing.length, 1);
-  assert.equal(before.items[1]?.outgoing.length, 0);
-  assert.equal(before.items[2]?.outgoing.length, 2);
+  assert.deepEqual(before.items.map(statementId), ids);
+  assert.ok(before.items.every((item) => statementEntity(item).acceptance === "proposed"));
+  assert.equal(statementEdges(before.items[0]?.outgoing).length, 1);
+  assert.equal(statementEdges(before.items[1]?.outgoing).length, 0);
+  assert.equal(statementEdges(before.items[2]?.outgoing).length, 2);
   await seedWikiStatements(call, files);
   assert.deepEqual(await read(), before);
   const registration = before.items.at(0);
   const independent = before.items[2];
   assert.ok(registration && independent);
-  await invoke("statement.invalidate-source", { sourceId: source, requestId: "changed-composition" });
-  assert.equal((await get(registration.entity.id)).entity.freshness, "stale");
-  assert.deepEqual(await get(independent.entity.id), independent);
+  await invoke(stmt.invalidate, { sourceId: source, requestId: "changed-composition" });
+  assert.equal((await get(statementEntity(registration).id)).entity.freshness, "stale");
+  assert.deepEqual(await get(statementEntity(independent).id), independent);
 });
 void test("enriches statement.get outgoing and incoming edges with readable peer labels", async ({
   upsert,
@@ -316,6 +340,6 @@ void test("enriches statement.get outgoing and incoming edges with readable peer
   await link(from.id, to.id, "grounded-in");
   const fromDetail = await get(from.id);
   const toDetail = await get(to.id);
-  assert.equal((fromDetail.outgoing[0] as { label?: string } | undefined)?.label, "to-stmt");
-  assert.equal((toDetail.incoming[0] as { label?: string } | undefined)?.label, "from-stmt");
+  assert.equal(fromDetail.outgoing[0]?.label, "to-stmt");
+  assert.equal(toDetail.incoming[0]?.label, "from-stmt");
 });
