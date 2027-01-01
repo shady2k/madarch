@@ -29,10 +29,12 @@ async function click(page: CdpPage, id: string): Promise<void> {
 
 async function waitForRecord(page: CdpPage, width: number): Promise<void> {
   const record = width === 390 ? byTestId("mobile-record-row") : 'document.querySelector("tbody")';
-  await page.waitFor(`${record}?.textContent.includes("A readable architecture title")`).catch(async (error) => {
-    const state = await page.evalJs<string>("document.querySelector('main')?.innerText.slice(0, 500)");
-    throw new Error(`ADR list at ${String(width)} px: ${state}`, { cause: error });
-  });
+  await page
+    .waitFor(`${record}?.textContent.includes("A readable architecture title")`)
+    .catch(async (error: unknown) => {
+      const state = await page.evalJs<string>("document.querySelector('main')?.innerText.slice(0, 500)");
+      throw new Error(`ADR list at ${String(width)} px: ${state}`, { cause: error });
+    });
 }
 
 async function checkList(page: CdpPage, width: number): Promise<void> {

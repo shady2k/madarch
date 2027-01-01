@@ -1,4 +1,4 @@
-import { browserWorkspaceCalls, browserWorkspaceOps } from "../../test-support/browser-workspace-operations.ts";
+import { browserWorkspaceOps } from "../../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startBrowserServer } from "../ui-browser-cdp.test.ts";
@@ -7,10 +7,7 @@ import { PG_URL } from "./pg-helpers.ts";
 void test("renders the Russian plugin directory and themed catalog schema", { timeout: 120_000 }, async () => {
   const server = await startBrowserServer(PG_URL);
   try {
-    await browserWorkspaceCalls(server)(browserWorkspaceOps.create, {
-      name: "Проверка каталога",
-      template: "product-management",
-    });
+    await server.invoke(browserWorkspaceOps.create.name, { name: "Проверка каталога", template: "product-management" });
     const page = await launchCdpPage();
     try {
       await page.navigate(`${server.url}/health`);
