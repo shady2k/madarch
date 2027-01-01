@@ -15,13 +15,24 @@
         "name": "storage",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Хранилище учётных записей",
+        "description": "Хранилище «Хранилище учётных записей»."
+      },
+      "en": {
+        "title": "Auth",
+        "description": "Storage plugin for auth."
+      }
+    }
   },
   "exports": {
     ".": "./src/index.ts"
   },
   "dependencies": {
     "@madarch/contract-auth": "workspace:*",
+    "@madarch/contract-queue": "workspace:*",
     "@madarch/contract-storage": "workspace:*",
     "@madarch/plugin-api": "workspace:*"
   }

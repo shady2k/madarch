@@ -7,8 +7,10 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@madarch/contract-i18n": "workspace:*",
     "@madarch/contract-ui": "workspace:*",
-    "react": "19.3.0"
+    "react": "19.3.0",
+    "shiki": "4.8.2"
   },
   "madarch": {
     "id": "ui-code-frame",
@@ -17,6 +19,16 @@
         "name": "ui.code-frame",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Блок кода",
+        "description": "Компонент интерфейса «Блок кода»."
+      },
+      "en": {
+        "title": "Code frame",
+        "description": "Interface component for code frame."
+      }
+    }
   }
 }

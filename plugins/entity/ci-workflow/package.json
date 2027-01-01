@@ -15,6 +15,16 @@
       {
         "name": "graph",
         "version": "1.0.0"
+      },
+      {
+        "name": "entity.repository",
+        "version": "1.0.0"
+      }
+    ],
+    "provides": [
+      {
+        "name": "entity.ci-workflow",
+        "version": "1.0.0"
       }
     ]
   }

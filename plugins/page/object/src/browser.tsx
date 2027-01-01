@@ -3,6 +3,7 @@ import {
   selectLayout,
   type LayoutAvailable,
   type UiAlertProps,
+  type UiPageLoadingProps,
   type UiComponentContext,
   type UiObjectCardContext,
   type UiReactComponentProps,
@@ -50,9 +51,8 @@ function LayoutSwitch(p: {
 }): ReactElement {
   const { context, loaded, available, layoutKey, failedKey, card, actions, role, onFallback } = p;
   const selection = useMemo(() => selectLayout(loaded.model.schema, available), [loaded.model.schema, available]);
-  const baseView = (
-    <BaseLayoutView context={context} model={loaded.model} binding={loaded.binding} actions={actions} role={role} />
-  );
+  const baseProps = { context, model: loaded.model, binding: loaded.binding, actions, role, card };
+  const baseView = <BaseLayoutView {...baseProps} showBlockExtensions={selection.kind !== "custom"} />;
   if (selection.kind !== "custom" || failedKey === layoutKey) return baseView;
   return (
     <LayoutErrorBoundary resetKey={layoutKey} onError={onFallback} fallback={baseView}>
@@ -78,7 +78,7 @@ function useEditActions(
   onReload: () => void,
 ): ObjectEditActions {
   const [editing, setEditing] = useState(false);
-  const canEditObject = context.operations.some((op) => op.name === `${loaded.prefix}.update`);
+  const canEditObject = loaded.binding.canUpdate;
   const tr = loaded.translation;
   const canWriteTranslation =
     context.operations.some((op) => op.name === `${loaded.prefix}.translation.write`) &&
@@ -158,6 +158,26 @@ export default function ObjectPage({ context }: UiReactComponentProps): ReactEle
     const Alert = context.component<UiAlertProps>("ui.alert");
     return <Alert variant="problem">{error ?? t("object-unavailable")}</Alert>;
   }
-  if (!loaded) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
-  return <RenderedObject context={context} loaded={loaded} pendingEdits={pendingEdits} onReload={onReload} />;
+  if (!loaded) {
+    const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
+    return <PageLoading label={t("loading")} variant="strip" />;
+  }
+  return (
+    <>
+      <DependencyWarning context={context} loaded={loaded} />
+      <RenderedObject context={context} loaded={loaded} pendingEdits={pendingEdits} onReload={onReload} />
+    </>
+  );
+}
+
+function DependencyWarning({
+  context,
+  loaded,
+}: {
+  context: UiReactComponentProps["context"];
+  loaded: LoadedObjectModel;
+}) {
+  if (!loaded.hasMissingDependencies) return null;
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  return <Alert variant="warning">{t("missing-dependencies")}</Alert>;
 }

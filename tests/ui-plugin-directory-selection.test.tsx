@@ -6,14 +6,16 @@ import type { UiComponentContext, UiPluginDirectoryProps } from "../packages/con
 import { createComponentLookup, UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
+import ChoiceMenu from "../plugins/ui/choice-menu/src/browser.tsx";
 import Icon from "../plugins/ui/icon/src/browser.tsx";
 import Input from "../plugins/ui/input/src/browser.tsx";
 import PluginDirectory from "../plugins/ui/plugin-directory/src/browser.tsx";
+import Table from "../plugins/ui/table/src/browser.tsx";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function TestInput(wp: Parameters<typeof Input>[0]) {
-  const { onChange, ...rest } = (wp.props ?? {}) as Record<string, unknown>;
+  const { onChange, ...rest } = wp.props ?? {};
   if (rest.type === "checkbox") return Input(wp);
   return Input({ ...wp, props: { ...rest, onInput: onChange } as NonNullable<Parameters<typeof Input>[0]["props"]> });
 }
@@ -21,8 +23,10 @@ const lookup = createComponentLookup(
   new Map([
     ["ui.button", { render: Button, framework: "react" as const }],
     ["ui.card", { render: Card, framework: "react" as const }],
+    ["ui.choice-menu", { render: ChoiceMenu, framework: "react" as const }],
     ["ui.icon", { render: Icon, framework: "react" as const }],
     ["ui.input", { render: TestInput, framework: "react" as const }],
+    ["ui.table", { render: Table, framework: "react" as const }],
   ]),
 );
 const context: UiComponentContext = {
@@ -108,7 +112,7 @@ function checkSearchAndSelectAll(host: HTMLElement) {
   if (search) setValue(search, "alpha");
   expect(host.textContent).toContain("Alpha type");
   expect(host.textContent).not.toContain("Beta type");
-  const selectAll = findButton(host, "Select all");
+  const selectAll = findButton(host, "Select visible");
   act(() => {
     selectAll?.click();
   });
@@ -130,7 +134,7 @@ function checkToggles(host: HTMLElement) {
     });
   });
   expect(host.textContent).toContain("3 of 3 selected");
-  const clear = findButton(host, "Clear selection");
+  const clear = findButton(host, "Clear visible selection");
   act(() => {
     clear?.click();
   });
@@ -164,8 +168,8 @@ test("selection mode passes disabled to search, actions, and type toggles", () =
   try {
     const search = host.querySelector<HTMLInputElement>('input[type="search"]');
     const alpha = host.querySelector<HTMLInputElement>('input[aria-label="Alpha type"]');
-    const selectAll = findButton(host, "Select all");
-    const clear = findButton(host, "Clear selection");
+    const selectAll = findButton(host, "Select visible");
+    const clear = findButton(host, "Clear visible selection");
     expect(search?.disabled).toBe(true);
     expect(alpha?.disabled).toBe(true);
     expect(selectAll?.disabled).toBe(true);

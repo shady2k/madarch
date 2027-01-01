@@ -21,8 +21,10 @@ export async function authorizeInbound(
       workspaceId: route.workspaceId,
       ...meta,
     };
-    const allowed: unknown = await authorizer.authorize(req);
-    return allowed === true ? undefined : failInbound(403, "ACCESS_DENIED", "Webhook delivery is not authorized");
+    const allowed = await authorizer.authorize(req);
+    return Object.is(allowed, true)
+      ? undefined
+      : failInbound(403, "ACCESS_DENIED", "Webhook delivery is not authorized");
   } catch {
     return failInbound(503, "AUTHORIZATION_UNAVAILABLE", "Webhook authorization check failed");
   }

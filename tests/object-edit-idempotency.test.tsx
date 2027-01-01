@@ -59,6 +59,8 @@ function makeStubs(): Record<string, UiComponentType> {
     "ui.card": (p: Record<string, unknown>) => createElement("div", { "data-card": str(p.title) }, p.content as never),
     "ui.form": (p: Record<string, unknown>) =>
       createElement("form", { onSubmit: p.onSubmit as (e: Event) => void }, p.children as never),
+    "ui.form-layout": (p: Record<string, unknown>) => createElement("div", null, p.children as never),
+    "ui.form-actions": (p: Record<string, unknown>) => createElement("div", null, p.children as never),
     "ui.alert": (p: Record<string, unknown>) =>
       createElement("div", { role: "alert", "data-variant": str(p.variant) }, str(p.children)),
     "ui.field-label": (p: Record<string, unknown>) => createElement("label", null, p.children as never),
@@ -222,45 +224,49 @@ const flushMicrotasks = async () => {
 const findButton = (host: HTMLElement, text: string) =>
   Array.from(host.querySelectorAll("button")).find((b) => b.textContent === text);
 
+const TEST_ITEM_SCHEMA = {
+  entityType: "item",
+  kind: "item",
+  titleField: "title",
+  fieldRules: { title: { type: "text" } },
+  fields: ["title"],
+};
+
+function readOpResponse(op: string, rawInput: unknown, textReads: unknown[], version: number, title: string) {
+  if (op === "item.schema") return Promise.resolve(TEST_ITEM_SCHEMA);
+  if (op === "item.get") return Promise.resolve({ entity: { id: "i-page", entityType: "item", version, title } });
+  if (op === "graph.text") {
+    textReads.push(rawInput);
+    return Promise.resolve({ fragments: [{ id: "frag-1", text: title }] });
+  }
+  return undefined;
+}
+
 function makeLostCommitServer(initialVersion = 2) {
   const calls: { op: string; input: Record<string, unknown> }[] = [];
+  const textReads: unknown[] = [];
   const receipts = new Map<string, { outcome: "committed"; entity: { id: string; version: number; title: string } }>();
-  let version = initialVersion;
-  let title = "Original title";
-  let effects = 0;
-  let loseNext = true;
+  let [version, title, effects, loseNext] = [initialVersion, "Original title", 0, true];
   const invoke: UiComponentContext["invoke"] = (op, rawInput) => {
-    if (op === "item.schema") {
-      return Promise.resolve({
-        entityType: "item",
-        kind: "item",
-        titleField: "title",
-        fieldRules: { title: { type: "text" } },
-        fields: ["title"],
-      });
-    }
-    if (op === "item.get") {
-      return Promise.resolve({ entity: { id: "i-page", entityType: "item", version, title } });
-    }
+    const read = readOpResponse(op, rawInput, textReads, version, title);
+    if (read) return read;
     const input = rawInput as Record<string, unknown>;
     calls.push({ op, input });
-    const key = String(input.requestId);
-    const existing = receipts.get(key);
+    const existing = receipts.get(String(input.key));
     if (existing) return Promise.resolve(existing);
-    if (input.expectedVersion !== version) return Promise.resolve({ outcome: "rolled_back", conflict: "version" });
+    const write = (input.writes as { input: Record<string, unknown> }[])[0]?.input;
+    if (!write || write.expectedVersion !== version) return Promise.resolve({ outcome: "rolled_back", conflict: "version" });
     effects += 1;
     version += 1;
-    const nextTitle = (input.patch as Record<string, unknown>).title;
+    const nextTitle = (write.patch as Record<string, unknown>).title;
     if (typeof nextTitle === "string") title = nextTitle;
-    const receipt = { outcome: "committed" as const, entity: { id: String(input.id), version, title } };
-    receipts.set(key, receipt);
-    if (loseNext) {
-      loseNext = false;
-      return Promise.reject(new Error("connection lost after commit"));
-    }
-    return Promise.resolve(receipt);
+    const receipt = { outcome: "committed" as const, entity: { id: String(write.id), version, title } };
+    receipts.set(String(input.key), receipt);
+    if (!loseNext) return Promise.resolve(receipt);
+    loseNext = false;
+    return Promise.reject(new Error("connection lost after commit"));
   };
-  return { calls, invoke, effects: () => effects, version: () => version, title: () => title };
+  return { calls, textReads, invoke, effects: () => effects, version: () => version, title: () => title };
 }
 
 function expectUnknownBanner(host: HTMLElement, input: HTMLInputElement) {
@@ -276,7 +282,7 @@ function makeDelayedPageCtx(server: ReturnType<typeof makeLostCommitServer>) {
   let firstUpdate = true;
   const ctx = makeCtx(
     (op, rawInput, signal) => {
-      if (op !== "item.update" || !firstUpdate) return server.invoke(op, rawInput, signal);
+      if (op !== "graph.write" || !firstUpdate) return server.invoke(op, rawInput, signal);
       firstUpdate = false;
       void server.invoke(op, rawInput, signal).catch(() => {});
       return new Promise((_resolve, reject) => {
@@ -306,11 +312,10 @@ test("ObjectPage dialog keeps inflight key across close/reopen and recovers sing
 
   toggleDialog(true);
   setInputValue(host.querySelector("input") as HTMLInputElement, "Page edit");
-  act(() => {
-    host.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
-  });
+  await submitForm(host.querySelector("form") as HTMLFormElement);
   expect(server.effects()).toBe(1);
   expect(server.version()).toBe(3);
+  expect(server.textReads.length).toBe(1);
 
   toggleDialog(false);
   expect(host.querySelector("form")).toBeNull();
@@ -329,6 +334,7 @@ test("ObjectPage dialog keeps inflight key across close/reopen and recovers sing
   await submitForm(reopenedForm);
   await flushMicrotasks();
   expect(server.calls[1]?.input).toBe(server.calls[0]?.input);
+  expect(server.textReads.length).toBe(1);
   expect(server.effects()).toBe(1);
   expect(server.version()).toBe(3);
 });
@@ -440,8 +446,8 @@ test("new intent after committed lost response reloads version and succeeds with
   expect(view.input.disabled).toBe(false);
   setInputValue(view.input, "Second edit");
   await submitForm(view.form);
-  expect(server.calls[1]?.input.expectedVersion).toBe(3);
-  expect(server.calls[1]?.input.requestId).not.toBe(server.calls[0]?.input.requestId);
+  expect((server.calls[1]?.input.writes as { input: Record<string, unknown> }[])[0]?.input.expectedVersion).toBe(3);
+  expect(server.calls[1]?.input.key).not.toBe(server.calls[0]?.input.key);
   expect(server.effects()).toBe(2);
   expect(server.version()).toBe(4);
   expect(savedCount).toBe(1);
@@ -452,13 +458,19 @@ test("rolled_back shows conflict while HTTP 403 rejected shows update-failed", a
   const rb = mountForm(rbCtx, makeLoaded("i-rollback", 2), () => {});
   setInputValue(rb.input, "Conflicted edit");
   await submitForm(rb.form);
-  expect(rb.host.querySelector('[role="alert"][data-variant="problem"]')?.textContent).toContain("modified");
+  expect(rb.host.querySelector('[role="alert"][data-variant="problem"]')?.textContent).toContain(
+    "Another tab or user changed",
+  );
 
-  const deniedCtx = makeCtx(() => Promise.reject(Object.assign(new Error("forbidden"), { status: 403 })));
+  const deniedCtx = makeCtx((op) =>
+    op === "graph.text"
+      ? Promise.resolve({ fragments: [] })
+      : Promise.reject(Object.assign(new Error("forbidden"), { status: 403 })),
+  );
   const denied = mountForm(deniedCtx, makeLoaded("i-403", 2), () => {});
   setInputValue(denied.input, "Denied edit");
   await submitForm(denied.form);
   const msg = denied.host.querySelector('[role="alert"][data-variant="problem"]')?.textContent;
   expect(msg).toContain("Failed to save changes.");
-  expect(msg).not.toContain("modified");
+  expect(msg).not.toContain("Another tab or user changed");
 });

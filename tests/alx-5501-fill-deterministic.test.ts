@@ -1,3 +1,4 @@
+import { fixtureFillOperations } from "../test-support/fill-test-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { FillProducer } from "../packages/contracts/fill/src/index.ts";
@@ -5,7 +6,9 @@ import type { Operations } from "../packages/contracts/operations/src/index.ts";
 import { createFillService } from "../plugins/platform/fill/src/orchestrator.ts";
 
 function mockOps(kinds: readonly string[]): Operations {
-  const names = kinds.flatMap((kind) => [`${kind}.schema`, `${kind}.resolve`, `${kind}.upsert`]);
+  const descriptors = kinds.map(fixtureFillOperations);
+  const schemas = new Set(descriptors.map(({ schema }) => schema.name));
+  const names = descriptors.flatMap(({ schema, resolve, upsert }) => [schema.name, resolve.name, upsert.name]);
   return {
     list: () => names,
     describe: (name) => {
@@ -16,7 +19,7 @@ function mockOps(kinds: readonly string[]): Operations {
     },
     invoke: (name) =>
       Promise.resolve(
-        name.endsWith(".schema") ? {} : { outcome: "committed", value: { entity: { id: "id-1" }, unchanged: false } },
+        schemas.has(name) ? {} : { outcome: "committed", value: { entity: { id: "id-1" }, unchanged: false } },
       ),
   };
 }

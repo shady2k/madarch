@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { browserWorkspaceCalls, browserWorkspaceOps } from "../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
@@ -74,15 +77,21 @@ async function verifyMobile(page: CdpPage, url: string, task: string, graph: str
   await page.waitFor(`!(${toggle(task)})`);
 }
 
+const workspacePlugins = defineEntityTestOperation(
+  "workspace.plugins",
+  z.object({
+    plugins: z.array(z.object({ id: z.string(), title: z.string(), enabled: z.boolean() })),
+  }),
+);
+
 void test(
   "workspace plugin settings apply dependencies and persist changes at desktop and mobile widths",
   { timeout: 90_000 },
   async () => {
     const server = await startMemoryWebServer();
     try {
-      await server.invoke("workspace.create", { name: "Plugin settings test" });
-      const readPlugins = async () =>
-        (await server.invoke("workspace.plugins", {})).plugins as { id: string; title: string; enabled: boolean }[];
+      await browserWorkspaceCalls(server)(browserWorkspaceOps.create, { name: "Plugin settings test" });
+      const readPlugins = async () => (await browserWorkspaceCalls(server)(workspacePlugins, {})).plugins;
       const initial = await readPlugins();
       const title = (id: string) => {
         const entry = initial.find((plugin) => plugin.id === id);

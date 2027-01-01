@@ -1,3 +1,7 @@
+import { z } from "zod";
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
+import { browserWorkspaceCalls } from "../test-support/browser-workspace-operations.ts";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -5,6 +9,14 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
+
+const listConnections = defineEntityTestOperation(
+  "connections.list",
+  z.object({
+    items: z.array(z.object({ connectorId: z.string(), displayName: z.string().optional() })),
+  }),
+);
+const currentWorkspace = defineEntityTestOperation("workspace.current", z.object({ workspace: graphRow }));
 
 type MemoryServer = Awaited<ReturnType<typeof startMemoryWebServer>>;
 const TEMPLATE_TRIGGER = '[data-testid="onboarding-template"]';
@@ -79,15 +91,10 @@ async function expectFits(page: CdpPage, width: number, rootSelector = ".ui-onbo
 }
 
 async function selectLocalFolder(page: CdpPage): Promise<void> {
-  await page.evalJs(`document.querySelector(${JSON.stringify(SOURCE_TRIGGER)}).focus()`);
-  await page.pressKey("Enter");
-  await page.waitFor(`Boolean(document.querySelector("[role='menu'] [role='menuitemradio']"))`);
-  await page.evalJs(
-    `([...document.querySelectorAll("[role='menu'] [role='menuitemradio']")].find((node) => /Локальная папка/.test(node.textContent || ""))).click()`,
-  );
-  await page.waitFor(
-    `document.querySelector(${JSON.stringify(SOURCE_TRIGGER)})?.getAttribute("aria-label")?.includes("Локальная папка") === true`,
-  );
+  const option = `[...document.querySelectorAll(${JSON.stringify(`${SOURCE_TRIGGER} [role="radio"]`)})].find((item) => item.textContent.trim() === "Локальная папка")`;
+  await page.waitFor(`Boolean(${option})`);
+  await page.evalJs(`(${option}).click()`);
+  await page.waitFor(`(${option})?.getAttribute("aria-checked") === "true"`);
 }
 
 async function submitSource(page: CdpPage, selector: string): Promise<void> {
@@ -159,8 +166,8 @@ async function connectSource(page: CdpPage, server: MemoryServer, folder: string
   );
   assert.match(await headingText(page), /Источник подключён/);
   for (const width of [1440, 390]) await expectFits(page, width);
-  const listed = await server.invoke("connections.list", {});
-  const items = listed.items as readonly { displayName?: string }[];
+  const listed = await browserWorkspaceCalls(server)(listConnections, {});
+  const items = listed.items;
   assert.equal(items.length, 1);
   assert.equal(items[0]?.displayName, path.basename(folder));
 }
@@ -187,8 +194,8 @@ async function checkEmptyHome(page: CdpPage, server: MemoryServer): Promise<void
   await page.waitFor(`Boolean(document.querySelector("main ol"))`);
   assert.equal(await page.evalJs<string>(`location.hash`), "");
   assert.equal(await page.evalJs(`Boolean(document.querySelector(${JSON.stringify(SOURCE_TRIGGER)}))`), false);
-  const { workspace } = await server.invoke("workspace.current", {});
-  assert.equal(Reflect.get(workspace as object, "template"), undefined);
+  const { workspace } = await browserWorkspaceCalls(server)(currentWorkspace, {});
+  assert.equal(workspace.template, undefined);
   for (const width of [1440, 390]) await expectFits(page, width, "main");
   await page.setViewport(1440, 900);
   await page.evalJs('localStorage.setItem("madarch.language", "en")');
@@ -258,9 +265,9 @@ async function checkUnrestrictedConnection(
   await setInput(page, input, folder);
   await submitSource(page, input);
   await page.waitFor(`document.querySelector(${JSON.stringify(input)}) === null`);
-  const { items } = await server.invoke("connections.list", {});
+  const { items } = await browserWorkspaceCalls(server)(listConnections, {});
   assert.deepEqual(
-    (items as { connectorId: string; displayName: string }[]).map(({ connectorId, displayName }) => ({
+    items.map(({ connectorId, displayName }) => ({
       connectorId,
       displayName,
     })),

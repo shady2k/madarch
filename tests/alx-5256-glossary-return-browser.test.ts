@@ -1,9 +1,10 @@
+import { browserWorkspaceCalls, browserWorkspaceOps as ops } from "../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
 
 async function seedRules(server: Awaited<ReturnType<typeof startMemoryWebServer>>) {
-  await server.invoke("rule.create", {
+  await browserWorkspaceCalls(server)(ops.createRule, {
     requestId: "r-ok",
     identifier: "RULE-0003",
     statement: "Core rule",
@@ -11,7 +12,7 @@ async function seedRules(server: Awaited<ReturnType<typeof startMemoryWebServer>
     status: "active",
   });
   for (let i = 0; i < 5; i++) {
-    await server.invoke("rule.create", {
+    await browserWorkspaceCalls(server)(ops.createRule, {
       requestId: `r-d-${String(i)}`,
       identifier: `RULE-9${String(i)}`,
       statement: `Distractor ${String(i)}`,
@@ -22,15 +23,15 @@ async function seedRules(server: Awaited<ReturnType<typeof startMemoryWebServer>
 }
 
 async function seedGlossary(server: Awaited<ReturnType<typeof startMemoryWebServer>>) {
-  await server.invoke("workspace.create", {
+  await browserWorkspaceCalls(server)(ops.create, {
     name: "Glossary Return Test",
     template: "product-management",
     plugins: ["glossary-term", "directory"],
     language: "ru",
   });
   await seedRules(server);
-  await server.invoke("directory.create", { requestId: "dir-1", path: "packages/kernel" });
-  await server.invoke("glossary-term.create", {
+  await browserWorkspaceCalls(server)(ops.createDirectory, { requestId: "dir-1", path: "packages/kernel" });
+  await browserWorkspaceCalls(server)(ops.createGlossaryTerm, {
     requestId: "gt-1",
     identifier: "microkernel",
     name: "Микроядро",
@@ -39,7 +40,7 @@ async function seedGlossary(server: Awaited<ReturnType<typeof startMemoryWebServ
     context: "Архитектура",
     status: "active",
   });
-  await server.invoke("glossary-term.create", {
+  await browserWorkspaceCalls(server)(ops.createGlossaryTerm, {
     requestId: "gt-2",
     identifier: "monolith",
     name: "Монолит",

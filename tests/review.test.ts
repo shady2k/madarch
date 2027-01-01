@@ -39,7 +39,7 @@ void test("failed instance can be replaced", async () => {
         g,
       ),
     ),
-    (error: unknown) => error === failure,
+    (error) => error === failure,
   );
   assert.deepEqual(composition.plugins(), [
     { id: "a", state: "disposed", missingRequires: undefined, errors: [failure, cleanup] },

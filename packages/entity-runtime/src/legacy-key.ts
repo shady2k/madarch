@@ -37,19 +37,34 @@ export async function resolveWriteTarget(rt: Runtime, a: Access, s: S.EntitySche
   return { id, cur: undefined };
 }
 function splitBindKeys(s: S.EntitySchema, cur: Node, fields: RecordData) {
-  const [bind, rest]: [Record<string, unknown>, Record<string, unknown>] = [{}, {}];
-  for (const [k, v] of Object.entries(fields)) (s.key.includes(k) && cur[k] === undefined ? bind : rest)[k] = v;
-  return { bind, rest };
+  const entries = Object.entries(fields);
+  const bind: typeof entries = [];
+  const rest: typeof entries = [];
+  for (const entry of entries) {
+    const [key] = entry;
+    (s.key.includes(key) && cur[key] === undefined ? bind : rest).push(entry);
+  }
+  return { bind, rest: Object.fromEntries(rest) };
 }
+
+function checkedBindings(s: S.EntitySchema, bind: ReturnType<typeof splitBindKeys>["bind"]) {
+  return Object.fromEntries(
+    bind.map(([key, value]) => {
+      S.validateField(s, key, value);
+      return [key, S.string(value)] as const;
+    }),
+  );
+}
+
 export async function preparePatch(rt: Runtime, a: Access, s: S.EntitySchema, cur: Node, fields: RecordData) {
   const { bind, rest } = splitBindKeys(s, cur, fields);
   const checked = S.validateFields(s, rest, true);
-  if (!Object.keys(bind).length) return checked;
-  for (const [k, v] of Object.entries(bind)) S.string((S.validateField(s, k, v), v));
-  const merged = { ...cur, ...bind };
+  if (!bind.length) return checked;
+  const keys = checkedBindings(s, bind);
+  const merged = { ...cur, ...keys };
   if (s.key.every((k) => merged[k] !== undefined)) {
     const hit = await findByKey(rt, a, s, merged);
     if (hit && hit.id !== cur.id) throw new Error(`Entity already exists: ${hit.id}`);
   }
-  return { ...checked, ...bind };
+  return { ...checked, ...keys };
 }

@@ -1,3 +1,6 @@
+import type { ReactNode } from "react";
+import { defineEntityTestOperation, entityTestOperations } from "../test-support/entity-test-operations.ts";
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -13,13 +16,9 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 Reflect.set(globalThis, "IS_REACT_ACT_ENVIRONMENT", true);
 
 const passthrough =
-  (cls: string): UiReactComponent<{ readonly children?: unknown }> =>
+  (cls: string): UiReactComponent<{ readonly children?: ReactNode }> =>
   ({ props }) =>
-    SharedReact.createElement(
-      "div",
-      { className: cls },
-      props?.children as ReturnType<typeof SharedReact.createElement>,
-    );
+    SharedReact.createElement("div", { className: cls }, props?.children);
 
 function makeContext(
   invoke: UiComponentContext["invoke"],
@@ -34,7 +33,7 @@ function makeContext(
     ["ui.statement-link", "mock-stmt"],
     ["ui.alert", "mock-alert"],
     ["ui.card", "mock-card"],
-    ["ui.skeleton", "mock-skeleton"],
+    ["ui.page-loading", "mock-page-loading"],
     ["ui.input", "mock-input"],
     ["ui.button", "mock-btn"],
     ["ui.badge", "mock-badge"],
@@ -44,15 +43,16 @@ function makeContext(
   );
   map.set("ui.page-header", { render: PageHeaderPlugin, framework: "react" });
   return {
+    instanceId: "section-headings",
+    componentId: "test",
+    renderComponent: () => Promise.resolve(document.createElement("div")),
     component: createComponentLookup(map),
     invoke,
-    navigate: () => undefined,
     renderBlock: () => document.createElement("div"),
     operations,
     route: [],
-    theme: "light",
     signal: new AbortController().signal,
-  } as unknown as UiComponentContext;
+  };
 }
 
 async function mount(render: () => ReturnType<typeof SharedReact.createElement>, context: UiComponentContext) {
@@ -73,9 +73,11 @@ function assertHeadingTokens(headings: NodeListOf<HTMLHeadingElement>): void {
   }
 }
 
+const listWorkspaces = defineEntityTestOperation("workspace.list", graphRow);
+
 void test("onboarding and sources render section headings with text-h2", async () => {
   const onboardingCtx = makeContext(
-    (op) => Promise.resolve(op === "workspace.list" ? { workspaces: [] } : { templates: [] }),
+    (op) => Promise.resolve(op === listWorkspaces.name ? { workspaces: [] } : { templates: [] }),
     [],
   );
   const onboardingHost = await mount(
@@ -88,10 +90,13 @@ void test("onboarding and sources render section headings with text-h2", async (
     onboardingHost.remove();
   }
 
-  const sourcesCtx = makeContext(() => Promise.resolve({ items: [] }), [
-    { name: "repository.list", kind: "query" },
-    { name: "document.list", kind: "query" },
-  ] as unknown as UiComponentContext["operations"]);
+  const sourcesCtx = makeContext(
+    () => Promise.resolve({ items: [] }),
+    [
+      { name: entityTestOperations("repository").list.name, owner: "repository", description: "Repositories" },
+      { name: entityTestOperations("document").list.name, owner: "document", description: "Documents" },
+    ],
+  );
   const sourcesHost = await mount(
     () =>
       SharedReact.createElement(SourcesView, { context: sourcesCtx, props: PRODUCT_MANAGEMENT_PRESET.views.sources }),
@@ -123,7 +128,7 @@ void test("ui.page-header section variant renders h2 with text-h2 and descriptio
     assert.ok(h2.classList.contains("text-h2"));
     assert.ok(h2.classList.contains("font-semibold"));
     assert.ok(h2.className.includes("leading-[var(--fs-h2-line)]"));
-    assert.ok(h2.className.includes("[font-family:var(--font-serif)]"));
+    assert.ok(h2.className.includes("[font-family:var(--font-sans)]"));
     const desc = header.querySelector("p");
     assert.ok(desc, "expected description paragraph");
     assert.equal(desc.textContent.trim(), "Личные параметры отображения.");

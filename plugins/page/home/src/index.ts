@@ -1,5 +1,5 @@
 import { pageLocales, t } from "./messages.ts";
-import { uiPlugin, type UiToken } from "@madarch/contract-ui";
+import { graphCountUpdates, uiPlugin, type UiToken } from "@madarch/contract-ui";
 export const homeUi: UiToken = { name: "page.home", version: "1.0.0" };
 export function createHome() {
   const entry = new URL("./browser.tsx", import.meta.url).pathname;
@@ -21,13 +21,7 @@ function withCounts(view: ReturnType<ReturnType<typeof uiPlugin>["withNodeProps"
     version: "1.0.0",
     extensions: [
       { slot: "event.subscription", id: "fill.changed", eventVersion: "1.0.0", accessOperation: "fill.status" },
-      {
-        slot: "event.subscription",
-        id: "graph.committed",
-        eventVersion: "1.0.0",
-        accessOperation: "graph.counts",
-        countProjection: "graph.counts.live",
-      },
+      ...graphCountUpdates.extensions,
     ],
   };
   return { ...view, manifest: { ...view.manifest, optional: [events] } };
