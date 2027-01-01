@@ -1,9 +1,8 @@
 import type { OperationSpec } from "@madarch/contract-operations";
 import type { Plugin } from "@madarch/plugin-api";
-import { defineEntity } from "@madarch/entity-runtime";
+import { defineEntity, readRowSetText as nonEmpty } from "@madarch/entity-runtime";
 import { createEnsureDefaultsOp, isDefaultQuery } from "./defaults.ts";
 import { z } from "zod";
-import { nonEmpty } from "./eval.ts";
 import { createQueryRowsOp } from "./rows.ts";
 import { schema } from "./schema.ts";
 

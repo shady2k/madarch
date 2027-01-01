@@ -8,9 +8,8 @@ import {
   type OperationSpec,
 } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
-import { entityId, readSnapshot, safeApply } from "@madarch/entity-runtime";
+import { entityId, readRowSetText as nonEmpty, readSnapshot, safeApply } from "@madarch/entity-runtime";
 import { z } from "zod";
-import { nonEmpty } from "./eval.ts";
 import { defaultsInput } from "./defaults.operation-schemas.ts";
 import { schema } from "./schema.ts";
 

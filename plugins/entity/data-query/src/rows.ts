@@ -2,17 +2,21 @@ import { graph, type Scope } from "@madarch/contract-graph";
 import { type ObjectRef, type QueryFilter, type RowsResult, type ViewSpec } from "@madarch/contract-object";
 import type { OperationContext, OperationDescriptor, OperationSpec } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
-import { readCollectionRows, readSnapshot, rowSetHints, verifyParentAccess, type Node } from "@madarch/entity-runtime";
 import {
-  buildFields,
   decodeSourcePage,
-  nonEmpty,
+  normalizeRowsInput,
+  readCollectionRows,
+  readRowSetText as nonEmpty,
+  readSnapshot,
   readStoredFilter,
   readStoredSort,
-  queryRowsRequest,
-  normalizeRowsInput,
-  type QueryRowsInput,
-} from "./eval.ts";
+  rowSetFields,
+  rowSetHints,
+  rowSetRequest,
+  verifyParentAccess,
+  type Node,
+  type RowSetInput,
+} from "@madarch/entity-runtime";
 import { rowsInput } from "./rows.operation-schemas.ts";
 import { isDefaultQuery } from "./defaults.ts";
 import { schema } from "./schema.ts";
@@ -47,7 +51,7 @@ function assembleResult(
   { rows, total }: ReturnType<typeof decodeSourcePage>,
   system: boolean,
   sort: ViewSpec["sort"],
-  input: QueryRowsInput,
+  input: RowSetInput,
 ): RowsResult {
   const col = desc.collection;
   const idField = col?.detail?.idField ?? "id";
@@ -64,7 +68,7 @@ function assembleResult(
     ...rowSetHints(col),
     ...(system ? { systemView: true } : {}),
     operation: desc.name,
-    fields: buildFields(desc),
+    fields: rowSetFields(desc),
     view: buildView(node, col?.columns, system, sort, input.settings),
   };
 }
@@ -85,7 +89,7 @@ function requireGraph(ctx: PluginContext) {
 
 function queryPageInput(
   node: Node,
-  input: QueryRowsInput,
+  input: RowSetInput,
   relations: readonly { originId: string; key: string; direction: "in" | "out" }[],
 ) {
   const filter = combineFilters(readStoredFilter(node["filterJson"]), input.settings?.filter);
@@ -104,7 +108,7 @@ function queryPageInput(
 async function runQueryRows(
   ctx: PluginContext,
   resolveScope: ResolveScope,
-  input: QueryRowsInput,
+  input: RowSetInput,
   context: OperationContext,
 ): Promise<RowsResult> {
   const backend = requireGraph(ctx);
@@ -146,7 +150,6 @@ export function createQueryRowsOp(ctx: PluginContext, resolveScope: ResolveScope
     scope: "workspace",
     objectRole: "rows",
     inputSchema: rowsInput,
-    handler: (raw, context) =>
-      runQueryRows(ctx, resolveScope, normalizeRowsInput(queryRowsRequest.parse(raw)), context),
+    handler: (raw, context) => runQueryRows(ctx, resolveScope, normalizeRowsInput(rowSetRequest.parse(raw)), context),
   };
 }
