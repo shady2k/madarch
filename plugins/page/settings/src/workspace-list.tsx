@@ -1,6 +1,10 @@
+import {
+  workspaceCreateOperation,
+  workspaceDeleteOperation,
+  workspaceOpenOperation,
+} from "@madarch/contract-workspace-state";
 import { useState, type ReactElement } from "react";
 import {
-  invokeFormWrite,
   type UiAlertProps,
   type UiBadgeProps,
   type UiButtonProps,
@@ -99,11 +103,12 @@ function useCreateWorkspace(p: CreateFormProps) {
     }
     p.onError("");
     p.onBusyChange(true);
-    const outcome = await invokeFormWrite(() =>
-      p.context.invoke("workspace.create", { name: trimmed }, p.context.signal),
-    );
+    const { context } = p;
+    const committed = await workspaceCreateOperation
+      .call({ invoke: (name, input) => context.invoke(name, input, context.signal) }, { name: trimmed })
+      .catch(() => false);
     p.onBusyChange(false);
-    if (outcome !== "committed") {
+    if (!committed) {
       p.onError(t("workspace-create-failed"));
       return;
     }
@@ -153,14 +158,17 @@ function CreateWorkspaceForm(p: CreateFormProps): ReactElement {
 
 async function runOpWrite(
   p: ListProps,
-  op: "workspace.open" | "workspace.delete",
+  op: typeof workspaceOpenOperation | typeof workspaceDeleteOperation,
   workspaceId: string,
   setBusy: (b: boolean) => void,
 ): Promise<boolean> {
   setBusy(true);
-  const out = await invokeFormWrite(() => p.context.invoke(op, { workspaceId }, p.context.signal));
+  const { context } = p;
+  const committed = await op
+    .call({ invoke: (name, input) => context.invoke(name, input, context.signal) }, { workspaceId })
+    .catch(() => false);
   setBusy(false);
-  return out === "committed";
+  return committed;
 }
 
 function useWorkspaceActions(p: ListProps) {
@@ -174,7 +182,7 @@ function useWorkspaceActions(p: ListProps) {
   };
   const runSwitch = async (id: string) => {
     setError("");
-    if (await runOpWrite(p, "workspace.open", id, setBusy)) refresh(true);
+    if (await runOpWrite(p, workspaceOpenOperation, id, setBusy)) refresh(true);
     else setError(t("workspace-switch-failed"));
   };
   const runDelete = async () => {
@@ -182,7 +190,7 @@ function useWorkspaceActions(p: ListProps) {
     const reload = deleteTarget.id === p.activeWorkspaceId || p.workspaces.length <= 1;
     setDeleteError("");
     setError("");
-    if (await runOpWrite(p, "workspace.delete", deleteTarget.id, setBusy)) {
+    if (await runOpWrite(p, workspaceDeleteOperation, deleteTarget.id, setBusy)) {
       setDeleteTarget(null);
       refresh(reload);
     } else setDeleteError(t("workspace-delete-failed"));
@@ -247,7 +255,7 @@ function WorkspaceRowItem({
 
 function WorkspaceRowsList({ p, a }: { readonly p: ListProps; readonly a: Actions }): ReactElement {
   if (p.workspaces.length === 0) return <p className="m-0 text-small text-muted">{t("workspaces-empty")}</p>;
-  const canOpen = hasOp(p.context, "workspace.open");
+  const canOpen = hasOp(p.context, workspaceOpenOperation.name);
   return (
     <ul className="m-0 max-h-[320px] list-none overflow-y-auto p-0">
       {p.workspaces.map((ws) => (
@@ -258,7 +266,7 @@ function WorkspaceRowsList({ p, a }: { readonly p: ListProps; readonly a: Action
 }
 
 function DangerZoneSection({ p, a }: { readonly p: ListProps; readonly a: Actions }): ReactElement | null {
-  if (!hasOp(p.context, "workspace.delete")) return null;
+  if (!hasOp(p.context, workspaceDeleteOperation.name)) return null;
   const active = p.workspaces.find((ws) => ws.id === p.activeWorkspaceId) ?? p.workspaces[0] ?? null;
   if (!active) return null;
   const Button = p.context.component<UiButtonProps>("ui.button");
@@ -302,7 +310,7 @@ export function WorkspaceListSection(p: ListProps): ReactElement {
         <PageHeader variant="section" title={t("workspaces-title")} />
         {a.error ? <Alert variant="problem">{a.error}</Alert> : null}
         <WorkspaceRowsList p={p} a={a} />
-        {hasOp(p.context, "workspace.create") ? (
+        {hasOp(p.context, workspaceCreateOperation.name) ? (
           <CreateWorkspaceForm
             context={p.context}
             busy={a.busy}

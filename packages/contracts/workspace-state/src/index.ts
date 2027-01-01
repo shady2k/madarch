@@ -181,3 +181,8 @@ export const workspaceOpenOperation = defineOperation<{ readonly workspaceId: st
   "workspace.open",
   (raw) => Boolean(raw && typeof raw === "object" && workspaceWriteCommitted(raw)),
 );
+
+export const workspaceDeleteOperation = defineOperation<{ readonly workspaceId: string }, boolean>(
+  "workspace.delete",
+  (raw) => Boolean(raw && typeof raw === "object" && workspaceWriteCommitted(raw)),
+);
