@@ -1,6 +1,6 @@
 import { test, expect } from "bun:test";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
-import { graph, graphStorage, GRAPH_EVENTS } from "../../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, GRAPH_EVENTS, type Scope } from "../../packages/contracts/graph/src/index.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { createGraph } from "../../plugins/data/graph/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
@@ -15,8 +15,18 @@ const make = () =>
       "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
     },
   });
+const resumeScope = (): Scope => ({
+  graphId: `resume-${crypto.randomUUID()}`,
+  subject: "test",
+  revision: "1",
+  audit: {
+    actor: { kind: "user", id: "test", name: "Test user" },
+    via: "web",
+    effectivePrincipal: { id: "test", revision: "1", scope: { permissions: [] } },
+  },
+});
 test("batch cursor survives interruption and restart", async () => {
-  const scope = { graphId: "resume", subject: "test", revision: "1" };
+  const scope = resumeScope();
   const signal = NO_ABORT();
   const first = make();
   await first.start();
