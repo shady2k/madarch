@@ -19,5 +19,5 @@ export type FeedRequest = Readonly<{
 
 export const asRows = (raw: unknown): EventItem[] => {
   const rows = record(raw)?.items;
-  return Array.isArray(rows) ? rows.map(record).filter(isEventItem) : [];
+  return Array.isArray(rows) ? rows.filter(isEventItem) : [];
 };
