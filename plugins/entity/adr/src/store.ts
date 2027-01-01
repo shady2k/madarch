@@ -1,3 +1,5 @@
+import { graphRow, type GraphRow, type Page } from "@madarch/contract-graph";
+import type { Node } from "@madarch/entity-runtime";
 import { readSnapshot, type IdPrefixOverrides } from "@madarch/entity-runtime";
 import type { Edge } from "@madarch/entity-runtime";
 import type { ApplyOutcome, Graph, Query, Scope } from "@madarch/contract-graph";
@@ -86,34 +88,36 @@ interface MutableSnapshot<T extends EntityBase> {
   readonly entities: Map<string, T>;
   readonly edges: Map<string, RelationEdge>;
 }
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 function shouldReplace(current: { readonly version: number } | undefined, next: { readonly version: number }): boolean {
   return !current || next.version >= current.version;
 }
-const isRelationEdge = (v: Record<string, unknown>): v is Record<string, unknown> & RelationEdge =>
+const isRelationEdge = (v: GraphRow | Edge): v is RelationEdge =>
   ["id", "fromId", "toId"].every((k) => typeof v[k] === "string") &&
   typeof v["relationType"] === "string" &&
   (RELATION_TYPES as readonly string[]).includes(v["relationType"]) &&
   typeof v["active"] === "boolean" &&
   typeof v["version"] === "number";
 export function isEntity<T extends EntityBase>(
-  val: Record<string, unknown>,
+  val: GraphRow | Node,
   kind: T["entityType"],
-): val is Record<string, unknown> & T {
+): val is T & (GraphRow | Node) {
   return val["entityType"] === kind && typeof val["version"] === "number";
 }
-function foldNode<T extends EntityBase>(state: MutableSnapshot<T>, val: Record<string, unknown>, kind: string): void {
+function foldNode<T extends EntityBase>(state: MutableSnapshot<T>, val: GraphRow | Node, kind: string): void {
   const id = val["id"];
   if (typeof id !== "string") return;
   state.nodeIds.add(id);
   if (!isEntity<T>(val, kind)) return;
   if (shouldReplace(state.entities.get(id), val)) state.entities.set(id, val);
 }
-function foldItem<T extends EntityBase>(state: MutableSnapshot<T>, item: unknown, expectedType: string): void {
-  if (!isRecord(item) || !isRecord(item["value"])) return;
-  const val = item["value"];
+function foldItem<T extends EntityBase>(
+  state: MutableSnapshot<T>,
+  raw: Page["items"][number],
+  expectedType: string,
+): void {
+  const item = graphRow.safeParse(raw).data;
+  const val = graphRow.safeParse(item?.value).data;
+  if (!item || !val) return;
   if (item["kind"] === "node") foldNode(state, val, expectedType);
   else if (item["kind"] === "edge" && isRelationEdge(val) && shouldReplace(state.edges.get(val.id), val)) {
     state.edges.set(val.id, val);

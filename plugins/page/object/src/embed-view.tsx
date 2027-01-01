@@ -110,7 +110,7 @@ function embedViewTitle(p: LoadedRowsProps, title: string, isDefault: boolean): 
   const source = p.context.operations.find((op) => op.name === p.data.operation);
   const collection = source?.collection;
   if (!source || !collection || !isGeneratedViewTitle(collection, title)) return title;
-  return defaultEmbedTitle(p, lookupLabel(source.owner, collection.locales, "menu"));
+  return defaultEmbedTitle(p, lookupLabel(`entity.${source.owner}`, collection.locales, "menu"));
 }
 
 function embedViews(p: LoadedRowsProps): Pick<UiCollectionViewProps, "views" | "active"> {

@@ -75,6 +75,7 @@ function buildDefaultQueryNode(
     title,
     sourceOperation: desc.name,
     sourceKind: desc.entityKind ?? desc.owner,
+    isDefault: true,
     version: 1,
     createdAt: now,
     updatedAt: now,
@@ -121,7 +122,13 @@ async function ensureOneQuery(
   const id = await entityId(schema.prefix, [key, null]);
   const existing = (await readSnapshot(backend, scope, signal, 50, { ids: [`node:${id}`] })).nodes.get(id);
   const title = defaultTitle(desc, language);
-  if (existing?.entityType === "data-query") return { id, created: false, title };
+  if (existing?.entityType === "data-query") {
+    if (existing["isDefault"] !== true) {
+      const marked = { ...existing, isDefault: true, updatedAt: now, updatedBy: actor };
+      await safeApply(backend, scope, `${requestId}:${desc.owner}:default`, [{ kind: "node", value: marked }], signal);
+    }
+    return { id, created: false, title };
+  }
   const node = buildDefaultQueryNode(id, key, title, desc, now, actor);
   const receipt = await safeApply(
     backend,
