@@ -7,7 +7,7 @@ import { Supervisor } from "./supervisor.ts";
 import { freezeGrants, type Capability, type HostGrants } from "./lifecycle.ts";
 // A host-provided Plugin object is built-in code; an external artifact is never imported here.
 type KernelValue = object | string | number | boolean | bigint | symbol | null | undefined;
-type PluginSource = Plugin | Readonly<{ trust: "untrusted"; id: string; load: () => KernelValue }>;
+type PluginSource = Plugin | Readonly<{ trust: "untrusted"; id: string; load: () => unknown }>;
 function trusted(source: PluginSource): Plugin {
   if ("trust" in source) {
     throw Object.assign(new Error(`Process isolation unavailable: ${source.id}`), { code: "SANDBOX_UNAVAILABLE" });
