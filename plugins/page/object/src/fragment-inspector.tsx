@@ -582,6 +582,22 @@ function FragmentEvidence({
   );
 }
 
+function cardEvidenceSources(rows: readonly unknown[]): FragmentSource[] {
+  const sources = new Map<string, FragmentSource>();
+  for (const source of fragmentSources(rows)) {
+    sources.set(JSON.stringify(source), source);
+  }
+  for (const row of rows) {
+    const grounds = record(row)?.grounds;
+    if (!Array.isArray(grounds)) continue;
+    for (const ground of grounds as readonly unknown[]) {
+      const source = describeSource(ground, row);
+      if (source?.resolvedKind === "quote") sources.set(JSON.stringify(source), source);
+    }
+  }
+  return [...sources.values()];
+}
+
 export function CardEvidence({
   context,
   model,
@@ -589,7 +605,7 @@ export function CardEvidence({
   readonly context: UiComponentContext;
   readonly model: UiObjectModel;
 }): ReactElement | null {
-  const sources = fragmentSources(model.fragmentStatements ?? []);
+  const sources = cardEvidenceSources(model.fragmentStatements ?? []);
   return sources.length ? <FragmentEvidence context={context} sources={sources} label={t("card-sources")} /> : null;
 }
 

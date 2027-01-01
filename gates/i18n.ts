@@ -165,6 +165,7 @@ function scanFile(source: ts.SourceFile, dictionaries: Dictionaries, out: Violat
   };
   function visit(node: ts.Node): void {
     if (isTranslation(node)) checkCall(node, dictionaries, report, keysFor);
+    checkLookupEntityNamespace(node, report);
     if (presentationScope.test(file) && isHardcodedPresentation(node, file))
       report(node, "hardcoded", "Move presentation text into the plugin locale dictionaries");
     ts.forEachChild(node, visit);
@@ -178,6 +179,30 @@ function hasCount(values: ts.Expression | undefined): boolean {
     ts.isObjectLiteralExpression(values) &&
     values.properties.some((property) => property.name?.getText().replace(/^["']|["']$/g, "") === "count"),
   );
+}
+
+function isLookupLabelCall(node: ts.Node): node is ts.CallExpression {
+  return ts.isCallExpression(node) && ts.isIdentifier(node.expression) && node.expression.text === "lookupLabel";
+}
+
+function isLocalesAccess(node: ts.Expression): boolean {
+  return (ts.isPropertyAccessExpression(node) || ts.isPropertyAccessChain(node)) && node.name.text === "locales";
+}
+
+function checkLookupEntityNamespace(
+  node: ts.Node,
+  report: (node: ts.Node, rule: string, message: string) => void,
+): void {
+  if (!isLookupLabelCall(node)) return;
+  const [namespace, dictionaries] = node.arguments;
+  if (!namespace || !dictionaries || !isLocalesAccess(dictionaries)) return;
+  if (ts.isPropertyAccessExpression(namespace) && namespace.name.text === "owner") {
+    report(
+      namespace,
+      "entity-namespace",
+      "Use the canonical entity.<owner> namespace when calling lookupLabel with entity collection locales",
+    );
+  }
 }
 
 function checkCall(
@@ -244,6 +269,76 @@ function scanPluginCalls(root: string, files: readonly string[], plugins: Map<st
   }
 }
 
+const SYSTEM_QUERY_MARK = "isDefault";
+
+function hasPropertyNamed(node: ts.Node, name: string): boolean {
+  let found = false;
+  const visit = (child: ts.Node): void => {
+    if (ts.isPropertyAssignment(child) || ts.isShorthandPropertyAssignment(child)) {
+      if (ts.isIdentifier(child.name) && child.name.text === name) found = true;
+    }
+    if (!found) ts.forEachChild(child, visit);
+  };
+  visit(node);
+  return found;
+}
+
+function findFunction(source: ts.SourceFile, name: string): ts.FunctionDeclaration | undefined {
+  return source.statements.find(
+    (statement): statement is ts.FunctionDeclaration =>
+      ts.isFunctionDeclaration(statement) && statement.name?.text === name,
+  );
+}
+
+function readsMarkAsString(node: ts.Node, mark: string): boolean {
+  let found = false;
+  const visit = (child: ts.Node): void => {
+    if (ts.isStringLiteralLike(child) && child.text === mark) found = true;
+    if (!found) ts.forEachChild(child, visit);
+  };
+  visit(node);
+  return found;
+}
+
+function checkSystemQueryContract(root: string, files: readonly string[], out: Violation[]): void {
+  const report = (file: string, message: string): void => {
+    add(out, "i18n/default-query-title", path.join(root, file), 1, message);
+  };
+  const schemaFile = "plugins/entity/data-query/src/schema.ts";
+  const defaultsFile = "plugins/entity/data-query/src/defaults.ts";
+  const modelFile = "plugins/page/object/src/model.ts";
+  if (files.includes(schemaFile) && !hasPropertyNamed(parseTs(root, schemaFile), SYSTEM_QUERY_MARK))
+    report(schemaFile, `data-query schema must declare an explicit "${SYSTEM_QUERY_MARK}" field for system queries`);
+  if (files.includes(defaultsFile) && !functionHas(root, defaultsFile, "buildDefaultQueryNode", hasPropertyNamed))
+    report(defaultsFile, `buildDefaultQueryNode must set "${SYSTEM_QUERY_MARK}" on system queries`);
+  if (files.includes(modelFile) && !functionHas(root, modelFile, "defaultQuerySourceOperation", readsMarkAsString))
+    report(modelFile, `Object model must localize system query titles from the stored "${SYSTEM_QUERY_MARK}" flag`);
+}
+
+function functionHas(root: string, file: string, name: string, has: (node: ts.Node, mark: string) => boolean): boolean {
+  const fn = findFunction(parseTs(root, file), name);
+  return fn !== undefined && has(fn, SYSTEM_QUERY_MARK);
+}
+
+function checkNoBrowserSubtleCrypto(root: string, files: readonly string[], out: Violation[]): void {
+  for (const file of files) {
+    if (!/^plugins\/(page|ui|nav)\//.test(file)) continue;
+    const source = parseTs(root, file);
+    const visit = (node: ts.Node): void => {
+      if (ts.isPropertyAccessExpression(node) && node.name.text === "subtle")
+        add(
+          out,
+          "i18n/browser-subtle-crypto",
+          path.join(root, file),
+          lineOf(source, node.getStart()),
+          "crypto.subtle is unavailable on plain-HTTP stands; send the value from the server contract instead",
+        );
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+}
+
 export function runI18n(root: string): Violation[] {
   const out: Violation[] = [];
   const files = walkFiles(root, CODE_EXTS).filter((file) => scope.test(file) && !testFile.test(file));
@@ -258,6 +353,8 @@ export function runI18n(root: string): Violation[] {
   out.push(...runOperationLocales(root));
   checkForeignRelationLabels(plugins, out);
   checkSchemaPresentationFieldPurposes(out);
+  checkSystemQueryContract(root, walkFiles(root, CODE_EXTS), out);
+  checkNoBrowserSubtleCrypto(root, files, out);
   out.push(
     ...runEntityLocales(
       root,
