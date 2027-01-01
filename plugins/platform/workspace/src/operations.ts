@@ -1,6 +1,7 @@
 import {
   workspaceCreateOperation,
   workspaceCurrentOperation,
+  workspaceDeleteOperation,
   workspaceListOperation,
   workspaceOpenOperation,
 } from "@madarch/contract-workspace-state";
@@ -306,7 +307,7 @@ async function applyPostDelete(
 function deleteOp(options: WorkspaceOptions): OperationSpec {
   const { store, onDelete } = options;
   return {
-    name: "workspace.delete",
+    name: workspaceDeleteOperation.name,
     description: "Delete a workspace and clean up all of its data",
     locales: { en: { title: "Delete workspace" }, ru: { title: "Удаление пространства" } },
     permission: "workspace.write",
