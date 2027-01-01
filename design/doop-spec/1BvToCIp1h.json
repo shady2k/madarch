@@ -1,0 +1,164 @@
+{
+  "screenId": "1BvToCIp1h",
+  "canvasId": "2Mw4H2grE_",
+  "frames": [
+    {
+      "frameId": "1BvToCIp1h",
+      "revision": "2026-12-25T22:00:56.472Z + EventDetail r29",
+      "viewport": {
+        "width": 390,
+        "height": 2480
+      },
+      "instances": [
+        {
+          "componentId": "c3bzlyr5bn",
+          "slot": "root",
+          "props": {
+            "label-3": "Всё",
+            "label-4": "Главная",
+            "shell-action-label": "Заполнить…",
+            "shell-product-name": "madarch",
+            "shell-product-revision": ""
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 390,
+            "h": 2480
+          },
+          "children": [
+            {
+              "componentId": "crc253xm5c",
+              "slot": "search",
+              "props": {
+                "label": "Поиск по вики",
+                "placeholder": "Поиск по страницам и сущностям",
+                "shell-search": "true",
+                "type": "search"
+              },
+              "bbox": null,
+              "children": []
+            },
+            {
+              "componentId": "c3wufejpvs",
+              "slot": "search",
+              "props": {},
+              "bbox": {
+                "x": 190,
+                "y": 14,
+                "w": 28,
+                "h": 28
+              },
+              "children": []
+            },
+            {
+              "componentId": "cvzu705pzu",
+              "slot": "navigation",
+              "props": {
+                "to-catalog": "navigate:ibQ-YzOuDi",
+                "to-glossary": "navigate:vbtx5jK4Dy",
+                "to-home": "navigate:aXGsEjb0bV",
+                "to-milestones": "navigate:q9VCXfcwsi"
+              },
+              "bbox": null,
+              "children": []
+            },
+            {
+              "componentId": "cxjkhwh6ck",
+              "slot": "nav-footer",
+              "props": {
+                "target": "navigate:BQC2KGlNLX"
+              },
+              "bbox": null,
+              "children": [
+                {
+                  "componentId": "c7of08xccl",
+                  "slot": "content",
+                  "props": {
+                    "active": "false",
+                    "children": "Настройки",
+                    "href": "#settings",
+                    "icon": "settings"
+                  },
+                  "bbox": null,
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "cjzby88vii",
+              "slot": "page-tabs",
+              "props": {},
+              "bbox": {
+                "x": 0,
+                "y": 56,
+                "w": 390,
+                "h": 38
+              },
+              "children": [
+                {
+                  "componentId": "c19z8dvock",
+                  "slot": "tabs",
+                  "props": {
+                    "active": "false",
+                    "children": "События"
+                  },
+                  "bbox": {
+                    "x": 12,
+                    "y": 62,
+                    "w": 112,
+                    "h": 31
+                  },
+                  "children": []
+                },
+                {
+                  "componentId": "c19z8dvock",
+                  "slot": "tabs",
+                  "props": {
+                    "active": "true",
+                    "children": "Создание сценария"
+                  },
+                  "bbox": {
+                    "x": 128,
+                    "y": 62,
+                    "w": 147,
+                    "h": 31
+                  },
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "cz9hcoj2e0",
+              "slot": "page",
+              "props": {},
+              "bbox": {
+                "x": 27,
+                "y": 111,
+                "w": 336,
+                "h": 1971
+              },
+              "children": [
+                {
+                  "componentId": "cu6eby5pbn",
+                  "slot": "content",
+                  "props": {
+                    "state": "error"
+                  },
+                  "bbox": {
+                    "x": 27,
+                    "y": 111,
+                    "w": 336,
+                    "h": 1971
+                  },
+                  "children": []
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "fixtures": []
+}

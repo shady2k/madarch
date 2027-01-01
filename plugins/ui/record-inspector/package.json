@@ -1,0 +1,33 @@
+{
+  "name": "@madarch/plugin-ui-record-inspector",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-i18n": "workspace:*",
+    "@madarch/contract-ui": "workspace:*",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "ui-record-inspector",
+    "provides": [
+      {
+        "name": "ui.record-inspector",
+        "version": "1.0.0"
+      }
+    ],
+    "locales": {
+      "ru": {
+        "title": "Панель просмотра записи",
+        "description": "Компонент интерфейса «Панель просмотра записи»."
+      },
+      "en": {
+        "title": "Record inspector",
+        "description": "Interface component for record inspector."
+      }
+    }
+  }
+}

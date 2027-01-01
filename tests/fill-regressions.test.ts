@@ -1,3 +1,4 @@
+import { deterministicFillRun, fillPlan, fixtureFillOperations } from "../test-support/fill-test-operations.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
@@ -7,7 +8,13 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { graph, graphStorage, type GraphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
+import {
+  decodeGraphReadRow,
+  graph,
+  graphStorage,
+  type GraphStorage,
+  GRAPH_EVENTS,
+} from "../packages/contracts/graph/src/index.ts";
 import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
@@ -28,6 +35,7 @@ import { createFillRepo, fillRepo } from "../plugins/fill/repo/src/index.ts";
 import { createFill } from "../plugins/platform/fill/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
+const repositoryUpsert = fixtureFillOperations("repository").upsert;
 const RK = {
   repository: repositoryKind,
   directory: directoryKind,
@@ -84,8 +92,10 @@ function wrapStore(seedCount: number) {
     manifest: inner.manifest,
     setup(ctx) {
       const cap = Object.create(ctx) as typeof ctx;
-      cap.provide = ((t: unknown, s: GraphStorage) => {
-        ctx.provide(t as typeof graphStorage, {
+      cap.provide = (token, service, forConsumer) => {
+        if (token.name !== graphStorage.name) return ctx.provide(token, service, forConsumer);
+        const s = service as GraphStorage;
+        return ctx.provide(graphStorage, {
           transaction: s.transaction.bind(s),
           read: (sc, sg) => {
             reads += 1;
@@ -93,7 +103,7 @@ function wrapStore(seedCount: number) {
           },
           getByIds: (sc, ids, sg) => (s.getByIds ? s.getByIds(sc, ids, sg) : s.read(sc, sg)),
         });
-      }) as typeof ctx.provide;
+      };
       return inner.setup(cap);
     },
   };
@@ -169,9 +179,9 @@ void test("finding #1: fill.run succeeds on >40k rows with zero full-graph scans
   const env = makeEnv({ seed: 40200 });
   await env.kernel.start();
   try {
-    const r = (await env.kernel.use(operations, (o) =>
-      o.invoke("fill.run", { source: { kind: "git-repo", path: repo.dir }, requestId: "big-1" }),
-    )) as { outcome: string; value: { status: string; nodesWritten: number } };
+    const r = await env.kernel.use(operations, (o) =>
+      deterministicFillRun.call(o, { source: { kind: "git-repo", path: repo.dir }, requestId: "big-1" }),
+    );
     assert.deepEqual([r.outcome, r.value.status, env.getReads()], ["committed", "completed", 0]);
     assert.ok(r.value.nodesWritten > 0);
   } finally {
@@ -191,12 +201,14 @@ void test("finding #3: file.write without file.read skips code.file without fail
   const env = makeEnv({ perms });
   await env.kernel.start();
   try {
-    const plan = (await env.kernel.use(operations, (o) => o.invoke("fill.plan", { producers: ["repo"] }))) as {
-      disabledKinds: string[];
-    };
-    const r = (await env.kernel.use(operations, (o) =>
-      o.invoke("fill.run", { source: { kind: "git-repo", path: repo.dir }, producers: ["repo"], requestId: "p-1" }),
-    )) as { outcome: string; value: { status: string; skippedKinds: string[]; nodesWritten: number } };
+    const plan = await env.kernel.use(operations, (o) => fillPlan.call(o, { producers: ["repo"] }));
+    const r = await env.kernel.use(operations, (o) =>
+      deterministicFillRun.call(o, {
+        source: { kind: "git-repo", path: repo.dir },
+        producers: ["repo"],
+        requestId: "p-1",
+      }),
+    );
     assert.ok(
       plan.disabledKinds.includes(fileKind) && r.value.skippedKinds.includes(fileKind) && r.value.nodesWritten > 0,
     );
@@ -216,19 +228,23 @@ void test("finding #4: db-schema scopes file lookup by repository owner", async 
   try {
     const run = (d: string, r: string, pr: string[], req: string) =>
       env.kernel.use(operations, (o) =>
-        o.invoke("fill.run", { source: { kind: "git-repo", path: d, repository: r }, producers: pr, requestId: req }),
+        deterministicFillRun.call(o, {
+          source: { kind: "git-repo", path: d, repository: r },
+          producers: pr,
+          requestId: req,
+        }),
       );
     await run(repoA.dir, "repo-a", ["repo"], "a-1");
-    await env.kernel.use(operations, (o) => o.invoke("repository.upsert", { requestId: "rb-1", name: "repo-b" }));
+    await env.kernel.use(operations, (o) => repositoryUpsert.call(o, { requestId: "rb-1", name: "repo-b" }));
     await run(repoB.dir, "repo-b", ["db-schema"], "b-1");
-    const items = await env.kernel.use(
-      graph,
-      async (g) =>
-        (await g.read(SCOPE, {}, new AbortController().signal)).items as Array<{
-          kind: string;
-          value: Record<string, unknown>;
-        }>,
-    );
+    const items = await env.kernel.use(graph, async (g) => {
+      const page = await g.read(SCOPE, {}, new AbortController().signal);
+      return page.items.map((item) => {
+        const row = decodeGraphReadRow(item);
+        assert.ok(row, "Expected a graph fact");
+        return row.fact;
+      });
+    });
     const beta = items.find((i) => i.kind === "node" && i.value.entityType === "table" && i.value.name === "beta");
     assert.ok(
       beta &&

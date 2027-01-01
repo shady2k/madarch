@@ -37,8 +37,28 @@ function subscriptions(
 }
 
 type Snapshot = { revision: string; counts: Record<string, number> };
+async function countCollections(ops: Operations, signal: AbortSignal): Promise<string[] | undefined> {
+  const all = ops.describeAll?.() ?? [];
+  const described = all.filter((op) => op.collection).map((op) => op.name);
+  if (!all.some((op) => op.name === "graph.types")) return [...new Set(described)];
+  let discovery: unknown;
+  try {
+    discovery = await ops.invoke("graph.types", {}, signal);
+  } catch {
+    return undefined;
+  }
+  const types = discovery && typeof discovery === "object" && "types" in discovery ? discovery.types : undefined;
+  if (!Array.isArray(types)) return undefined;
+  const discovered = types.flatMap((raw: unknown) => {
+    if (!raw || typeof raw !== "object") return [];
+    const entry = raw as { type?: unknown; collection?: unknown };
+    return typeof entry.type === "string" && entry.collection ? [`${entry.type}.list`] : [];
+  });
+  return [...new Set([...described, ...discovered])];
+}
 async function readCounts(ops: Operations, operation: string, signal: AbortSignal, check: (value: unknown) => void) {
-  const names = (ops.describeAll?.() ?? []).filter((op) => op.collection).map((op) => op.name);
+  const names = await countCollections(ops, signal);
+  if (!names) return undefined;
   const batches = Array.from({ length: Math.max(1, Math.ceil(names.length / 256)) }, (_, i) =>
     names.slice(i * 256, (i + 1) * 256),
   );
@@ -54,25 +74,56 @@ async function readCounts(ops: Operations, operation: string, signal: AbortSigna
   return { revision, counts: Object.fromEntries(values.flatMap((value) => Object.entries(value.counts))) };
 }
 
+const isAborted = (signal: AbortSignal) => signal.aborted;
+const DISCOVERY_RETRY_MS = 200;
+const MAX_DISCOVERY_RETRIES = 3;
+
 function projectCounts(
   ops: Operations,
   operation: string,
   check: (payload: unknown) => void,
   publish: (payload: unknown) => void,
   close: () => void,
+  authorize: () => Promise<boolean>,
 ) {
   const abort = new AbortController();
   const state = { pending: false };
   let running = false;
   let revision: unknown;
+  let retries = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearRetry = () => {
+    if (retryTimer !== undefined) {
+      clearTimeout(retryTimer);
+      retryTimer = undefined;
+    }
+  };
+  const scheduleRetry = () => {
+    if (abort.signal.aborted || retries >= MAX_DISCOVERY_RETRIES) return;
+    clearRetry();
+    const delay = DISCOVERY_RETRY_MS * 2 ** retries;
+    retries += 1;
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined;
+      if (!abort.signal.aborted) void refresh();
+    }, delay);
+    retryTimer.unref?.();
+  };
   async function read() {
+    if (!(await authorize()) || isAborted(abort.signal)) return;
     const result = await readCounts(ops, operation, abort.signal, check);
-    if (!result || state.pending || abort.signal.aborted || revision === result.revision) return;
-    check(result);
+    if (!result) {
+      if (!state.pending && !abort.signal.aborted) scheduleRetry();
+      return;
+    }
+    retries = 0;
+    clearRetry();
+    if (state.pending || abort.signal.aborted || revision === result.revision) return;
     revision = result.revision;
     publish(result);
   }
   async function refresh() {
+    clearRetry();
     state.pending = true;
     if (running) return;
     running = true;
@@ -83,49 +134,79 @@ function projectCounts(
       }
     } catch {
       if (!abort.signal.aborted) close();
-    } finally {
-      running = false;
     }
+    running = false;
   }
   return {
     refresh,
     stop: () => {
+      clearRetry();
       abort.abort();
     },
   };
 }
 
-export function subscribeDomain(host: DomainHost, ops: Operations): DomainSubscribe | undefined {
+function monitorAccess(
+  verify: (() => Promise<boolean>) | undefined,
+  close: () => void,
+  cleanups: (() => void)[],
+  host: DomainHost,
+) {
+  addAccessSubscription(host, close, cleanups);
+  const authorize = async () => {
+    if (!verify || (await verify())) return true;
+    close();
+    return false;
+  };
+  if (verify) {
+    const timer = setInterval(() => {
+      void authorize().catch(close);
+    }, 15_000).unref();
+    cleanups.push(() => {
+      clearInterval(timer);
+    });
+  }
+  return authorize;
+}
+
+function subscriptionCleanup() {
+  const cleanups: (() => void)[] = [];
+  const stop = () => {
+    for (const off of cleanups.splice(0)) off();
+  };
+  return { cleanups, stop };
+}
+
+function addAccessSubscription(host: DomainHost, close: () => void, cleanups: (() => void)[]) {
+  if (host.subscribeAccess) cleanups.push(host.subscribeAccess(close));
+}
+
+export function subscribeDomain(
+  host: DomainHost,
+  ops: Operations,
+  verify?: () => Promise<boolean>,
+): DomainSubscribe | undefined {
   const workspace = host.eventWorkspace?.();
   const bus = host.eventSource?.();
-  if (!bus) return undefined;
+  if (!bus || !workspace) return undefined;
   const allowed = ({ owner, extension }: Declaration): boolean =>
     host.eventWorkspace?.() === workspace &&
     host.isUiSlotEnabled?.(owner) !== false &&
     Boolean(extension.accessOperation && ops.describe(extension.accessOperation));
   return (send, close) => {
-    const cleanups: (() => void)[] = [];
-    const stop = () => {
-      for (const off of cleanups.splice(0)) off();
-    };
-    if (host.subscribeAccess) cleanups.push(host.subscribeAccess(close));
-    if (!workspace) return stop;
+    const { cleanups, stop } = subscriptionCleanup();
     try {
+      const authorize = monitorAccess(verify, close, cleanups, host);
       for (const [topic, { version, declaration }] of subscriptions(bus, host.eventSubscriptions ?? [], allowed)) {
-        cleanups.push(
-          subscribeTopic(
-            bus,
-            ops,
-            workspace,
-            topic,
-            version,
-            declaration,
-            () => allowed(declaration),
-            send,
-            close,
-            host.compileEventPayload,
-          ),
+        const sub = subscribeTopic(
+          { host, bus, ops, workspaceId: workspace, topic, version, declaration },
+          () => allowed(declaration),
+          send,
+          close,
+          host.compileEventPayload,
+          authorize,
         );
+        cleanups.push(sub);
       }
     } catch (error) {
       stop();
@@ -135,17 +216,60 @@ export function subscribeDomain(host: DomainHost, ops: Operations): DomainSubscr
   };
 }
 
-function subscribeTopic(
+type FanoutListener = (event: Parameters<Parameters<PlatformEvents["subscribe"]>[1]>[0]) => Promise<void>;
+type FanoutChannel = { readonly listeners: Set<FanoutListener>; readonly off: () => void };
+const sharedChannels = new WeakMap<DomainHost, Map<string, FanoutChannel>>();
+
+function subscribeShared(
+  host: DomainHost,
   bus: PlatformEvents,
-  ops: Operations,
   workspaceId: string,
   topic: string,
-  version: string,
-  { extension }: Declaration,
+  listener: FanoutListener,
+): () => void {
+  let byKey = sharedChannels.get(host);
+  if (!byKey) {
+    byKey = new Map();
+    sharedChannels.set(host, byKey);
+  }
+  const channelKey = JSON.stringify([workspaceId, topic]);
+  let channel = byKey.get(channelKey);
+  if (!channel) {
+    const listeners = new Set<FanoutListener>();
+    const off = bus.subscribe({ id: `sse:${topic}`, workspaceId, topic, ephemeral: true }, async (event) => {
+      await Promise.allSettled([...listeners].map((fn) => fn(event)));
+    });
+    channel = { listeners, off };
+    byKey.set(channelKey, channel);
+  }
+  const active = channel;
+  active.listeners.add(listener);
+  return () => {
+    active.listeners.delete(listener);
+    if (active.listeners.size === 0 && byKey.get(channelKey) === active) {
+      byKey.delete(channelKey);
+      active.off();
+    }
+  };
+}
+
+type TopicTarget = {
+  readonly host: DomainHost;
+  readonly bus: PlatformEvents;
+  readonly ops: Operations;
+  readonly workspaceId: string;
+  readonly topic: string;
+  readonly version: string;
+  readonly declaration: Declaration;
+};
+
+function subscribeTopic(
+  { host, bus, ops, workspaceId, topic, version, declaration: { extension } }: TopicTarget,
   allowed: () => boolean,
   send: Parameters<DomainSubscribe>[0],
   close: () => void,
-  compile?: Compile,
+  compile: Compile | undefined,
+  authorize: () => Promise<boolean>,
 ) {
   const { countProjection, accessOperation } = extension;
   const checkEvent = eventCheck(bus, topic, compile);
@@ -159,16 +283,16 @@ function subscribeTopic(
             if (allowed()) send({ topic: countProjection, version, payload, snapshot: true });
           },
           close,
+          authorize,
         )
       : undefined;
-  const off = bus.subscribe({ id: crypto.randomUUID(), workspaceId, topic }, (event) => {
-    if (event.version !== version || !allowed()) return Promise.resolve();
+  const off = subscribeShared(host, bus, workspaceId, topic, async (event) => {
+    if (event.version !== version || !allowed()) return;
     checkEvent(event.payload);
     if (counts) return counts.refresh();
     send({ topic, version, payload: event.payload });
-    return Promise.resolve();
   });
-  if (counts) void counts.refresh();
+  void counts?.refresh();
   return () => {
     counts?.stop();
     off();

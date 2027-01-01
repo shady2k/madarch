@@ -1,3 +1,7 @@
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { entityRegressionCalls, entityRegressionOps } from "../test-support/entity-regression-operations.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
@@ -32,6 +36,8 @@ function resolveScope(context: OperationContext) {
   return { graphId: context.workspaceId, revision: context.revision, subject: context.principal.id };
 }
 
+const schemaReply = (name: string) => defineEntityTestOperation(name, graphRow);
+
 async function boot() {
   const harness = createMemoryGraph();
   const providers = defs.map(([prefix, token]) => ({ prefix, owner: prefix, token }));
@@ -50,15 +56,14 @@ async function boot() {
     },
   });
   await kernel.start();
-  const call = <T>(name: string, input: unknown) =>
-    kernel.use(operations, (api) => api.invoke(name, input)) as Promise<T>;
+  const call = entityRegressionCalls(kernel);
   return { kernel, call };
 }
 
 type Env = Awaited<ReturnType<typeof boot>>;
 
-async function createOne(env: Env, prefix: string, input: Record<string, unknown>): Promise<string> {
-  const res = await env.call<{ outcome: string; value: { entity: { id: string } } }>(`${prefix}.create`, {
+async function createOne(env: Env, prefix: string, input: GraphRow): Promise<string> {
+  const res = await env.call(entityRegressionOps.create(`${prefix}.create`), {
     requestId: crypto.randomUUID(),
     ...input,
   });
@@ -67,7 +72,12 @@ async function createOne(env: Env, prefix: string, input: Record<string, unknown
 }
 
 async function linkOne(env: Env, prefix: string, relationType: string, fromId: string, toId: string): Promise<void> {
-  await env.call(`${prefix}.relation.link`, { requestId: crypto.randomUUID(), relationType, fromId, toId });
+  await env.call(entityRegressionOps.discard(`${prefix}.relation.link`), {
+    requestId: crypto.randomUUID(),
+    relationType,
+    fromId,
+    toId,
+  });
 }
 
 async function setupOpenQuestionTargets(env: Env) {
@@ -88,8 +98,12 @@ async function setupOpenQuestionTargets(env: Env) {
   return { msId, adrId, reqId, personId };
 }
 
+const updateQuestion = entityRegressionOps.discard("open-question.update");
+const readQuestion = entityRegressionOps.detail("open-question.get");
+const unlinkQuestion = entityRegressionOps.discard("open-question.relation.unlink");
+
 async function verifyOpenQuestion(env: Env): Promise<void> {
-  const schema = await env.call<{ kind: string; entityType: string }>("open-question.schema", {});
+  const schema = await env.call(schemaReply("open-question.schema"), {});
   assert.equal(schema.kind, "doc.open-question");
   const { msId, adrId, reqId, personId } = await setupOpenQuestionTargets(env);
   const oqId = await createOne(env, "open-question", {
@@ -101,36 +115,33 @@ async function verifyOpenQuestion(env: Env): Promise<void> {
     status: "open",
     owner: "Alex",
   });
-  await env.call("open-question.update", {
+  await env.call(updateQuestion, {
     requestId: crypto.randomUUID(),
     id: oqId,
     patch: { status: "resolved", recommendation: "PG chosen" },
   });
   await assert.rejects(() =>
-    env.call("open-question.update", { requestId: crypto.randomUUID(), id: oqId, patch: { status: "bogus" } }),
+    env.call(updateQuestion, { requestId: crypto.randomUUID(), id: oqId, patch: { status: "bogus" } }),
   );
   await linkOne(env, "open-question", "partOf", oqId, msId);
   await linkOne(env, "open-question", "resolved-by", oqId, adrId);
   await linkOne(env, "open-question", "affects", oqId, reqId);
   await linkOne(env, "open-question", "owned-by", oqId, personId);
-  const view = await env.call<{ entity: { status: string }; outgoing: { relationType: string }[] }>(
-    "open-question.get",
-    { id: oqId },
-  );
+  const view = await env.call(readQuestion, { id: oqId });
   assert.equal(view.entity.status, "resolved");
   assert.equal(view.outgoing.length, 4);
-  await env.call("open-question.relation.unlink", {
+  await env.call(unlinkQuestion, {
     requestId: crypto.randomUUID(),
     relationType: "affects",
     fromId: oqId,
     toId: reqId,
   });
-  const after = await env.call<{ outgoing: { relationType: string }[] }>("open-question.get", { id: oqId });
+  const after = await env.call(readQuestion, { id: oqId });
   assert.equal(after.outgoing.length, 3);
 }
 
 async function verifyRule(env: Env): Promise<void> {
-  const schema = await env.call<{ kind: string; entityType: string }>("rule.schema", {});
+  const schema = await env.call(schemaReply("rule.schema"), {});
   assert.equal(schema.kind, "arch.rule");
   const repoId = await createOne(env, "repository", { name: "madarch" });
   const fileId = await createOne(env, "file", { path: "gates/apps-boundary.ts", ownerId: repoId });
@@ -148,11 +159,19 @@ async function verifyRule(env: Env): Promise<void> {
   });
   await linkOne(env, "rule", "based-on", ruleId, adrId);
   await linkOne(env, "rule", "enforced-by", ruleId, fileId);
-  await env.call("rule.update", { requestId: crypto.randomUUID(), id: ruleId, patch: { status: "retired" } });
+  await env.call(entityRegressionOps.discard("rule.update"), {
+    requestId: crypto.randomUUID(),
+    id: ruleId,
+    patch: { status: "retired" },
+  });
   await assert.rejects(() =>
-    env.call("rule.update", { requestId: crypto.randomUUID(), id: ruleId, patch: { status: "invalid" } }),
+    env.call(entityRegressionOps.discard("rule.update"), {
+      requestId: crypto.randomUUID(),
+      id: ruleId,
+      patch: { status: "invalid" },
+    }),
   );
-  const view = await env.call<{ entity: { status: string }; outgoing: { relationType: string }[] }>("rule.get", {
+  const view = await env.call(entityRegressionOps.detail("rule.get"), {
     id: ruleId,
   });
   assert.equal(view.entity.status, "retired");

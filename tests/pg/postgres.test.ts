@@ -10,16 +10,9 @@ import { gate, NO_ABORT, PG_GRANTS, PG_URL, queryCount, withStorage } from "./pg
 
 type StorageTx = Parameters<Parameters<Storage["transaction"]>[1]>[0];
 
-function ctorName(value: unknown): string {
-  const proto: unknown = typeof value === "object" && value !== null ? Object.getPrototypeOf(value) : null;
-  const ctor: unknown =
-    typeof proto === "object" && proto !== null && "constructor" in proto ? proto.constructor : null;
-  return typeof ctor === "function" ? ctor.name : "";
-}
-
 function assertNarrowTx(tx: StorageTx): void {
   assert.deepEqual(Object.keys(tx), ["query"]);
-  assert.equal(ctorName(tx), "Object");
+  assert.equal(Object.getPrototypeOf(tx), Object.prototype);
   for (const forbidden of ["execute", "session", "release"]) assert.equal(forbidden in tx, false);
 }
 
@@ -197,7 +190,7 @@ void test("migrate applies once atomically with narrow tx wrapper and rejects ch
     assert.equal(runs, 1);
     await assert.rejects(
       svc.migrate(migId, "sha256:tampered", () => Promise.resolve()),
-      (error: unknown) => {
+      (error) => {
         assert.ok(error instanceof MigrationChecksumMismatchError);
         assert.equal(error.code, "MIGRATION_CHECKSUM_MISMATCH");
         assert.equal(error.migrationId, migId);

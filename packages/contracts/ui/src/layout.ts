@@ -40,13 +40,25 @@ interface WalkState {
   count: number;
 }
 
-function isPlain(value: unknown): value is Readonly<Record<string, unknown>> {
+type LayoutValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly LayoutValue[]
+  | { readonly [key: string]: LayoutValue };
+type LayoutRecord = Readonly<Record<string, LayoutValue>>;
+const detailText = (v: LayoutValue): string =>
+  typeof v === "object" && v !== null ? Object.prototype.toString.call(v) : String(v);
+
+function isPlain(value: LayoutValue): value is LayoutRecord {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
-  const proto = Object.getPrototypeOf(value) as unknown;
+  const proto = Object.getPrototypeOf(value) as object | null;
   return proto === Object.prototype || proto === null;
 }
 
-function checkKeys(obj: Readonly<Record<string, unknown>>, allowed: ReadonlySet<string>): LayoutError | undefined {
+function checkKeys(obj: LayoutRecord, allowed: ReadonlySet<string>): LayoutError | undefined {
   for (const key of Object.keys(obj)) {
     if (UNSAFE_KEYS.has(key) || !allowed.has(key)) return { code: "unknown-key", detail: key };
   }
@@ -58,7 +70,7 @@ const fail = (code: string, detail?: string): { readonly ok: false; readonly rea
   reason: detail ? { code, detail } : { code },
 });
 
-function validateRegion(obj: Readonly<Record<string, unknown>>, id: string, st: WalkState): LayoutError | undefined {
+function validateRegion(obj: LayoutRecord, id: string, st: WalkState): LayoutError | undefined {
   const err = checkKeys(obj, REGION_KEYS);
   if (err) return err;
   const region = obj.region;
@@ -68,50 +80,50 @@ function validateRegion(obj: Readonly<Record<string, unknown>>, id: string, st: 
   return undefined;
 }
 
-function validFieldFormat(field: string, format: unknown, st: WalkState): boolean {
+function validFieldFormat(field: string, format: LayoutValue, st: WalkState): boolean {
   if (typeof format !== "string" || !format.trim() || !st.available.formats.has(format)) return false;
   const declared = st.schema.fieldRules[field]?.format;
   return !declared || declared === format;
 }
 
-function validateField(obj: Readonly<Record<string, unknown>>, st: WalkState): LayoutError | undefined {
+function validateField(obj: LayoutRecord, st: WalkState): LayoutError | undefined {
   const err = checkKeys(obj, FIELD_KEYS);
   if (err) return err;
   const field = obj.field;
   if (typeof field !== "string" || !Object.hasOwn(st.schema.fieldRules, field)) {
-    return { code: "unknown-field", detail: String(field) };
+    return { code: "unknown-field", detail: detailText(field) };
   }
   if (st.fields.has(field)) return { code: "duplicate-field", detail: field };
-  if (!validFieldFormat(field, obj.format, st)) return { code: "incompatible-format", detail: String(obj.format) };
+  if (!validFieldFormat(field, obj.format, st)) return { code: "incompatible-format", detail: detailText(obj.format) };
   st.fields.add(field);
   return undefined;
 }
 
-function validateExtension(obj: Readonly<Record<string, unknown>>, st: WalkState): LayoutError | undefined {
+function validateExtension(obj: LayoutRecord, st: WalkState): LayoutError | undefined {
   const err = checkKeys(obj, EXT_KEYS);
   if (err) return err;
   const extId = obj.extensionId;
   if (typeof extId !== "string" || !st.available.extensions.has(extId)) {
-    return { code: "unavailable-extension", detail: String(extId) };
+    return { code: "unavailable-extension", detail: detailText(extId) };
   }
   if (st.extensions.has(extId)) return { code: "duplicate-extension", detail: extId };
   st.extensions.add(extId);
   return undefined;
 }
 
-function validateGroup(obj: Readonly<Record<string, unknown>>, depth: number, st: WalkState): LayoutError | undefined {
+function validateGroup(obj: LayoutRecord, depth: number, st: WalkState): LayoutError | undefined {
   const err = checkKeys(obj, GROUP_KEYS);
   if (err) return err;
   if (obj.axis !== "row" && obj.axis !== "column") return { code: "invalid-node", detail: "axis" };
   if (!Array.isArray(obj.children) || obj.children.length === 0) return { code: "empty-group" };
-  for (const child of obj.children) {
+  for (const child of obj.children as readonly LayoutValue[]) {
     const childErr = walkNode(child, depth + 1, st);
     if (childErr) return childErr;
   }
   return undefined;
 }
 
-function walkNode(raw: unknown, depth: number, st: WalkState): LayoutError | undefined {
+function walkNode(raw: LayoutValue, depth: number, st: WalkState): LayoutError | undefined {
   if (depth > MAX_LAYOUT_DEPTH) return { code: "depth-limit" };
   if (!isPlain(raw)) return { code: "invalid-node" };
   if (st.active.has(raw)) return { code: "cycle" };
@@ -127,23 +139,18 @@ function walkNode(raw: unknown, depth: number, st: WalkState): LayoutError | und
   return err;
 }
 
-function dispatchNode(
-  raw: Readonly<Record<string, unknown>>,
-  id: string,
-  depth: number,
-  st: WalkState,
-): LayoutError | undefined {
+function dispatchNode(raw: LayoutRecord, id: string, depth: number, st: WalkState): LayoutError | undefined {
   if (raw.kind === "region") return validateRegion(raw, id, st);
   if (raw.kind === "field") return validateField(raw, st);
   if (raw.kind === "extension") return validateExtension(raw, st);
   if (raw.kind === "group") return validateGroup(raw, depth, st);
-  return { code: "invalid-node", detail: String(raw.kind) };
+  return { code: "invalid-node", detail: detailText(raw.kind) };
 }
 
-function layoutHeaderError(raw: Readonly<Record<string, unknown>>): LayoutError | undefined {
+function layoutHeaderError(raw: LayoutRecord): LayoutError | undefined {
   const keyError = checkKeys(raw, LAYOUT_KEYS);
   if (keyError) return keyError;
-  if (raw.version !== "1.0.0") return { code: "invalid-version", detail: String(raw.version) };
+  if (raw.version !== "1.0.0") return { code: "invalid-version", detail: detailText(raw.version) };
   const mode = raw.mode;
   return mode === undefined || mode === "list" || mode === "card" ? undefined : { code: "invalid-mode" };
 }
@@ -162,10 +169,11 @@ export function validateLayout(
   schema: UiObjectSchema,
   available: LayoutAvailable,
 ): LayoutValidationResult {
-  if (!isPlain(raw)) return fail("invalid-layout");
-  const error = layoutHeaderError(raw);
+  const candidate = raw as LayoutValue;
+  if (!isPlain(candidate)) return fail("invalid-layout");
+  const error = layoutHeaderError(candidate);
   if (error) return { ok: false, reason: error };
-  const mode = raw.mode as UiLayout["mode"];
+  const mode = candidate.mode as UiLayout["mode"];
   const st: WalkState = {
     schema,
     available,
@@ -176,11 +184,11 @@ export function validateLayout(
     active: new WeakSet(),
     count: 0,
   };
-  const err = walkNode(raw.root, 0, st);
+  const err = walkNode(candidate.root, 0, st);
   if (err) return { ok: false, reason: err };
   const regionError = validateRegions(st.regions, mode);
   if (regionError) return { ok: false, reason: regionError };
-  return { ok: true, layout: { version: "1.0.0", ...(mode ? { mode } : {}), root: raw.root as LayoutNode } };
+  return { ok: true, layout: { version: "1.0.0", ...(mode ? { mode } : {}), root: candidate.root as LayoutNode } };
 }
 
 export function selectLayout(schema: UiObjectSchema, available: LayoutAvailable): LayoutSelection {

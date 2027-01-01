@@ -4,45 +4,53 @@ import { recheckOperation } from "./recheck.ts";
 import type { Plugin } from "@madarch/plugin-api";
 import { evidenceLines, gitSource, type SourceProvider } from "@madarch/contract-source";
 import {
+  defineOperation,
   operationRegistry,
   operations,
   type OperationContext,
   type OperationProvider,
+  type OperationSpec,
   type Operations,
 } from "@madarch/contract-operations";
+import { edgeNote, evidenceOf, getFilePath, object, sourceIdOf } from "./recheck-compare.ts";
+
 type Request = ReturnType<typeof excerptInput>;
-type Detail = {
-  outgoing?: {
-    redacted?: boolean;
-    relationType?: string;
-    toId?: string;
-    note?: string;
-    evidence?: { path?: string; commitSha?: string; lineStart?: number; lineEnd?: number };
-  }[];
-};
+
+type RawResult = Awaited<ReturnType<Operations["invoke"]>>;
 const missing = { status: "missing" } as const;
-function matches(edge: NonNullable<Detail["outgoing"]>[number], r: Request): boolean {
-  if (edge.redacted || edge.relationType !== "grounded-in" || edge.toId !== r.sourceId) return false;
-  return edge.evidence?.path === r.path && edge.evidence.commitSha?.toLowerCase().startsWith(r.commitSha) === true;
+
+function decodeCitation(raw: RawResult) {
+  if (!object(raw)) return [];
+  const sourceId = sourceIdOf(raw);
+  const evidence = "evidence" in raw ? raw.evidence : undefined;
+  if (sourceId === undefined || !object(evidence)) return [];
+  const { path, commitSha: revision, lineStart, lineEnd } = evidenceOf(evidence);
+  if (path === undefined || revision === undefined) return [];
+  return [{ path, revision, lineStart, lineEnd, sourceId, note: edgeNote(raw) }];
 }
+type Candidate = ReturnType<typeof decodeCitation>[number];
+function readOutgoing(raw: RawResult): readonly Candidate[] {
+  if (!object(raw) || !("outgoing" in raw) || !Array.isArray(raw.outgoing)) return [];
+  return raw.outgoing.flatMap(decodeCitation);
+}
+const getStatement = defineOperation<{ id: string }, readonly Candidate[]>("statement.get", readOutgoing);
 async function authorizedRead(ops: Operations, r: Request, signal: AbortSignal) {
-  const [file, statement] = await Promise.all([
-    ops.invoke("file.get", { id: r.sourceId }, signal),
-    ops.invoke("statement.get", { id: r.statementId }, signal),
+  const [path, outgoing] = await Promise.all([
+    getFilePath.call(ops, { id: r.sourceId }, signal),
+    getStatement.call(ops, { id: r.statementId }, signal),
   ]);
-  if ((file as { entity?: { path?: string } } | null)?.entity?.path !== r.path) throw new Error("Forbidden");
-  const detail = statement as Detail | null;
-  return authorizedCitation(
-    detail?.outgoing?.find((edge) => matches(edge, r)),
-    r,
+  if (path !== r.path) throw new Error("Forbidden");
+  const candidate = outgoing.find(
+    (edge) =>
+      edge.sourceId === r.sourceId && edge.path === r.path && edge.revision.toLowerCase().startsWith(r.commitSha),
   );
+  if (!candidate) throw new Error("Forbidden");
+  return authorizedCitation(candidate, r);
 }
 const inside = (lines: readonly number[], allowed: readonly number[]) => lines.every((line) => allowed.includes(line));
-function authorizedCitation(edge: NonNullable<Detail["outgoing"]>[number] | undefined, r: Request) {
-  if (!edge?.evidence) throw new Error("Forbidden");
-  const { commitSha: revision, lineStart, lineEnd } = edge.evidence;
-  if (!revision || !/^[0-9a-f]{7,40}$/i.test(revision)) throw new Error("Forbidden");
-  const allowed = evidenceLines(edge.note, lineStart, lineEnd);
+function authorizedCitation({ revision, note, lineStart, lineEnd }: Candidate, r: Request) {
+  if (!/^[0-9a-f]{7,40}$/i.test(revision)) throw new Error("Forbidden");
+  const allowed = evidenceLines(note, lineStart, lineEnd);
   if (!allowed) throw new Error("Forbidden");
   const lines = r.lines ?? allowed;
   if (!inside(lines, allowed)) throw new Error("Forbidden");
@@ -73,7 +81,7 @@ function matchingCommit(sha: string | null, revision: string, requested: string)
 }
 const binding = { owner: "source", prefix: "source" };
 function excerptProvider(git: SourceProvider, ops: Operations, entityKind?: string): OperationProvider {
-  const operation = {
+  const operation: OperationSpec = {
     name: "source.excerpt",
     description: "Read exact Git lines of a visible statement source",
     locales: { en: { title: "Read source excerpt" }, ru: { title: "Чтение фрагмента исходного кода" } },
@@ -81,12 +89,12 @@ function excerptProvider(git: SourceProvider, ops: Operations, entityKind?: stri
     ...(entityKind ? { entityKind } : {}),
     mode: "read" as const,
     inputSchema: excerptSchema,
-    validate: (input: unknown) => {
+    validate: (input) => {
       excerptInput(input);
       return true;
     },
-    async handler(input: unknown, context: OperationContext) {
-      const names = ["file.get", "statement.get"];
+    async handler(input, context: OperationContext) {
+      const names = [getFilePath.name, getStatement.name];
       const readable = context.describeWorkspaceReads?.(names);
       if (!names.every((name) => readable?.some((entry) => entry.name === name))) throw new Error("Forbidden");
       const request = excerptInput(input);
