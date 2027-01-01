@@ -62,7 +62,6 @@ const types = z.union([
   typeDetail.extend({ schema: jsonObject }),
   z.object({
     status: z.literal("unavailable"),
-    hint: z.object({ code: z.literal("check_grant"), commands: string.array() }).optional(),
   }),
 ]);
 const search = z.union([

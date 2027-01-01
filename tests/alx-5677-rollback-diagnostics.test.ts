@@ -250,7 +250,7 @@ function quoteProofWrites(via: string, language: QuoteLanguage, statement: strin
       label: "interpretation",
       binding: { target: "requirement", field: "statement", id: "statement" },
       input: {
-        name: `${via}-interpretation`,
+        name: `Interpretation via ${via}`,
         page: "requirements",
         order: 0,
         text,
