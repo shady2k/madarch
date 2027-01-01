@@ -20,18 +20,32 @@ export function parseOwnerInput(raw: unknown): OwnerInput {
   return { entityKind, id };
 }
 
-export function resolveEntityDescriptors(reads: readonly OperationDescriptor[], entityKind: string) {
+function findSchema(collection: OperationDescriptor, reads: readonly OperationDescriptor[], context: OperationContext) {
+  const declared = collection.collection?.schemaOperation;
+  if (declared && reads.some((d) => d.name === declared && d.owner === collection.owner)) return declared;
+  const schemas = context.describeWorkspaceReads?.(undefined, "entity-schema") ?? [];
+  const matches = schemas.filter(
+    (d) =>
+      d.owner === collection.owner && d.entityKind === collection.entityKind && d.entityType === collection.entityType,
+  );
+  return matches.length === 1 ? matches[0]?.name : undefined;
+}
+
+export function resolveEntityDescriptors(
+  reads: readonly OperationDescriptor[],
+  entityKind: string,
+  context: OperationContext,
+) {
   const candidates = reads.filter((d) => d.entityKind === entityKind && d.collection?.detail !== undefined);
   const first = candidates[0];
   if (!first?.collection?.detail || candidates.some((c) => c.owner !== first.owner)) return undefined;
-  const schemaOp = first.collection.schemaOperation ?? `${first.name.replace(/\.list$/, "")}.schema`;
-  const detailOp = first.collection.detail.operation;
-  const hasSchema = reads.some((d) => d.name === schemaOp && d.owner === first.owner);
-  const hasDetail = reads.some((d) => d.name === detailOp && d.owner === first.owner);
-  return hasSchema && hasDetail ? { schemaOp, detail: first.collection.detail } : undefined;
+  const detail = first.collection.detail;
+  if (!reads.some((d) => d.name === detail.operation && d.owner === first.owner)) return undefined;
+  const schemaOp = findSchema(first, reads, context);
+  return schemaOp ? { schemaOp, detail } : undefined;
 }
 
-function schemaEntityTypeIfAcceptsBlocks(schemaRes: unknown, entityKind: string): string | undefined {
+function schemaEntityTypeIfAcceptsBlocks(schemaRes: object, entityKind: string): string | undefined {
   if (!isRecord(schemaRes) || schemaRes["kind"] !== entityKind || typeof schemaRes["entityType"] !== "string") {
     return undefined;
   }
@@ -60,12 +74,11 @@ export async function verifyOwnerAccess(
   context: OperationContext,
   signal: AbortSignal,
 ): Promise<void> {
-  const binding = context.invoke ? resolveEntityDescriptors(reads, owner.entityKind) : undefined;
+  const binding = context.invoke ? resolveEntityDescriptors(reads, owner.entityKind, context) : undefined;
   if (!binding || !context.invoke) throw new Error("Owner unavailable");
-  const entityType = schemaEntityTypeIfAcceptsBlocks(
-    await context.invoke(binding.schemaOp, {}, signal),
-    owner.entityKind,
-  );
+  const raw = await context.invoke(binding.schemaOp, {}, signal);
+  const entityType =
+    raw && typeof raw === "object" ? schemaEntityTypeIfAcceptsBlocks(raw, owner.entityKind) : undefined;
   if (!entityType) throw new Error("Owner does not accept blocks");
   const detailRes = await context.invoke(binding.detail.operation, { [binding.detail.inputField]: owner.id }, signal);
   const entity = unwrapDetailEntity(detailRes, binding.detail);
