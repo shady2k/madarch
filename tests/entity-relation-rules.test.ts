@@ -1,9 +1,12 @@
+import type { EntityCall } from "../test-support/entity-test-operations.ts";
+import { type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { entityRegressionCalls, entityRegressionOps } from "../test-support/entity-regression-operations.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { graph } from "../packages/contracts/graph/src/index.ts";
-import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
+import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
 import { createEntityComponent, entityComponent } from "../plugins/entity/component/src/index.ts";
@@ -37,11 +40,7 @@ const ENTITIES = [
   ["table", entityTable, createEntityTable],
   ["environment", entityEnvironment, createEntityEnvironment],
 ] as const;
-type WriteEntity = { outcome: string; value?: { entity: { id: string } } };
-type WriteLink = {
-  outcome: string;
-  value?: { relation: { id: string; version: number; active: boolean }; unchanged?: boolean };
-};
+
 const PERMS = ENTITIES.flatMap(([p]) => [`${p}.read`, `${p}.write`]);
 const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; revision: string }) => ({
   graphId: ctx.workspaceId,
@@ -61,17 +60,17 @@ function buildGrants(): Record<
   ];
   return Object.fromEntries(entries);
 }
-function makeHelpers(call: <T>(name: string, input: unknown) => Promise<T>) {
+function makeHelpers(call: EntityCall) {
   let seq = 0;
   const req = () => `r-${String(++seq)}`;
-  const create = async (prefix: string, body: Record<string, unknown>) => {
-    const res = await call<WriteEntity>(`${prefix}.create`, { requestId: req(), ...body });
+  const create = async (prefix: string, body: GraphRow) => {
+    const res = await call(entityRegressionOps.writeEntity(`${prefix}.create`), { requestId: req(), ...body });
     assert.equal(res.outcome, "committed");
     assert.ok(res.value);
     return res.value.entity.id;
   };
   const link = (prefix: string, relationType: string, fromId: string, toId: string, note?: string) =>
-    call<WriteLink>(`${prefix}.relation.link`, {
+    call(entityRegressionOps.relation(`${prefix}.relation.link`), {
       requestId: req(),
       relationType,
       fromId,
@@ -79,7 +78,7 @@ function makeHelpers(call: <T>(name: string, input: unknown) => Promise<T>) {
       ...(note === undefined ? {} : { note }),
     });
   const unlink = (prefix: string, relationType: string, fromId: string, toId: string) =>
-    call<WriteLink>(`${prefix}.relation.unlink`, { requestId: req(), relationType, fromId, toId });
+    call(entityRegressionOps.relation(`${prefix}.relation.unlink`), { requestId: req(), relationType, fromId, toId });
   return { create, link, unlink };
 }
 async function boot() {
@@ -100,8 +99,7 @@ async function boot() {
     grants: buildGrants(),
   });
   await kernel.start();
-  const call = <T>(name: string, input: unknown) =>
-    kernel.use(operations, (ops: Operations) => ops.invoke(name, input)) as Promise<T>;
+  const call = entityRegressionCalls(kernel);
   return { kernel, call, ...makeHelpers(call) };
 }
 async function seedCore(env: Awaited<ReturnType<typeof boot>>) {
@@ -204,8 +202,8 @@ async function assertImplementedBy(): Promise<void> {
     assert.ok(repeat.value);
     assert.equal(repeat.value.unchanged, true);
     assert.equal(repeat.value.relation.id, id);
-    const c = await env.call<{ outgoing: { id: string }[] }>("component.get", { id: comp });
-    const m = await env.call<{ incoming: { id: string }[] }>("module.get", { id: mod });
+    const c = await env.call(entityRegressionOps.detail("component.get"), { id: comp });
+    const m = await env.call(entityRegressionOps.detail("module.get"), { id: mod });
     assert.equal(c.outgoing.length, 1);
     assert.equal(c.outgoing[0]?.id, id);
     assert.equal(m.incoming.length, 1);
@@ -225,9 +223,8 @@ async function assertOwnerNavigation(): Promise<void> {
   try {
     const { comp } = await seedCore(env);
     const person = await env.create("person", { uid: "maintainer", name: "Maintainer" });
-    type Edge = { fromId: string; toId: string; relationType: string };
-    type Get = { incoming: Edge[]; outgoing: Edge[] };
-    const inbound = async () => (await env.call<Get>("component.get", { id: comp })).incoming;
+
+    const inbound = async () => (await env.call(entityRegressionOps.detail("component.get"), { id: comp })).incoming;
     assert.equal(
       (await inbound()).some((e) => e.relationType === "owns"),
       false,
@@ -235,7 +232,7 @@ async function assertOwnerNavigation(): Promise<void> {
     for (const relationType of ["owns", "authored"]) {
       await env.link("person", relationType, person, comp);
       assert.ok((await inbound()).some((e) => e.relationType === relationType && e.fromId === person));
-      const { outgoing } = await env.call<Get>("person.get", { id: person });
+      const { outgoing } = await env.call(entityRegressionOps.detail("person.get"), { id: person });
       assert.ok(outgoing.some((e) => e.relationType === relationType && e.toId === comp));
     }
   } finally {

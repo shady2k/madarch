@@ -1,5 +1,5 @@
 import { t } from "./messages.ts";
-import { countActiveRelations } from "@madarch/entity-runtime";
+import { countActiveRelations, readView } from "@madarch/entity-runtime";
 import { makeMeta, patchMeta, stripProv } from "./meta.ts";
 import { RELATION_RULES, RELATION_TYPES, initCounts, type EntityBase, type EntitySnapshot } from "./store.ts";
 import {
@@ -39,6 +39,17 @@ export const COMPONENT_SERVICE_KEY = {
   target: "service",
 } as const;
 export const COMPONENT_TYPE_RULE = Object.freeze({
+  dag: {
+    root: false,
+    dependencies: [
+      {
+        relationType: COMPONENT_SERVICE_KEY.relationType,
+        role: COMPONENT_SERVICE_KEY.role,
+        targets: [COMPONENT_SERVICE_KEY.target],
+        requiredForFillOnly: false,
+      },
+    ],
+  } as const,
   pluginId: "system.entity.component",
   entityType: "component",
   kind: "c4.component",
@@ -46,6 +57,35 @@ export const COMPONENT_TYPE_RULE = Object.freeze({
   owner: "component",
   prefix: "component",
   fields: [...FIELDS, "name"] as const,
+  authoringGuide: {
+    fallback: "en",
+    locales: {
+      en: {
+        hints: {
+          name: "Name a coherent technical building block within its container.",
+          description: "Say what the component owns, which interfaces it exposes, and which dependencies it needs.",
+          contracts: "List the contracts that callers actually use.",
+        },
+        avoid: ["Do not model every file or class as a component.", "Do not substitute a path for the responsibility."],
+        example:
+          "My Meetings API: the Meetings module owns meeting scheduling and attendance; callers send commands and queries through its module interface.",
+      },
+      ru: {
+        hints: {
+          name: "Назовите часть контейнера с одной связной технической ответственностью.",
+          description: "Укажите ответственность компонента, его интерфейсы и необходимые зависимости.",
+          contracts: "Перечислите контракты, которыми действительно пользуются вызывающие компоненты.",
+        },
+        avoid: [
+          "Не моделируйте каждый файл или класс как компонент.",
+          "Не подменяйте ответственность путём в репозитории.",
+        ],
+        example:
+          "My Meetings API: модуль Meetings отвечает за планирование встреч и участие в них; вызывающий код передаёт команды и запросы через интерфейс модуля.",
+      },
+    },
+  } as const,
+  sources: ["c4.abstractions"] as const,
   catalogId: "c4.component",
   key: ["name"],
   keyEdge: COMPONENT_SERVICE_KEY,
@@ -59,6 +99,9 @@ export const COMPONENT_TYPE_RULE = Object.freeze({
     version: "1.0.0" as const,
     bodyFields: Object.freeze([{ field: "body", format: "markdown" }]),
     acceptsBlocks: true,
+  }),
+  grounding: Object.freeze({
+    blocks: Object.freeze([Object.freeze({ field: "body", kind: "field" as const })]),
   }),
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
 });
@@ -101,16 +144,23 @@ export function patchComponent(
     ...(contracts !== undefined ? { contracts } : {}),
   });
 }
-function matchesComponent(c: ComponentEntity, input: ComponentListInput): boolean {
+export function matchesComponent(c: ComponentEntity, input: ComponentListInput): boolean {
   if (input.componentKind !== undefined && c.componentKind !== input.componentKind) return false;
   if (input.status !== undefined && c.status !== input.status) return false;
   return input.tag === undefined || c.tags.includes(input.tag);
+}
+const COMPONENT_VIEW = { summaryField: "summary" } as const;
+export function projectComponent(c: ComponentEntity) {
+  return readView(COMPONENT_VIEW, { ...c });
 }
 export function filterComponents(snapshot: EntitySnapshot<ComponentEntity>, input: ComponentListInput) {
   const matched = [...snapshot.entities.values()]
     .filter((c) => matchesComponent(c, input))
     .sort((a, b) => a.id.localeCompare(b.id));
-  return { items: matched.slice(input.offset, input.offset + input.limit), total: matched.length };
+  return {
+    items: matched.slice(input.offset, input.offset + input.limit).map(projectComponent),
+    total: matched.length,
+  };
 }
 function componentSearchText(c: ComponentEntity): string {
   return [
@@ -130,7 +180,7 @@ export function searchComponents(snapshot: EntitySnapshot<ComponentEntity>, quer
   const matched = [...snapshot.entities.values()]
     .filter((c) => componentSearchText(c).toLowerCase().includes(needle))
     .sort((a, b) => a.id.localeCompare(b.id));
-  return { items: matched.slice(0, limit), total: matched.length };
+  return { items: matched.slice(0, limit).map(projectComponent), total: matched.length };
 }
 export function buildComponentSummary(snapshot: EntitySnapshot<ComponentEntity>) {
   const byKind = initCounts(COMPONENT_KINDS);

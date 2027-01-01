@@ -1,4 +1,4 @@
-import { record, type UiComponentContext } from "@madarch/contract-ui";
+import { jsonObject, loadCollectionCounts, type JsonValue, type UiComponentContext } from "@madarch/contract-ui";
 import { readWorkspacePlugins, type PluginEntry } from "./plugin-model.ts";
 import { t } from "./messages.ts";
 
@@ -27,6 +27,8 @@ export interface CatalogSource {
 
 export interface SpaceData {
   readonly workspace: WorkspaceInfo | null;
+  readonly workspaces: readonly WorkspaceInfo[];
+  readonly activeWorkspaceId: string | null;
   readonly template: TemplateInfo | null;
 }
 
@@ -41,16 +43,18 @@ export interface SettingsData extends SpaceData {
   readonly counts: ReadonlyMap<string, number>;
 }
 
-const optStr = (value: unknown): string | undefined =>
+type Json = JsonValue | undefined;
+const optStr = (value: Json): string | undefined =>
   typeof value === "string" && value.trim() ? value.trim() : undefined;
 const hasOp = (context: UiComponentContext, op: string) => context.operations.some(({ name }) => name === op);
-const pickText = (a: unknown, b: unknown) => optStr(a) ?? optStr(b) ?? "";
+const pickText = (a: Json, b: Json) => optStr(a) ?? optStr(b) ?? "";
 
-function parseWorkspace(raw: unknown): WorkspaceInfo | null {
-  const ws: Partial<Record<keyof WorkspaceInfo, unknown>> | undefined = record(record(raw)?.workspace);
+function parseWorkspaceRecord(raw: Json): WorkspaceInfo | null {
+  const ws = jsonObject(raw);
   if (!ws || typeof ws.id !== "string") return null;
   const template = optStr(ws.template);
-  const strings = (v: unknown) => (Array.isArray(v) ? v.filter((p): p is string => typeof p === "string") : []);
+  const strings = (v: Json) =>
+    Array.isArray(v) ? (v as readonly JsonValue[]).filter((p): p is string => typeof p === "string") : [];
   return {
     id: ws.id,
     name: optStr(ws.name) ?? ws.id,
@@ -62,11 +66,32 @@ function parseWorkspace(raw: unknown): WorkspaceInfo | null {
   };
 }
 
-function parseTemplate(raw: unknown): TemplateInfo | null {
-  const data = record(raw);
+function parseWorkspace(raw: Json): WorkspaceInfo | null {
+  return parseWorkspaceRecord(jsonObject(raw)?.workspace);
+}
+
+function parseWorkspaceList(raw: Json): {
+  readonly workspaces: readonly WorkspaceInfo[];
+  readonly activeWorkspaceId: string | null;
+} {
+  const data = jsonObject(raw);
+  const items = Array.isArray(data?.workspaces) ? (data.workspaces as readonly JsonValue[]) : [];
+  const activeId =
+    typeof data?.activeWorkspaceId === "string" && data.activeWorkspaceId ? data.activeWorkspaceId : null;
+  return {
+    workspaces: items.flatMap((item) => {
+      const parsed = parseWorkspaceRecord(item);
+      return parsed ? [parsed] : [];
+    }),
+    activeWorkspaceId: activeId,
+  };
+}
+
+function parseTemplate(raw: Json): TemplateInfo | null {
+  const data = jsonObject(raw);
   if (!data) return null;
-  const state = record(data.state);
-  const preset = record(data.preset);
+  const state = jsonObject(data.state);
+  const preset = jsonObject(data.preset);
   return {
     applied: data.applied === true,
     title: pickText(state?.title, preset?.title),
@@ -75,38 +100,33 @@ function parseTemplate(raw: unknown): TemplateInfo | null {
   };
 }
 
-function parseSources(raw: unknown): readonly CatalogSource[] {
-  const items = record(raw)?.sources;
+function parseSources(raw: Json): readonly CatalogSource[] {
+  const items = jsonObject(raw)?.sources;
   if (!Array.isArray(items)) return [];
-  return items.flatMap((item) => {
-    const row = record(item);
+  return (items as readonly JsonValue[]).flatMap((item) => {
+    const row = jsonObject(item);
     const id = optStr(row?.id);
     const url = optStr(row?.url);
     return id && url ? [{ id, label: optStr(row?.label) ?? id, url }] : [];
   });
 }
 
-async function readOp(context: UiComponentContext, op: string, input: object): Promise<unknown> {
+async function readOp(context: UiComponentContext, op: string, input: object): Promise<Json> {
   if (!hasOp(context, op)) return null;
-  return context.invoke(op, input, context.signal).catch(() => null);
-}
-
-function parseCounts(raw: unknown): ReadonlyMap<string, number> {
-  const data = record(raw);
-  const counts = new Map<string, number>();
-  for (const [name, count] of Object.entries(data ?? {})) {
-    if (typeof count === "number") counts.set(name, count);
-  }
-  return counts;
+  return context.invoke(op, input, context.signal).catch(() => null) as Promise<Json>;
 }
 
 export async function loadSpaceData(context: UiComponentContext): Promise<SpaceData> {
-  const [wsRaw, tplRaw] = await Promise.all([
+  const [wsRaw, listRaw, tplRaw] = await Promise.all([
     readOp(context, "workspace.current", {}),
+    readOp(context, "workspace.list", {}),
     readOp(context, "template.state", {}),
   ]);
+  const list = parseWorkspaceList(listRaw);
   return {
     workspace: parseWorkspace(wsRaw),
+    workspaces: list.workspaces,
+    activeWorkspaceId: list.activeWorkspaceId,
     template: parseTemplate(tplRaw),
   };
 }
@@ -115,7 +135,7 @@ export async function loadCatalogSources(context: UiComponentContext): Promise<C
   if (!hasOp(context, "marketplace.list")) return { ok: true, sources: [] };
   try {
     const raw = await context.invoke("marketplace.list", { kind: "plugins" }, context.signal);
-    return { ok: true, sources: parseSources(raw) };
+    return { ok: true, sources: parseSources(raw as Json) };
   } catch {
     return { ok: false, sources: [] };
   }
@@ -123,10 +143,9 @@ export async function loadCatalogSources(context: UiComponentContext): Promise<C
 
 export async function loadNavigationCounts(context: UiComponentContext): Promise<ReadonlyMap<string, number>> {
   const collections = context.operations
-    .filter((operation) => operation.collection && operation.name.endsWith(".list"))
+    .filter((operation) => operation.collection !== undefined)
     .map((operation) => operation.name);
-  const countsRaw = await readOp(context, "graph.counts", { collections });
-  return parseCounts(countsRaw);
+  return loadCollectionCounts(context, collections);
 }
 
 export async function loadSettingsData(context: UiComponentContext): Promise<SettingsData> {
@@ -138,6 +157,8 @@ export async function loadSettingsData(context: UiComponentContext): Promise<Set
   ]);
   return {
     workspace: space.workspace,
+    workspaces: space.workspaces,
+    activeWorkspaceId: space.activeWorkspaceId,
     template: space.template,
     plugins,
     sources: catalogs.sources,

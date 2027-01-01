@@ -15,11 +15,12 @@ const { views } = PRODUCT_MANAGEMENT_PRESET;
 for (const bindings of [views.evidencePanel, undefined]) {
   void test(`home renders the evidence panel with ${bindings ? "declared" : "absent"} bindings`, async () => {
     const { context } = setup();
-    const received: unknown[] = [];
+    type EvidenceBindings = NonNullable<UiComponentContext["props"]>["evidencePanel"];
+    const received: EvidenceBindings[] = [];
     const component: UiComponentContext["component"] = (id) => {
       if (id !== "ui.evidence-panel") return context.component(id);
       return (props) => {
-        received.push((props as { bindings?: unknown }).bindings);
+        received.push((props as { bindings?: EvidenceBindings }).bindings);
         return SharedReact.createElement("span", null, "Evidence panel");
       };
     };

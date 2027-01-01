@@ -1,4 +1,4 @@
-import type { UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
+import type { JsonValue, UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
 import type { ReactElement } from "react";
 import { t } from "./messages.ts";
 import { ChartEmpty, ChartShell, ChartTitle, ListFallback, MissingValues } from "./frame.tsx";
@@ -40,7 +40,10 @@ export function TreeChart({
 }: UiReactComponentProps & { readonly kind: "sunburst" | "treemap" }): ReactElement {
   const title = strProp(props, "title", t("chart"));
   const rawNodes = props?.nodes ?? context.data;
-  const nodes = rawNodes !== undefined ? parseNodes(rawNodes) : rowsToNodes(parseRows(props?.rows ?? context.data));
+  const nodes =
+    rawNodes !== undefined
+      ? parseNodes(rawNodes as JsonValue | undefined)
+      : rowsToNodes(parseRows((props?.rows ?? context.data) as JsonValue | undefined));
   return (
     <ChartShell>
       <ChartTitle title={title} />

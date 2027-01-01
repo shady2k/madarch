@@ -1,0 +1,18 @@
+{
+  "title": "Цитата",
+  "menu": "Цитаты",
+  "field-text": "Дословный текст",
+  "field-author": "Указанный автор",
+  "field-context": "Дата и контекст",
+  "field-captureVia": "Способ записи",
+  "field-reportedBy": "Передавший агент",
+  "description": "Дословные слова человека в передаче агента",
+  "space": "Сущности",
+  "rel-grounded-in:forward": "Основано на",
+  "rel-grounded-in:inverse": "Обосновывает",
+  "field-text-purpose": "Дословный текст в передаче агента, без правок.",
+  "field-author-purpose": "Человек, которому агент приписывает эти слова.",
+  "field-context-purpose": "Сообщённые дата и обстоятельства цитаты.",
+  "field-captureVia-purpose": "Канал вызова, зафиксированный аудитом сервера.",
+  "field-reportedBy-purpose": "Идентификатор агента из аудита сервера."
+}

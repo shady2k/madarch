@@ -16,7 +16,7 @@ function entityPluginsMap() {
   return new Map([
     [
       "plugins/entity/demo",
-      new Map<string, Readonly<Record<string, unknown>>>([
+      new Map<string, Readonly<Record<string, string>>>([
         [
           "en",
           {
@@ -45,7 +45,7 @@ function testForeignPreset(): void {
   const plugins = new Map([
     [
       "plugins/preset/demo",
-      new Map<string, Readonly<Record<string, unknown>>>([
+      new Map<string, Readonly<Record<string, string>>>([
         ["en", { title: "Demo", "rel-documents:forward": "Documents", "rel-partOf:inverse:adr:milestone": "Part of" }],
         [
           "ru",

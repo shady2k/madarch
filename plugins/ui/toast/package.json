@@ -18,6 +18,16 @@
         "name": "ui.toast",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Всплывающее уведомление",
+        "description": "Компонент интерфейса «Всплывающее уведомление»."
+      },
+      "en": {
+        "title": "Toast",
+        "description": "Interface component for toast."
+      }
+    }
   }
 }

@@ -1,5 +1,6 @@
 import {
   record,
+  type JsonValue,
   type UiCollectionRowControls,
   type UiComponentContext,
   type UiReactComponentProps,
@@ -78,7 +79,7 @@ export function FactChart({ context, props }: UiReactComponentProps): ReactEleme
         <ChartEmpty title={title} note={t("no-chart-data-available")} />
       </ChartShell>
     );
-  const max = resolveMax(props?.max, rows);
+  const max = resolveMax(props?.max as JsonValue | undefined, rows);
   const Table = context.component("ui.table");
   const columns = ["label", "value"];
   const tableRows = rows.map((row) => ({

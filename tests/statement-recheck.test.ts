@@ -1,8 +1,14 @@
+import { z } from "zod";
+import {
+  statementKernelCalls,
+  statementOperations as statements,
+  type StatementInput,
+} from "../test-support/statement-operations.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { OperationContext } from "../packages/contracts/operations/src/index.ts";
-import { graph, GRAPH_EVENTS, graphStorage } from "../packages/contracts/graph/src/index.ts";
-import { operations } from "../packages/contracts/operations/src/index.ts";
+import { graph, GRAPH_EVENTS, graphRow, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { defineOperation, operations } from "../packages/contracts/operations/src/index.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -44,9 +50,29 @@ const draft = (name: string) => ({
   acceptance: "proposed",
   freshness: "fresh",
 });
-type Row = ReturnType<typeof draft> & { id: string; version: number };
-type EdgeRow = { id: string; version: number; evidence: { commitSha: string; digest?: string } };
-type Detail = { entity: Row; outgoing: EdgeRow[] };
+const detailReply = graphRow.and(
+  z.object({
+    entity: graphRow,
+    outgoing: graphRow
+      .and(
+        z.object({
+          id: z.string(),
+          version: z.number(),
+          evidence: graphRow,
+        }),
+      )
+      .array(),
+  }),
+);
+const recheckReply = graphRow.and(
+  z.object({
+    refreshedEdgeIds: z.array(z.string()),
+    invalidatedIds: z.array(z.string()),
+  }),
+);
+const recheck = defineOperation<StatementInput, z.infer<typeof recheckReply>>("statement.recheck-source", (raw) =>
+  recheckReply.parse(raw),
+);
 const sourceStorage = (graphId: string) =>
   createMemoryGraphStorage({
     graphId,
@@ -79,8 +105,7 @@ async function boot() {
     },
   });
   await kernel.start();
-  const invoke = <T>(name: string, input: unknown): Promise<T> =>
-    kernel.use(operations, (o) => o.invoke(name, input)) as Promise<T>;
+  const invoke = statementKernelCalls((run) => kernel.use(operations, run));
   return { kernel, invoke };
 }
 type Fixture = Awaited<ReturnType<typeof boot>>;
@@ -93,10 +118,13 @@ const test = (name: string, run: (f: Fixture) => Promise<void>) =>
       await f.kernel.stop();
     }
   });
+async function readDetail(invoke: Fixture["invoke"], id: string) {
+  return detailReply.parse(await invoke(statements.get, { id }));
+}
+
 async function setup(invoke: Fixture["invoke"]) {
-  const row = (await invoke<{ value: { entity: Row } }>("statement.upsert", { ...draft("a"), requestId: "create" }))
-    .value.entity;
-  await invoke("statement.relation.link", {
+  const row = (await invoke(statements.upsert, { ...draft("a"), requestId: "create" })).value.entity;
+  await invoke(statements.link, {
     fromId: row.id,
     toId: source,
     relationType: "grounded-in",
@@ -104,7 +132,7 @@ async function setup(invoke: Fixture["invoke"]) {
     note: "private-note",
     requestId: "link",
   });
-  const detail = await invoke<Detail>("statement.get", { id: row.id });
+  const detail = await readDetail(invoke, row.id);
   const edge = detail.outgoing[0];
   assert.ok(edge);
   return { row, edge };
@@ -112,26 +140,23 @@ async function setup(invoke: Fixture["invoke"]) {
 void test("recheck records a commit-only change without making the statement stale", async ({ invoke }) => {
   const { row, edge } = await setup(invoke);
   const commit = "b".repeat(40);
-  const first = await invoke<{ outcome: string; refreshedEdgeIds: string[]; invalidatedIds: string[] }>(
-    "statement.recheck-source",
-    {
-      sourceId: source,
-      requestId: "refresh",
-      commitSha: commit,
-      checks: [{ edgeId: edge.id, outcome: "unchanged", digest: evidence.digest }],
-    },
-  );
+  const first = await invoke(recheck, {
+    sourceId: source,
+    requestId: "refresh",
+    commitSha: commit,
+    checks: [{ edgeId: edge.id, outcome: "unchanged", digest: evidence.digest }],
+  });
   assert.deepEqual(first, {
     outcome: "committed",
     checked: 1,
     refreshedEdgeIds: [edge.id],
     invalidatedIds: [],
   });
-  const after = await invoke<Detail>("statement.get", { id: row.id });
+  const after = await readDetail(invoke, row.id);
   assert.equal(after.entity.version, row.version);
   assert.equal(after.entity.freshness, "fresh");
   assert.equal(after.outgoing[0]?.evidence.commitSha, commit);
-  const again = await invoke<{ refreshedEdgeIds: string[] }>("statement.recheck-source", {
+  const again = await invoke(recheck, {
     sourceId: source,
     requestId: "refresh-again",
     commitSha: commit,
@@ -140,20 +165,19 @@ void test("recheck records a commit-only change without making the statement sta
   assert.deepEqual(again.refreshedEdgeIds, []);
 });
 async function assertInvalidInputs(invoke: Fixture["invoke"], edgeId: string) {
+  await assert.rejects(invoke(recheck, { sourceId: source, requestId: "bad", checks: [{ outcome: "changed" }] }), {
+    code: "statement_recheck_invalid",
+  });
   await assert.rejects(
-    invoke("statement.recheck-source", { sourceId: source, requestId: "bad", checks: [{ outcome: "changed" }] }),
-    /operation failed/i,
-  );
-  await assert.rejects(
-    invoke("statement.recheck-source", {
+    invoke(recheck, {
       sourceId: source,
       requestId: "bad-edge",
       checks: [{ edgeId: "missing-edge", outcome: "unchanged" }],
     }),
-    /operation failed/i,
+    { code: "statement_grounded_evidence_unknown" },
   );
   await assert.rejects(
-    invoke("statement.recheck-source", {
+    invoke(recheck, {
       sourceId: source,
       requestId: "unknown",
       extra: true,
@@ -170,19 +194,19 @@ void test("recheck removes an explicit null digest once", async ({ invoke }) => 
     requestId: "drop-digest",
     checks: [{ edgeId: edge.id, outcome: "unchanged", digest: null }],
   };
-  const first = await invoke<{ refreshedEdgeIds: string[] }>("statement.recheck-source", input);
+  const first = await invoke(recheck, input);
   assert.deepEqual(first.refreshedEdgeIds, [edge.id]);
-  const after = await invoke<Detail>("statement.get", { id: row.id });
+  const after = await readDetail(invoke, row.id);
   const afterEdge = after.outgoing[0];
   assert.ok(afterEdge);
   assert.equal(afterEdge.version, edge.version + 1);
   assert.equal(Object.hasOwn(afterEdge.evidence, "digest"), false);
-  const again = await invoke<{ refreshedEdgeIds: string[] }>("statement.recheck-source", {
+  const again = await invoke(recheck, {
     ...input,
     requestId: "drop-digest-again",
   });
   assert.deepEqual(again.refreshedEdgeIds, []);
-  const final = await invoke<Detail>("statement.get", { id: row.id });
+  const final = await readDetail(invoke, row.id);
   assert.equal(final.outgoing[0]?.version, edge.version + 1);
 });
 void test("recheck invalidates a statement when its fragment changes and validates checks", async ({ invoke }) => {
@@ -193,22 +217,22 @@ void test("recheck invalidates a statement when its fragment changes and validat
     commitSha: "c".repeat(40),
     checks: [{ edgeId: edge.id, outcome: "changed", reason: "Updated fragment" }],
   };
-  const result = await invoke<{ invalidatedIds: string[] }>("statement.recheck-source", change);
+  const result = await invoke(recheck, change);
   assert.deepEqual(result.invalidatedIds, [row.id]);
-  const after = await invoke<Detail>("statement.get", { id: row.id });
+  const after = await readDetail(invoke, row.id);
   assert.deepEqual(
     [after.entity.freshness, after.entity.availability, after.entity.version],
     ["stale", "changed", row.version + 1],
   );
-  const again = await invoke<{ invalidatedIds: string[] }>("statement.recheck-source", change);
+  const again = await invoke(recheck, change);
   assert.deepEqual(again.invalidatedIds, []);
   await assertInvalidInputs(invoke, edge.id);
-  const missing = await invoke<{ invalidatedIds: string[] }>("statement.recheck-source", {
+  const missing = await invoke(recheck, {
     sourceId: source,
     requestId: "missing",
     checks: [{ edgeId: edge.id, outcome: "missing", reason: "gone" }],
   });
   assert.deepEqual(missing.invalidatedIds, [row.id]);
-  const gone = await invoke<Detail>("statement.get", { id: row.id });
+  const gone = await readDetail(invoke, row.id);
   assert.deepEqual([gone.entity.freshness, gone.entity.availability], ["stale", "missing"]);
 });

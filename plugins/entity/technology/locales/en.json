@@ -9,5 +9,8 @@
   "rel-partOf:forward": "Part of",
   "rel-partOf:inverse": "Contains part",
   "space": "Entities",
-  "title": "Technology"
+  "title": "Technology",
+  "field-name-purpose": "Name of the technology, library, or tool.",
+  "field-purpose-purpose": "Role the technology serves in the stack.",
+  "field-techVersion-purpose": "Adopted version or version constraint."
 }

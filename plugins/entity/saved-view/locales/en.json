@@ -8,5 +8,11 @@
   "field-title": "Title",
   "menu": "Saved views",
   "space": "Entities",
-  "title": "Saved view"
+  "title": "Saved view",
+  "field-isDefault-purpose": "Whether this view opens by default.",
+  "field-ownerRefId-purpose": "Identifier of the user or scope owning the view.",
+  "field-settingsJson-purpose": "Serialized view layout and filter settings.",
+  "field-slug-purpose": "URL-friendly unique identifier of the view.",
+  "field-sourceKind-purpose": "Data source kind bound to the view.",
+  "field-title-purpose": "Display title of the saved view."
 }

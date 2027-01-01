@@ -1,26 +1,22 @@
 import { graph, type Scope } from "@madarch/contract-graph";
-import {
-  parseQueryFilter,
-  parseQuerySort,
-  type ObjectRef,
-  type QueryFilter,
-  type RowsResult,
-  type ViewSpec,
-} from "@madarch/contract-object";
+import { type ObjectRef, type QueryFilter, type RowsResult, type ViewSpec } from "@madarch/contract-object";
 import type { OperationContext, OperationDescriptor, OperationSpec } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
-import { readListRows, readRelatedIds, readSnapshot, rowSetHints, type Node } from "@madarch/entity-runtime";
 import {
-  buildFields,
-  compareRows,
-  matchFilter,
-  matchSearch,
-  nonEmpty,
-  parseJsonField,
+  decodeSourcePage,
   normalizeRowsInput,
-  toJsonRows,
-  type QueryRowsInput,
-} from "./eval.ts";
+  readCollectionRows,
+  readRowSetText as nonEmpty,
+  readSnapshot,
+  readStoredFilter,
+  readStoredSort,
+  rowSetFields,
+  rowSetHints,
+  rowSetRequest,
+  verifyParentAccess,
+  type Node,
+  type RowSetInput,
+} from "@madarch/entity-runtime";
 import { rowsInput } from "./rows.operation-schemas.ts";
 import { isDefaultQuery } from "./defaults.ts";
 import { schema } from "./schema.ts";
@@ -37,22 +33,6 @@ function requireParentRef(node: Node, contextRef: ObjectRef | undefined): Object
 const combineFilters = (a?: QueryFilter, b?: QueryFilter): QueryFilter | undefined =>
   a && b ? { op: "and", items: [a, b] } : (a ?? b);
 
-function filterAndOrder(
-  allRows: ReturnType<typeof toJsonRows>,
-  idField: string,
-  node: Node,
-  parentIds: ReadonlySet<string> | undefined,
-  input: QueryRowsInput,
-) {
-  const filter = combineFilters(parseJsonField(node["filterJson"], parseQueryFilter), input.settings?.filter);
-  const sort = input.settings?.sort ?? parseJsonField(node["sortJson"], parseQuerySort);
-  const scoped = parentIds
-    ? allRows.filter((r) => typeof r[idField] === "string" && parentIds.has(r[idField]))
-    : allRows;
-  const matched = scoped.filter((r) => (!filter || matchFilter(r, filter)) && matchSearch(r, input.search));
-  return { ordered: sort ? [...matched].sort((a, b) => compareRows(a, b, sort)) : matched, sort };
-}
-
 function buildView(
   node: Node,
   sourceColumns: readonly string[] | undefined,
@@ -68,28 +48,27 @@ function buildView(
 function assembleResult(
   node: Node,
   desc: OperationDescriptor,
-  rawRows: unknown,
+  { rows, total }: ReturnType<typeof decodeSourcePage>,
   system: boolean,
-  parentIds: ReadonlySet<string> | undefined,
-  input: QueryRowsInput,
+  sort: ViewSpec["sort"],
+  input: RowSetInput,
 ): RowsResult {
   const col = desc.collection;
   const idField = col?.detail?.idField ?? "id";
-  const allRows = toJsonRows(rawRows);
-  const { ordered, sort } = filterAndOrder(allRows, idField, node, parentIds, input);
   return {
     format: "row-set",
     version: "1.0.0",
-    rows: ordered.slice(input.offset, input.offset + input.limit),
-    total: ordered.length,
+    rows,
+    total,
     offset: input.offset,
     limit: input.limit,
     source: { entityKind: schema.kind, id: input.id },
     ...(desc.entityKind ? { entityKind: desc.entityKind } : {}),
     idField,
     ...rowSetHints(col),
+    ...(system ? { systemView: true } : {}),
     operation: desc.name,
-    fields: buildFields(desc, allRows),
+    fields: rowSetFields(desc),
     view: buildView(node, col?.columns, system, sort, input.settings),
   };
 }
@@ -108,42 +87,56 @@ function requireGraph(ctx: PluginContext) {
   return backend;
 }
 
+function queryPageInput(
+  node: Node,
+  input: RowSetInput,
+  relations: readonly { originId: string; key: string; direction: "in" | "out" }[],
+) {
+  const filter = combineFilters(readStoredFilter(node["filterJson"]), input.settings?.filter);
+  const sort = input.settings?.sort ?? readStoredSort(node["sortJson"]);
+  const pageInput = {
+    limit: input.limit,
+    offset: input.offset,
+    ...(filter ? { filter } : {}),
+    ...(sort ? { sort } : {}),
+    ...(input.search ? { search: input.search } : {}),
+    ...(relations.length ? { relations } : {}),
+  };
+  return { pageInput, sort };
+}
+
 async function runQueryRows(
   ctx: PluginContext,
   resolveScope: ResolveScope,
-  raw: unknown,
+  input: RowSetInput,
   context: OperationContext,
 ): Promise<RowsResult> {
   const backend = requireGraph(ctx);
   const signal = AbortSignal.any([ctx.signal, context.signal]);
   signal.throwIfAborted();
-  const input = normalizeRowsInput(raw);
   const scope = resolveScope(context);
   const node = (await readSnapshot(backend, scope, signal, 50, { ids: [`node:${input.id}`] })).nodes.get(input.id);
   if (node?.entityType !== "data-query") throw new Error("Query not found");
   const { reads, desc, invoke } = resolveSource(node, context);
   const parentKey = nonEmpty(node["requiredParentRelation"]);
-  const parent = parentKey
-    ? await readRelatedIds(
-        backend,
-        scope,
-        {
-          origin: requireParentRef(node, input.contextRef),
-          key: parentKey,
-          direction: "in",
-        },
-        reads,
-        invoke,
-        signal,
-      )
-    : undefined;
-  const related = input.relationScope
-    ? await readRelatedIds(backend, scope, input.relationScope, reads, invoke, signal)
-    : undefined;
-  const parentIds = parent && related ? new Set([...related].filter((id) => parent.has(id))) : (related ?? parent);
-  const system = await isDefaultQuery(node, desc);
-  const rawRows = await readListRows(invoke, desc.name, signal);
-  return assembleResult(node, desc, rawRows, system, parentIds, input);
+  const relations: { originId: string; key: string; direction: "in" | "out" }[] = [];
+  if (parentKey) {
+    const parentRef = requireParentRef(node, input.contextRef);
+    await verifyParentAccess(parentRef, reads, invoke, signal);
+    relations.push({ originId: parentRef.id, key: parentKey, direction: "in" });
+  }
+  if (input.relationScope) {
+    await verifyParentAccess(input.relationScope.origin, reads, invoke, signal);
+    relations.push({
+      originId: input.relationScope.origin.id,
+      key: input.relationScope.key,
+      direction: input.relationScope.direction,
+    });
+  }
+  const system = await isDefaultQuery(nonEmpty(node["slug"]), node.id, desc);
+  const { pageInput, sort } = queryPageInput(node, input, relations);
+  const rawPage = await readCollectionRows(desc, reads, invoke, pageInput, signal);
+  return assembleResult(node, desc, decodeSourcePage(rawPage), system, sort, input);
 }
 
 export function createQueryRowsOp(ctx: PluginContext, resolveScope: ResolveScope): OperationSpec {
@@ -157,6 +150,6 @@ export function createQueryRowsOp(ctx: PluginContext, resolveScope: ResolveScope
     scope: "workspace",
     objectRole: "rows",
     inputSchema: rowsInput,
-    handler: (raw, context) => runQueryRows(ctx, resolveScope, raw, context),
+    handler: (raw, context) => runQueryRows(ctx, resolveScope, normalizeRowsInput(rowSetRequest.parse(raw)), context),
   };
 }

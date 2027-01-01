@@ -10,6 +10,11 @@ const MAX_JSON_DEPTH = 16;
 
 export const CUSTOM_PROP_RE = /^--[a-zA-Z0-9_-]+$/;
 
+export type JsonPrimitive = string | number | boolean | null;
+export type JsonObject = { readonly [key: string]: JsonValue | undefined };
+export type JsonArray = readonly (JsonValue | undefined)[];
+export type JsonValue = JsonPrimitive | JsonObject | JsonArray;
+
 const isAllowedWhitespace = (code: number): boolean => code === 0x09 || code === 0x0a || code === 0x0d;
 
 export function hasControlChars(value: string, allowWhitespace = false): boolean {
@@ -68,25 +73,26 @@ export function assertSafeRelativePath(rawPath: string, label: string): string {
   return normalized;
 }
 
-function assertNoUnsafeKeys(value: unknown, label: string, depth: number): void {
+function assertNoUnsafeKeys(value: JsonValue | undefined, label: string, depth: number): void {
   if (depth > MAX_JSON_DEPTH) throw new Error(`JSON nesting too deep in ${label}`);
   if (typeof value !== "object" || value === null) return;
   if (Array.isArray(value)) {
-    for (let i = 0; i < value.length; i += 1) assertNoUnsafeKeys(value[i], `${label}[${String(i)}]`, depth + 1);
+    const items = value as JsonArray;
+    for (let i = 0; i < items.length; i += 1) assertNoUnsafeKeys(items[i], `${label}[${String(i)}]`, depth + 1);
     return;
   }
   for (const key of Object.getOwnPropertyNames(value)) {
     if (UNSAFE_KEYS.has(key)) throw new Error(`Unsafe JSON key "${key}" in ${label}`);
-    assertNoUnsafeKeys((value as Record<string, unknown>)[key], `${label}.${key}`, depth + 1);
+    assertNoUnsafeKeys((value as JsonObject)[key], `${label}.${key}`, depth + 1);
   }
 }
 
-export function assertSafeJsonObject(value: unknown, label: string): Record<string, unknown> {
+export function assertSafeJsonObject(value: JsonValue | undefined, label: string): JsonObject {
   if (typeof value !== "object" || value === null || Array.isArray(value)) {
     throw new Error(`Invalid JSON object for ${label}`);
   }
   assertNoUnsafeKeys(value, label, 0);
-  return value as Record<string, unknown>;
+  return value as JsonObject;
 }
 
 function assertSafeStringRevision(value: string, label: string): string {
@@ -96,7 +102,7 @@ function assertSafeStringRevision(value: string, label: string): string {
   return trimmed;
 }
 
-export function assertSafeRevision(value: unknown, label: string): string | number | null | undefined {
+export function assertSafeRevision(value: JsonValue | undefined, label: string): string | number | null | undefined {
   if (value === undefined || value === null) return value;
   if (typeof value === "number") {
     if (!Number.isSafeInteger(value) || value < 0) throw new Error(`Invalid numeric revision for ${label}`);

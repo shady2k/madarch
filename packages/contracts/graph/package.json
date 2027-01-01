@@ -3,10 +3,13 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./operations": "./src/operations.ts"
   },
   "dependencies": {
     "@madarch/contract-audit": "workspace:*",
-    "@madarch/plugin-api": "workspace:*"
+    "@madarch/contract-operations": "workspace:*",
+    "@madarch/plugin-api": "workspace:*",
+    "zod": "4.6.7"
   }
 }
