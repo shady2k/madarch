@@ -16,5 +16,9 @@
   "rel-has-statement:inverse": "Утверждение для",
   "field-identifier-purpose": "Уникальный код пользовательского маршрута.",
   "field-name-purpose": "Название пользовательского маршрута.",
-  "field-outcome-purpose": "Конечный результат прохождения маршрута."
+  "field-outcome-purpose": "Конечный результат прохождения маршрута.",
+  "field-status": "Статус",
+  "field-status-purpose": "Текущий статус жизненного цикла пользовательского маршрута.",
+  "value-active": "Актуален",
+  "value-draft": "Черновик"
 }

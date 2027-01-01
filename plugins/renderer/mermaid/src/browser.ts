@@ -15,7 +15,7 @@ const INIT = {
   securityLevel: "strict",
   htmlLabels: false,
   suppressErrorRendering: true,
-  flowchart: { wrappingWidth: 200 },
+  flowchart: { wrappingWidth: 280 },
   er: { minEntityWidth: 140, fontSize: 13 },
   themeVariables: { fontSize: "14px" },
 } as const;

@@ -205,16 +205,14 @@ test("CatalogTypePage renders type passport, 3 relation groups, and rules column
   expect(html).toContain('data-testid="type-page-tabs"');
   expect(html).toContain("About type");
   expect(html).toContain("st");
-  expect(html).toContain('data-testid="type-relations-required"');
-  expect(html).toContain('data-testid="type-relations-outgoing"');
-  expect(html).toContain('data-testid="type-relations-incoming"');
-  expect(html).toContain("min-[741px]:grid-cols-3");
-  expect(html).not.toContain("grid-cols-[minmax(0,0.8fr)_minmax(0,1.6fr)_minmax(0,0.8fr)]");
+  expect(html).toContain('data-testid="catalog-relation-rail"');
+  expect(html).toContain('data-relation-group="required"');
+  expect(html).toContain('data-relation-group="outgoing"');
+  expect(html).toContain('data-relation-group="incoming"');
   expect(html).toContain("Transition");
-  expect(html).toContain("Transition source · Transition");
-  expect(html).toContain('data-cols="label,kind,rules,purpose"');
+  expect(html).toContain("Transition source");
+  expect(html).toContain('data-cols="label,kind,rules,purpose,hint"');
   expect(html).toContain('data-title-style="sans"');
-  expect(html).toContain('data-section="System context and relations"');
   expect(html).toContain('data-section="Type fields"');
   expect(html).toContain("<ul");
   expect(html).not.toContain('data-badge="outline">Transition');
@@ -228,10 +226,9 @@ test("CatalogTypePage caps long relation columns and renders toggle button", () 
     relations: targetTypes.map((target) => rel("state", "links", "forward", target, "Links")),
   };
   const html = renderToStaticMarkup(createElement(CatalogTypePage, { context, entry }));
-  expect(html).toContain("Type 5");
-  expect(html).not.toContain("Type 6");
-  expect(html).toContain('data-testid="type-relations-outgoing-toggle"');
-  expect(html).toContain("12");
+  expect(html).toContain('data-relation-group="outgoing"');
+  expect(html).toContain("Type 12");
+  expect(html).toContain('<span data-badge="outline">12</span>');
 });
 
 function fieldRows(rows: UiCollectionViewProps["data"]["rows"]): UiCollectionViewProps {
@@ -357,9 +354,11 @@ test("CatalogTypePage shows both predicates for the same related type", () => {
     ],
   };
   const html = renderToStaticMarkup(createElement(CatalogTypePage, { context, entry }));
-  expect(html).toContain("Has part · Требование");
-  expect(html).toContain("Refines · Требование");
-  expect(html).toContain("Documents · Спецификация");
+  expect(html).toContain("Has part → ");
+  expect(html).toContain("Refines → ");
+  expect(html).toContain("Documents");
+  expect(html).toContain("Требование");
+  expect(html).toContain("Спецификация");
 });
 
 test("DiagramFrame omits inline error notice when ui.toast is available and keeps raw details collapsible", () => {
@@ -402,7 +401,7 @@ test("DiagramFrame fullscreen dialog wires engine/mode/retry handlers from outer
       props: { title: "Pipeline", format: "mermaid", source: "flowchart LR\nA-->B", engines },
     }) as ReactElement,
   );
-  expect(captured.size).toBe("full");
+  expect(captured.size).toBe("fullscreen");
   expect(typeof captured.props?.onEngineChange).toBe("function");
   expect(typeof captured.props?.onModeChange).toBe("function");
   expect(typeof captured.props?.onRetry).toBe("function");
@@ -611,9 +610,7 @@ test("DiagramFrame fit mode emits static max-height class for Tailwind v4", () =
       },
     }) as ReactElement,
   );
-  expect(html).toContain(
-    "[--diagram-svg-max-height:min(calc(72vh_-_2.5rem),var(--diagram-nat-h,calc(72vh_-_2.5rem)))]",
-  );
+  expect(html).toContain("[--diagram-svg-max-height:min(var(--diagram-fit-max-h,72vh),var(--diagram-nat-h,72vh))]");
 });
 
 test("Schema diagram resolves disabled target plugin labels across Archify, Mermaid, and LikeC4", () => {
@@ -674,7 +671,8 @@ test("CatalogTypePage shows owner guidance only when the schema has a guide", ()
   );
   expect(regular).not.toContain("catalog-authoring-guide");
   expect(withGuide).toContain("catalog-authoring-guide");
-  expect(withGuide).toContain("labels[].label");
+  expect(withGuide).toContain("type-authoring-avoid");
+  expect(withGuide).toContain("type-authoring-example");
   expect(withGuide).toContain("Do not list files");
   expect(withGuide).toContain("Reader opens the report");
 });

@@ -1,3 +1,4 @@
+import { graphRow, type GraphRow } from "../../packages/contracts/graph/src/index.ts";
 import fs from "node:fs";
 import net from "node:net";
 import os from "node:os";
@@ -10,7 +11,7 @@ import { compose, ensureWorkspaceDefaults } from "../../apps/madarch/src/main.ts
 
 export interface InProcessRunServer {
   readonly url: string;
-  invoke(operation: string, input: Record<string, unknown>): Promise<Record<string, unknown>>;
+  invoke(operation: string, input: GraphRow): Promise<GraphRow>;
   withStore<T>(fn: (store: AutomationStore) => Promise<T>): Promise<T>;
   stop(): Promise<void>;
 }
@@ -77,8 +78,23 @@ async function createHttpInvoker(url: string): Promise<InProcessRunServer["invok
       body: JSON.stringify(input),
     });
     if (!res.ok) throw new Error(`invoke ${operation} failed: ${String(res.status)}`);
-    return ((await res.json()) as { value?: Record<string, unknown> }).value ?? {};
+    return graphRow.optional().parse(graphRow.parse(await res.json()).value) ?? {};
   };
+}
+
+const itemCount = (raw: Record<string, unknown>): number => (Array.isArray(raw.items) ? raw.items.length : 0);
+
+export async function assertEnsureDefaultsClean(server: Pick<InProcessRunServer, "invoke">): Promise<void> {
+  const rules = await server.invoke("automation.rule.list", {});
+  if (!itemCount(rules)) throw new Error("Expected at least one declared automation rule after ensure-defaults");
+  const before = itemCount(await server.invoke("events.list", { category: "changes", limit: 200 }));
+  await server.invoke("automation.rule.ensure-defaults", {});
+  const after = itemCount(await server.invoke("events.list", { category: "changes", limit: 200 }));
+  if (before !== 0 || after !== 0) {
+    throw new Error(
+      `Expected empty changes feed after ensure-defaults, got before=${String(before)} after=${String(after)}`,
+    );
+  }
 }
 
 export interface StartInProcessRunServerOptions {

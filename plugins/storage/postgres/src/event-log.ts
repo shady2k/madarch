@@ -56,6 +56,10 @@ const PROGRESS_LATERAL = `
     ) latest
     HAVING count(*) > 0
   ) progress ON TRUE`;
+const SYSTEM_DEFAULT_SQL =
+  "((e.topic = 'operation.receipt' AND e.payload->>'operation' IN ('data-query.ensure-defaults', 'automation.rule.ensure-defaults')) OR (e.audit->>'via' = 'system' AND e.entity_type IN ('data-query', 'saved-view') AND e.topic IN ('entity.created', 'entity.updated')))";
+const NOT_SYSTEM_DEFAULT_SQL =
+  "(NOT ((e.topic = 'operation.receipt' AND COALESCE(e.payload->>'operation', '') IN ('data-query.ensure-defaults', 'automation.rule.ensure-defaults')) OR (e.audit->>'via' = 'system' AND COALESCE(e.entity_type, '') IN ('data-query', 'saved-view') AND e.topic IN ('entity.created', 'entity.updated'))) OR status.result = 'error')";
 const selWhere = (withProgress: boolean) => `
   WHERE e.workspace_id = $1
     AND ($2::text IS NULL OR e.topic = $2)
@@ -78,10 +82,11 @@ const selWhere = (withProgress: boolean) => `
       WHEN 'runs' THEN COALESCE(e.audit->>'runId', e.payload->>'runId'${withProgress ? ", progress.value->>'runId'" : ""}) IS NOT NULL
       WHEN 'errors' THEN status.result = 'error'
       WHEN 'technical' THEN state.reading OR state.graph_write OR e.topic = 'fill.chunk.completed'
-        OR (e.topic = 'operation.receipt' AND e.audit->>'via' = 'system')
+        OR (e.topic = 'operation.receipt' AND e.audit->>'via' = 'system') OR ${SYSTEM_DEFAULT_SQL}
       WHEN 'changes' THEN
         NOT state.reading AND NOT state.graph_write
         AND (e.topic <> 'operation.receipt' OR e.audit->>'via' IS DISTINCT FROM 'system' OR status.result = 'error')
+        AND ${NOT_SYSTEM_DEFAULT_SQL}
         AND (e.topic <> 'fill.chunk.completed' OR (NOT EXISTS (
           SELECT 1 FROM madarch_events receipt
           WHERE receipt.workspace_id = e.workspace_id AND receipt.id = e.audit#>>'{causedBy,eventId}'

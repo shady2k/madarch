@@ -45,27 +45,27 @@ export const schema = {
       {
         relation: "affects",
         to: "adr",
-        labels: { en: ["Affects", "Incoming: Affects"], ru: ["Влияет на", "Входящая: Влияет на"] },
+        labels: { en: ["Affects", "Affects"], ru: ["Влияет на", "Влияет на"] },
       },
       {
         relation: "affects",
         to: "component",
-        labels: { en: ["Affects", "Incoming: Affects"], ru: ["Влияет на", "Входящая: Влияет на"] },
+        labels: { en: ["Affects", "Affects"], ru: ["Влияет на", "Влияет на"] },
       },
       {
         relation: "affects",
         to: "milestone",
-        labels: { en: ["Affects", "Incoming: Affects"], ru: ["Влияет на", "Входящая: Влияет на"] },
+        labels: { en: ["Affects", "Affects"], ru: ["Влияет на", "Влияет на"] },
       },
       {
         relation: "affects",
         to: "requirement",
-        labels: { en: ["Affects", "Incoming: Affects"], ru: ["Влияет на", "Входящая: Влияет на"] },
+        labels: { en: ["Affects", "Affects"], ru: ["Влияет на", "Влияет на"] },
       },
       {
         relation: "affects",
         to: "task",
-        labels: { en: ["Affects", "Incoming: Affects"], ru: ["Влияет на", "Входящая: Влияет на"] },
+        labels: { en: ["Affects", "Affects"], ru: ["Влияет на", "Влияет на"] },
       },
       {
         relation: "partOf",
@@ -75,7 +75,7 @@ export const schema = {
       {
         relation: "resolved-by",
         to: "adr",
-        labels: { en: ["Resolved by", "Incoming: Resolved by"], ru: ["Решено", "Входящая: Решено"] },
+        labels: { en: ["Resolved by", "Resolved by"], ru: ["Решено", "Решено"] },
       },
       {
         relation: "owned-by",

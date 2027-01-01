@@ -234,9 +234,8 @@ export function useEmbedData(p: EmbedDataArgs) {
     const offCounts = subscribeEvent(graphCountTopic, graphCountVersion, (payload) => {
       const next = record(payload)?.revision;
       if (signal.aborted || typeof next !== "string" || next === liveRevision.current) return;
-      const isInitial = liveRevision.current === undefined;
       liveRevision.current = next;
-      if (!isInitial) reload();
+      reload();
     });
     const offFill = subscribeEvent("fill.changed", "1.0.0", schedule);
     return () => {

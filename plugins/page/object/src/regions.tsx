@@ -5,6 +5,7 @@ import {
   loadQueryHrefs,
   provenanceProps,
   supportsCollectionAction,
+  targetHref,
   readProvenance,
   resolveCardReference,
   resolveSourceReferences,
@@ -39,6 +40,7 @@ import {
 import { Confirmation } from "./confirmation.tsx";
 import { StatusControl } from "./status-control.tsx";
 import { fieldLabel, t } from "./messages.ts";
+import { readableRelationTarget } from "./relations.ts";
 
 export { FormatValue };
 
@@ -87,29 +89,115 @@ function renderStatusBadge(
   return <Badge variant="outline">{status.label}</Badge>;
 }
 
+function nonEmptyStr(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() ? value.trim() : undefined;
+}
+
+function hrefForTarget(operations: UiComponentContext["operations"], id: string | undefined): string | undefined {
+  const ref = id ? readableRelationTarget(operations, id) : undefined;
+  return ref ? targetHref({ kind: "object", ref }) : undefined;
+}
+
+function quoteFromGrounds(
+  operations: UiComponentContext["operations"],
+  grounds: unknown,
+): { readonly label: string; readonly href?: string } | undefined {
+  if (!Array.isArray(grounds)) return undefined;
+  const quoteGround = grounds.map((entry) => record(entry)).find((g) => g?.resolvedKind === "quote");
+  if (!quoteGround) return undefined;
+  const evidence = record(quoteGround.resolvedEvidence);
+  const author = nonEmptyStr(evidence?.author);
+  const quoteId = nonEmptyStr(quoteGround.toId) ?? nonEmptyStr(record(quoteGround.approvalBinding)?.sourceId);
+  const href = hrefForTarget(operations, quoteId);
+  return {
+    label: author ? t("source-quote", { author }) : t("source-quote-plain"),
+    ...(href ? { href } : {}),
+  };
+}
+
+function sourceFromStatement(
+  operations: UiComponentContext["operations"],
+  statements: readonly unknown[],
+  rawSource: string,
+): { readonly label: string; readonly href?: string } | undefined {
+  const row = statements.map((entry) => record(entry)).find((r) => nonEmptyStr(record(r?.statement)?.id) === rawSource);
+  if (!row) return undefined;
+  const quote = quoteFromGrounds(operations, row.grounds);
+  if (quote) return quote;
+  const name = nonEmptyStr(record(row.statement)?.name);
+  const href = hrefForTarget(operations, rawSource);
+  return name ? { label: name, ...(href ? { href } : {}) } : undefined;
+}
+
+function sourceFromRelation(
+  relations: UiObjectModel["relations"],
+  rawSource: string,
+): { readonly label: string; readonly href?: string } | undefined {
+  const rel = relations.find((r) => r.target.id === rawSource);
+  if (!rel) return undefined;
+  const href = targetHref({ kind: "object", ref: rel.target });
+  if (rel.target.entityKind === "quote") return { label: t("source-quote-plain"), href };
+  const trimmed = rel.label.trim();
+  return trimmed && trimmed !== rawSource ? { label: trimmed, href } : undefined;
+}
+
+function resolveStatementSource(
+  operations: UiComponentContext["operations"],
+  model: UiObjectModel,
+  rawSource: string,
+): { readonly label: string; readonly href?: string } | undefined {
+  if (!rawSource) return undefined;
+  return (
+    sourceFromStatement(operations, model.fragmentStatements ?? [], rawSource) ??
+    sourceFromRelation(model.relations, rawSource)
+  );
+}
+
+function computeProvenanceDisplay(
+  rawProps: NonNullable<ReturnType<typeof provenanceProps>>,
+  resolved: { readonly label: string; readonly href?: string } | undefined,
+  isRawStatement: boolean,
+  repoHref: string | undefined,
+) {
+  const displayProps = resolved
+    ? { ...rawProps, source: resolved.label }
+    : isRawStatement
+      ? { ...rawProps, source: "" }
+      : rawProps;
+  const sourceHref = resolved?.href ?? (isRawStatement ? undefined : repoHref);
+  return { displayProps, sourceHref };
+}
+
 function ObjectProvenance({
   context,
   entity,
+  model,
 }: {
   readonly context: UiComponentContext;
   readonly entity: Readonly<Record<string, unknown>>;
+  readonly model: UiObjectModel;
 }): ReactElement | null {
-  const props = provenanceProps(entity);
+  const rawProps = provenanceProps(entity);
   const { source, commit } = readProvenance([entity]);
   const [links, setLinks] = useState<Awaited<ReturnType<typeof resolveSourceReferences>>>();
+  const isRawStatement = /^statement-[0-9a-f-]{8,}$/i.test(source);
+  const resolved = resolveStatementSource(context.operations, model, source);
+  const lookupSource = resolved || isRawStatement ? "" : source;
   useEffect(() => {
+    if (!lookupSource && !commit) return undefined;
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, context.signal]);
-    void resolveSourceReferences(context, source, commit, signal).then((result) => {
+    void resolveSourceReferences(context, lookupSource, commit, signal).then((result) => {
       if (!signal.aborted) setLinks(result);
     });
     return () => {
       controller.abort();
     };
-  }, [context, source, commit]);
-  if (!props) return null;
+  }, [context, lookupSource, commit]);
+  if (!rawProps) return null;
+  const { displayProps, sourceHref } = computeProvenanceDisplay(rawProps, resolved, isRawStatement, links?.repository?.href);
   const Provenance = context.component("ui.provenance-badge");
-  return <Provenance {...props} sourceHref={links?.repository?.href} commitHref={links?.revision?.href} />;
+  return <Provenance {...displayProps} sourceHref={sourceHref} commitHref={links?.revision?.href} />;
 }
 
 function metadataContent(
@@ -127,7 +215,9 @@ function metadataContent(
   return (
     <>
       {statusBadge}
-      {actions ? <ObjectProvenance key={model.ref.id} context={context} entity={actions.loaded.rawEntity} /> : null}
+      {actions ? (
+        <ObjectProvenance key={model.ref.id} context={context} entity={actions.loaded.rawEntity} model={model} />
+      ) : null}
       {trBadge}
       {actions ? <Confirmation context={context} actions={actions} /> : null}
     </>
@@ -405,6 +495,7 @@ export function PropertiesRegion(p: PropertiesProps): ReactElement {
       <section data-region="properties" className="flex flex-col gap-2">
         <RecordSummary
           title={t("properties")}
+          variant="rows"
           items={summaryItems(primary)}
           technicalItems={summaryItems(technical)}
           technicalLabel={t("technical-properties")}

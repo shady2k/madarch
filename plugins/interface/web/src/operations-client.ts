@@ -1,3 +1,4 @@
+import type { JsonValue } from "@madarch/contract-queue";
 import {
   isOperationErrorCode,
   readOperationValidationIssues,
@@ -7,7 +8,7 @@ import {
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
   if (!response.ok) {
-    const body: unknown = await response.json().catch(() => null);
+    const body = (await response.json().catch(() => null)) as JsonValue;
     const code = body && typeof body === "object" && "code" in body ? body.code : undefined;
     const issues = readOperationValidationIssues(body);
     const validationMessage = issues
@@ -35,9 +36,9 @@ const PAIRING_ROUTES: Readonly<Record<string, string>> = {
 const PAIRING_LISTS = new Set(["pairing.clients", "auth.tokens.list"]);
 const PAIRING_METADATA_OPERATION = "pairing.oauth-protected-resource";
 
-export async function invoke(operation: string, input: unknown, signal: AbortSignal): Promise<unknown> {
+export async function invoke(operation: string, input: unknown, signal: AbortSignal): Promise<JsonValue | undefined> {
   if (operation === PAIRING_METADATA_OPERATION) {
-    return json<unknown>("/.well-known/oauth-protected-resource", {
+    return json<JsonValue>("/.well-known/oauth-protected-resource", {
       method: "GET",
       cache: "no-store",
       headers: { accept: "application/json" },
@@ -45,18 +46,18 @@ export async function invoke(operation: string, input: unknown, signal: AbortSig
     });
   }
   if (PAIRING_LISTS.has(operation)) {
-    return json<unknown>("/api/pairing/clients", { signal });
+    return json<JsonValue>("/api/pairing/clients", { signal });
   }
   const pairingPath = PAIRING_ROUTES[operation];
   if (pairingPath) {
-    return json<unknown>(pairingPath, {
+    return json<JsonValue>(pairingPath, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(input),
       signal,
     });
   }
-  const response = await json<{ value: unknown }>(`/api/operations/invoke?name=${encodeURIComponent(operation)}`, {
+  const response = await json<{ value?: JsonValue }>(`/api/operations/invoke?name=${encodeURIComponent(operation)}`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-madarch-request": "invoke" },
     body: JSON.stringify(input),
@@ -100,14 +101,20 @@ async function loadDescriptors(): Promise<OperationDescriptor[]> {
 }
 
 export function createDescriptorsLoader(): (options?: DescribeOptions) => Promise<OperationDescriptor[]> {
+  let activeRequest: Promise<OperationDescriptor[]> | undefined;
   let cachedDescriptors: Promise<OperationDescriptor[]> | null = null;
   return (options) => {
     if (options?.force || !cachedDescriptors) {
-      const request = loadDescriptors().catch((err: unknown) => {
-        if (cachedDescriptors === request) cachedDescriptors = null;
-        throw err;
-      });
-      cachedDescriptors = request;
+      const request = loadDescriptors();
+      cachedDescriptors = (async () => {
+        try {
+          return await request;
+        } catch (err) {
+          if (activeRequest === request) cachedDescriptors = null;
+          throw err;
+        }
+      })();
+      activeRequest = request;
     }
     return cachedDescriptors;
   };
