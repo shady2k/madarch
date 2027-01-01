@@ -437,14 +437,22 @@ function formatKeyValue(key: string, value: GraphValue | undefined): string[] {
 }
 
 function formatReceiptItem(item: Row): string {
-  return [item.status, item.action, item.id, item.version !== undefined ? `v${cell(item.version)}` : ""]
+  return [
+    item.ref,
+    item.status,
+    item.action,
+    item.id,
+    item.version !== undefined ? `v${cell(item.version)}` : "",
+  ]
     .filter(Boolean)
     .map(cell)
     .join("\t");
 }
 function formatReceiptProblem(problem: Row): string[] {
-  const head = `${cell(problem.path)}\t${cell(problem.code)}\t${cell(problem.reason)}`;
-  return typeof problem.nextAction === "string" ? [head, `  Next: ${problem.nextAction}`] : [head];
+  const lines = [`${cell(problem.path)}\t${cell(problem.code)}\t${cell(problem.reason)}`];
+  if (typeof problem.expected === "string") lines.push(`  Expected: ${problem.expected}`);
+  if (typeof problem.nextAction === "string") lines.push(`  Next: ${problem.nextAction}`);
+  return lines;
 }
 function formatWriteReceipt(row: Row): string {
   const lines = [

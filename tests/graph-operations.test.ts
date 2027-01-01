@@ -1089,7 +1089,7 @@ async function assertPilotPreview(cli: Operations, mcp: Operations, limited: Ope
     { operations: cli },
   );
   assert.equal(cliResult.exitCode, 0);
-  const preview = cliResult.output;
+  const preview = (cliResult.output as { ok: true; data: unknown }).data;
   assert.deepEqual(await graphOperationsClient(cli).write({ ...batch, dryRun: true }, signal), preview);
   assert.deepEqual(preview, { outcome: "rolled_back", written: false, dryRun: true, valid: true });
   const unicodeKey = "\u{10400}".repeat(128);

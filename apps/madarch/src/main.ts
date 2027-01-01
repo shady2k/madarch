@@ -298,12 +298,17 @@ async function serveApp(args: readonly string[], pgUrl: string | undefined, grap
 }
 async function runApp(args: readonly string[]): Promise<void> {
   if (!isServeInvocation(args)) return runClient(args);
+  if (args.includes("--json")) {
+    console.error("serve does not support --json. Run madarch serve --help for usage.");
+    process.exitCode = 1;
+    return;
+  }
   const pgUrl = process.env.MADARCH_PG_URL?.trim() || undefined;
   let graphMode: GraphMode;
   try {
     graphMode = resolveGraphMode(pgUrl, process.env.MADARCH_GRAPH?.trim());
   } catch (error) {
-    console.log(JSON.stringify({ error: error instanceof Error ? error.message : String(error) }));
+    console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
     return;
   }

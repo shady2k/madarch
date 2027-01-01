@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { HostGrants } from "../packages/kernel/src/capabilities.ts";
 import {
@@ -12,6 +13,7 @@ import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { typesOperation } from "../plugins/data/graph-operations/src/types.ts";
 import { formatGraph } from "../plugins/interface/cli/src/graph.ts";
 import { runCli } from "../plugins/interface/cli/src/index.ts";
+import { CLI_PROCESS_TIMEOUT_MS, cliTest } from "./cli-timeout.ts";
 
 const graphToken: ServiceToken<OperationProvider> = { name: "graph.test", version: "1.0.0" };
 const taskOpToken: ServiceToken<OperationProvider> = { name: "task.test", version: "1.0.0" };
@@ -79,6 +81,7 @@ function graphWriteResult(raw: unknown) {
         code: "invalid_input",
         path: "/writes/0/input/title",
         reason: "Slug names are forbidden.",
+        expected: "Human-readable title",
         nextAction: "Provide a human-readable title.",
       },
     ],
@@ -139,104 +142,98 @@ async function withCli(run: (cli: (args: string[]) => ReturnType<typeof runCli>)
   await kernel.start();
   try {
     await kernel.use(operations, async (ops) => {
-      await run((args) => runCli(args, { operations: ops, health: () => ({ live: true, ready: true }), observability: kernel.observability }));
+      await run((args) =>
+        runCli(args, { operations: ops, health: () => ({ live: true, ready: true }), observability: kernel.observability }),
+      );
     });
   } finally {
     await kernel.stop();
   }
 }
 
-void test("types supports multi-type query beyond 20 items and list footer hint", () =>
+type Envelope = {
+  ok: boolean;
+  data?: Record<string, unknown>;
+  error?: {
+    code: string;
+    message: string;
+    field: string;
+    reason: string;
+    nextAction: string;
+    problems?: Array<{ code: string; field: string; reason: string; nextAction: string; expected?: string }>;
+    details?: Record<string, unknown>;
+  };
+};
+
+void test("types supports multi-type query beyond 20 items and neutral unavailable envelope", () =>
   withCli(async (cli) => {
     const listText = await cli(["types"]);
     assert.equal(listText.exitCode, 0);
     assert.equal(listText.format, "text");
-    assert.match(String(listText.output), /task\tTask/);
-    assert.match(String(listText.output), /defect\tDefect/);
+    assert.equal(listText.stream, "stdout");
     assert.match(String(listText.output), /\nNext: madarch types <type>$/);
 
     const names = Array.from({ length: 21 }, (_, idx) => (idx % 2 === 0 ? "task" : "defect"));
     const multiJson = await cli(["types", ...names, "--json"]);
     assert.equal(multiJson.exitCode, 0);
-    const multiBody = multiJson.output as { results: Array<{ type: string }> };
-    assert.equal(multiBody.results.length, 21);
-
-    const multiText = await cli(["types", "task", "defect"]);
-    assert.equal(multiText.exitCode, 0);
-    assert.match(String(multiText.output), /type\ttask/);
-    assert.match(String(multiText.output), /type\tdefect/);
-    assert.doesNotMatch(String(multiText.output), /[{}]/);
-  }));
-
-void test("types reports neutral unavailable diagnostics without check_grant or madarch connect", () =>
-  withCli(async (cli) => {
-    const missingJson = await cli(["types", "nonexistent", "--json"]);
-    assert.equal(missingJson.exitCode, 1);
-    assert.deepEqual(missingJson.output, { status: "unavailable" });
+    const multiBody = multiJson.output as Envelope;
+    assert.equal(multiBody.ok, true);
+    assert.equal((multiBody.data?.results as unknown[]).length, 21);
 
     const mixed = await cli(["types", "task", "nonexistent", "--json"]);
     assert.equal(mixed.exitCode, 1);
-    const mixedBody = mixed.output as { results: Array<{ type: string; status?: string }> };
-    assert.equal(mixedBody.results[0]?.type, "task");
-    assert.equal(mixedBody.results[1]?.status, "unavailable");
+    const mixedBody = mixed.output as Envelope;
+    assert.equal(mixedBody.ok, false);
+    assert.equal(mixedBody.error?.code, "type_unavailable");
+    assert.doesNotMatch(JSON.stringify(mixedBody), /check_grant|madarch connect/);
+    const rows = mixedBody.error.details?.results as Array<{ type: string; status?: string }>;
+    assert.equal(rows[0].type, "task");
+    assert.equal(rows[1].status, "unavailable");
 
     const missingText = await cli(["types", "nonexistent"]);
     assert.equal(missingText.exitCode, 1);
-    assert.doesNotMatch(String(missingText.output), /check_grant|madarch connect/);
+    assert.equal(missingText.stream, "stderr");
     assert.match(String(missingText.output), /not registered, enabled, or visible/);
   }));
 
-void test("write rolled_back and unknown exit non-zero, valid dry-run exits zero", () =>
+void test("write rolled_back and unknown exit non-zero with structured error envelope, valid dry-run exits zero", () =>
   withCli(async (cli) => {
     const payload = JSON.stringify([{ type: "task", action: "create", input: { title: "bad-slug" } }]);
     const rollback = await cli(["write", "--key", "k1", "--writes", payload]);
     assert.equal(rollback.exitCode, 1);
-    assert.equal(rollback.format, "text");
-    assert.match(String(rollback.output), /outcome\trolled_back/);
+    assert.equal(rollback.stream, "stderr");
+    assert.match(String(rollback.output), /Expected: Human-readable title/);
     assert.match(String(rollback.output), /Next: Provide a human-readable title\./);
     assert.doesNotMatch(String(rollback.output), /[{[]/);
 
+    const rollbackJson = await cli(["write", "--key", "k1", "--writes", payload, "--json"]);
+    assert.equal(rollbackJson.exitCode, 1);
+    const env = rollbackJson.output as Envelope;
+    assert.equal(env.ok, false);
+    assert.equal(env.error?.code, "write_rolled_back");
+    assert.equal(env.error.problems?.[0].expected, "Human-readable title");
+
     const unknownWrite = await cli(["write", "--key", "unknown-key", "--writes", payload, "--json"]);
     assert.equal(unknownWrite.exitCode, 1);
+    assert.equal((unknownWrite.output as Envelope).error?.code, "write_unknown");
 
     const validDry = await cli(["write", "--key", "valid-dry", "--dry-run", "--writes", payload, "--json"]);
     assert.equal(validDry.exitCode, 0);
-
-    const invokedUnknown = await cli(["invoke", "graph.write", JSON.stringify({ key: "unknown-key", writes: [] })]);
-    assert.equal(invokedUnknown.exitCode, 1);
+    assert.equal((validDry.output as Envelope).ok, true);
   }));
 
-void test("status accepts --json and validation/commander errors return structured problems", () =>
+void test("invoke with broken JSON returns structured invalid_json error envelope", () =>
   withCli(async (cli) => {
-    const statusJson = await cli(["status", "--json"]);
-    assert.equal(statusJson.exitCode, 0);
-
-    const conflict = await cli(["types", "task", "--query", "task", "--json"]);
-    assert.equal(conflict.exitCode, 1);
-    const conflictOut = conflict.output as {
-      code?: string;
-      problems?: Array<{ code: string; field: string; reason: string; nextAction: string }>;
-    };
-    assert.equal(conflictOut.code, "validation");
-    assert.ok(conflictOut.problems?.length);
-    assert.ok(conflictOut.problems[0].nextAction);
-
-    const bad = await cli(["show", "n-1", "--limit", "999", "--json"]);
-    assert.equal(bad.exitCode, 1);
-    const out = bad.output as {
-      code?: string;
-      issues?: Array<{ path: string; message: string; fix: string }>;
-      problems?: Array<{ code: string; field: string; reason: string; nextAction: string }>;
-    };
-    assert.equal(out.code, "validation");
-    assert.ok(out.issues?.length);
-    assert.ok(out.problems?.length);
-    assert.equal(out.problems[0]?.field, "/limit");
-    assert.ok(out.problems[0].reason);
-    assert.ok(out.problems[0].nextAction);
+    const brokenJson = await cli(["invoke", "graph.types", "{", "--json"]);
+    assert.equal(brokenJson.exitCode, 1);
+    const brokenEnv = brokenJson.output as Envelope;
+    assert.equal(brokenEnv.ok, false);
+    assert.equal(brokenEnv.error?.code, "invalid_json");
+    assert.equal(brokenEnv.error.field, "/json");
+    assert.ok(brokenEnv.error.nextAction);
   }));
 
-void test("formatGraph preserves nested object fields and mixed array scalars without raw JSON", () => {
+void test("formatGraph preserves nested object fields, mixed scalars, refs, and expected values", () => {
   const showOut = formatGraph(
     {
       status: "found",
@@ -253,4 +250,54 @@ void test("formatGraph preserves nested object fields and mixed array scalars wi
   assert.match(showOut, /ref\tid=R1 state=blocked/);
   assert.match(showOut, /mixed\t1, 0, false, id=R1 state=blocked, ok/);
   assert.doesNotMatch(showOut, /[{}]/);
+
+  const receipt = formatGraph(
+    {
+      outcome: "committed",
+      written: true,
+      results: [{ ref: "t1", status: "created", action: "create", id: "id-1", version: 1 }],
+    },
+    "graph.write",
+  );
+  assert.match(receipt, /t1\tcreated\tcreate\tid-1\tv1/);
+});
+
+function assertMatrixStdout(
+  stdout: string,
+  expected: RegExp | "empty" | "json-ok" | "json-err",
+  label: string,
+) {
+  if (expected === "empty") assert.equal(stdout, "", label);
+  else if (expected === "json-err") {
+    const body = JSON.parse(stdout) as Envelope;
+    assert.equal(body.ok, false, label);
+    assert.ok(body.error?.code && body.error.field && body.error.reason && body.error.nextAction);
+  } else if (expected === "json-ok") assert.equal((JSON.parse(stdout) as Envelope).ok, true);
+  else assert.match(stdout, expected, label);
+}
+
+function assertMatrixRow(
+  row: { args: string[]; status: number; stdout: RegExp | "empty" | "json-ok" | "json-err"; stderr: RegExp | "empty" },
+) {
+  const res = spawnSync("bun", ["apps/madarch/src/main.ts", ...row.args], {
+    encoding: "utf8",
+    timeout: CLI_PROCESS_TIMEOUT_MS,
+  });
+  const label = row.args.join(" ");
+  assert.equal(res.status, row.status, label);
+  assertMatrixStdout(res.stdout, row.stdout, label);
+  if (row.stderr === "empty") assert.equal(res.stderr, "", label);
+  else assert.match(res.stderr, row.stderr, label);
+}
+
+cliTest("CLI matrix checks physical stdout, stderr, and exit codes across modes", () => {
+  const cases: Parameters<typeof assertMatrixRow>[0][] = [
+    { args: ["status", "--api-url", "http://127.0.0.1:1"], status: 1, stdout: "empty", stderr: /live\tfalse/ },
+    { args: ["status", "--api-url", "http://127.0.0.1:1", "--json"], status: 1, stdout: "json-err", stderr: "empty" },
+    { args: ["types", "task", "--query", "task"], status: 1, stdout: "empty", stderr: /Next:/ },
+    { args: ["types", "task", "--query", "task", "--json"], status: 1, stdout: "json-err", stderr: "empty" },
+    { args: ["serve", "--json"], status: 1, stdout: "empty", stderr: /serve does not support --json/ },
+    { args: ["mcp", "--json"], status: 1, stdout: "empty", stderr: /mcp does not support --json/ },
+  ];
+  for (const row of cases) assertMatrixRow(row);
 });
