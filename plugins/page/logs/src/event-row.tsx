@@ -1,3 +1,4 @@
+import { nonEmptyString as nonEmpty } from "@madarch/contract-object";
 import type { eventsCatalogOperation } from "@madarch/contract-graph/operations";
 import type { EventPurpose } from "@madarch/contract-event-log";
 import type { Audit } from "@madarch/contract-audit";
@@ -63,7 +64,6 @@ type Names = ReadonlyMap<string, string>;
 export type EventCatalog = Readonly<Record<string, string>>;
 export type AutomationTitleEntry = { readonly name?: string; readonly titles?: Readonly<Record<string, string>> };
 export type AutomationTitles = Readonly<Record<string, AutomationTitleEntry>>;
-const nonEmpty = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
 function parseRuleTitles(rawTitles: object | undefined): Readonly<Record<string, string>> | undefined {
   if (!rawTitles) return undefined;
   return Object.fromEntries(
