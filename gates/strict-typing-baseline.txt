@@ -621,12 +621,6 @@ plugins/ui/navigation/src/browser.tsx	strict-typing/unknown	e51d07fb4d36086140c7
 plugins/ui/offline-action/src/browser.tsx	strict-typing/unknown	0344e80feb180c7afd6850e2
 plugins/ui/page-header/src/browser.tsx	strict-typing/unknown	f8e5e5dc0efe5ad492ea4499
 plugins/ui/progress-summary/src/browser.tsx	strict-typing/unknown	21299e3a1c83fc49ad075cb4
-plugins/ui/provenance-badge/src/provenance.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/ui/provenance-badge/src/provenance.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/ui/provenance-badge/src/provenance.ts	strict-typing/unknown	08bff76a4b9d7c5661ce22d9
-plugins/ui/provenance-badge/src/provenance.ts	strict-typing/unknown	5940d9b377214ee9acb345cb
-plugins/ui/provenance-badge/src/provenance.ts	strict-typing/unknown	5940d9b377214ee9acb345cb
-plugins/ui/provenance-badge/src/provenance.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/reader-role-switcher/src/browser.tsx	strict-typing/unknown	7be5545ab34a9528a1b5cf0d
 plugins/ui/reader-role-switcher/src/browser.tsx	strict-typing/unknown	83c90007458ee5893cdf246f
 plugins/ui/reading-content/src/browser.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
