@@ -1,3 +1,6 @@
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { browserWorkspaceCalls, browserWorkspaceOps as ops } from "../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
@@ -38,6 +41,8 @@ interface Metrics {
   readonly boxScrollW: number;
   readonly boxH: number;
   readonly boxScrollH: number;
+  readonly nodeCount: number;
+  readonly bottomNodeOverflow: number | null;
   readonly targetHeights: Readonly<Record<string, number>>;
   readonly docScrollW: number;
   readonly textFill: string;
@@ -49,7 +54,7 @@ async function readMetrics(page: CdpPage, scopeSelector: string, targets: readon
     const box = scope?.querySelector(".dg-zoom-box");
     const svg = box?.querySelector(".diagram-mermaid-browser > svg");
     const output = scope?.querySelector(".dg-zoom-bar output");
-    if (!box || !svg || !output) throw new Error("diagram elements missing");
+    if (!box || !svg) throw new Error("diagram elements missing");
     const texts = [...svg.querySelectorAll("text")].map((el) => {
       const spans = [...el.querySelectorAll("tspan")].filter((s) => (s.textContent || "").trim().length > 0);
       const text = (spans.length ? spans.map((s) => (s.textContent || "").trim()).join(" ") : (el.textContent || "").trim()).replace(/\\s+/g, " ");
@@ -61,10 +66,11 @@ async function readMetrics(page: CdpPage, scopeSelector: string, targets: readon
       return [label, ms.length ? Math.min(...ms.map((m) => m.h)) : 0];
     }));
     const r = svg.getBoundingClientRect();
+    const nodeBottoms = [...svg.querySelectorAll("g.node")].map((n) => n.getBoundingClientRect().bottom);
     const t0 = svg.querySelector("text");
     return {
       mode: box.getAttribute("data-diagram-mode") || "",
-      output: (output.textContent || "").trim(),
+      output: (output?.textContent || "").trim(),
       natW: Number(svg.getAttribute("width") || 0),
       natH: Number(svg.getAttribute("height") || 0),
       svgW: Math.round(r.width),
@@ -73,6 +79,8 @@ async function readMetrics(page: CdpPage, scopeSelector: string, targets: readon
       boxScrollW: Math.round(box.scrollWidth),
       boxH: Math.round(box.clientHeight),
       boxScrollH: Math.round(box.scrollHeight),
+      nodeCount: nodeBottoms.length,
+      bottomNodeOverflow: nodeBottoms.length ? Math.round(Math.max(...nodeBottoms) - box.getBoundingClientRect().bottom) : null,
       targetHeights,
       docScrollW: Math.round(document.documentElement.scrollWidth),
       textFill: t0 ? getComputedStyle(t0).fill : "",
@@ -121,9 +129,11 @@ function assertActualMetrics(actual: Metrics, viewportW: number, item: DiagramCa
 
 function assertFitMetrics(fit: Metrics): void {
   assert.equal(fit.mode, "fit");
-  assert.equal(fit.output, "Fit");
+  assert.equal(fit.output, "");
   assert.ok(fit.svgW <= fit.boxW + 2 && fit.svgH <= fit.boxH + 2, `fit exceeded box: ${JSON.stringify(fit)}`);
   assert.ok(fit.boxScrollW <= fit.boxW + 2 && fit.boxScrollH <= fit.boxH + 2, `scroll in fit: ${JSON.stringify(fit)}`);
+  assert.ok(fit.nodeCount > 0 && fit.bottomNodeOverflow !== null, `no g.node found in fit: ${JSON.stringify(fit)}`);
+  assert.ok(fit.bottomNodeOverflow <= 2, `bottom node clipped in fit: ${JSON.stringify(fit)}`);
   const ratioDiff = Math.abs(fit.svgW / fit.svgH - fit.natW / fit.natH) / (fit.natW / fit.natH);
   assert.ok(ratioDiff <= 0.05, `aspect ratio distorted: ${JSON.stringify(fit)}`);
 }
@@ -188,6 +198,8 @@ async function verifyViewportAndThemes(page: CdpPage, url: string, width: number
   }
 }
 
+const diagramCreate = defineEntityTestOperation("diagram.create", graphRow);
+
 void test(
   "diagram-frame separates 100% actual size and fit mode across desktop/mobile and light/dark",
   { timeout: 90_000 },
@@ -196,8 +208,12 @@ void test(
     let page: CdpPage | undefined;
     try {
       page = await launchCdpPage();
-      await srv.invoke("workspace.create", { name: "Diagram Test", template: "product-management", language: "ru" });
-      await srv.invoke("diagram.create", {
+      await browserWorkspaceCalls(srv)(ops.create, {
+        name: "Diagram Test",
+        template: "product-management",
+        language: "ru",
+      });
+      await browserWorkspaceCalls(srv)(diagramCreate, {
         requestId: "r-pipe",
         id: "dgm-pipe",
         title: "Build pipeline",
@@ -205,14 +221,14 @@ void test(
         format: "mermaid",
         content: PIPELINE,
       });
-      await srv.invoke("diagram.create", {
+      await browserWorkspaceCalls(srv)(diagramCreate, {
         requestId: "r-seq",
         id: "dgm-seq",
         title: "Request sequence",
         format: "mermaid",
         content: SEQUENCE,
       });
-      await srv.invoke("diagram.create", {
+      await browserWorkspaceCalls(srv)(diagramCreate, {
         requestId: "r-tall",
         id: "dgm-tall",
         title: "Vertical flow",

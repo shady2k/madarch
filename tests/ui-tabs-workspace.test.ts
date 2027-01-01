@@ -108,10 +108,12 @@ const REPORT_PAGES: readonly PageSpec[] = [
   }),
 ];
 
+type WorkspaceReply = { items: readonly { id: string }[] };
+
 function stubWorkspaceFetch(
   t: TestContext,
   ops: readonly OperationDescriptor[],
-  onInvoke: (name: string) => Promise<unknown>,
+  onInvoke: (name: string) => Promise<WorkspaceReply>,
 ) {
   const original = globalThis.fetch;
   t.after(() => {
@@ -151,7 +153,7 @@ async function mountWorkspace(
   t: TestContext,
   pages: readonly PageSpec[] | undefined,
   ops: readonly OperationDescriptor[],
-  onInvoke: (name: string) => Promise<unknown>,
+  onInvoke: (name: string) => Promise<WorkspaceReply>,
   initialHash: string,
 ) {
   stubWorkspaceFetch(t, ops, onInvoke);
@@ -168,7 +170,7 @@ async function mountWorkspace(
   });
   return {
     host,
-    navigate: async (hash: string, waitFor?: Promise<unknown>) => {
+    navigate: async (hash: string, waitFor?: Promise<void>) => {
       await SharedReact.act(() => {
         location.hash = hash;
         window.dispatchEvent(new Event("hashchange"));
@@ -186,18 +188,19 @@ async function mountWorkspace(
 }
 
 void test("WorkspaceApp transitions from #automations to conditional default route without flashing fallback title", async (t) => {
+  const repository = { name: "repository.list", owner: "repo", description: "Repositories" };
   const ops: OperationDescriptor[] = [
     { name: "automation.rule.list", owner: "automation-operations", description: "Automation rules" },
-    { name: "repository.list", owner: "repo", description: "Repositories" },
+    repository,
   ];
   const invokeEntered = deferred<undefined>();
-  const reposResult = deferred<unknown>();
+  const reposResult = deferred<WorkspaceReply>();
   const app = await mountWorkspace(
     t,
     undefined,
     ops,
     (name) => {
-      if (name !== "repository.list") return Promise.resolve({ items: [] });
+      if (name !== repository.name) return Promise.resolve({ items: [] });
       invokeEntered.resolve(undefined);
       return reposResult.promise;
     },

@@ -1,11 +1,12 @@
 import Ajv from "ajv";
 import standaloneCode from "ajv/dist/standalone/index.js";
-import { schemaKey } from "../src/schema-key.ts";
+import type { RawJsonInput } from "../src/json-data.ts";
+import { canonicalSchemaObject } from "../src/schema-key.ts";
 import { assertClosedSchema } from "./schema-profile.ts";
 import { shareDefinitions } from "./shared-definitions.ts";
 
 const AJV_OPTIONS = {
-  allErrors: false,
+  allErrors: true,
   strict: true,
   allowUnionTypes: false,
   coerceTypes: false as const,
@@ -18,7 +19,7 @@ const AJV_OPTIONS = {
 
 interface Declaration {
   readonly location: string;
-  readonly schema: unknown;
+  readonly schema: RawJsonInput;
 }
 
 type Compiler = InstanceType<typeof Ajv>;
@@ -41,11 +42,12 @@ export function compileStandalone(declarations: readonly Declaration[]) {
   const validators = new Map<string, string>();
   for (const declaration of declarations) {
     assertClosedSchema(declaration.schema, `${declaration.location}#`);
-    const key = schemaKey(declaration.schema);
+    const canonical = canonicalSchemaObject(declaration.schema);
+    const key = JSON.stringify(canonical);
     // Identical canonical content shares one validator; distinct content has a distinct full key.
     if (validators.has(key)) continue;
     const id = `validator${String(refs.size)}`;
-    register(ajv, declaration.location, share(JSON.parse(key) as Record<string, unknown>), id);
+    register(ajv, declaration.location, share(canonical), id);
     refs.set(id, id);
     validators.set(key, id);
   }

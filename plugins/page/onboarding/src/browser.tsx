@@ -1,6 +1,13 @@
 import { t } from "./messages.ts";
 import { useState, type ReactElement } from "react";
-import type { UiAlertProps, UiComponentContext, UiPageHeaderProps, UiReactComponentProps } from "@madarch/contract-ui";
+import type {
+  JsonObject,
+  UiAlertProps,
+  UiComponentContext,
+  UiPageHeaderProps,
+  UiPageLoadingProps,
+  UiReactComponentProps,
+} from "@madarch/contract-ui";
 import {
   BlankWorkspaceCard,
   ExistingWorkspacesCard,
@@ -10,6 +17,7 @@ import {
 } from "./cards.tsx";
 import { hasTemplateSources, useOnboardingData, type OnboardingData } from "./data.ts";
 import { goHash } from "./hash.ts";
+import { OnboardingCard } from "./shell.tsx";
 import { SourceStep } from "./source-step.tsx";
 
 function useRunAction() {
@@ -30,7 +38,7 @@ function useRunAction() {
 }
 
 function createdHandler(context: UiComponentContext, data: OnboardingData) {
-  return (workspace: Record<string, unknown>) => {
+  return (workspace: JsonObject) => {
     const template = typeof workspace.template === "string" ? workspace.template : undefined;
     if (hasTemplateSources(data, template)) goHash("#onboarding");
     context.reload?.();
@@ -42,7 +50,7 @@ type CreationProps = {
   readonly busy: boolean;
   readonly error: string | null;
   readonly runAction: (fn: () => Promise<void>) => void;
-  readonly created: (workspace: Record<string, unknown>) => void;
+  readonly created: (workspace: JsonObject) => void;
   readonly templates: readonly TemplateSummary[];
   readonly workspaces: readonly WorkspaceSummary[];
 };
@@ -51,21 +59,23 @@ function CreationView({ context, busy, error, runAction, created, templates, wor
   const Alert = context.component<UiAlertProps>("ui.alert");
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   return (
-    <div className="ui-onboarding-view flex flex-col gap-4">
-      <PageHeader title={t("how-would-you-like-to-start")} />
-      {error ? <Alert variant="problem">{error}</Alert> : null}
-      <div className="flex flex-col gap-3">
-        <PageHeader variant="section" title={t("create-a-workspace")} />
-        <TemplateWorkspaceCard
-          templates={templates}
-          busy={busy}
-          onRun={runAction}
-          onCreated={created}
-          context={context}
-        />
-        <BlankWorkspaceCard busy={busy} onRun={runAction} onCreated={created} context={context} />
-      </div>
-      <ExistingWorkspacesCard workspaces={workspaces} busy={busy} onRun={runAction} context={context} />
+    <div className="ui-onboarding-view">
+      <OnboardingCard context={context} wide>
+        <PageHeader title={t("how-would-you-like-to-start")} />
+        {error ? <Alert variant="problem">{error}</Alert> : null}
+        <div className="flex flex-col gap-3">
+          <PageHeader variant="section" title={t("create-a-workspace")} />
+          <TemplateWorkspaceCard
+            templates={templates}
+            busy={busy}
+            onRun={runAction}
+            onCreated={created}
+            context={context}
+          />
+          <BlankWorkspaceCard busy={busy} onRun={runAction} onCreated={created} context={context} />
+        </div>
+        <ExistingWorkspacesCard workspaces={workspaces} busy={busy} onRun={runAction} context={context} />
+      </OnboardingCard>
     </div>
   );
 }
@@ -73,11 +83,14 @@ function CreationView({ context, busy, error, runAction, created, templates, wor
 export default function OnboardingView({ context }: UiReactComponentProps): ReactElement {
   const data = useOnboardingData(context);
   const { busy, error, runAction } = useRunAction();
-  if (data === null) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
+  if (data === null) {
+    const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
+    return <PageLoading label={t("loading")} variant="strip" />;
+  }
   if (data.current && context.route?.[0] === "onboarding" && hasTemplateSources(data, data.current.template)) {
     return (
-      <div className="ui-onboarding-view flex flex-col gap-4">
-        <SourceStep context={context} />
+      <div className="ui-onboarding-view">
+        <SourceStep context={context} workspaceName={data.current.name} />
       </div>
     );
   }

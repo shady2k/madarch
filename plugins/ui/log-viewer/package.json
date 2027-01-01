@@ -12,6 +12,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "log-viewer"
+    "id": "log-viewer",
+    "locales": {
+      "ru": {
+        "title": "Просмотр журнала",
+        "description": "Компонент интерфейса «Просмотр журнала»."
+      },
+      "en": {
+        "title": "Log viewer",
+        "description": "Interface component for log viewer."
+      }
+    }
   }
 }

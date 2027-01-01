@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { graphValue } from "../packages/contracts/graph/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -10,6 +12,7 @@ import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import PageLoadingPlugin from "../plugins/ui/page-loading/src/browser.tsx";
 import FormPlugin from "../plugins/ui/form/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import ToastPlugin from "../plugins/ui/toast/src/browser.tsx";
@@ -20,6 +23,7 @@ const react = { slot: "component", version: "1.0.0", framework: "react" } as con
 const slots = loadSlots([
   { ...react, componentId: "ui.alert", url: "/ui/alert.js", render: AlertPlugin },
   { ...react, componentId: "ui.button", url: "/ui/button.js", render: ButtonPlugin },
+  { ...react, componentId: "ui.page-loading", url: "/ui/page-loading.js", render: PageLoadingPlugin },
   { ...react, componentId: "ui.form", url: "/ui/form.js", render: FormPlugin },
   { ...react, componentId: "ui.form-actions", url: "/ui/form-actions.js", render: FormPlugin },
   { ...react, componentId: "ui.form-field", url: "/ui/form-field.js", render: FormPlugin },
@@ -124,13 +128,15 @@ function installFetch(handlers: readonly FetchHandler[]): {
   const original = globalThis.fetch;
   const calls: FetchCall[] = [];
   let index = 0;
-  globalThis.fetch = ((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
+  const mock = (input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     calls.push({ url, init });
     const handler = handlers[index];
     index += 1;
     return handler ? handler() : Promise.resolve(new Response(null, { status: 204 }));
-  }) as unknown as typeof fetch;
+  };
+  const preconnect = typeof original.preconnect === "function" ? original.preconnect.bind(original) : undefined;
+  globalThis.fetch = Object.assign(mock, preconnect ? { preconnect } : {}) as typeof fetch;
   return {
     calls,
     restore: () => {
@@ -139,17 +145,17 @@ function installFetch(handlers: readonly FetchHandler[]): {
   };
 }
 
-function requestJson(call: FetchCall): unknown {
+function requestJson(call: FetchCall) {
   const body = call.init?.body;
   if (typeof body !== "string") throw new Error("expected JSON request body");
-  return JSON.parse(body) as unknown;
+  return graphValue.parse(JSON.parse(body));
 }
 
 type InputChange = (event: { target: { value: string }; currentTarget: { value: string } }) => void;
+const reactInputProps = z.object({ onChange: z.custom<InputChange>((raw) => typeof raw === "function").optional() });
 async function typeInput(input: HTMLInputElement, value: string): Promise<void> {
   const key = Object.keys(input).find((item) => item.startsWith("__reactProps$"));
-  const raw = key ? (input as unknown as Record<string, unknown>)[key] : undefined;
-  const onChange = raw && typeof raw === "object" ? (raw as { readonly onChange?: InputChange }).onChange : undefined;
+  const onChange = key ? reactInputProps.safeParse(Reflect.get(input, key)).data?.onChange : undefined;
   await act(async () => {
     input.value = value;
     onChange?.({ target: { value }, currentTarget: { value } });

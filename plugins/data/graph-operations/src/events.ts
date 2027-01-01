@@ -1,22 +1,27 @@
-import type { Plugin, ServiceToken } from "@madarch/plugin-api";
-import { graph, type Graph, type Scope } from "@madarch/contract-graph";
-import { operationRegistry, type OperationContext, type OperationSpec } from "@madarch/contract-operations";
+import {
+  eventsCatalogInput,
+  eventsCatalogOperation,
+  eventsCatalogResult,
+  eventsListInput,
+  eventsListOperation,
+  eventsListResult,
+  eventsTraceInput,
+  eventsTraceOperation,
+  type EventsListInput,
+} from "@madarch/contract-graph/operations";
+import { graphNodeSummary, snapshotOf } from "@madarch/graph-query";
+import { DEFAULT_TRACE_SPAN_LIMIT, TraceBuffer } from "./trace-buffer.ts";
+import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
+import { eventRelation, graph, type Graph, type Scope } from "@madarch/contract-graph";
+import {
+  entityTypesForRead,
+  operationRegistry,
+  type OperationContext,
+  type OperationSpec,
+} from "@madarch/contract-operations";
 import { z } from "zod";
-import { eventsCatalogSchema, eventsListSchema } from "./graph-operations.operation-schemas.ts";
-const isoOffset = z.iso.datetime({ offset: true });
-const okCur = (v: string) => /^\d{1,19}$/.test(v) && BigInt(v) <= 9223372036854775807n;
-const okSince = (v: string) => isoOffset.safeParse(v).success && Number.isFinite(Date.parse(v));
+import { eventsCatalogSchema, eventsListSchema, eventsTraceSchema } from "./graph-operations.operation-schemas.ts";
 type Load = NonNullable<Graph["listEvents"]>;
-type EventsListInput = Parameters<Load>[1] & { technical?: boolean };
-function validPeriod(since?: string, until?: string): boolean {
-  if (since !== undefined && !okSince(since)) return false;
-  if (until !== undefined && !okSince(until)) return false;
-  return !since || !until || Date.parse(since) <= Date.parse(until);
-}
-function validateEventsList(raw: unknown): boolean {
-  const { since, until, cursor } = raw as EventsListInput;
-  return validPeriod(since, until) && (cursor === undefined || okCur(cursor));
-}
 function inWorkspace(scope: Scope) {
   if (!scope.graphId || !scope.subject || !scope.revision) throw new Error("Forbidden");
   return scope;
@@ -50,18 +55,56 @@ async function projectEvent(
     },
   };
 }
+const labelIds = (item: EventPage["items"][number]): readonly string[] => {
+  const edge = eventRelation(item);
+  if (edge) return [edge.fromId, edge.toId];
+  return item.entityId && (item.topic.startsWith("entity.") || !item.summary || item.summary === item.entityId)
+    ? [item.entityId]
+    : [];
+};
+async function eventLabels(
+  backend: Graph,
+  scope: Scope,
+  page: EventPage,
+  context: OperationContext,
+  signal: AbortSignal,
+) {
+  const targets = page.items.map(labelIds);
+  const ids = [...new Set(targets.flat())];
+  if (!ids.length) return targets.map(() => undefined);
+  const nodes = await backend.read(scope, { ids: ids.map((id) => `node:${id}`) }, signal);
+  const { nodes: visible } = snapshotOf(nodes.items, entityTypesForRead(context));
+  return targets.map((row) => {
+    const records = row.flatMap((id) => {
+      const node = visible.get(id);
+      if (!node) return [];
+      const { type, key, title } = graphNodeSummary(node);
+      return [[id, { type, ...(typeof key === "string" && key.trim() && { code: key }), title }]] as const;
+    });
+    if (!records.length) return undefined;
+    return {
+      records: Object.fromEntries(records),
+      labels: Object.fromEntries(
+        records.flatMap(([id, { title }]) => (title.trim() && title !== id ? [[id, title]] : [])),
+      ),
+    };
+  });
+}
 function eventHandler(backend: Graph, resolve: (c: OperationContext) => Scope, life: AbortSignal) {
-  return async (raw: unknown, context: OperationContext) => {
+  return async ({ technical, ...query }: EventsListInput, context: OperationContext) => {
     const sig = AbortSignal.any([life, context.signal]);
     sig.throwIfAborted();
     const sc = inWorkspace(resolve(context));
-    const { technical, ...query } = raw as EventsListInput;
     const load = backend.listEvents?.bind(backend);
     if (!load) return { items: [] };
     const page = await load(sc, { category: query.id ? "all" : "changes", ...query }, sig);
     const visible = causeLookup(page, (id) => load(sc, { id, limit: 1 }, sig));
     const detail = technical === true && context.can?.("events.audit.read") === true;
-    return { ...page, items: await Promise.all(page.items.map((event) => projectEvent(event, visible, detail))) };
+    const [items, labels] = await Promise.all([
+      Promise.all(page.items.map((event) => projectEvent(event, visible, detail))),
+      eventLabels(backend, sc, page, context, sig),
+    ]);
+    return eventsListResult.parse({ ...page, items: items.map((event, index) => ({ ...event, ...labels[index] })) });
   };
 }
 type Group = { readonly owner: string; readonly operations: readonly OperationSpec[] };
@@ -74,7 +117,6 @@ const eventsManifest = (optional: Plugin["manifest"]["requires"]): Plugin["manif
   provides: [],
 });
 const EVENTS_META = {
-  name: "events.list",
   description: "List workspace events",
   permission: "graph.read",
   locales: { en: { title: "List events" }, ru: { title: "Список событий" } },
@@ -87,31 +129,90 @@ export type EventCatalogItem = {
   readonly triggerable: boolean;
 };
 const EVENTS_CATALOG_META = {
-  name: "events.catalog",
   description: "List registered event definitions",
   permission: "graph.read",
   locales: { en: { title: "Event catalog" }, ru: { title: "Каталог событий" } },
 };
-function makeEventsOp(handler: OperationSpec["handler"], catalog?: () => readonly EventCatalogItem[]) {
-  const op = Object.freeze({
+function makeEventsOp(
+  handler: ReturnType<typeof eventHandler>,
+  trace: OperationSpec,
+  catalog?: () => readonly EventCatalogItem[],
+) {
+  const op = eventsListOperation.implement({
     ...EVENTS_META,
     mode: "read" as const,
     inputSchema: eventsListSchema,
-    validate: validateEventsList,
+    validate: (raw) => eventsListInput.safeParse(raw).success,
+    parseInput: (raw) => eventsListInput.parse(raw),
     handler,
   });
-  const ops: OperationSpec[] = [op];
+  const ops: OperationSpec[] = [op, trace];
   if (catalog) {
     ops.push(
-      Object.freeze({
+      eventsCatalogOperation.implement({
         ...EVENTS_CATALOG_META,
         mode: "read" as const,
         inputSchema: eventsCatalogSchema,
-        handler: () => Promise.resolve({ items: [...catalog()] }),
+        parseInput: (raw) => eventsCatalogInput.parse(raw),
+        handler: () => Promise.resolve(eventsCatalogResult.parse({ items: catalog() })),
       }),
     );
   }
   return Object.freeze({ owner: "events-operations", prefix: "events", operations: Object.freeze(ops) });
+}
+const receiptTraceIds = z.object({ spanId: z.string(), traceId: z.string() });
+
+function readReceiptTrace(
+  traces: TraceBuffer,
+  receipt: EventPage["items"][number] | undefined,
+  workspace: Scope["graphId"],
+) {
+  const empty = { spans: [], complete: false };
+  if (!receipt || receipt.workspaceId !== workspace || receipt.topic !== "operation.receipt") return empty;
+  const payload = receiptTraceIds.safeParse(receipt.payload);
+  return payload.success ? traces.read(payload.data.spanId, payload.data.traceId) : empty;
+}
+function observeTraces(ctx: PluginContext) {
+  const configured = Number(process.env.MADARCH_EVENT_TRACE_SPANS);
+  const traces = new TraceBuffer(
+    Number.isSafeInteger(configured) && configured > 0 ? Math.min(configured, 100_000) : DEFAULT_TRACE_SPAN_LIMIT,
+  );
+  const logs = ctx.logs;
+  if (logs)
+    ctx.effect(() =>
+      logs.subscribe((entry) => {
+        traces.observe(entry);
+      }),
+    );
+  return traces;
+}
+function makeTraceOperation(
+  backend: Graph,
+  resolveScope: (c: OperationContext) => Scope,
+  life: AbortSignal,
+  ctx: PluginContext,
+): OperationSpec {
+  const traces = observeTraces(ctx);
+  return eventsTraceOperation.implement({
+    description: "Read an operation receipt trace",
+    locales: { en: { title: "Read operation trace" }, ru: { title: "Читать трассу операции" } },
+    mode: "read",
+    permission: "graph.read",
+    inputSchema: eventsTraceSchema,
+    parseInput: (raw) => eventsTraceInput.parse(raw),
+    async handler({ eventId }, context) {
+      const empty = { spans: [], complete: false };
+      if (!context.can?.("graph.read") || !context.can("events.audit.read")) return empty;
+      const signal = AbortSignal.any([life, context.signal]);
+      signal.throwIfAborted();
+      const scope = inWorkspace(resolveScope(context));
+      const page = await backend.listEvents?.(scope, { id: eventId, category: "all", limit: 1 }, signal);
+      signal.throwIfAborted();
+      if (!context.can("graph.read") || !context.can("events.audit.read")) return empty;
+      const receipt = page?.items.find((item) => item.id === eventId);
+      return readReceiptTrace(traces, receipt, scope.graphId);
+    },
+  });
 }
 export const createEventsOperationsPlugin = (
   resolveScope: (c: OperationContext) => Scope,
@@ -127,7 +228,11 @@ export const createEventsOperationsPlugin = (
       if (!backend || !reg) throw new Error("Missing graph or operation registry");
       const life = new AbortController();
       const handler = eventHandler(backend, resolveScope, life.signal);
-      const off = reg.register(makeEventsOp(handler, eventCatalog), { owner: "events-operations", prefix: "events" });
+      const trace = makeTraceOperation(backend, resolveScope, life.signal, ctx);
+      const off = reg.register(makeEventsOp(handler, trace, eventCatalog), {
+        owner: "events-operations",
+        prefix: "events",
+      });
       const host = translation ? ctx.get(translation) : undefined;
       for (const { owner, operations } of host?.ownerOperations(backend, ownerPrefixes) ?? []) {
         ctx.effect(() => reg.register({ owner, prefix: owner, operations: [...operations] }, { owner, prefix: owner }));

@@ -1,3 +1,4 @@
+import type { ReactNode } from "./runtime.ts";
 import type { UiHtmlProps, UiRef } from "./components.ts";
 import type { UiSpaceAround } from "./text-components.ts";
 
@@ -15,7 +16,7 @@ export interface UiCheckboxProps extends UiHtmlProps {
 export interface UiChoiceCardProps extends UiHtmlProps {
   readonly htmlFor?: string;
   readonly description?: string;
-  readonly children?: unknown;
+  readonly children?: ReactNode;
 }
 
 export interface UiDateTimeLabels {
@@ -77,6 +78,7 @@ export interface UiSegmentedChoiceOption {
   readonly value: string;
   readonly label: string;
   readonly disabled?: boolean;
+  readonly dot?: boolean;
   readonly testId?: string;
 }
 
@@ -85,6 +87,8 @@ export interface UiSegmentedChoiceProps extends UiHtmlProps {
   readonly value: string;
   readonly options: readonly UiSegmentedChoiceOption[];
   readonly onChange: (value: string) => void;
+  readonly size?: "default" | "compact";
+  readonly fit?: boolean;
   readonly disabled?: boolean;
   readonly testId?: string;
 }
@@ -119,6 +123,6 @@ export interface UiToggleProps extends UiHtmlProps {
   readonly onPressedChange?: (pressed: boolean) => void;
   readonly disabled?: boolean;
   readonly type?: "button" | "submit" | "reset";
-  readonly children?: unknown;
+  readonly children?: ReactNode;
   readonly ref?: UiRef<HTMLButtonElement>;
 }

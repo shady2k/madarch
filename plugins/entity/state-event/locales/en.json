@@ -8,5 +8,13 @@
   "rel-triggers:forward": "Triggers",
   "rel-triggers:inverse": "Triggered by",
   "space": "Entities",
-  "title": "State event"
+  "title": "State event",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for",
+  "field-description-purpose": "Meaning and effect of the state event.",
+  "field-name-purpose": "Name of the state event.",
+  "field-status": "Status",
+  "field-status-purpose": "Lifecycle status of the state event.",
+  "value-active": "Active",
+  "value-draft": "Draft"
 }

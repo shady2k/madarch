@@ -1,3 +1,5 @@
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -28,6 +30,7 @@ const detailOp = (prefix: string, idPrefix?: string) => ({
   },
 });
 
+const alphaDetail = defineEntityTestOperation("alpha.get", graphRow);
 const nodesOp = { name: "graph.nodes", owner: "graph-operations", description: "Batch node summaries" };
 
 function makeCtx(
@@ -94,7 +97,7 @@ void test("resolveRelatedLinks fallback retries next op only on explicit 404", a
   const ctx = makeCtx(ops, (op, input) => {
     calls.push(op);
     const id = (input as { id?: string }).id ?? "";
-    if (op === "alpha.get") return Promise.reject(Object.assign(new Error("Not found"), { status: 404 }));
+    if (op === alphaDetail.name) return Promise.reject(Object.assign(new Error("Not found"), { status: 404 }));
     return Promise.resolve({ entity: { id, name: `Beta ${id}` } });
   });
   const links = await resolveRelatedLinks(ctx, ["a-1"]);

@@ -1,23 +1,29 @@
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import { z } from "zod";
 import { isLocaleDictionary, LOCALE_FILE } from "./locale-format.ts";
 import * as P from "./policy.ts";
 import * as S from "./scan.ts";
 import type { Violation } from "./scan.ts";
 
-type Budget = { prodLines: number; totalLines: number; files: number };
-type Limits = {
-  fileMaxLines: number;
-  testFileMaxLines: number;
-  kernelMaxLines: number;
-  pluginApiMaxLines: number;
-  packageMaxLines: Record<string, number>;
-  kernelFileLimits: Record<string, number>;
-  pr1: Budget;
-  prNext: Budget;
-  depWhitelist: Record<string, string[]>;
-};
+const budgetSchema = z.object({
+  prodLines: z.number(),
+  totalLines: z.number(),
+  files: z.number(),
+});
+const limitsSchema = z.object({
+  fileMaxLines: z.number(),
+  testFileMaxLines: z.number(),
+  kernelMaxLines: z.number(),
+  pluginApiMaxLines: z.number(),
+  packageMaxLines: z.record(z.string(), z.number()),
+  kernelFileLimits: z.record(z.string(), z.number()),
+  pr1: budgetSchema,
+  prNext: budgetSchema,
+  depWhitelist: z.record(z.string(), z.array(z.string())),
+});
+type Limits = z.infer<typeof limitsSchema>;
 const TEST_RE = /\.test\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const PROD_RE = /^(packages|plugins|apps)\/.+\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|sql)$/;
 const PROD_DIR_RE = /^(packages|plugins|apps)\//;
@@ -116,7 +122,7 @@ function isAllowedPkgDep(
   file: string,
   field: string,
   dep: string,
-  ver: unknown,
+  ver: S.JsonValue | undefined,
   allowed: Map<string, string>,
 ): boolean {
   if (file !== "package.json" && field === "dependencies" && dep.startsWith("@madarch/")) {
@@ -128,7 +134,7 @@ function checkPkgDeps(root: string, file: string, wl: Record<string, string[]>, 
   const pkg = S.readJson(path.join(root, file));
   for (const field of DEP_FIELDS) {
     const allowed = allowedFor(file, field, wl);
-    for (const [dep, ver] of Object.entries((pkg[field] ?? {}) as Record<string, unknown>)) {
+    for (const [dep, ver] of Object.entries((pkg[field] ?? {}) as S.JsonObject)) {
       if (!isAllowedPkgDep(file, field, dep, ver, allowed)) S.add(out, "G6/dep-whitelist", file, 1, `${field}:${dep}`);
     }
   }
@@ -158,7 +164,7 @@ function checkDiffBudget(root: string, baseRef: string, lim: Limits): Violation[
   return out;
 }
 export function runG6(root: string, baseRef?: string | null): Violation[] {
-  const lim = S.readJson(path.join(root, "gates/limits.json")) as unknown as Limits;
+  const lim = limitsSchema.parse(JSON.parse(fs.readFileSync(path.join(root, "gates/limits.json"), "utf8")) as unknown);
   const out: Violation[] = [];
   checkSizes(root, lim, out);
   checkProductFormats(root, out);

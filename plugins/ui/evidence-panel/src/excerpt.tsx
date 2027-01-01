@@ -65,7 +65,7 @@ export function Excerpt({ context, source, bindings }: ExcerptProps) {
       active = false;
     };
   }, [context.operations, context.invoke, context.signal, source, bindings]);
-  if (value === undefined) return <p>{t("loading")}</p>;
+  if (value === undefined) return <span className="ui-visually-hidden">{t("loading")}</span>;
   if (value?.binary === true) return <p>{t("binary")}</p>;
   const excerpt = value ? readExcerpt(value, bindings?.excerptFields) : null;
   if (!excerpt) return <p>{t("excerpt-unavailable")}</p>;

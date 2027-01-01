@@ -1,13 +1,15 @@
+import { internalEntityCatalogSource } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "root",
   prefix: "block",
+  sources: [internalEntityCatalogSource],
   catalogId: "local.block",
   kind: "doc.block",
   title: t("title"),
   menu: t("menu"),
   locales,
-  idPrefix: "block-",
   titleField: "title",
   fields: {
     name: {
@@ -35,10 +37,14 @@ export const schema = {
   },
   key: ["name"],
   relations: {
+    exact: [
+      {
+        relation: "has-statement",
+        to: "statement",
+        labels: { en: ["Has statement", "In block"], ru: ["Имеет утверждение", "В блоке"] },
+      },
+    ] as const,
     out: ["has-statement"],
     in: ["has-block"],
-    endpoints: {
-      "has-statement": [["block"], ["statement"]],
-    },
   },
 } as const;

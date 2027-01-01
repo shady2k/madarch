@@ -1,7 +1,15 @@
+import { z } from "zod";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
-import { graph, graphStorage, type Graph, type Scope, GRAPH_EVENTS } from "../../packages/contracts/graph/src/index.ts";
+import {
+  graphRow,
+  graph,
+  graphStorage,
+  type Graph,
+  type Scope,
+  GRAPH_EVENTS,
+} from "../../packages/contracts/graph/src/index.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { createGraph } from "../../plugins/data/graph/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
@@ -24,7 +32,7 @@ const field = (value: string, origin: "ai" | "manual") => ({
   updatedAt: "2026-01-01T00:00:00Z",
   sourceLang: "en",
 });
-const overlay = (id: string, r: number, f: Record<string, unknown>) => ({
+const overlay = (id: string, r: number, f: Record<string, ReturnType<typeof field>>) => ({
   id,
   entityType: "document",
   overlay: { l: "ru", s: 1, r, f },
@@ -56,6 +64,12 @@ async function createDoc(svc: Graph, scope: Scope): Promise<void> {
   assert.deepEqual(created, { outcome: "committed" });
 }
 
+const overlayFact = z.object({
+  kind: z.string(),
+  value: z.object({ revision: z.number(), fields: z.record(z.string(), z.object({ origin: z.string() })) }),
+});
+const rollback = z.object({ outcome: z.literal("rolled_back") });
+
 void test("postgresGraphStorage persists overlays atomically with partial merge and source isolation", async () => {
   const scope: Scope = { graphId: `overlay_pg_${String(Date.now())}`, subject: "alice", revision: "1" };
   await withGraph(async (svc) => {
@@ -65,22 +79,19 @@ void test("postgresGraphStorage persists overlays atomically with partial merge 
     const second = await applyOverlay(svc, "ov-2", scope, overlay("doc-1", 1, { summary: field("Сводка", "ai") }));
     assert.equal(second.outcome, "committed");
     const explicit = await svc.read(scope, { ids: ["overlay:doc-1:ru"] }, NO_ABORT());
-    const fact = explicit.items[0] as {
-      kind?: unknown;
-      value: { revision: number; fields: Record<string, { origin: string }> };
-    };
+    const fact = overlayFact.parse(explicit.items[0]);
     assert.equal(fact.kind, "overlay");
     assert.equal(fact.value.revision, 2);
     assert.deepEqual(Object.keys(fact.value.fields).sort(), ["summary", "title"]);
     assert.equal(fact.value.fields["title"]?.origin, "manual");
     const general = await svc.read(scope, {}, NO_ABORT());
     assert.equal(general.items.length, 1);
-    assert.equal((general.items[0] as { kind?: unknown }).kind, "node");
+    assert.equal(graphRow.parse(general.items[0]).kind, "node");
   });
   await withGraph(async (svc) => {
     const rows = await svc.read(scope, { ids: ["overlay:doc-1:ru"] }, NO_ABORT());
     assert.equal(rows.items.length, 1);
-    assert.equal((rows.items[0] as { kind?: unknown }).kind, "overlay");
+    assert.equal(graphRow.parse(rows.items[0]).kind, "overlay");
   });
 });
 
@@ -97,8 +108,9 @@ void test("postgresGraphStorage rejects stale overlay revisions, source mismatch
     });
     assert.deepEqual(wrongSource, { outcome: "rolled_back", conflict: "source" });
     const revoke = [{ kind: "revoke", value: { id: "overlay:doc-1:ru", revokedAt: "2026-01-01T00:00:00Z" } }];
-    await assert.rejects(svc.apply(scope, "bad-overlay", revoke, NO_ABORT()), (error: unknown) => {
-      return (error as { outcome?: unknown }).outcome === "rolled_back";
-    });
+    await assert.rejects(
+      svc.apply(scope, "bad-overlay", revoke, NO_ABORT()),
+      (error) => rollback.safeParse(error).success,
+    );
   });
 });

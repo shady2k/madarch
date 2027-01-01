@@ -18,7 +18,11 @@ import {
   type Broker,
 } from "./triggers.ts";
 
-type Result = Pick<AutomationRun, "error" | "summary"> & { readonly status: AutomationOutcome };
+type Result = {
+  readonly error?: string;
+  readonly summary?: { readonly records: number; readonly errors: number };
+  readonly status: AutomationOutcome;
+};
 export type ExecutionOutcome = AutomationOutcome | Result;
 export type Execute = (
   rule: AutomationRule,
@@ -40,18 +44,15 @@ type Worker = {
   context: PluginContext;
 };
 
-function monitor(
-  context: PluginContext,
-  work: () => Promise<void>,
-  interval: number,
-  onError: (error: unknown) => void,
-) {
+function monitor(context: PluginContext, work: () => Promise<void>, interval: number, onError: () => void) {
   let stop = false;
   let timer: ReturnType<typeof setTimeout>;
   let pending: Promise<void>;
   const tick = () => {
     pending = work()
-      .catch(onError)
+      .catch(() => {
+        onError();
+      })
       .finally(() => {
         if (!stop && !context.signal.aborted) timer = setTimeout(tick, interval);
       });
@@ -72,17 +73,18 @@ function ruleForRun(broker: Broker, run: AutomationRun, signal: AbortSignal) {
 }
 const eventAllowed = (broker: Broker, run: AutomationRun, workspaceId: string): boolean =>
   run.trigger?.kind !== "event" || !broker.eventAvailable || broker.eventAvailable(run.trigger.topic, workspaceId);
-const errorMessage = (error: unknown): string | undefined => {
-  const message = error instanceof Error ? error.message.trim() : typeof error === "string" ? error.trim() : "";
-  return message || undefined;
-};
 const normalizeOutcome = (outcome: ExecutionOutcome): Result =>
   typeof outcome === "string" ? { status: outcome } : outcome;
-const catchOutcome = (error: unknown, stop: AbortController): Result => {
-  if (stop.signal.aborted) return { status: "cancelled" };
-  const message = errorMessage(error);
-  return message ? { status: "failed", error: message } : { status: "failed" };
-};
+
+async function settleExecution(work: () => Promise<ExecutionOutcome>, stop: AbortSignal): Promise<Result> {
+  try {
+    return normalizeOutcome(await work());
+  } catch (error) {
+    if (stop.aborted) return { status: "cancelled" };
+    const message = error instanceof Error ? error.message.trim() : typeof error === "string" ? error.trim() : "";
+    return message ? { status: "failed", error: message } : { status: "failed" };
+  }
+}
 async function executeClaim(
   w: Worker,
   run: AutomationRun,
@@ -96,26 +98,22 @@ async function executeClaim(
   const { workspaceId, runId } = run;
   const life = w.context.signal;
   let sequence = 0;
-  try {
+  return settleExecution(async () => {
     const rule = await ruleForRun(w.broker, run, signal);
-    if (!validRule(rule, run) || !eventAllowed(w.broker, run, workspaceId)) return { status: "skipped" };
-    if ((await store.getRun(workspaceId, runId, signal))?.cancelRequested) return { status: "cancelled" };
+    if (!validRule(rule, run) || !eventAllowed(w.broker, run, workspaceId)) return "skipped";
+    if ((await store.getRun(workspaceId, runId, signal))?.cancelRequested) return "cancelled";
     const input = inputFor(rule, job);
-    return normalizeOutcome(
-      await execute(
-        { ...rule, input },
-        run,
-        signal,
-        async (event) => {
-          if (!(await store.appendProgress(workspaceId, runId, { ...event, sequence: sequence++ }, life)))
-            throw new Error("Automation progress was not persisted");
-        },
-        w.scoped,
-      ),
+    return execute(
+      { ...rule, ...(input === undefined ? {} : { input }) },
+      run,
+      signal,
+      async (event) => {
+        if (!(await store.appendProgress(workspaceId, runId, { ...event, sequence: sequence++ }, life)))
+          throw new Error("Automation progress was not persisted");
+      },
+      w.scoped,
     );
-  } catch (error) {
-    return catchOutcome(error, stop);
-  }
+  }, stop.signal);
 }
 
 function finish({ broker, context }: Worker, run: AutomationRun, outcome: ExecutionOutcome) {
@@ -136,7 +134,10 @@ async function consumeTranslation(w: Worker, job: Delivery, signal: AbortSignal)
   if (!w.translate) return;
   const sourceTopic = job.event.sourceTopic;
   if (w.broker.eventAvailable && (!sourceTopic || !w.broker.eventAvailable(sourceTopic, job.event.workspaceId))) return;
-  await w.translate(job.event, AbortSignal.any([signal, w.context.signal]), w.scoped);
+  const result = await w.translate(job.event, AbortSignal.any([signal, w.context.signal]), w.scoped);
+  if (sourceTopic === "graph.batch.committed" && ["failed", "partial", "unknown"].includes(result)) {
+    throw new Error(`Batch translation must retry: ${result}`);
+  }
 }
 
 async function consumeRun(w: Worker, job: Delivery, signal: AbortSignal, attempt: number): Promise<void> {

@@ -1,3 +1,6 @@
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { z } from "zod";
 import { AiError, type RunPrincipal } from "../packages/contracts/ai/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { GRAPH_EVENTS, graph } from "../packages/contracts/graph/src/index.ts";
@@ -165,8 +168,10 @@ function runPrincipal(runId: string): RunPrincipal {
     writeOperations: WRITES,
   };
 }
+const translateRun = defineEntityTestOperation("translation.run", graphRow);
+
 function makeSeed(kernel: ReturnType<typeof makeKernel>) {
-  return (value: Record<string, unknown>, requestId: string) =>
+  return (value: GraphRow, requestId: string) =>
     kernel.use(graph, (g) =>
       g.apply(
         { graphId: "ws", subject: "alice", revision: "1" },
@@ -176,7 +181,7 @@ function makeSeed(kernel: ReturnType<typeof makeKernel>) {
       ),
     );
 }
-function makeRun(kernel: ReturnType<typeof makeKernel>, payload: Record<string, unknown>, signal: AbortSignal) {
+function makeRun(kernel: ReturnType<typeof makeKernel>, payload: GraphRow, signal: AbortSignal) {
   const version = typeof payload["version"] === "number" ? payload["version"] : 1;
   const rp = runPrincipal(`tr-${String(version)}`);
   const authority = {
@@ -187,11 +192,23 @@ function makeRun(kernel: ReturnType<typeof makeKernel>, payload: Record<string, 
     runPrincipal: rp,
   };
   return kernel.use(scopedOperations, (scoped) =>
-    scoped.invoke(authority, PERMISSIONS, "translation.run", payload, signal, () => undefined),
+    translateRun.call(
+      {
+        invoke: (name, input, sig) =>
+          scoped.invoke(authority, PERMISSIONS, name, input, sig ?? signal, () => undefined),
+      },
+      payload,
+      signal,
+    ),
   );
 }
+const overlayField = z.object({ status: z.string(), origin: z.string(), sourceDigest: z.string() });
+const readTaskOverlay = defineEntityTestOperation(
+  "task.translation.read",
+  z.object({ revision: z.number(), fields: z.record(z.string(), overlayField) }).nullable(),
+);
 function makeOverlayReader(kernel: ReturnType<typeof makeKernel>) {
-  return () => kernel.use(operationsToken, (ops) => ops.invoke("task.translation.read", { id: "t1", locale: "ru" }));
+  return () => kernel.use(operationsToken, (ops) => readTaskOverlay.call(ops, { id: "t1", locale: "ru" }));
 }
 function makeUserTranslator(kernel: ReturnType<typeof makeKernel>) {
   return (entityId: string, targetLang: string, langs: string[], signal?: AbortSignal) =>
@@ -218,8 +235,7 @@ export async function createRunFixture(options: AiOptions = {}) {
     settings,
     calls,
     seed: makeSeed(kernel),
-    runTranslation: (payload: Record<string, unknown>, signal = new AbortController().signal) =>
-      makeRun(kernel, payload, signal),
+    runTranslation: (payload: GraphRow, signal = new AbortController().signal) => makeRun(kernel, payload, signal),
     readOverlay: makeOverlayReader(kernel),
     translateAsUser: makeUserTranslator(kernel),
   };

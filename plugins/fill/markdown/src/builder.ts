@@ -29,7 +29,7 @@ interface SourceAnchor {
   readonly ref: string;
   readonly kind: string;
   readonly adrRelation: string;
-  readonly where?: Readonly<Record<string, unknown>>;
+  readonly where?: { readonly path: string };
   readonly owner?: F.FillOwnerRef;
 }
 interface BuildCtx {
@@ -84,7 +84,7 @@ const addEntity = (
   ctx: BuildCtx,
   entityKind: string,
   ref: string,
-  fields: Record<string, unknown>,
+  fields: Readonly<Record<string, string | number | readonly string[]>>,
   ev: F.FillEvidence,
 ): void => {
   ctx.intents.push({ intent: "entity", ref, entityKind, fields, evidence: ev, validFrom: ctx.validFrom });

@@ -7,6 +7,7 @@
   },
   "dependencies": {
     "@madarch/contract-automation": "workspace:*",
+    "@madarch/contract-object": "workspace:*",
     "@madarch/contract-operations": "workspace:*",
     "@madarch/plugin-api": "workspace:*",
     "cron-parser": "5.10.2"
@@ -18,6 +19,16 @@
         "name": "automation.runtime",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Команды автоматизаций",
+        "description": "Модуль приложения «Команды автоматизаций»."
+      },
+      "en": {
+        "title": "Automation operations",
+        "description": "Application plugin for automation operations."
+      }
+    }
   }
 }

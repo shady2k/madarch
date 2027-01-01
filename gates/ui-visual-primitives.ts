@@ -2,6 +2,7 @@ import ts from "typescript";
 import { add, lineOf, type Violation } from "./scan.ts";
 import { unwrapExpr } from "./ui-component-ids.ts";
 import { extractAttrValues } from "./ui-jsx-classes.ts";
+import { jsxAttribute } from "./ui-static-values.ts";
 
 const SURFACE_TAGS = new Set(["section", "div", "article", "aside", "nav", "ul", "ol", "li", "a", "span", "p"]);
 const LIST_OR_INLINE = new Set(["ul", "ol", "li", "a", "span"]);
@@ -158,6 +159,28 @@ function hasManualListCounter(tag: string, node: ts.JsxOpeningLikeElement, check
   if (tag !== "li" || !ts.isJsxElement(node.parent)) return false;
   const decls = enclosingMapIndexDecls(node.parent);
   return decls.size > 0 && scanRenderedChildren(node.parent.children, decls, checker);
+}
+
+const LIVE_REGION_HINT = "use ui.page-loading, ui.alert, ui.toast, or ui.collection-message";
+const LIVE_REGION_ROLE_RE = /\b(?:status|alert)\b/;
+
+export function checkLiveRegion(
+  node: ts.JsxOpeningLikeElement,
+  file: string,
+  checker: ts.TypeChecker,
+  out: Violation[],
+): void {
+  const tag = node.tagName.getText();
+  if (!INTRINSIC_TAG_RE.test(tag)) return;
+  const line = lineOf(node.getSourceFile(), node.getStart());
+  const role = extractAttrValues(node, "role", checker).find((value) => LIVE_REGION_ROLE_RE.test(value));
+  if (role) {
+    add(out, "ui-arch/no-handrolled-visual", file, line, `role="${role}" on <${tag}>; ${LIVE_REGION_HINT}`);
+    return;
+  }
+  if (jsxAttribute(node, "aria-live") || extractAttrValues(node, "aria-live", checker).length > 0) {
+    add(out, "ui-arch/no-handrolled-visual", file, line, `aria-live on <${tag}>; ${LIVE_REGION_HINT}`);
+  }
 }
 
 export function checkVisualPrimitives(

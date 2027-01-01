@@ -1,0 +1,12 @@
+{
+  "screenId": "home",
+  "canvasId": "2Mw4H2grE_",
+  "fixtures": [
+    {
+      "id": "home",
+      "route": "/",
+      "frameIds": []
+    }
+  ],
+  "frames": []
+}

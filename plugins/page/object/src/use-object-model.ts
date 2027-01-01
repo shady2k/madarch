@@ -8,11 +8,11 @@ export function useReadingLanguage(): string {
   const runtime = localization();
   return useSyncExternalStore(runtime?.subscribe ?? emptySubscribe, runtime?.language ?? defaultLanguage);
 }
-import { targetKey, type LayoutAvailable, type ObjectRef, type UiComponentContext } from "@madarch/contract-ui";
+import { record, targetKey, type LayoutAvailable, type ObjectRef, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { loadObjectModel, type LoadedObjectModel } from "./model.ts";
 
-const BUILTIN_FORMATS = ["plain", "markdown", "mermaid", "sequence"] as const;
+const BUILTIN_FORMATS = ["plain", "markdown", "mermaid", "sequence", "label-list", "step-list"] as const;
 
 function extensionAllowed(
   item: NonNullable<UiComponentContext["objectExtensions"]>[number],
@@ -73,6 +73,38 @@ function visibleResult<T>(
   return !pending && entry?.key === reqKey ? entry.value : null;
 }
 
+const LIVE_DEBOUNCE_MS = 200;
+
+function useObjectLiveTick(
+  subscribeEvent: UiComponentContext["subscribeEvent"],
+  signal: AbortSignal,
+  enabled: boolean,
+): number {
+  const [liveTick, setLiveTick] = useState(0);
+  useEffect(() => {
+    if (!subscribeEvent || !enabled) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (signal.aborted) return;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (!signal.aborted) setLiveTick((n) => n + 1);
+      }, LIVE_DEBOUNCE_MS);
+    };
+    const offCounts = subscribeEvent("graph.counts.live", "1.0.0", (payload) => {
+      if (typeof record(payload)?.revision === "string") schedule();
+    });
+    const offFill = subscribeEvent("fill.changed", "1.0.0", schedule);
+    return () => {
+      if (timer !== undefined) clearTimeout(timer);
+      offFill();
+      offCounts();
+    };
+  }, [subscribeEvent, signal, enabled]);
+  return liveTick;
+}
+
 export function useObjectLoader(
   context: UiComponentContext,
   ref: ObjectRef | undefined,
@@ -83,6 +115,7 @@ export function useObjectLoader(
   const [error, setError] = useState<{ readonly key: string; readonly value: string } | null>(null);
   const reqKey = ref ? `${ref.entityKind}:${ref.id}:${readingLang}:${String(reloadTick)}` : "";
   const pending = context.discoveryCurrent === false;
+  const liveTick = useObjectLiveTick(context.subscribeEvent, context.signal, Boolean(ref && !pending));
   useEffect(() => {
     if (!ref || pending) {
       setLoaded(null);
@@ -92,7 +125,17 @@ export function useObjectLoader(
     return runLoad(context, ref, readingLang, reqKey, setLoaded, (v) => {
       setError(v ? { key: v.key, value: v.message } : null);
     });
-  }, [context.operations, context.invoke, context.signal, pending, ref?.entityKind, ref?.id, readingLang, reqKey]);
+  }, [
+    context.operations,
+    context.invoke,
+    context.signal,
+    pending,
+    ref?.entityKind,
+    ref?.id,
+    readingLang,
+    reqKey,
+    liveTick,
+  ]);
   return { loaded: visibleResult(pending, loaded, reqKey), error: visibleResult(pending, error, reqKey) };
 }
 
@@ -105,7 +148,8 @@ export function useTitleSync(
   const tabKey = context.activeTab?.key ?? (ref ? targetKey({ kind: "object", ref }) : undefined);
   useEffect(() => {
     if (!tabKey) return;
-    if (error) context.clearPageTitle?.(tabKey);
-    else if (title) context.setPageTitle?.(tabKey, title);
+    const label = error ? t("unavailable") : title;
+    if (label && context.setPageTitle) context.setPageTitle(tabKey, label);
+    else if (error) context.clearPageTitle?.(tabKey);
   }, [context.setPageTitle, context.clearPageTitle, tabKey, title, error]);
 }

@@ -1,3 +1,7 @@
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { entityRegressionCalls, entityRegressionOps } from "../test-support/entity-regression-operations.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
@@ -41,13 +45,14 @@ const allPlugins = [
   ["adr", entityAdr, createEntityAdr],
 ] as const;
 const newSchemas = [glossarySchema, personSchema, documentSchema, environmentSchema, deploymentSchema, hostSchema];
-type Edge = { relationType: string; fromId: string; toId: string };
-type View = { entity: Readonly<Record<string, unknown>>; outgoing: Edge[]; incoming: Edge[] };
+
 const scope = (ctx: OperationContext) => ({
   graphId: ctx.workspaceId,
   revision: ctx.revision,
   subject: ctx.principal.id,
 });
+
+const schemaReply = (name: string) => defineEntityTestOperation(name, graphRow);
 
 async function boot(harness = createMemoryGraph(), skip?: string) {
   const enabled = allPlugins.filter(([p]) => p !== skip);
@@ -66,11 +71,10 @@ async function boot(harness = createMemoryGraph(), skip?: string) {
   ];
   const kernel = createKernel({ plugins, grants });
   await kernel.start();
-  const call = <T>(name: string, input: unknown) =>
-    kernel.use(operations, (api) => api.invoke(name, input)) as Promise<T>;
+  const call = entityRegressionCalls(kernel);
   let seq = 0;
   const create = async (p: string, fields: object) => {
-    const res = await call<{ outcome: string; value: { entity: { id: string } } }>(`${p}.create`, {
+    const res = await call(entityRegressionOps.create(`${p}.create`), {
       requestId: `c-${String(++seq)}`,
       ...fields,
     });
@@ -78,7 +82,13 @@ async function boot(harness = createMemoryGraph(), skip?: string) {
     return res.value.entity.id;
   };
   const link = (p: string, relationType: string, fromId: string, toId: string) =>
-    call(`${p}.relation.link`, { requestId: `l-${String(++seq)}`, relationType, fromId, toId, evidence: "test" });
+    call(entityRegressionOps.discard(`${p}.relation.link`), {
+      requestId: `l-${String(++seq)}`,
+      relationType,
+      fromId,
+      toId,
+      evidence: "test",
+    });
   return { kernel, call, create, link };
 }
 
@@ -167,10 +177,12 @@ async function assertDisabled(
   const [prefix, key, peer, peerKey, rel, side] = c;
   const env = await boot(harness, prefix);
   try {
-    const ops = await env.kernel.use(operations, (api) => api.list());
-    assert.ok(!ops.some((name) => name.startsWith(`${prefix}.`)));
-    for (const [other] of newPlugins) if (other !== prefix) assert.ok(ops.includes(`${other}.get`));
-    const view = await env.call<View>(`${peer}.get`, { id: ids[peerKey] });
+    const descriptors = await env.kernel.use(operations, (api) => api.describeAll?.() ?? []);
+    const ops = descriptors.map(({ name }) => name);
+    assert.ok(!descriptors.some(({ owner }) => owner === prefix));
+    for (const [other] of newPlugins)
+      if (other !== prefix) assert.ok(ops.includes(entityRegressionOps.detail(`${other}.get`).name));
+    const view = await env.call(entityRegressionOps.detail(`${peer}.get`), { id: ids[peerKey] });
     assert.ok(view[side].some((e) => e.relationType === rel && (e.fromId === ids[key] || e.toId === ids[key])));
   } finally {
     await env.kernel.stop();
@@ -186,9 +198,13 @@ void it("validates enum values, immutable keys, timestamps, and deployment owner
   const env = await boot();
   try {
     const term = await env.create("glossary-term", { identifier: "t1", name: "T", definition: "D", status: "active" });
-    await env.call("glossary-term.update", { requestId: "u1", id: term, patch: { status: "deprecated" } });
+    await env.call(entityRegressionOps.discard("glossary-term.update"), {
+      requestId: "u1",
+      id: term,
+      patch: { status: "deprecated" },
+    });
     const doc = await env.create("document", { identifier: "d3", kind: "overview", title: "O", content: "# O" });
-    const bad: Array<[string, object]> = [
+    const bad: Array<[string, GraphRow]> = [
       ["glossary-term.update", { requestId: "u2", id: term, patch: { identifier: "x" } }],
       ["glossary-term.create", { requestId: "b1", identifier: "t2", name: "Bad", definition: "D", status: "draft" }],
       ["glossary-term.create", { requestId: "b2", identifier: "t3", name: "No", definition: "D" }],
@@ -203,7 +219,7 @@ void it("validates enum values, immutable keys, timestamps, and deployment owner
         { requestId: "b6", releaseVersion: "v1", deployedAt: "2026-12-20T00:00:00Z", ownerId: doc },
       ],
     ];
-    for (const [op, input] of bad) await assert.rejects(() => env.call(op, input));
+    for (const [op, input] of bad) await assert.rejects(() => env.call(entityRegressionOps.discard(op), input));
   } finally {
     await env.kernel.stop();
   }
@@ -215,11 +231,11 @@ void it("links all product layers and survives disabling each plugin independent
   let ids: Awaited<ReturnType<typeof seedAll>>;
   try {
     ids = await seedAll(initial);
-    const s = await initial.call<{ catalogId: string; kind: string }>("glossary-term.schema", {});
+    const s = await initial.call(schemaReply("glossary-term.schema"), {});
     assert.deepEqual([s.catalogId, s.kind], ["local.glossary-term", "doc.term"]);
-    const v = await initial.call<View>("glossary-term.get", { id: ids.term });
+    const v = await initial.call(entityRegressionOps.detail("glossary-term.get"), { id: ids.term });
     assert.deepEqual([v.entity["status"], v.outgoing.length], ["active", 3]);
-    const d = await initial.call<View>("deployment.get", { id: ids.deploy });
+    const d = await initial.call(entityRegressionOps.detail("deployment.get"), { id: ids.deploy });
     assert.equal(d.entity["checkResult"], "health ok");
     assert.ok(d.outgoing.some((e) => e.relationType === "deployedTo" && e.toId === ids.staging));
   } finally {

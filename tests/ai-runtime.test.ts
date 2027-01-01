@@ -98,7 +98,7 @@ function makeKernel(
 const policy: AiPolicy = { workspaceId: "ws-1", enabled: true, profileId: "p1", driverId: "mock", maxTokens: 100 };
 
 const usageMock = async (id: string, obs: { onEvent(e: AiRunEvent): void | Promise<void> }) => {
-  const seqs: unknown[] = [
+  const seqs = [
     smp(1, 20, "cumulative"),
     smp(1, 20, "cumulative"),
     smp(2, 55, "cumulative"),
@@ -108,7 +108,7 @@ const usageMock = async (id: string, obs: { onEvent(e: AiRunEvent): void | Promi
     smp(6, 115, "cumulative"),
   ];
   for (const [idx, u] of seqs.entries())
-    await obs.onEvent({ runId: id, sequence: idx + 1, kind: "usage", timestamp: ts(), usage: u as AiUsageSample });
+    await obs.onEvent({ runId: id, sequence: idx + 1, kind: "usage", timestamp: ts(), usage: u });
   return {
     runId: id,
     outcome: "cancelled" as const,
@@ -147,7 +147,7 @@ void test("sequence-aware usage deduplicates replay, rejects reset/negative/fore
       assert.equal(events.at(-1)?.kind, res.outcome);
       await assert.rejects(
         () => s.run({ onEvent: () => undefined }, sig()),
-        (e: unknown) => e instanceof AiError && e.code === "session_busy",
+        (e: Error) => e instanceof AiError && e.code === "session_busy",
       );
       await s.close();
     });

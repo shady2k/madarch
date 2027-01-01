@@ -3,6 +3,7 @@ import * as O from "@madarch/contract-operations";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import { dispatchSchema, idSchema } from "./automation.operation-schemas.ts";
 import { AUTO_LOC, binding, operation } from "./operations-factory.ts";
+import { committedId, committedValue, type Committed } from "./receipts.ts";
 import { parseDispatch, parseId } from "./rule-input.ts";
 import { reads, type ResolveEventCatalog, visibleRun } from "./rule-operations.ts";
 import { ownedRule, type ResolvePermissions, type ResolveWorkflows, writes } from "./write-operations.ts";
@@ -33,8 +34,44 @@ export function createAutomationOperations(
     },
   };
 }
+type RunDispatch = { id: string; revision: string; input?: Exclude<A.AutomationRun["safeParams"], undefined> };
+type StartedRun = Pick<A.AutomationRun, "runId" | "workspaceId"> & { status: string };
+
+function hasRunFields(value: object): value is StartedRun {
+  return (
+    "runId" in value &&
+    typeof value.runId === "string" &&
+    "workspaceId" in value &&
+    typeof value.workspaceId === "string" &&
+    "status" in value &&
+    typeof value.status === "string"
+  );
+}
+
+function readStartedRun(value: ReturnType<typeof committedValue>): StartedRun {
+  if (value === null || typeof value !== "object" || !hasRunFields(value)) {
+    throw new Error("Invalid automation run receipt");
+  }
+  return value;
+}
+
+export const startAutomationRun = O.defineOperation<RunDispatch, Committed<StartedRun>>(
+  "automation.run.start",
+  (raw) => ({
+    outcome: "committed",
+    value: readStartedRun(committedValue(raw)),
+  }),
+);
+export const cancelAutomationRun = O.defineOperation<{ id: string }, Committed<{ id: string }>>(
+  "automation.run.cancel",
+  committedId,
+);
+
 function runOps(store: A.AutomationStore, runtime: A.AutomationRuntime): readonly O.OperationSpec[] {
-  const start = async ({ id, revision, dispatch }: ReturnType<typeof parseDispatch>, context: O.OperationContext) => {
+  const start = async (
+    { id, revision, dispatch }: ReturnType<typeof parseDispatch>,
+    context: O.OperationContext,
+  ): Promise<Committed<StartedRun>> => {
     const rule = await ownedRule(store, id, context);
     if (rule.revision !== revision) throw new Error("Automation rule changed");
     const initiator =
@@ -45,14 +82,23 @@ function runOps(store: A.AutomationStore, runtime: A.AutomationRuntime): readonl
     const run = await runtime.start(rule, context.signal, dispatch, initiator, safeParams);
     return { outcome: "committed", value: visibleRun(run) };
   };
-  const cancel = async ({ id }: ReturnType<typeof parseId>, context: O.OperationContext) => {
-    if (!(await runtime.cancel(context.workspaceId, id, context.principal.id, context.signal)))
-      throw new Error("Automation run cannot be cancelled");
-    return { outcome: "committed", value: { id } };
-  };
+  const cancel = cancelAutomationRun.implement({
+    description: "Cancel a run",
+    locales: AUTO_LOC.runCancel,
+    permission: "automation.write",
+    mode: "write",
+    inputSchema: idSchema,
+    parseInput: parseId,
+    async handler({ id }, context) {
+      if (context.runPrincipal) throw new Error("Automation management requires direct access");
+      if (!(await runtime.cancel(context.workspaceId, id, context.principal.id, context.signal)))
+        throw new Error("Automation run cannot be cancelled");
+      return { outcome: "committed", value: { id } };
+    },
+  });
   return [
-    operation("automation.run.start", "Queue a run", AUTO_LOC.runStart, "write", dispatchSchema, parseDispatch, start),
-    operation("automation.run.cancel", "Cancel a run", AUTO_LOC.runCancel, "write", idSchema, parseId, cancel),
+    operation(startAutomationRun.name, "Queue a run", AUTO_LOC.runStart, "write", dispatchSchema, parseDispatch, start),
+    cancel,
   ];
 }
 export function createAutomationRunOperations(): Plugin {
