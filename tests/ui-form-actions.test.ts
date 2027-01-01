@@ -23,7 +23,7 @@ const lookup = createComponentLookup(
 
 function mount(
   componentId: string,
-  props: Record<string, unknown>,
+  props: NonNullable<UiComponentContext["props"]>,
   plugin: UiReactComponent = FormPlugin as UiReactComponent,
 ): HTMLElement {
   const context: UiComponentContext = {

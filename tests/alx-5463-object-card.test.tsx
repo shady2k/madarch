@@ -24,18 +24,36 @@ import { schema as personSchema } from "../plugins/entity/person/src/schema.ts";
 import presetEn from "../plugins/preset/product-management/locales/en.json";
 import presetRu from "../plugins/preset/product-management/locales/ru.json";
 
-const label = (value: unknown) => (typeof value === "string" ? value : "");
+const label = (value: ReactNode) => (typeof value === "string" ? value : "");
 
-const components = new Map<string, (props: Record<string, unknown>) => ReactNode>([
+type CardStubProps = Partial<{
+  items: { id: string; label: string; value: ReactNode }[];
+  label: ReactNode;
+  children: ReactNode;
+  title: string;
+  actions: ReactNode;
+  href: string;
+  copyValue: string;
+  onClick: () => void;
+  disabled: boolean;
+  "data-testid": string;
+  "aria-expanded": boolean;
+  full: string;
+  value: string;
+  testId: string;
+  iconOnly: boolean;
+  format: string;
+  source: string;
+}>;
+
+const components = new Map<string, (props: CardStubProps) => ReactNode>([
   [
     "ui.definition-list",
     (p) =>
       createElement(
         "dl",
         null,
-        (p.items as { id: string; label: string; value: ReactNode }[]).map((it) =>
-          createElement("div", { key: it.id, "data-field": it.id }, it.label, ":", it.value),
-        ),
+        (p.items ?? []).map((it) => createElement("div", { key: it.id, "data-field": it.id }, it.label, ":", it.value)),
       ),
   ],
   [
@@ -45,12 +63,12 @@ const components = new Map<string, (props: Record<string, unknown>) => ReactNode
         "details",
         { "data-disclosure": label(p.label) },
         createElement("summary", null, label(p.label)),
-        p.children as ReactNode,
+        p.children,
       ),
   ],
-  ["ui.page-header", (p) => createElement("header", null, label(p.title), p.actions as ReactNode)],
+  ["ui.page-header", (p) => createElement("header", null, label(p.title), p.actions)],
   ["ui.input", (p) => createElement("input", p)],
-  ["ui.badge", (p) => createElement("span", { "data-badge": "1" }, p.children as ReactNode)],
+  ["ui.badge", (p) => createElement("span", { "data-badge": "1" }, p.children)],
   [
     "ui.button",
     (p) =>
@@ -64,11 +82,9 @@ const components = new Map<string, (props: Record<string, unknown>) => ReactNode
           disabled: p.disabled,
           "data-testid": p["data-testid"],
           title: p.title,
-          ...(p["aria-expanded"] !== undefined
-            ? { "aria-expanded": p["aria-expanded"] === true ? "true" : "false" }
-            : {}),
+          ...(p["aria-expanded"] !== undefined ? { "aria-expanded": p["aria-expanded"] ? "true" : "false" } : {}),
         },
-        p.children as ReactNode,
+        p.children,
       ),
   ],
   [
@@ -331,6 +347,15 @@ function editorActions(model: UiObjectModel): ObjectEditActions {
       rawSchema: {},
       outgoing: [{ id: "e1", relationType: "contains", fromId: "repo-1", toId: "file-0" }],
       incoming: [],
+      translation: {
+        status: "none",
+        contentLanguage: "",
+        overlayRevision: 0,
+        translatableFields: [],
+        rawEntries: {},
+        freshFields: [],
+        staleFields: [],
+      },
     },
     canEdit: false,
     canEditObject: false,
@@ -339,7 +364,7 @@ function editorActions(model: UiObjectModel): ObjectEditActions {
     onToggleEdit: () => undefined,
     onCloseEdit: () => undefined,
     onChanged: () => undefined,
-  } as unknown as ObjectEditActions;
+  };
 }
 
 test("RelationsRegion does not eagerly mount ui.relations on first open", () => {

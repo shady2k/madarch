@@ -2,7 +2,7 @@ import "./dom.ts";
 import { expect, test } from "bun:test";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
-import type { UiComponentContext, UiComponentType, UiDiagramFrameProps } from "../packages/contracts/ui/src/index.ts";
+import type { UiComponentContext, UiDiagramFrameProps } from "../packages/contracts/ui/src/index.ts";
 import DiagramFrame from "../plugins/ui/diagram-frame/src/browser.tsx";
 import { FormField } from "../plugins/ui/form/src/form-parts.tsx";
 
@@ -22,67 +22,75 @@ function makeFormContext(signal: AbortSignal): UiComponentContext {
     renderComponent: () => Promise.resolve(document.createElement("div")),
     hasReactComponent: (id: string) =>
       id === "ui.segmented-choice" || id === "ui.code-frame" || id === "ui.alert" || id === "ui.reading-content",
-    component: <P extends object = Readonly<Record<string, unknown>>>(id: string): UiComponentType<P> => {
-      const render = (rawProps: Record<string, unknown>) => {
-        if (id === "ui.button") {
-          return createElement(
-            "button",
-            {
-              type: "button",
-              onClick: rawProps.onClick as (() => void) | undefined,
-              title: rawProps.title as string | undefined,
-              "aria-label": rawProps["aria-label"] as string | undefined,
-            },
-            rawProps.children as ReactNode,
-          );
-        }
-        if (id === "ui.segmented-choice") {
-          const options = (rawProps.options ?? []) as readonly { value: string; label: string }[];
-          const value = String(rawProps.value ?? "");
-          const onChange = rawProps.onChange as (next: string) => void;
-          return createElement(
-            "div",
-            { "data-testid": "mode-switch" },
-            ...options.map((opt) =>
-              createElement(
-                "button",
-                {
-                  key: opt.value,
-                  type: "button",
-                  "data-mode-option": opt.value,
-                  "aria-pressed": value === opt.value,
-                  onClick: () => {
-                    onChange(opt.value);
-                  },
-                },
-                opt.label,
-              ),
-            ),
-          );
-        }
-        if (id === "ui.reading-content") {
-          return createElement("div", { "data-testid": "reading-content" }, String(rawProps.text ?? ""));
-        }
-        if (id === "ui.code-frame") {
-          return createElement("pre", { "data-testid": "code-frame" }, String(rawProps.code ?? ""));
-        }
-        if (id === "ui.alert") {
-          return createElement(
-            "div",
-            { "data-testid": "diagram-error-alert", role: "alert" },
-            rawProps.title as ReactNode,
-            rawProps.description as ReactNode,
-            rawProps.children as ReactNode,
-          );
-        }
-        if (id === "ui.dialog") {
-          return rawProps.open
-            ? createElement("div", { "data-testid": "dialog" }, rawProps.children as ReactNode)
-            : null;
-        }
-        return createElement("div", null, rawProps.children as ReactNode);
+    component: (id) => (props) => {
+      const rawProps = props as {
+        onClick?: () => void;
+        title?: string;
+        "aria-label"?: string;
+        children?: ReactNode;
+        options?: readonly { value: string; label: string }[];
+        value?: string;
+        onChange?: (next: string) => void;
+        text?: string;
+        code?: string;
+        description?: ReactNode;
+        open?: boolean;
       };
-      return render as unknown as UiComponentType<P>;
+      if (id === "ui.button") {
+        return createElement(
+          "button",
+          {
+            type: "button",
+            onClick: rawProps.onClick as (() => void) | undefined,
+            title: rawProps.title,
+            "aria-label": rawProps["aria-label"],
+          },
+          rawProps.children,
+        );
+      }
+      if (id === "ui.segmented-choice") {
+        const options = (rawProps.options ?? []) as readonly { value: string; label: string }[];
+        const value = rawProps.value ?? "";
+        const onChange = rawProps.onChange;
+        return createElement(
+          "div",
+          { "data-testid": "mode-switch" },
+          ...options.map((opt) =>
+            createElement(
+              "button",
+              {
+                key: opt.value,
+                type: "button",
+                "data-mode-option": opt.value,
+                "aria-pressed": value === opt.value,
+                onClick: () => {
+                  onChange?.(opt.value);
+                },
+              },
+              opt.label,
+            ),
+          ),
+        );
+      }
+      if (id === "ui.reading-content") {
+        return createElement("div", { "data-testid": "reading-content" }, rawProps.text ?? "");
+      }
+      if (id === "ui.code-frame") {
+        return createElement("pre", { "data-testid": "code-frame" }, rawProps.code ?? "");
+      }
+      if (id === "ui.alert") {
+        return createElement(
+          "div",
+          { "data-testid": "diagram-error-alert", role: "alert" },
+          rawProps.title as ReactNode,
+          rawProps.description,
+          rawProps.children,
+        );
+      }
+      if (id === "ui.dialog") {
+        return rawProps.open ? createElement("div", { "data-testid": "dialog" }, rawProps.children) : null;
+      }
+      return createElement("div", null, rawProps.children);
     },
   };
 }

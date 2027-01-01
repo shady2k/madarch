@@ -1,3 +1,4 @@
+import { captureFixtureUi } from "../test-support/ui-fixture-component.ts";
 import { expect, test } from "bun:test";
 import path from "node:path";
 import { createElement } from "react";
@@ -28,9 +29,14 @@ test("wave 3 plugins publish component slots", () => {
     [createTypeCatalog, "ui.type-catalog"],
   ] as const;
   for (const [create, id] of cases) {
-    let provided: unknown;
-    void create().setup({ provide: (_token: unknown, value: unknown) => (provided = value) } as never);
-    expect(provided).toMatchObject({ slot: "component", componentId: id, framework: "react" });
+    const plugin = create();
+    const token = plugin.manifest.provides[0];
+    if (!token) throw new Error("Missing UI contribution token");
+    expect(captureFixtureUi(plugin, token.name)[0]).toMatchObject({
+      slot: "component",
+      componentId: id,
+      framework: "react",
+    });
   }
 });
 
