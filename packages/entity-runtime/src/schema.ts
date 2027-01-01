@@ -105,7 +105,8 @@ export interface EntitySchema extends Pick<Collection, "locales" | "summaryField
 }
 const nonEmptyText = z.string().min(1);
 const safeInteger = z.number().int();
-const recordList = z.array(z.custom<RecordData>(isRecord));
+const recordShape = z.custom<RecordData>(isRecord);
+const recordList = z.array(recordShape);
 const types = {
   text: z.string(),
   path: nonEmptyText,
@@ -118,9 +119,10 @@ const types = {
   "record-list": recordList,
   "text-list": z.array(z.string()),
 };
-export const record = (v: unknown): RecordData => {
-  if (!isRecord(v)) throw new Error("Expected object");
-  return v;
+export const record = (v: Parameters<typeof recordShape.safeParse>[0]): RecordData => {
+  const parsed = recordShape.safeParse(v);
+  if (!parsed.success) throw new Error("Expected object");
+  return parsed.data;
 };
 const nonBlankText = z.string().refine((value) => value.trim().length > 0);
 export const string = (v: Parameters<typeof nonBlankText.safeParse>[0]): string => {
@@ -165,19 +167,35 @@ export const parseEvidence = (v: Parameters<typeof evidenceRecord.safeParse>[0])
   if (!parsed.success) throw new Error("Invalid evidence");
   return structuredClone(parsed.data);
 };
-const PROV = new Set(["evidence", "validFrom", "verifiedAt", "commitSha", "producerId", "fillMode"]);
-const parseProv = (k: string, v: unknown): Evidence => {
-  if (k === "evidence") return parseEvidence(v);
-  if ((k === "validFrom" || k === "verifiedAt") && !types.timestamp.safeParse(v).success)
-    throw new Error(`Invalid ${k}`);
-  if (k === "fillMode" && v !== "deterministic" && v !== "agent") throw new Error("Invalid fillMode");
-  return string(v);
-};
-export function splitProvenance(input: RecordData, s?: EntitySchema): { fields: RecordData; prov: RecordData } {
+const fillMode = z.enum(["deterministic", "agent"]);
+function parseProvenanceScalar(
+  key: string,
+  schema: typeof types.timestamp | typeof fillMode,
+  raw: Parameters<typeof fillMode.safeParse>[0],
+): string {
+  const parsed = schema.safeParse(raw);
+  if (!parsed.success) throw new Error(`Invalid ${key}`);
+  return parsed.data;
+}
+const provenanceReaders = {
+  evidence: parseEvidence,
+  validFrom: (raw) => parseProvenanceScalar("validFrom", types.timestamp, raw),
+  verifiedAt: (raw) => parseProvenanceScalar("verifiedAt", types.timestamp, raw),
+  commitSha: string,
+  producerId: string,
+  fillMode: (raw) => parseProvenanceScalar("fillMode", fillMode, raw),
+} satisfies Record<string, (value: Parameters<typeof evidenceRecord.safeParse>[0]) => Evidence>;
+type ProvenanceKey = keyof typeof provenanceReaders;
+type Provenance = Readonly<Partial<Record<ProvenanceKey, Evidence>>>;
+const isProvenanceKey = (key: string): key is ProvenanceKey => Object.hasOwn(provenanceReaders, key);
+export function splitProvenance(
+  input: RecordData,
+  s?: Pick<EntitySchema, "fields">,
+): { fields: RecordData; prov: Provenance } {
   const fields: { -readonly [Key in keyof RecordData]: RecordData[Key] } = {};
-  const prov: Record<string, Evidence> = {};
+  const prov: Partial<Record<ProvenanceKey, Evidence>> = {};
   for (const [k, v] of Object.entries(input)) {
-    if (PROV.has(k) && !(s && Object.hasOwn(s.fields, k))) prov[k] = parseProv(k, v);
+    if (isProvenanceKey(k) && !(s && Object.hasOwn(s.fields, k))) prov[k] = provenanceReaders[k](v);
     else fields[k] = v;
   }
   return { fields, prov };
