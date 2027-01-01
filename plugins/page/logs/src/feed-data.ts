@@ -43,19 +43,30 @@ const earlierSnapshot = (a: string | undefined, b: string | undefined): string |
   const xips = [...new Set([...pa.xips, ...pb.xips])].sort(compareBig);
   return formatSnapshot({ xmin: pa.xmin, xmax: pa.xmax, xips });
 };
-function pageTotal(prev: FeedState, raw: unknown, cursor?: string): number | undefined {
-  const rawTotal = record(raw)?.total;
-  if (typeof rawTotal === "number" && Number.isFinite(rawTotal)) return rawTotal;
-  return cursor ? prev.total : undefined;
+function decodePage(raw: unknown) {
+  const fields = record(raw);
+  const { cursor, total } = fields ?? {};
+  return {
+    items: asRows(fields),
+    cursor: typeof cursor === "string" ? cursor : undefined,
+    total: typeof total === "number" && Number.isFinite(total) ? total : undefined,
+    snapshot: snapshotOf(fields),
+  };
 }
-function mergePage(prev: FeedState, raw: unknown, cursor?: string): FeedState {
-  const [next, nextCursor, total] = [asRows(raw), record(raw)?.cursor, pageTotal(prev, raw, cursor)];
+
+function pageTotal(prev: FeedState, page: ReturnType<typeof decodePage>, cursor?: string) {
+  return page.total ?? (cursor ? prev.total : undefined);
+}
+
+function mergePage(prev: FeedState, page: ReturnType<typeof decodePage>, cursor?: string): FeedState {
+  const { items: next, cursor: nextCursor } = page;
+  const total = pageTotal(prev, page, cursor);
   const bySeq = new Map((cursor ? prev.items : []).map((i) => [BigInt(i.seq), i]));
   for (const item of next) if (!bySeq.has(BigInt(item.seq))) bySeq.set(BigInt(item.seq), item);
   const items = sortDesc(bySeq.values());
   return {
     items,
-    ...(typeof nextCursor === "string" && nextCursor !== cursor ? { cursor: nextCursor } : {}),
+    ...(nextCursor !== undefined && nextCursor !== cursor ? { cursor: nextCursor } : {}),
     ...(total !== undefined ? { total } : {}),
     status: "ready",
     loaded: true,
@@ -163,8 +174,8 @@ async function fetchFeed(
   const pages = await Promise.all([search, ...aliases].map(call));
   return pages.every(Boolean) ? mergeFeeds(pages, limit) : null;
 }
-function updateState(prev: FeedState, raw: unknown, cursor?: string): FeedState {
-  if (raw) return mergePage(prev, raw, cursor);
+function updateState(prev: FeedState, page: ReturnType<typeof decodePage> | null, cursor?: string): FeedState {
+  if (page) return mergePage(prev, page, cursor);
   if (cursor) return { ...prev, status: "moreError", loaded: true };
   return { items: [], status: "error", loaded: true };
 }
@@ -314,11 +325,11 @@ function useFeedLoad(
       await runFeedPages(ctx, q, namesRef, refs.current, cursor, async (fetchPage) => {
         const page = await fetchPage(cursor);
         if (page) {
-          commit((p) => updateState(p, page.raw, cursor));
+          const decoded = decodePage(page.raw);
+          commit((p) => updateState(p, page.raw ? decoded : null, cursor));
           if (!cursor) {
             readBoundary(boundaryRef, q);
-            const snapshot = snapshotOf(page.raw);
-            assignBoundary(boundaryRef, q, snapshot, newestSeq(asRows(page.raw)));
+            assignBoundary(boundaryRef, q, decoded.snapshot, newestSeq(decoded.items));
           }
         }
         return page;
