@@ -28,6 +28,6 @@ export {
   extractSchemaIdentity,
   parseRawBodyItems,
 } from "./normalize.ts";
-export { isJsonValue } from "./validate.ts";
+export { isJsonValue, nonEmptyString } from "./validate.ts";
 export { parseQueryFilter, parseQuerySort, parseViewSpec } from "./view-parse.ts";
 export { viewSpecDefinitions, viewSpecSchema } from "./view.ts";
