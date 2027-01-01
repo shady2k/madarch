@@ -10,11 +10,12 @@ const responses = new Map([
   ["example.null", Response.json({ value: null })],
   ["example.conflict", Response.json({ value: conflict }, { status: 409 })],
   ["example.unrelated-conflict", Response.json(conflict, { status: 409 })],
+  ["example.invalid-input", Response.json({ code: "validation" }, { status: 422 })],
 ]);
 
-async function invoke(name: string, origin: string, config: string) {
-  const child = Bun.spawn(["bun", "apps/madarch/src/main.ts", "invoke", name, "--api-url", origin], {
-    env: { ...process.env, XDG_CONFIG_HOME: config },
+async function runCli(args: readonly string[], origin: string, config: string) {
+  const child = Bun.spawn(["bun", "apps/madarch/src/main.ts", ...args, "--api-url", origin], {
+    env: { ...process.env, XDG_CONFIG_HOME: config, LC_ALL: "C" },
     stdout: "pipe",
     stderr: "pipe",
     signal: AbortSignal.timeout(10_000),
@@ -51,7 +52,7 @@ void test(
       JSON.stringify({ origin, token: "test-token", expiresAt: new Date(Date.now() + 60_000).toISOString() }),
     );
 
-    const run = (name: string) => invoke(name, origin, config);
+    const run = (name: string) => runCli(["invoke", name], origin, config);
     assert.deepEqual(await run("example.null"), { status: 0, stdout: "null" });
     const version = await run("example.conflict");
     assert.equal(version.status, 1);
@@ -60,9 +61,29 @@ void test(
       status: 1,
       stdout: '{"error":"Operation failed"}',
     });
-    assert.deepEqual(await run("example.empty"), {
-      status: 1,
-      stdout: '{"error":"Operation failed"}',
+    assert.deepEqual(await run("example.empty"), { status: 1, stdout: '{"error":"Operation failed"}' });
+    const invalid = await run("example.invalid-input");
+    assert.equal(invalid.status, 1);
+    assert.match(invalid.stdout, /Invalid input/);
+  },
+);
+
+void test(
+  "remote CLI status requires boolean health flags and preserves the reason",
+  { timeout: 30_000 },
+  async (t) => {
+    const config = await mkdtemp(join(tmpdir(), "madarch-cli-status-"));
+    t.after(() => rm(config, { recursive: true, force: true }));
+    const valid = { live: true, ready: false, reason: "Activation is not ready" };
+    let response = Response.json(valid);
+    using server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => response.clone(),
     });
+    const status = () => runCli(["status"], server.url.origin, config);
+    assert.deepEqual(await status(), { status: 0, stdout: JSON.stringify(valid) });
+    response = Response.json({ live: true, ready: "false" });
+    assert.deepEqual(await status(), { status: 1, stdout: '{"error":"Operation failed"}' });
   },
 );
