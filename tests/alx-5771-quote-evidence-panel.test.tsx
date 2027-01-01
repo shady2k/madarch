@@ -2,14 +2,9 @@ import { expect, test } from "bun:test";
 import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { installLocalization, localization, type Dictionaries } from "../packages/contracts/i18n/src/index.ts";
-import type {
-  UiButtonProps,
-  UiComponentContext,
-  UiDisclosureProps,
-  UiObjectModel,
-  UiPageHeaderProps,
-  UiRadioGroupProps,
-} from "../packages/contracts/ui/src/index.ts";
+import type { UiComponentContext, UiObjectModel, UiRadioGroupProps } from "../packages/contracts/ui/src/index.ts";
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
+import { fixtureComponent } from "../test-support/ui-fixture-component.ts";
 import type { Edge, Node } from "../packages/entity-runtime/src/index.ts";
 import { details, type Access } from "../plugins/entity/statement/src/sources.ts";
 import { FragmentInspector } from "../plugins/page/object/src/fragment-inspector.tsx";
@@ -17,16 +12,22 @@ import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 
-const str = (value: unknown): string => (typeof value === "string" ? value : "");
+const str = (value: ReactNode): string => (typeof value === "string" ? value : "");
 
-const components: Record<string, (props: Record<string, unknown>) => ReactElement | null> = {
-  "ui.page-header": (props) => PageHeaderPlugin({ context: {} as never, props: props as unknown as UiPageHeaderProps }),
-  "ui.disclosure": (props) => DisclosurePlugin({ context: {} as never, props: props as unknown as UiDisclosureProps }),
-  "ui.button": (props) => ButtonPlugin({ context: makeContext() as never, props: props as unknown as UiButtonProps }),
-  "ui.badge": (props) => createElement("span", { "data-badge": str(props.variant) }, props.children as ReactNode),
-  "ui.alert": (props) => createElement("div", { "data-alert": str(props.variant) }, props.children as ReactNode),
+type StubProps = {
+  variant?: string;
+  value?: string;
+  children?: ReactNode;
+  options?: UiRadioGroupProps["options"];
+};
+const components: Readonly<Record<string, (props: StubProps, context: UiComponentContext) => ReactElement | null>> = {
+  "ui.page-header": fixtureComponent(PageHeaderPlugin),
+  "ui.disclosure": fixtureComponent(DisclosurePlugin),
+  "ui.button": fixtureComponent(ButtonPlugin),
+  "ui.badge": (props) => createElement("span", { "data-badge": str(props.variant) }, props.children),
+  "ui.alert": (props) => createElement("div", { "data-alert": str(props.variant) }, props.children),
   "ui.radio-group": (props) => {
-    const options = (props.options as UiRadioGroupProps["options"] | undefined) ?? [];
+    const options = props.options ?? [];
     return createElement(
       "div",
       { role: "radiogroup", "data-value": str(props.value) },
@@ -35,84 +36,104 @@ const components: Record<string, (props: Record<string, unknown>) => ReactElemen
   },
 };
 
-const quoteOps = [
+const quoteOps: UiComponentContext["operations"] = [
   {
     name: "quote.list",
     owner: "quote",
-    mode: "read",
+    description: "List quotes",
     entityKind: "doc.quote",
     entityType: "quote",
-    collection: { detail: { operation: "quote.get", idField: "id", inputField: "id" }, idPrefix: "quote-" },
+    collection: {
+      space: "Evidence",
+      label: "Quotes",
+      columns: ["title"],
+      detail: { operation: "quote.get", idField: "id", inputField: "id" },
+      idPrefix: "quote-",
+    },
   },
-  { name: "quote.get", owner: "quote", mode: "read", entityKind: "doc.quote", entityType: "quote" },
-  { name: "quote.schema", owner: "quote", mode: "read", entityKind: "doc.quote", entityType: "quote" },
+  { name: "quote.get", owner: "quote", description: "Read quote", entityKind: "doc.quote", entityType: "quote" },
+  { name: "quote.schema", owner: "quote", description: "Read quote", entityKind: "doc.quote", entityType: "quote" },
   {
     name: "graph.write",
     owner: "statement",
-    mode: "write",
+    description: "Write graph",
     entityKind: "doc.statement",
     entityType: "statement",
   },
 ];
 
 function makeContext(overrides: Partial<UiComponentContext> = {}): UiComponentContext {
-  return {
+  const context: UiComponentContext = {
     instanceId: "test-object",
     componentId: "page.object",
     operations: quoteOps,
     signal: new AbortController().signal,
     hasReactComponent: (id: string) => Object.hasOwn(components, id),
-    component: (id: string) => components[id] ?? (() => null),
-    renderBlock: () => null,
-    renderComponent: () => Promise.resolve(null),
+    component: (id) => (props: object) => components[id]?.(props as StubProps, context) ?? null,
+    renderBlock: () => document.createElement("div"),
+    renderComponent: () => Promise.resolve(document.createElement("div")),
     invoke: () => Promise.resolve({}),
     ...overrides,
-  } as unknown as UiComponentContext;
+  };
+  return context;
 }
 
 const QUOTE_TEXT =
   "ИИ не должен выдумывать, поэтому каждое предложение должно опираться на факт.\nДолжна быть возможность увидеть факты по любому фрагменту.";
 const QUOTE_DIGEST = "a".repeat(64);
 
+const quoteFragments = [
+  {
+    statement: {
+      id: "stmt-1",
+      version: 1,
+      fragmentField: "statement",
+      fragmentId: "statement",
+      fragmentDigest: QUOTE_DIGEST,
+      support: "unverified",
+      acceptance: "proposed",
+      freshness: "fresh",
+    },
+    grounds: [
+      {
+        toId: "quote-1",
+        resolvedKind: "quote",
+        resolvedEvidence: {
+          text: QUOTE_TEXT,
+          author: "Александр",
+          context: "Чат 31.12.2026",
+          captureVia: "mcp",
+          reportedBy: "madarch-product-agent",
+        },
+        approvalBinding: {
+          sourceId: "quote-1",
+          sourceLocator: "quote:quote-1",
+          sourceDigest: QUOTE_DIGEST,
+        },
+      },
+    ],
+  },
+];
+
 function quoteModel(): UiObjectModel {
   return {
     ref: { entityKind: "doc.requirement", id: "req-1" },
     title: "Основания для ответа ИИ",
+    owner: "requirement",
+    revision: 1,
+    relations: [],
+    schema: {
+      entityType: "requirement",
+      kind: "doc.requirement",
+      titleField: "title",
+      fieldRules: {},
+      bodyFields: [],
+      acceptsBlocks: false,
+    },
     properties: {},
     body: [],
-    fragmentStatements: [
-      {
-        statement: {
-          id: "stmt-1",
-          version: 1,
-          fragmentField: "statement",
-          fragmentId: "statement",
-          fragmentDigest: QUOTE_DIGEST,
-          support: "unverified",
-          acceptance: "proposed",
-          freshness: "fresh",
-        },
-        grounds: [
-          {
-            toId: "quote-1",
-            resolvedKind: "quote",
-            resolvedEvidence: {
-              text: QUOTE_TEXT,
-              author: "Александр",
-              context: "Чат 31.12.2026",
-              captureVia: "mcp",
-              reportedBy: "madarch-product-agent",
-            },
-            approvalBinding: {
-              sourceId: "quote-1",
-              sourceLocator: "quote:quote-1",
-              sourceDigest: QUOTE_DIGEST,
-            },
-          },
-        ],
-      },
-    ],
-  } as unknown as UiObjectModel;
+    fragmentStatements: quoteFragments,
+  };
 }
 
 async function sha256(text: string): Promise<string> {
@@ -121,7 +142,7 @@ async function sha256(text: string): Promise<string> {
 }
 
 function makeAccess(nodesById: ReadonlyMap<string, Node>): Access {
-  const read = (_scope: unknown, query: { ids?: readonly string[]; includeJustifications?: boolean }) => {
+  const read: Access["graph"]["read"] = (_scope, query) => {
     const items = (query.ids ?? [])
       .map((rawId) => nodesById.get(rawId.replace(/^node:/, "")))
       .filter((n): n is Node => n !== undefined)
@@ -132,13 +153,19 @@ function makeAccess(nodesById: ReadonlyMap<string, Node>): Access {
       );
     return Promise.resolve({ items });
   };
+  const signal = new AbortController().signal;
   return {
-    graph: { read } as never,
-    scope: {} as never,
-    signal: new AbortController().signal,
+    graph: { read, apply: () => Promise.reject(new Error("Unexpected graph write in quote fixture")) },
+    scope: { graphId: "fixture", subject: "fixture", revision: "1" },
+    signal,
     context: {
-      describeWorkspaceReads: (names: readonly string[]) => names.map((name) => ({ name })),
-    } as never,
+      describeWorkspaceReads: (names = []) => names.map((name) => ({ name, owner: "fixture", description: name })),
+      principal: { id: "fixture" },
+      workspaceId: "fixture",
+      revision: "1",
+      opaque: undefined,
+      signal,
+    },
     now: () => "2026-12-31T00:00:00.000Z",
   };
 }
@@ -185,7 +212,7 @@ test("statement details resolves quote grounded-in edge with exact text, author,
     { node: sampleStmt, edges: [quoteEdge] },
     { node: sampleStmt, edges: [wrongMarkerEdge] },
   ]);
-  const ground = resolved?.outgoing[0] as Record<string, unknown>;
+  const ground = graphRow.parse(resolved?.outgoing[0]);
   expect(ground.resolvedKind).toBe("quote");
   expect(ground.resolvedEvidence).toEqual({
     text: QUOTE_TEXT,
@@ -199,7 +226,7 @@ test("statement details resolves quote grounded-in edge with exact text, author,
     sourceLocator: "quote:quote-1",
     sourceDigest: await sha256(QUOTE_TEXT),
   });
-  const unmatchedGround = unmatched?.outgoing[0] as Record<string, unknown>;
+  const unmatchedGround = graphRow.parse(unmatched?.outgoing[0]);
   expect(unmatchedGround.resolvedKind).toBeUndefined();
 });
 
@@ -321,7 +348,7 @@ function mixedModel(): UiObjectModel {
         grounds: mixedGrounds,
       },
     ],
-  } as unknown as UiObjectModel;
+  };
 }
 
 test("FragmentInspector places one approval control below the list for quote + two approvable sources", () => {
