@@ -63,8 +63,8 @@ function parseRuleTitles(rawTitles: object | undefined): Readonly<Record<string,
     }),
   );
 }
-export function parseAutomationTitles(raw: unknown): AutomationTitles {
-  const items = record(raw)?.items;
+export function parseAutomationTitles(page: object | undefined): AutomationTitles {
+  const items = page && "items" in page ? page.items : undefined;
   if (!Array.isArray(items)) return {};
   const entries = items.map(record).flatMap((row) => {
     const id = nonEmpty(row?.ruleId);
