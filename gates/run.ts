@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { isWarning, TS_EXTS, walkFiles } from "./scan.ts";
-import type { Violation } from "./scan.ts";
+import type { JsonObject, JsonValue, Violation } from "./scan.ts";
 
 type GateFn = (root: string, base?: string) => Promise<Violation[]> | Violation[];
 type GateResult = { name: string; violations: Violation[]; durationMs: number };
@@ -73,19 +73,19 @@ function readFlag(args: string[], flag: string): string | undefined {
   return args[index + 1];
 }
 
-function isValidSeverity(value: unknown): boolean {
+function isValidSeverity(value: JsonValue | undefined): boolean {
   return value === undefined || value === "error" || value === "warn";
 }
 
-function isViolation(value: unknown): value is Violation {
+function isViolation(value: JsonValue | undefined): value is Violation {
   if (typeof value !== "object" || value === null) return false;
-  const v = value as Record<string, unknown>;
+  const v = value as JsonObject;
   const stringsOk = typeof v.rule === "string" && typeof v.file === "string" && typeof v.message === "string";
   return stringsOk && typeof v.line === "number" && isValidSeverity(v.severity);
 }
 
 function parseViolations(raw: string): Violation[] {
-  const parsed: unknown = JSON.parse(raw);
+  const parsed = JSON.parse(raw) as JsonValue;
   if (!Array.isArray(parsed) || !parsed.every(isViolation)) {
     throw new Error("Invalid gate output payload");
   }

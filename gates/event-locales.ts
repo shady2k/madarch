@@ -1,16 +1,16 @@
 import path from "node:path";
 import ts from "typescript";
-import { add, CODE_EXTS, lineOf, parseTs, walkFiles, type Violation } from "./scan.ts";
+import { add, CODE_EXTS, lineOf, parseTs, walkFiles, type JsonObject, type JsonValue, type Violation } from "./scan.ts";
 
 const placeholderTitle = /^(?:Label unavailable|Название недоступно)$/i;
-const hasEventText = (value: unknown, topic?: string, key?: string): boolean =>
+const hasEventText = (value: JsonValue | undefined, topic?: string, key?: string): boolean =>
   typeof value === "string" &&
   Boolean(value.trim()) &&
   value.trim() !== topic &&
   value.trim() !== key &&
   !placeholderTitle.test(value.trim());
 
-type Locales = ReadonlyMap<string, Readonly<Record<string, unknown>>>;
+type Locales = ReadonlyMap<string, JsonObject>;
 const sourceFile = /^(?:plugins\/[^/]+|packages\/contracts)\/[^/]+\/src\//;
 const property = (node: ts.ObjectLiteralExpression, key: string) =>
   node.properties.find((prop) => prop.name?.getText().replace(/^['"]|['"]$/g, "") === key);
@@ -34,7 +34,7 @@ function hasLocaleImport(source: ts.SourceFile, node: ts.Expression, dir: string
 function checkEventText(
   topic: string,
   language: string,
-  dictionary: Readonly<Record<string, unknown>> | undefined,
+  dictionary: JsonObject | undefined,
   report: (message: string) => void,
 ) {
   for (const field of ["title", "description"]) {
