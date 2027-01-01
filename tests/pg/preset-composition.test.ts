@@ -1,3 +1,6 @@
+import { startOperations } from "../../test-support/start-flow-operations.ts";
+import { defineEntityTestOperation } from "../../test-support/entity-test-operations.ts";
+import { z } from "zod";
 import {
   checkTrackerHome,
   checkTrackerOnboarding,
@@ -19,6 +22,11 @@ import { test } from "node:test";
 import { launchCdpPage, startBrowserServer } from "../ui-browser-cdp.test.ts";
 import { createWorkspaceSettings, migrateWorkspaceSettings } from "../../plugins/storage/workspace/src/index.ts";
 import { NO_ABORT, PG_URL, withStorage } from "./pg-helpers.ts";
+
+const workspacePlugins = defineEntityTestOperation(
+  "workspace.plugins",
+  z.object({ plugins: z.array(z.object({ id: z.string(), enabled: z.boolean() })) }),
+);
 
 void test("workspace recipes isolate operations and retain task identity and view after re-enable", async () => {
   const server = await startBrowserServer(PG_URL);
@@ -167,8 +175,9 @@ void test("versioned developer workspace opens Tracker views after migration", {
   const server = await startBrowserServer(PG_URL);
   const page = await launchCdpPage();
   try {
-    await server.invoke("workspace.open", { workspaceId: id });
-    const { navigation } = await browserWorkspaceCalls(server)(ops.navigation, {});
+    const call = browserWorkspaceCalls(server);
+    await call(startOperations.open, { workspaceId: id });
+    const { navigation } = await call(ops.navigation, {});
     assert.deepEqual(
       navigation.views.map(({ operation }) => operation),
       ["task.list", "defect.list", "milestone.list", "product.list", "person.list"],
@@ -180,10 +189,9 @@ void test("versioned developer workspace opens Tracker views after migration", {
       const detail = await graph.types({ type });
       assert.ok("type" in detail, `${type} is unavailable`);
     }
-    const { plugins } = await server.invoke("workspace.plugins", {});
-    assert.ok(Array.isArray(plugins));
-    const worktree = plugins.map((plugin) => graphRow.parse(plugin)).find(({ id }) => id === "source.worktree");
-    assert.equal(worktree?.["enabled"], false);
+    const { plugins } = await call(workspacePlugins, {});
+    const worktree = plugins.find((plugin) => plugin.id === "source.worktree");
+    assert.equal(worktree?.enabled, false);
     await createTrackerDefect(server, "migrated-tracker-defect", "Дефект в перенесённом пространстве");
     await openTracker(page, server.url);
     await checkTrackerHome(page, "Дефект в перенесённом пространстве");

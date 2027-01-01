@@ -20,7 +20,7 @@ export async function openTracker(page: TrackerPage, url: string) {
   );
   await page.navigate(url);
   await page.waitFor(
-    `document.documentElement.lang === "ru" && document.documentElement.dataset.theme === "dark" &&
+    `document.documentElement?.lang === "ru" && document.documentElement.dataset.theme === "dark" &&
     Boolean(document.querySelector("main .ui-home-view"))`,
     20_000,
   );
