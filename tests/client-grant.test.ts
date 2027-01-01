@@ -110,8 +110,13 @@ const taskMetadata = {
       { from: "adr", relation: "reference", to: "task" },
     ],
   },
-  dag: { dependencies: [{ relationType: "reference", targets: ["task", "adr"], requiredForFillOnly: false }] },
-};
+  dag: {
+    root: false,
+    dependencies: [
+      { relationType: "reference", role: "reference", targets: ["task", "adr"], requiredForFillOnly: false },
+    ],
+  },
+} as const;
 function taskReads() {
   return [
     read("task.list"),
@@ -452,7 +457,10 @@ function assertScopedTypeDetails(detail: { schema: GraphRow }) {
       required: { reference: { target: ["task"], count: 2 } },
     },
     fields: ["title"],
-    dag: { dependencies: [{ relationType: "reference", targets: ["task"], requiredForFillOnly: false }] },
+    dag: {
+      root: false,
+      dependencies: [{ relationType: "reference", role: "reference", targets: ["task"], requiredForFillOnly: false }],
+    },
     directedRelations: {
       outgoing: [{ from: "task", relation: "reference", to: "task" }],
       inverse: [{ from: "task", relation: "reference", to: "task" }],

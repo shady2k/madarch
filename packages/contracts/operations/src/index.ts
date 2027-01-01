@@ -30,9 +30,40 @@ export function operationActor({ principal, audit }: ActorContext): string {
   const name = actor.name.trim();
   return name && name !== actor.kind ? name : actor.id || principal.id;
 }
+type SchemaRequirement = { target: string | readonly string[]; count: number; targetOwnerRelation?: string };
+type SchemaDirectedRelation = { relation?: string | undefined; from: string; to: string };
+type SchemaGroundingRelation = {
+  targets: readonly string[];
+  targetContext?: Readonly<Record<string, readonly { target: string }[]>>;
+};
+export interface EntitySchemaMetadata {
+  title?: string;
+  kind?: string;
+  collection?: CollectionPresentation;
+  menu?: string;
+  idPrefix?: string;
+  keyEdge?: { target: string; relationType: string; optional?: boolean; requiredForFill?: boolean };
+  dag?: EntityDependencies;
+  directedRelations?: { outgoing: readonly SchemaDirectedRelation[]; inverse: readonly SchemaDirectedRelation[] };
+  grounding?: {
+    blocks?: readonly { readonly field: string; readonly kind: string }[];
+    requiredRelations?: readonly SchemaGroundingRelation[];
+    allowedReferenceTargets?: Readonly<Record<string, readonly string[]>>;
+  };
+  relations?: {
+    exact?: readonly { relation: string; to: string }[];
+    managed?: readonly string[];
+    keyOnly?: readonly string[];
+    in?: readonly string[];
+    out?: readonly string[];
+    required?: Readonly<Record<string, SchemaRequirement>>;
+    endpoints?: Readonly<Record<string, readonly [readonly string[], readonly string[]]>>;
+  };
+}
+
 export interface OperationContext {
   readonly readEntityList?: (type: string, input: unknown, signal: AbortSignal) => Promise<unknown>;
-  readonly visibleEntitySchemas?: () => ReadonlyMap<string, Readonly<Record<string, unknown>>>;
+  readonly visibleEntitySchemas?: () => ReadonlyMap<string, EntitySchemaMetadata>;
   readonly principal: Principal;
   readonly workspaceId: string;
   readonly revision: string;
@@ -165,7 +196,7 @@ export type EntityWritePrimitive = Readonly<{
 export interface OperationSpec extends OperationMetadata {
   /** Opt-in to the universal write engine; both surfaces share this primitive. */
   readonly universalWrite?: EntityWriteAction;
-  readonly entitySchema?: () => Readonly<Record<string, unknown>>;
+  readonly entitySchema?: () => EntitySchemaMetadata;
   readonly internalToWorkspace?: true;
   readonly name: string;
   readonly description: string;
