@@ -78,7 +78,8 @@ const fileEvidenceKeys = ["source", "path", "commitSha", "lineStart", "lineEnd"]
 const externalEvidenceKeys = ["url", "quote"];
 const allowedSourceKinds = new Set(["file", "external", "decision"]);
 const hasAnyKey = (ev: Data, keys: readonly string[]) => keys.some((key) => ev[key] !== undefined && ev[key] !== null);
-const kindConflicts = (rawKind: unknown, hasFile: boolean, hasExternal: boolean): boolean => {
+const kindConflicts = (evidence: Data, hasFile: boolean, hasExternal: boolean): boolean => {
+  const rawKind = evidence["sourceKind"];
   if (rawKind == null) return false;
   if (typeof rawKind !== "string" || !allowedSourceKinds.has(rawKind)) return true;
   if (rawKind === "file") return hasExternal;
@@ -89,7 +90,7 @@ const kindConflicts = (rawKind: unknown, hasFile: boolean, hasExternal: boolean)
 function hasMixedSourceEvidence(edgeEv: Data): boolean {
   const hasFile = hasAnyKey(edgeEv, fileEvidenceKeys);
   const hasExternal = hasAnyKey(edgeEv, externalEvidenceKeys);
-  return (hasFile && hasExternal) || kindConflicts(edgeEv["sourceKind"], hasFile, hasExternal);
+  return (hasFile && hasExternal) || kindConflicts(edgeEv, hasFile, hasExternal);
 }
 
 const matchesVariant = (ev: Data, expected: ResolvedGroundKind): boolean =>
@@ -172,8 +173,7 @@ async function computeFileBinding(source: Node, sourceRaw: Data, edgeEv: Data): 
   };
 }
 
-function parseHttpUrl(raw: unknown): URL | undefined {
-  if (!nonBlank(raw)) return undefined;
+function parseHttpUrl(raw: string): URL | undefined {
   try {
     const url = new URL(raw);
     return url.protocol === "https:" || url.protocol === "http:" ? url : undefined;
@@ -182,22 +182,25 @@ function parseHttpUrl(raw: unknown): URL | undefined {
   }
 }
 
-const isPureExternalEdge = (edgeEv: Data): boolean =>
-  matchesVariant(edgeEv, "external") &&
-  !hasAnyKey(edgeEv, fileEvidenceKeys) &&
-  nonBlank(edgeEv["quote"]) &&
-  isHex64(edgeEv["digest"]);
+function readExternalEvidence(edgeEv: Data) {
+  if (!matchesVariant(edgeEv, "external") || hasAnyKey(edgeEv, fileEvidenceKeys)) return undefined;
+  const { url, quote, digest } = edgeEv;
+  if (!nonBlank(url) || !nonBlank(quote) || !isHex64(digest)) return undefined;
+  return { url, quote, digest };
+}
 
 async function computeExternalBinding(source: Node, edgeEv: Data): Promise<ComputedGround | undefined> {
-  if (!isPureExternalEdge(edgeEv)) return undefined;
-  const url = externalTypes.has(source.entityType) ? parseHttpUrl(edgeEv["url"]) : undefined;
+  if (!externalTypes.has(source.entityType)) return undefined;
+  const evidence = readExternalEvidence(edgeEv);
+  if (!evidence) return undefined;
+  const { quote, digest } = evidence;
+  const url = parseHttpUrl(evidence.url);
   if (!url) return undefined;
-  const quote = edgeEv["quote"] as string;
   const qd = await sha256(normText(quote));
-  if (qd !== (edgeEv["digest"] as string).toLowerCase()) return undefined;
+  if (qd !== digest.toLowerCase()) return undefined;
   return {
     resolvedKind: "external",
-    resolvedEvidence: { url: url.href, quote: edgeEv["quote"] },
+    resolvedEvidence: { url: url.href, quote },
     approvalBinding: { sourceId: source.id, sourceLocator: `external:${url.href}`, sourceDigest: qd },
   };
 }
@@ -231,7 +234,7 @@ async function computeDecisionBinding(
 
 async function computeQuoteBinding(source: Node, edgeEv: unknown): Promise<ComputedGround | undefined> {
   if (edgeEv !== "quote" || source.entityType !== "quote" || !nonBlank(source["text"])) return undefined;
-  const resolvedEvidence: Record<string, unknown> = { text: source["text"] };
+  const resolvedEvidence: Record<string, string> = { text: source["text"] };
   for (const key of ["author", "context", "captureVia", "reportedBy"] as const) {
     if (nonBlank(source[key])) resolvedEvidence[key] = source[key];
   }
@@ -280,9 +283,10 @@ function safeBinding(approval: Data): Data | undefined {
   const sourceLocator = approval["sourceLocator"];
   const sourceDigest = approval["sourceDigest"];
   if (!nonBlank(sourceId) || !nonBlank(sourceLocator) || !isHex64(sourceDigest)) return undefined;
-  const out: Record<string, unknown> = { sourceId, sourceLocator, sourceDigest: sourceDigest.toLowerCase() };
+  const out: Record<string, string> = { sourceId, sourceLocator, sourceDigest: sourceDigest.toLowerCase() };
   for (const k of ["entityId", "fragmentField", "fragmentId", "fragmentDigest"]) {
-    if (nonBlank(approval[k])) out[k] = approval[k];
+    const value = approval[k];
+    if (nonBlank(value)) out[k] = value;
   }
   return out;
 }
