@@ -704,6 +704,28 @@ function receiptFilterEntries(workspaceId: string) {
     mk("system-write-failed", "write", "failed", "2026-01-03T01:01:00Z", { ...sysAudit, via: "system" }),
     mk("system-write-ok", "write", "committed", "2026-01-03T01:02:00Z", { ...sysAudit, via: "system" }),
     mk("user-write-ok", "write", "committed", "2026-01-03T01:03:00Z", userAudit),
+    ...graphWriteReceipts(workspaceId, userAudit),
+  ];
+}
+
+function graphWriteReceipts(
+  workspaceId: string,
+  audit: NonNullable<Parameters<NonNullable<Storage["eventLog"]>["append"]>[1]>[number]["audit"],
+) {
+  const common = { workspaceId, topic: "operation.receipt", audit };
+  return [
+    {
+      ...common,
+      id: "graph-write-ok",
+      occurredAt: "2026-01-03T01:04:00Z",
+      payload: { operation: "graph.write", mode: "write", outcome: "committed", durationMs: 15 },
+    },
+    {
+      ...common,
+      id: "graph-write-old",
+      occurredAt: "2026-01-03T01:05:00Z",
+      summary: "graph.write (failed)",
+    },
   ];
 }
 
@@ -730,7 +752,12 @@ async function checkReceiptFilterResults(list: ListEvents): Promise<void> {
   const errors = await list({ category: "errors", limit: 10 });
   assert.deepEqual(
     errors.items.map(({ id }) => id),
-    ["system-write-failed", "read-denied"],
+    ["graph-write-old", "system-write-failed", "read-denied"],
+  );
+  const technical = await list({ category: "technical", limit: 10 });
+  assert.deepEqual(
+    technical.items.map(({ id }) => id),
+    ["graph-write-old", "graph-write-ok", "system-write-ok", "system-write-failed", "read-denied"],
   );
 }
 

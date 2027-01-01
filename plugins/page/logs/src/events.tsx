@@ -5,6 +5,8 @@ import {
   text,
   type UiAlertProps,
   type UiBadgeProps,
+  type UiButtonProps,
+  type UiCollectionRowControls,
   type UiCollectionViewProps,
   type UiComponentContext,
   type UiDialogProps,
@@ -15,6 +17,8 @@ import {
   type ViewSpec,
 } from "@madarch/contract-ui";
 import {
+  eventCaption,
+  eventHeading,
   parseAutomationTitles,
   parseEventCatalog,
   resultTone,
@@ -117,11 +121,66 @@ const fields = () =>
     ] as const
   ).map(([key, label]) => ({ key, label }));
 
-function eventControls(item?: FeedItem) {
+function relationSubtitle(ctx: UiComponentContext, endpoints: NonNullable<FeedItem["endpoints"]>) {
+  const Button = ctx.component<UiButtonProps>("ui.button");
+  const label = ({ label, href }: typeof endpoints.from) => {
+    const text = (
+      <span className="line-clamp-1 break-words" title={label}>
+        {label}
+      </span>
+    );
+    return href ? (
+      <Button
+        href={href}
+        variant="ghost"
+        size="content"
+        className="max-w-full min-w-0 justify-start whitespace-normal text-left underline"
+      >
+        {text}
+      </Button>
+    ) : (
+      text
+    );
+  };
+  return (
+    <span className="grid min-w-0">
+      {label(endpoints.from)}
+      <span className="flex min-w-0 gap-1">
+        <span aria-hidden="true">→</span>
+        {label(endpoints.to)}
+      </span>
+    </span>
+  );
+}
+function eventSubtitle(ctx: UiComponentContext, item: FeedItem, detail: string) {
+  if (item.endpoints) return relationSubtitle(ctx, item.endpoints);
+  const Button = ctx.component<UiButtonProps>("ui.button");
+  const subtitle = eventCaption(item);
+  const showDetails = item.href && !item.runHref;
+  if (!subtitle && !showDetails) return undefined;
+  return (
+    <>
+      {subtitle ? (
+        <span className="line-clamp-2" title={subtitle}>
+          {subtitle}
+        </span>
+      ) : null}
+      {showDetails ? (
+        <Button href={detail} variant="ghost" size="content" aria-label={t("open-event-details")} className="underline">
+          {t("details")}
+        </Button>
+      ) : null}
+    </>
+  );
+}
+
+function eventControls(ctx: UiComponentContext, item?: FeedItem): UiCollectionRowControls | undefined {
   if (!item) return undefined;
+  const detail = hashHref("events", item.eventId);
   return {
     testId: "event-row",
-    href: item.runHref ?? hashHref("events", item.eventId),
+    href: item.href ?? detail,
+    subtitle: eventSubtitle(ctx, item, detail),
   };
 }
 const sortValue = (row: Record<string, string>, field: string): string => {
@@ -213,7 +272,7 @@ function eventTableRows(entries: readonly FeedItem[], settings: ViewSpec) {
       id: item.id,
       occurredAt: item.occurredAt,
       time: item.time,
-      event: item.title,
+      event: eventHeading(item),
       result: item.result,
       author: item.author,
       causedBy: item.causedBy,
@@ -257,7 +316,7 @@ function eventCollection({
     empty: eventsEmpty(filtered, reset),
     ...liveCollectionProps(live),
     onIntent: eventIntent({ load, filters, setFilters, setQuery, onPreview, onAbout }),
-    rowControls: (row) => eventControls(byId.get(text(row.id))),
+    rowControls: (row) => eventControls(ctx, byId.get(text(row.id))),
   };
 }
 

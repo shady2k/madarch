@@ -13,7 +13,10 @@ const STATE_STATUS_LATERAL = `
       CASE WHEN e.topic = 'operation.receipt' THEN substring(lower(e.summary) FROM '[(]([a-z_]+)[)]$') END,
       CASE WHEN e.topic = 'fill.chunk.completed' OR e.topic ~ '[.](queued|started)$'
         THEN 'running' ELSE 'committed' END) AS outcome,
-      (e.topic = 'operation.receipt' AND COALESCE(e.payload->>'mode', '') = 'read') AS reading
+      (e.topic = 'operation.receipt' AND COALESCE(e.payload->>'mode', '') = 'read') AS reading,
+      (e.topic = 'operation.receipt' AND COALESCE(NULLIF(e.payload->>'operation', ''),
+        substring(e.summary FROM '^([a-zA-Z][a-zA-Z0-9_.-]*)[[:space:]]*[(][a-zA-Z_]+[)]$'), '') = 'graph.write')
+        AS graph_write
   ) state
   CROSS JOIN LATERAL (
     SELECT CASE
@@ -73,10 +76,10 @@ const selWhere = (withProgress: boolean) => `
     AND CASE $14::text
       WHEN 'runs' THEN COALESCE(e.audit->>'runId', e.payload->>'runId'${withProgress ? ", progress.value->>'runId'" : ""}) IS NOT NULL
       WHEN 'errors' THEN status.result = 'error'
-      WHEN 'technical' THEN state.reading OR e.topic = 'fill.chunk.completed'
+      WHEN 'technical' THEN state.reading OR state.graph_write OR e.topic = 'fill.chunk.completed'
         OR (e.topic = 'operation.receipt' AND e.audit->>'via' = 'system')
       WHEN 'changes' THEN
-        NOT state.reading
+        NOT state.reading AND NOT state.graph_write
         AND (e.topic <> 'operation.receipt' OR e.audit->>'via' IS DISTINCT FROM 'system' OR status.result = 'error')
         AND (e.topic <> 'fill.chunk.completed' OR (NOT EXISTS (
           SELECT 1 FROM madarch_events receipt
