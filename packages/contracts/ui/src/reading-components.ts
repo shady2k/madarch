@@ -1,3 +1,4 @@
+import type { ReactNode } from "./runtime.ts";
 import type { JsonValue, ObjectRef } from "@madarch/contract-object";
 import type { UiCollectionViewProps } from "./collection-view.ts";
 import type { UiHtmlProps, UiReadingContentProps } from "./components.ts";
@@ -44,7 +45,7 @@ export interface UiReadingRecord {
   readonly source?: string;
   readonly format?: string;
   readonly toc?: readonly UiReadingTocItem[];
-  readonly content?: unknown;
+  readonly content?: ReactNode;
 }
 
 export interface UiReadingPageProps extends UiHtmlProps {
@@ -61,7 +62,7 @@ export interface UiReadingPageProps extends UiHtmlProps {
   readonly openRecordId?: string;
   readonly defaultOpenRecordId?: string;
   readonly onOpenRecordChange?: (id: string | undefined) => void;
-  readonly children?: unknown;
+  readonly children?: ReactNode;
   readonly testId?: string;
 }
 
@@ -76,8 +77,8 @@ export interface UiReadingWorkspacePage {
   readonly format?: string;
   readonly toc?: readonly UiReadingTocItem[];
   readonly records?: readonly UiReadingRecord[];
-  readonly content?: unknown;
-  readonly details?: unknown;
+  readonly content?: ReactNode;
+  readonly details?: ReactNode;
 }
 
 export interface UiReadingHistoryItem {
@@ -111,7 +112,7 @@ export interface UiReadingWorkspaceProps extends UiHtmlProps {
   readonly onPageOpen?: (page: UiReadingWorkspacePage) => void;
   readonly onPageChange?: (id: string) => void;
   readonly history?: readonly UiReadingHistoryItem[];
-  readonly details?: unknown;
+  readonly details?: ReactNode;
   readonly detailsTitle?: string;
   readonly searchPlaceholder?: string;
   readonly labels?: UiReadingWorkspaceLabels;

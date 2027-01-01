@@ -1,3 +1,4 @@
+import type { ReactNode } from "./runtime.ts";
 import type {
   JsonValue,
   ObjectRef,
@@ -99,7 +100,7 @@ export interface UiCollectionViewProps {
   /** Optional mobile card layout: render secondary/middle columns as stacked labeled rows preserving `—`. */
   readonly mobileLabeledRows?: boolean;
   readonly columnWidths?: Readonly<Record<string, string>>;
-  readonly filterPanel?: unknown;
+  readonly filterPanel?: ReactNode;
   readonly statusIcons?: boolean;
   readonly showStatusLabels?: boolean;
   readonly columnsOnly?: boolean;
@@ -112,14 +113,14 @@ export interface UiCollectionViewProps {
   readonly empty?: {
     readonly title: string;
     readonly description?: string;
-    readonly action?: unknown;
+    readonly action?: ReactNode | { readonly label: string; readonly href?: string; readonly onClick?: () => void };
     readonly reset?: () => void;
     readonly testId?: string;
   };
   /** Use a full-width summary list with metadata and actions alongside the title. */
   readonly summaryList?: boolean;
   readonly compact?: boolean;
-  readonly viewActions?: unknown;
+  readonly viewActions?: ReactNode;
   readonly showSingleView?: boolean;
   readonly hideChrome?: boolean;
   /** Hide the view-description line under the view tabs. */
@@ -161,7 +162,7 @@ export interface UiViewSelectorProps {
   readonly active?: ObjectRef;
   readonly description?: UiViewDescriptionProps;
   readonly hideDefaultBadge?: boolean;
-  readonly actions?: unknown;
+  readonly actions?: ReactNode;
   readonly showSingleView?: boolean;
   readonly canSave: boolean;
   readonly canAbout: boolean;
@@ -184,7 +185,7 @@ export interface UiViewToolsProps {
   readonly hasGroup?: boolean;
   readonly display?: ViewDisplayMode;
   readonly onDisplayChange?: (mode: ViewDisplayMode) => void;
-  readonly actions?: unknown;
+  readonly actions?: ReactNode;
   readonly onSearch: (text: string) => void;
   readonly onTogglePanel: (panel: UiViewToolPanel) => void;
 }
