@@ -1,3 +1,6 @@
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { browserWorkspaceCalls, browserWorkspaceOps as ops } from "../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
@@ -409,12 +412,14 @@ function assertPluginRowDetails(layout: PluginRowDetailsLayout, width: number): 
   }
 }
 
+const requirementWrite = defineEntityTestOperation(ops.requirement.create.name, graphRow);
+
 async function verifyPluginSwitch(page: CdpPage, server: Awaited<ReturnType<typeof startMemoryWebServer>>) {
   const row = rowSelector("requirement");
   const control = select(`${row} [role="switch"]`);
   const button = (label: string) =>
     `[...${select(row)}.querySelectorAll("button")].find((el) => el.textContent === ${JSON.stringify(label)})`;
-  const entity = await server.invoke("requirement.create", {
+  const entity = await browserWorkspaceCalls(server)(requirementWrite, {
     requestId: "catalog-retention",
     identifier: "REQ-TEST",
     statement: "Kept record",
@@ -435,7 +440,7 @@ async function verifyPluginSwitch(page: CdpPage, server: Awaited<ReturnType<type
   await clickCenter(page, control);
   await clickCenter(page, button("Disable"));
   await page.waitFor(`!${select(row)}`);
-  await assert.rejects(() => server.invoke("requirement.list", {}));
+  await assert.rejects(() => browserWorkspaceCalls(server)(ops.requirement.list, {}));
   await reenableRequirement(page, server, control);
 }
 
@@ -455,7 +460,7 @@ async function reenableRequirement(
   await page.waitFor(`${select('[data-testid="catalog-status-available"]')}?.getAttribute("data-state") === "active"`);
   await clickCenter(page, control);
   await page.waitFor(`${control}?.getAttribute("aria-checked") === "true"`);
-  const records = JSON.stringify(await server.invoke("requirement.list", {}));
+  const records = JSON.stringify(await browserWorkspaceCalls(server)(ops.requirement.list, {}));
   assert.match(records, /REQ-TEST/);
 }
 
@@ -466,12 +471,12 @@ void test(
     const server = await startMemoryWebServer();
     const page = await launchCdpPage();
     try {
-      await server.invoke("workspace.create", {
+      await browserWorkspaceCalls(server)(ops.create, {
         name: "Catalog Test",
         template: "product-management",
         contentLanguage: "ru",
       });
-      await server.invoke("workspace.update-plugins", { enable: ["person", "domain", "database", "table"] });
+      await browserWorkspaceCalls(server)(ops.updatePlugins, { enable: ["person", "domain", "database", "table"] });
       await verifyDesktopCatalog(page, server.url);
       await page.navigate(`${server.url}/#catalog`);
       await page.waitFor(`Boolean(${select(rowSelector("requirement"))})`);

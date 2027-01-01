@@ -14,6 +14,7 @@ const navigation = z.object({
 
 export const browserWorkspaceOps = {
   create: defineEntityTestOperation("workspace.create", graphRow),
+  updatePlugins: defineEntityTestOperation("workspace.update-plugins", graphRow),
   navigation: defineEntityTestOperation("workspace.navigation", z.object({ navigation })),
   nullableNavigation: defineEntityTestOperation(
     "workspace.navigation",
@@ -35,4 +36,22 @@ export const browserWorkspaceOps = {
   milestoneDetail: defineEntityTestOperation("milestone.get", graphRow),
   dataQuery: entityTestOperations("data-query"),
   savedView: entityTestOperations("saved-view"),
+};
+
+const browserRule = z.object({ ruleId: z.string(), revision: z.string() });
+export const browserAutomationOps = {
+  rules: defineEntityTestOperation("automation.rule.list", z.object({ items: browserRule.array() })),
+  scopedRules: defineEntityTestOperation(
+    "automation.rule.list",
+    z.object({
+      items: browserRule.extend({ workspaceId: z.string(), principalId: z.string() }).array(),
+    }),
+  ),
+  ensureDefaults: defineEntityTestOperation("automation.rule.ensure-defaults", graphRow),
+  getRun: defineEntityTestOperation(
+    "automation.run.get",
+    z.object({ run: z.object({ status: z.string().optional() }).optional() }),
+  ),
+  startRun: defineEntityTestOperation("automation.run.start", graphRow),
+  cancelRun: defineEntityTestOperation("automation.run.cancel", graphRow),
 };

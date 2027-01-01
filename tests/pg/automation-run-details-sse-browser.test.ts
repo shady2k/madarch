@@ -1,3 +1,10 @@
+import { z } from "zod";
+import { graphRow, graphValue, type GraphValue } from "../../packages/contracts/graph/src/index.ts";
+import {
+  browserWorkspaceCalls,
+  browserWorkspaceOps as ops,
+  browserAutomationOps as automation,
+} from "../../test-support/browser-workspace-operations.ts";
 import { UI_HOST_PROTOCOL } from "../../plugins/interface/web/src/live-reload-script.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -5,7 +12,9 @@ import { launchCdpPage, startBrowserServer, type CdpPage } from "../ui-browser-c
 import { startInProcessRunServer, type InProcessRunServer } from "./automation-run-details-lifecycle-server.ts";
 import { NO_ABORT, PG_URL, withStorage } from "./pg-helpers.ts";
 
-type SseEntry = { readonly event: string; readonly topic?: string; readonly payload?: unknown };
+type SseEntry = { readonly event: string; readonly topic?: string; readonly payload?: GraphValue };
+
+const domainFrame = z.object({ topic: z.string().optional(), payload: graphValue.optional() });
 
 function parseSseBlock(block: string): SseEntry | undefined {
   let event = "message";
@@ -16,7 +25,7 @@ function parseSseBlock(block: string): SseEntry | undefined {
   }
   if (!dataLines.length) return undefined;
   if (event !== "domain-event") return { event };
-  const parsed = JSON.parse(dataLines.join("\n")) as { topic?: string; payload?: unknown };
+  const parsed = domainFrame.parse(JSON.parse(dataLines.join("\n")));
   return {
     event,
     ...(parsed.topic ? { topic: parsed.topic } : {}),
@@ -77,7 +86,7 @@ const hasRunTopic = (events: readonly SseEntry[], runId: string, topics: readonl
     (entry) =>
       entry.topic !== undefined &&
       topics.includes(entry.topic) &&
-      (entry.payload as { runId?: unknown } | undefined)?.runId === runId,
+      graphRow.safeParse(entry.payload).data?.runId === runId,
   );
 
 const BADGE_SELECTOR = '[data-testid="record-inspector"] .ui-badge';
@@ -153,13 +162,11 @@ async function verifyRunDetailsLive(
   page: CdpPage,
   sseEvents: SseEntry[],
 ): Promise<void> {
-  const rules = (await server.invoke("automation.rule.list", {})) as {
-    items: readonly { workspaceId: string; ruleId: string; revision: string; principalId: string }[];
-  };
+  const rules = await browserWorkspaceCalls(server)(automation.scopedRules, {});
   const rule = rules.items.find((item) => item.ruleId === "fill-from-sources");
   assert.ok(rule);
   const runId = await seedQueuedRun(rule);
-  const initial = (await server.invoke("automation.run.get", { id: runId })) as { run?: { status?: string } };
+  const initial = await browserWorkspaceCalls(server)(automation.getRun, { id: runId });
   assert.equal(initial.run?.status, "queued");
 
   await page.navigate(`${server.url}/?sse-check=1#automations/fill-from-sources/runs/${runId}`);
@@ -173,7 +180,7 @@ async function verifyRunDetailsLive(
   const token = `tok-${String(Date.now())}`;
   await page.evalJs(`window.__noReloadToken = ${JSON.stringify(token)}`);
 
-  const cancelled = await server.invoke("automation.run.cancel", { id: runId });
+  const cancelled = await browserWorkspaceCalls(server)(automation.cancelRun, { id: runId });
   assert.equal(Boolean(cancelled), true);
   await waitForCancelledStatus(page, sseEvents, runId, token, beforeRunGetCount);
 }
@@ -362,9 +369,7 @@ async function verifySuccessfulLifecycleLive(
   page: CdpPage,
   sseEvents: SseEntry[],
 ): Promise<void> {
-  const rules = (await server.invoke("automation.rule.list", {})) as {
-    items: readonly { workspaceId: string; ruleId: string; revision: string; principalId: string }[];
-  };
+  const rules = await browserWorkspaceCalls(server)(automation.scopedRules, {});
   const rule = rules.items.find((item) => item.ruleId === "fill-from-sources");
   assert.ok(rule);
   const runId = `sse-ok-${crypto.randomUUID()}`;
@@ -382,12 +387,12 @@ void test(
     let sseTask: Promise<void> | undefined;
     let page: CdpPage | undefined;
     try {
-      await server.invoke("workspace.create", {
+      await browserWorkspaceCalls(server)(ops.create, {
         name: "SSE Run Details",
         id: `sse-details-${crypto.randomUUID()}`,
         template: "product-management",
       });
-      await server.invoke("automation.rule.ensure-defaults", {});
+      await browserWorkspaceCalls(server)(automation.ensureDefaults, {});
       sseTask = startSseTap(server.url, sseAbort.signal, sseEvents).catch(() => undefined);
       page = await launchCdpPage();
       await signInRussian(page, server.url);
@@ -411,12 +416,12 @@ void test(
     let sseTask: Promise<void> | undefined;
     let page: CdpPage | undefined;
     try {
-      await server.invoke("workspace.create", {
+      await browserWorkspaceCalls(server)(ops.create, {
         name: "SSE Run Lifecycle",
         id: `sse-lifecycle-${crypto.randomUUID()}`,
         template: "product-management",
       });
-      await server.invoke("automation.rule.ensure-defaults", {});
+      await browserWorkspaceCalls(server)(automation.ensureDefaults, {});
       sseTask = startSseTap(server.url, sseAbort.signal, sseEvents).catch(() => undefined);
       page = await launchCdpPage();
       await signInRussian(page, server.url);

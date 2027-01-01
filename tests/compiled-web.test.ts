@@ -1,3 +1,7 @@
+import { z } from "zod";
+import { graphRow, graphValue, type GraphRow, type GraphValue } from "../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation, type EntityCall } from "../test-support/entity-test-operations.ts";
+import { browserWorkspaceOps } from "../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
@@ -18,7 +22,7 @@ interface UiItem {
     readonly nodes?: readonly {
       readonly componentId?: string;
       readonly instanceId?: string;
-      readonly props?: { readonly catalog?: { readonly areas?: readonly unknown[] } };
+      readonly props?: { readonly catalog?: { readonly areas?: readonly GraphValue[] } };
     }[];
   };
   readonly extension?: {
@@ -36,13 +40,22 @@ async function fetchOk(url: string, typePart?: string): Promise<string> {
   return text;
 }
 
-async function invokeOp(url: string, name: string, input: unknown): Promise<unknown> {
+const marketplaceList = defineEntityTestOperation(
+  "marketplace.list",
+  z.object({ templates: z.array(z.object({ id: z.string() })) }),
+);
+const invokeBody = z.object({ value: graphValue.optional() });
+function compiledCalls(url: string): EntityCall {
+  return (operation, input) =>
+    operation.call({ invoke: (name, raw) => invokeOp(url, name, graphRow.parse(raw)) }, input);
+}
+async function invokeOp(url: string, name: string, input: GraphRow): Promise<GraphValue | undefined> {
   const res = await fetch(`${url}/api/operations/invoke?name=${name}`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-madarch-request": "invoke" },
     body: JSON.stringify(input),
   });
-  const body = (await res.json()) as { readonly value?: unknown };
+  const body = invokeBody.parse(await res.json());
   assert.equal(res.status, 200, `${name}: ${JSON.stringify(body)}`);
   return body.value;
 }
@@ -106,12 +119,11 @@ async function assertThemeAndCatalog(url: string): Promise<void> {
     assert.equal(res.status, 200, fontPath);
     assert.match(res.headers.get("content-type") ?? "", /font\/woff2/, fontPath);
   }
-  const catalog = (await invokeOp(url, "marketplace.list", {})) as { templates: { id: string }[] };
+  const call = compiledCalls(url);
+  const catalog = await call(marketplaceList, {});
   const ids = catalog.templates.map((t) => t.id);
   assert.ok(ids.includes("product-management") && ids.includes("dev-workspace"), ids.join(","));
-  const created = (await invokeOp(url, "workspace.create", { name: "Smoke", template: "product-management" })) as {
-    outcome: string;
-  };
+  const created = await call(browserWorkspaceOps.create, { name: "Smoke", template: "product-management" });
   assert.equal(created.outcome, "committed");
   await assertCatalogInWorkspaceJs(url);
 }
@@ -141,7 +153,7 @@ async function assertCatalogInWorkspaceJs(url: string): Promise<void> {
   );
 }
 
-const CDP_ERRORS: Readonly<Record<string, (params: Record<string, unknown>) => string | undefined>> = {
+const CDP_ERRORS: Readonly<Record<string, (params: GraphRow) => string | undefined>> = {
   "Runtime.exceptionThrown": (p) => `exception:${JSON.stringify(p.exceptionDetails ?? {})}`,
   "Runtime.consoleAPICalled": (p) => (p.type === "error" ? `console:${JSON.stringify(p.args ?? [])}` : undefined),
   "Log.entryAdded": (p) => {
