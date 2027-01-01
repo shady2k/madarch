@@ -7,6 +7,9 @@ import * as A from "./access.ts";
 import { discover, requireReceipt, resolveSink } from "./receipt.ts";
 import * as R from "./registry.ts";
 import { append, auditFor, noteDenied, safeFor, type JournalContext } from "./audit.ts";
+type InvocationInput = Parameters<O.Operations["invoke"]>[1];
+type InvocationResult = Awaited<ReturnType<O.Operations["invoke"]>>;
+type InvocationError = Parameters<typeof O.readOperationValidationIssues>[0];
 type Opts = {
   host: A.Host;
   startup?: { host: A.Host; bind: (invoke: O.Operations["invoke"]) => void } | undefined;
@@ -16,7 +19,10 @@ type Opts = {
   providerAvailability?: (ws: string) => (o: string, name: string) => boolean;
   receiptSinkToken?: ServiceToken<ReceiptSink>;
   onReceipt?: ReceiptSink;
-  validator?: { compile: (schema: unknown) => (input: unknown) => void; assertInput: (input: unknown) => void };
+  validator?: {
+    compile: NonNullable<Parameters<typeof R.buildTable>[2]>;
+    assertInput: (input: InvocationInput) => void;
+  };
 };
 type ScopeCtx = { binding: O.RuleAuthority; onRevoked: () => void };
 type OpState = A.GenerationState & {
@@ -52,7 +58,7 @@ function normalizedTypes(types: readonly string[], table: ReadonlyMap<string, R.
   return changed ? [...normalized] : undefined;
 }
 function normalizeClientGrant(
-  grant: Readonly<Record<string, unknown>> | null | undefined,
+  grant: Parameters<typeof S.clientHost>[1],
   table: ReadonlyMap<string, R.CompiledOperation>,
 ) {
   if (!grant || typeof grant !== "object") return grant;
@@ -98,19 +104,24 @@ function sourceOf(ic: InvokeCtx): Via {
     return ic.via ?? "system";
   }
 }
-function execute(ic: InvokeCtx, name: string, input: unknown, signal?: AbortSignal): Promise<unknown> {
+function execute(ic: InvokeCtx, name: string, input: InvocationInput, signal?: AbortSignal): Promise<InvocationResult> {
   return traced(ic, (call) => dispatch(call, name, input, signal));
 }
-async function dispatch(ic: InvokeCtx, name: string, input: unknown, signal?: AbortSignal): Promise<unknown> {
+async function dispatch(
+  ic: InvokeCtx,
+  name: string,
+  input: InvocationInput,
+  signal?: AbortSignal,
+): Promise<InvocationResult> {
   return dispatchEntry(ic, name, input, signal, () => lookupOp(ic, name));
 }
 async function dispatchEntry(
   ic: InvokeCtx,
   name: string,
-  input: unknown,
+  input: InvocationInput,
   signal: AbortSignal | undefined,
   entry: () => R.CompiledOperation,
-): Promise<unknown> {
+): Promise<InvocationResult> {
   const { opt, scope } = ic;
   const eventId = `op-receipt:${crypto.randomUUID()}`;
   let e: R.CompiledOperation;
@@ -257,6 +268,15 @@ function workspaceReadNames(state: OpState, names?: readonly string[], kind?: "e
   const schemas = state.entities.schemas;
   return names ? names.filter((name) => schemas.has(name)) : schemas.keys();
 }
+// These are privileges of the three built-in dispatch entrypoints, not entity discovery rules.
+const contextFeatures = new Map<string, { plan?: true; write?: "always" | "web"; list?: true }>([
+  ["graph.types", { plan: true, write: "web" }],
+  ["graph.write", { write: "always" }],
+  ["graph.search", { list: true }],
+]);
+const allowsWriteContext = (write: "always" | "web" | undefined, via: Via | undefined) =>
+  write === "always" || (write === "web" && via === "web");
+
 function operationContext(
   ic: InvokeCtx,
   access: A.HostAccess,
@@ -271,6 +291,7 @@ function operationContext(
   const cause = { eventId, actor: audit.actor, via: audit.via };
   const control = { sig, check, cause };
   const invoke = ctxInvoke(ic, check, sig, cause);
+  const features = contextFeatures.get(operation);
   return Object.freeze({
     principal: Object.freeze({ ...access.principal }),
     workspaceId,
@@ -281,12 +302,12 @@ function operationContext(
     eventId,
     invoke,
     can: (permission: string) => (check(), !ic.client && !scope && access.permissions.includes(permission)),
-    ...(operation === "graph.types" && { canPlanEntityWrite: planEntityWrite(ic, access, check) }),
-    ...((operation === "graph.write" || (operation === "graph.types" && ic.via === "web")) && {
+    ...(features?.plan && { canPlanEntityWrite: planEntityWrite(ic, access, check) }),
+    ...(allowsWriteContext(features?.write, ic.via) && {
       resolveEntityWrite: entityWriteResolver(ic, access, check),
     }),
-    safeArgsFor: (name: string, value: unknown) => safeFor(state.table.get(name), value),
-    ...(operation === "graph.search" && { readEntityList: entityListReader(ic, control) }),
+    safeArgsFor: (name, value) => safeFor(state.table.get(name), value),
+    ...(features?.list && { readEntityList: entityListReader(ic, control) }),
     visibleEntitySchemas: () => entitySchemas(ic, check),
     describeWorkspaceReads: (ns, kind) => (
       check(),
@@ -295,13 +316,14 @@ function operationContext(
     ...(scope && { runPrincipal: scope.binding.runPrincipal, scopedInvoke: invoke }),
   });
 }
-const hasMessage = (error: unknown, message: string) => error instanceof Error && error.message === message;
+const hasMessage = (error: InvocationError, message: string) => error instanceof Error && error.message === message;
 
-const publicCode = (error: unknown) =>
+const publicCode = (error: InvocationError) =>
   error instanceof O.PublicOperationError ? O.readOperationErrorCode(error) : undefined;
-const wasAborted = (error: unknown, signal?: AbortSignal) => signal?.aborted && hasMessage(error, A.ERR_ABORTED);
+const wasAborted = (error: InvocationError, signal?: AbortSignal) =>
+  signal?.aborted && hasMessage(error, A.ERR_ABORTED);
 
-function internalFailureResponse(source: unknown) {
+function internalFailureResponse(source: InvocationError) {
   if (source instanceof O.OperationDiagnosticError && O.isOperationDiagnosticId(source.diagnosticId)) {
     const entry = O.operationDiagnosticMessages[source.diagnosticId];
     return {
@@ -313,7 +335,11 @@ function internalFailureResponse(source: unknown) {
   return { kind: "internal" } as const;
 }
 
-function failureResponse(error: unknown, code: O.OperationErrorCode | undefined, internalError?: unknown) {
+function failureResponse(
+  error: InvocationError,
+  code: O.OperationErrorCode | undefined,
+  internalError?: O.OperationDiagnosticError,
+) {
   if (!code) return internalFailureResponse(internalError ?? error);
   const issues = O.readOperationValidationIssues(error);
   return {
@@ -323,11 +349,11 @@ function failureResponse(error: unknown, code: O.OperationErrorCode | undefined,
   } as const;
 }
 function failure(
-  error: unknown,
+  error: InvocationError,
   began: boolean,
   mode: "read" | "write",
   signal?: AbortSignal,
-  internalError?: unknown,
+  internalError?: O.OperationDiagnosticError,
 ) {
   const code = publicCode(error);
   if (hasMessage(error, A.ERR_NOT_FOUND) || code === "access_denied")
@@ -338,12 +364,12 @@ function failure(
     response: failureResponse(error, code, internalError),
   } as const;
 }
-function responseKind(value: unknown) {
+function responseKind(value: InvocationResult) {
   if (value == null) return "empty";
   if (Array.isArray(value)) return "array";
   return typeof value === "object" ? "object" : "value";
 }
-function missingOwnerId(required: unknown, input: unknown) {
+function missingOwnerId(required: O.OperationSchema["required"], input: InvocationInput) {
   return (
     Array.isArray(required) &&
     required.includes("ownerId") &&
@@ -356,7 +382,7 @@ function missingOwnerId(required: unknown, input: unknown) {
 async function parseOperationInput(
   ic: InvokeCtx,
   e: R.CompiledOperation,
-  input: unknown,
+  input: InvocationInput,
   sig: AbortSignal,
   check: () => void,
 ) {
@@ -375,7 +401,7 @@ function logHandlerFailure(
   operation: string,
   mode: "read" | "write",
   eventId: string,
-  error: unknown,
+  error: InvocationError,
 ) {
   log.log("operation.handler failed", {
     operation,
@@ -384,32 +410,38 @@ function logHandlerFailure(
     error: error instanceof Error ? error.message : String(error),
   });
 }
-function settledResponse(outcome: string, result: unknown) {
+function settledResponse(outcome: string, result: InvocationResult) {
   const issue = outcome === "rolled_back" ? O.readRollbackValidation(result) : undefined;
   if (issue) return { kind: "validation", code: issue.code, issues: [issue] } as const;
   return { kind: outcome === "committed" ? responseKind(result) : "internal" } as const;
 }
-async function perform(ic: InvokeCtx, e: R.CompiledOperation, access: A.HostAccess, input: unknown, call: Call) {
+async function perform(
+  ic: InvokeCtx,
+  e: R.CompiledOperation,
+  access: A.HostAccess,
+  input: InvocationInput,
+  call: Call,
+) {
   const journal = { workspaceId: access.workspaceId, audit: auditFor(ic, access), eventId: call.eventId };
   const control = checks(ic, e, access, call);
   const { sig, verify, check } = control;
   const name = e.descriptor.name;
-  let parsed: unknown;
+  let parsed: InvocationInput;
   let began = false;
-  let internalError: unknown;
+  let internalError: O.OperationDiagnosticError | undefined;
   try {
     check();
     parsed = await parseOperationInput(ic, e, input, sig, check);
     const ctx = operationContext(ic, access, journal, control, name);
     check();
     began = true;
-    let raw: unknown;
+    let raw: InvocationResult;
     try {
       raw = await e.handler(parsed, ctx);
     } catch (error) {
       check();
       if (error instanceof O.PublicOperationError) throw error;
-      internalError = error;
+      if (error instanceof O.OperationDiagnosticError) internalError = error;
       logHandlerFailure(ic.state.log, name, e.mode, call.eventId, error);
       throw new Error(A.ERR_FAILED);
     }
@@ -439,7 +471,7 @@ const makeApi = (opt: Opts, state: OpState, client = false, via?: Via): O.Operat
     list: () => describe(state.table.keys()).map((e) => e.name),
     describeAll: () => describe(state.table.keys()),
     describe: (name: string) => describe([name])[0],
-    invoke: (name: string, input: unknown, signal?: AbortSignal) => execute(ic, name, input, signal),
+    invoke: (name, input, signal) => execute(ic, name, input, signal),
   };
   if (!client && !via)
     api.forWeb = (grant) =>
@@ -464,7 +496,7 @@ function scopedApi(opt: Opts, state: OpState): O.ScopedOperations {
   };
   return Object.freeze({
     invoke,
-    safeArgsFor: (name: string, input: unknown) => safeFor(state.table.get(name), input),
+    safeArgsFor: (name: string, input: InvocationInput) => safeFor(state.table.get(name), input),
   });
 }
 function providedServices(options: Opts) {
