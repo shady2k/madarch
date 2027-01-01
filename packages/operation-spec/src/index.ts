@@ -4,7 +4,14 @@ import type {
   OperationScope,
   OperationSpec,
 } from "@madarch/contract-operations";
-export type SpecValue = string | number | boolean | null | undefined | object;
+export type SpecValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly SpecValue[]
+  | { readonly [key: string]: SpecValue };
 type SpecRecord = Readonly<Record<string, SpecValue>>;
 export type OperationBase = { readonly owner: string; readonly prefix: string };
 export type CompiledOperation = Pick<OperationSpec, "permission" | "handler"> & {
@@ -57,9 +64,11 @@ const jsonReplacer = (_k: string, v: SpecValue): SpecValue => {
   if (typeof v === "function" || typeof v === "symbol" || typeof v === "bigint") throw new Error("Non-JSON value");
   return v;
 };
-const freeze = (v: SpecValue): SpecValue =>
-  v !== null && typeof v === "object" ? (Object.values(v as SpecRecord).forEach(freeze), Object.freeze(v)) : v;
-const cloneEx = (name: string, value: SpecValue): SpecValue => {
+const freeze = (v: SpecValue | object): SpecValue =>
+  v !== null && typeof v === "object"
+    ? (Object.values(v as SpecRecord).forEach(freeze), Object.freeze(v) as SpecValue)
+    : v;
+const cloneEx = (name: string, value: SpecValue | object): SpecValue => {
   const raw = JSON.stringify(value, jsonReplacer);
   if (typeof raw !== "string") throw new Error(`Invalid operation inputExample: ${name}`);
   return freeze(JSON.parse(raw) as SpecValue);
@@ -128,8 +137,8 @@ function fieldForms(schema: SpecValue, root: SpecValue = schema, depth = 0): Mut
   if (!isRecord(resolved)) return [emptyFields()];
   return Array.isArray(resolved.anyOf) ? anyOfFields(resolved.anyOf, root, depth) : objectFields(resolved);
 }
-function inputFieldsOf(schema: SpecValue): OperationInputFields {
-  const forms = fieldForms(schema);
+function inputFieldsOf(schema: SpecValue | object): OperationInputFields {
+  const forms = fieldForms(schema as SpecValue);
   const first = forms[0] ?? emptyFields();
   if (forms.length === 1) return freezeFields(first);
   const required = first.required.filter((field) => forms.every((form) => form.required.includes(field)));

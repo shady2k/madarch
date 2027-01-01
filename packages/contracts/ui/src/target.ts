@@ -89,7 +89,7 @@ export function objectHrefForOperation(
   return entityKind ? targetHref({ kind: "object", ref: { entityKind, id } }) : undefined;
 }
 
-type TargetValue = object | string | number | boolean | bigint | symbol | null | undefined;
+type TargetValue = string | number | boolean | null | undefined | readonly TargetValue[] | { readonly [key: string]: TargetValue };
 type TargetRecord = Record<string, TargetValue>;
 
 function extractQueryItems(raw: TargetValue): readonly TargetValue[] {

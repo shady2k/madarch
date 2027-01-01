@@ -6,7 +6,7 @@ import { Activation } from "./activation.ts";
 import { Supervisor } from "./supervisor.ts";
 import { freezeGrants, type Capability, type HostGrants } from "./lifecycle.ts";
 // A host-provided Plugin object is built-in code; an external artifact is never imported here.
-type KernelValue = object | string | number | boolean | bigint | symbol | null | undefined;
+import type { KernelValue } from "./observability.ts";
 type PluginSource = Plugin | Readonly<{ trust: "untrusted"; id: string; load: () => unknown }>;
 function trusted(source: PluginSource): Plugin {
   if ("trust" in source) {

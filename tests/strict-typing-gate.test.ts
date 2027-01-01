@@ -145,3 +145,41 @@ test("scan includes non-package code and ratchet rejects added, replaced and sta
     expect(codes()).toEqual([]);
   });
 });
+
+test("rejects top-type union aliases and arbitrary double casts", () => {
+  expect(
+    findings(`
+      type FakeUnknown = object | string | number | boolean | bigint | symbol | null | undefined;
+      type EmptyTop = {} | null | undefined;
+      const widened = (42 as number) as string;
+      const viaObj = ({} as object) as { id: string };
+    `),
+  ).toEqual([
+    "strict-typing/unknown",
+    "strict-typing/unknown",
+    "strict-typing/double-cast",
+    "strict-typing/double-cast",
+  ]);
+});
+
+test("rejects unvalidated parse* functions and fake catch callbacks", () => {
+  expect(
+    findings(`
+      function parseLabel(value: unknown) { return value; }
+      function parseStrict(value: unknown): string | undefined { return typeof value === "string" ? value : undefined; }
+      const fake = { catch(cb: (value: string) => void) { cb("x"); } };
+      fake.catch((error: unknown) => String(error));
+      void Promise.resolve().catch((error: unknown) => String(error));
+    `),
+  ).toEqual(["strict-typing/unknown", "strict-typing/unknown", "strict-typing/unknown"]);
+});
+
+test("rejects parse* functions with cast return types and Invoke outside SDK transport", () => {
+  expect(
+    findings(`
+      function parseLabel(value: unknown): string { return value as string; }
+      type Invoke = (value: unknown) => number;
+      const isString = (value: unknown): value is string => typeof value === "string";
+    `),
+  ).toEqual(["strict-typing/unknown", "strict-typing/unknown"]);
+});

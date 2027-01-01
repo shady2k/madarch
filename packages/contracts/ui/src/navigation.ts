@@ -3,7 +3,7 @@ import { record } from "./helpers.ts";
 import type { UiNavigationView, UiNavPage } from "./page.ts";
 import { parseTarget, targetHref } from "./target.ts";
 
-type NavValue = object | string | number | boolean | bigint | symbol | null | undefined;
+type NavValue = string | number | boolean | null | undefined | readonly NavValue[] | { readonly [key: string]: NavValue };
 
 export const DEFAULT_COLLECTION_VIEW = "default";
 

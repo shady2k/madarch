@@ -1,8 +1,21 @@
+import { fixtureComponent, fixtureProps, fixtureUiContext } from "../test-support/ui-fixture-component.ts";
 import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type {
   UiComponentContext,
+  UiReadingLayoutProps,
+  UiRelationRailProps,
+  UiPageHeaderProps,
+  UiRecordHeaderProps,
+  UiTypographyProps,
+  UiDefinitionListProps,
+  UiBadgeProps,
+  UiButtonProps,
+  UiIconProps,
+  UiFieldHeadingProps,
+  UiCollectionViewProps,
+  UiTabsProps,
   UiInlineContentProps,
   UiTypeAuthoringGuideProps,
 } from "../packages/contracts/ui/src/index.ts";
@@ -13,53 +26,55 @@ import { FieldsView } from "../plugins/ui/collection-view/src/fields.tsx";
 import { CatalogTypePage } from "../plugins/page/catalog/src/type-page.tsx";
 import type { CatalogEntry } from "../plugins/page/catalog/src/model.ts";
 
-function makeContext(): UiComponentContext {
-  const map: Record<string, (props: Record<string, unknown>) => ReturnType<typeof createElement>> = {
-    "ui.page-header": (p) => createElement("header", null, String(p.title ?? "")),
-    "ui.record-header": (p) => createElement("h1", null, String(p.title ?? "")),
-    "ui.typography": (p) => createElement("p", null, p.children as never),
-    "ui.definition-list": (p) => {
-      const items = Array.isArray(p.items) ? (p.items as { id: string; label: string; value: string }[]) : [];
-      return createElement(
-        "dl",
-        { "data-variant": String(p.variant ?? "default") },
-        items.map((item) => createElement("div", { key: item.id }, `${item.label}:${item.value}`)),
-      );
-    },
-    "ui.badge": (p) => createElement("span", { "data-badge": "1" }, p.children as never),
-    "ui.button": (p) =>
-      createElement(
-        "button",
-        {
-          type: p.type,
-          "aria-expanded": p["aria-expanded"],
-          "aria-label": p["aria-label"],
-          "data-testid": p["data-testid"],
-        },
-        p.children as never,
-      ),
-    "ui.icon": (p) => createElement("span", { "data-icon": String(p.name ?? "") }),
-    "ui.field-heading": (p) => createElement("strong", null, String(p.label ?? "")),
-    "ui.schema-view": () => createElement("div", { "data-testid": "stub-schema" }, "schema"),
-    "ui.inline-content": (p) => {
-      const { source } = p as unknown as UiInlineContentProps;
-      return createElement("span", { "data-testid": "stub-inline-content" }, String(source));
-    },
+const components = {
+  "ui.page-header": fixtureProps<UiPageHeaderProps>((p) => createElement("header", null, p.title)),
+  "ui.record-header": fixtureProps<UiRecordHeaderProps>((p) => createElement("h1", null, p.title)),
+  "ui.typography": fixtureProps<UiTypographyProps>((p) => createElement("p", null, p.children)),
+  "ui.definition-list": fixtureProps<UiDefinitionListProps>((p) =>
+    createElement(
+      "dl",
+      { "data-variant": p.variant ?? "default" },
+      p.items.map((item) => createElement("div", { key: item.id }, item.label, ":", item.value)),
+    ),
+  ),
+  "ui.badge": fixtureProps<UiBadgeProps>((p) => createElement("span", { "data-badge": "1" }, p.children)),
+  "ui.button": fixtureProps<UiButtonProps>((p) =>
+    createElement(
+      "button",
+      {
+        type: p.type,
+        "aria-expanded": p["aria-expanded"],
+        "aria-label": p["aria-label"],
+        "data-testid": p["data-testid"],
+      },
+      p.children,
+    ),
+  ),
+  "ui.icon": fixtureProps<UiIconProps>((p) => createElement("span", { "data-icon": p.name })),
+  "ui.field-heading": fixtureProps<UiFieldHeadingProps>((p) => createElement("strong", null, p.label)),
+  "ui.schema-view": () => createElement("div", { "data-testid": "stub-schema" }, "schema"),
+  "ui.inline-content": fixtureProps<UiInlineContentProps>((p) =>
+    createElement("span", { "data-testid": "stub-inline-content" }, String(p.source)),
+  ),
+  "ui.reading-layout": fixtureComponent<UiReadingLayoutProps>((args) => createElement(ReadingLayoutPlugin, args)),
+  "ui.relation-rail": fixtureComponent<UiRelationRailProps>((args) => createElement(RelationRailPlugin, args)),
+  "ui.type-authoring-guide": fixtureComponent<UiTypeAuthoringGuideProps>((args) =>
+    createElement(TypeAuthoringGuidePlugin, args),
+  ),
+  "ui.collection-view": fixtureComponent<UiCollectionViewProps>(({ context, props }) =>
+    props ? createElement(FieldsView, { context, raw: props }) : null,
+  ),
+};
+
+function makeContext(extra: Readonly<Record<string, ReturnType<typeof fixtureComponent>>> = {}): UiComponentContext {
+  const context = fixtureUiContext({ ...components, ...extra }, { pages: [], invoke: () => Promise.resolve(null) });
+  return {
+    ...context,
+    component: (id) =>
+      context.hasReactComponent?.(id)
+        ? context.component(id)
+        : (props) => createElement("div", null, (props as Pick<UiTypographyProps, "children">).children),
   };
-  const ctx = {
-    operations: [],
-    pages: [],
-    signal: new AbortController().signal,
-    invoke: () => Promise.resolve(null),
-    hasReactComponent: (id: string) => id in map,
-    component: (id: string) =>
-      (map[id] ?? ((p: Record<string, unknown>) => createElement("div", null, p.children as never))) as never,
-  } as unknown as UiComponentContext;
-  map["ui.reading-layout"] = (p) => createElement(ReadingLayoutPlugin, { context: ctx, props: p as never });
-  map["ui.relation-rail"] = (p) => createElement(RelationRailPlugin, { context: ctx, props: p as never });
-  map["ui.type-authoring-guide"] = (p) => createElement(TypeAuthoringGuidePlugin, { context: ctx, props: p as never });
-  map["ui.collection-view"] = (p) => createElement(FieldsView, { context: ctx, raw: p as never });
-  return ctx;
 }
 
 test("TypeAuthoringGuide r5 renders avoid -> example -> schema -> sources with no how-to-fill list", () => {
@@ -205,26 +220,23 @@ test("CatalogTypePage uses ReadingLayout, collapsible RelationRail, inline field
 });
 
 test("CatalogTypePage keeps active about tab when records route is absent and renders records tab when present", () => {
-  const baseCtx = makeContext();
-  const baseMap: Record<string, (props: Record<string, unknown>) => ReturnType<typeof createElement>> = {
-    "ui.tabs": (p) => {
-      const items = Array.isArray(p.items) ? (p.items as { id: string; label: string; href?: string; active?: boolean }[]) : [];
-      return createElement(
+  const ctx = makeContext({
+    "ui.tabs": fixtureProps<UiTabsProps>((p) =>
+      createElement(
         "nav",
-        { "data-testid": String(p.testId ?? "tabs"), "data-active": String(p.activeId ?? "") },
-        items.map((item) =>
+        { "data-testid": p.testId ?? "tabs", "data-active": p.activeId ?? "" },
+        (p.items ?? []).map((item) =>
           item.href
             ? createElement("a", { key: item.id, href: item.href, "data-tab": item.id }, item.label)
-            : createElement("span", { key: item.id, "data-tab": item.id, "aria-current": item.active ? "page" : undefined }, item.label),
+            : createElement(
+                "span",
+                { key: item.id, "data-tab": item.id, "aria-current": item.active ? "page" : undefined },
+                item.label,
+              ),
         ),
-      );
-    },
-  };
-  const ctx = {
-    ...baseCtx,
-    hasReactComponent: (id: string) => id in baseMap || baseCtx.hasReactComponent!(id),
-    component: (id: string) => (baseMap[id] ?? baseCtx.component(id)) as never,
-  } as unknown as UiComponentContext;
+      ),
+    ),
+  });
 
   const baseEntry: CatalogEntry = {
     pluginId: "system.entity.requirement",

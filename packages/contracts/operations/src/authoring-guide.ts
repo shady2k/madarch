@@ -12,7 +12,14 @@ export interface AuthoringGuide {
 export const MAX_AUTHORING_GUIDE_BYTES = 4096;
 export const authoringGuideBytes = (value: unknown): number => new TextEncoder().encode(JSON.stringify(value)).length;
 
-type GuideValue = object | string | number | boolean | bigint | symbol | null | undefined;
+type GuideValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly GuideValue[]
+  | { readonly [key: string]: GuideValue };
 type GuideRecord = Record<string, GuideValue>;
 
 const record = (value: GuideValue): value is GuideRecord =>
@@ -23,14 +30,14 @@ function validAvoid(value: GuideValue): boolean {
   return Array.isArray(value) && value.length >= 2 && value.length <= 3 && value.every(text);
 }
 
-function guideText(value: GuideValue): value is AuthoringGuideText {
+function guideText(value: unknown): value is AuthoringGuideText {
   return (
-    record(value) &&
-    record(value["hints"]) &&
-    Object.keys(value["hints"]).length > 0 &&
-    Object.values(value["hints"]).every(text) &&
-    validAvoid(value["avoid"]) &&
-    text(value["example"])
+    record(value as GuideValue) &&
+    record((value as GuideRecord)["hints"]) &&
+    Object.keys((value as GuideRecord)["hints"] as GuideRecord).length > 0 &&
+    Object.values((value as GuideRecord)["hints"] as GuideRecord).every(text) &&
+    validAvoid((value as GuideRecord)["avoid"]) &&
+    text((value as GuideRecord)["example"])
   );
 }
 

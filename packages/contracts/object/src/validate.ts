@@ -8,7 +8,14 @@ import type {
   RelationSection,
 } from "./types.ts";
 
-type ValidateValue = object | string | number | boolean | bigint | symbol | null | undefined;
+type ValidateValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly ValidateValue[]
+  | { readonly [key: string]: ValidateValue };
 type ValidateRecord = Readonly<Record<string, ValidateValue>>;
 
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
@@ -99,7 +106,7 @@ function parseBodyField(raw: ValidateValue): ObjectBodyField | undefined {
   const format = nonEmptyString(raw.format);
   const extras = optionalBodyExtras(raw as ValidateRecord);
   if (!field || !format || !extras) return undefined;
-  return withParticipants({ field, format, ...extras }, raw.participantsField as ValidateValue);
+  return withParticipants({ field, format, ...extras }, raw.participantsField);
 }
 
 function parseBodyFields(raw: ValidateValue): readonly ObjectBodyField[] | undefined {

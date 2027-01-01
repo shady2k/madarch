@@ -2,7 +2,7 @@ import { bindEventConsumer, scopedService, type ManifestEvent } from "@madarch/c
 import { Context, type Fiber, type FiberState } from "@deepseek-ai/cordis";
 import { requireMethods, type PluginContext, type ServiceToken, type ServiceConsumer } from "@madarch/plugin-api";
 import * as C from "./capabilities.ts";
-import { record, tracked } from "./effects.ts";
+import { record, tracked, type ErrorValue } from "./effects.ts";
 import type { KernelValue, Observability } from "./observability.ts";
 import type { Tracer } from "./tracing.ts";
 // Cordis 4.2.1 declares FiberState as a const enum, but does not export it at runtime.
@@ -11,7 +11,7 @@ interface Entry {
   fiber: Fiber;
   caps: C.FrozenCaps;
   state: ReturnType<ServiceConsumer["state"]>;
-  errors: KernelValue[];
+  errors: ErrorValue[];
   abort: () => void;
 }
 type Registry = () => readonly ManifestEvent[];
@@ -112,7 +112,7 @@ export class Composition {
     if (this.stopped) return;
     if (this.fibers.has(caps.id)) throw new Error("Duplicate plugin ID");
     const stop = new AbortController();
-    const errors: KernelValue[] = [];
+    const errors: ErrorValue[] = [];
     const { tracer, live, logs: subscribe } = this;
     const scope = this.scope.extend();
     this.observe(scope, caps.id);

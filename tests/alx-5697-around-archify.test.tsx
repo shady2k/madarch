@@ -1,3 +1,4 @@
+import { fixtureProps, fixtureUiContext } from "../test-support/ui-fixture-component.ts";
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { createElement } from "react";
@@ -28,49 +29,70 @@ interface ArchifyDoc {
 
 function mockContext(capture?: CapturedFrame): UiComponentContext {
   return {
-    instanceId: "test-around",
-    signal: new AbortController().signal,
-    operations: [
+    ...fixtureUiContext(
       {
-        name: "use-case.list",
-        entityKind: "product.use-case",
-        collection: { space: "Entities", label: "Сценарии использования", columns: ["name"] },
-      },
-      {
-        name: "system.list",
-        entityKind: "arch.system",
-        collection: { space: "Entities", label: "Программные системы", columns: ["name"] },
-      },
-    ],
-    invoke: () => Promise.resolve(undefined),
-    hasReactComponent: (id: string) => id === "ui.diagram-frame",
-    component: ((id: string) => {
-      if (id === "ui.diagram-frame") {
-        return (props: UiDiagramFrameProps) => {
+        "ui.diagram-frame": fixtureProps<UiDiagramFrameProps>((props) => {
           if (capture) capture.props = props;
           return createElement("div", {
             "data-diagram-frame": props.defaultEngine ?? props.format,
             "data-engine-count": String(props.engines?.length ?? 0),
           });
-        };
-      }
-      if (id === "ui.page-header") {
-        return (props: { title: string }) => createElement("h2", null, props.title);
-      }
-      return () => null;
-    }) as UiComponentContext["component"],
-  } as unknown as UiComponentContext;
+        }),
+        "ui.page-header": fixtureProps<{ title: string }>((props) => createElement("h2", null, props.title)),
+      },
+      {
+        instanceId: "test-around",
+        operations: [
+          {
+            name: "use-case.list",
+            owner: "use-case",
+            description: "Use cases",
+            entityKind: "product.use-case",
+            collection: { space: "Entities", label: "Сценарии использования", columns: ["name"] },
+          },
+          {
+            name: "system.list",
+            owner: "system",
+            description: "Systems",
+            entityKind: "arch.system",
+            collection: { space: "Entities", label: "Программные системы", columns: ["name"] },
+          },
+        ],
+        invoke: () => Promise.resolve(undefined),
+      },
+      () => null,
+    ),
+    hasReactComponent: (id) => id === "ui.diagram-frame",
+  };
+}
+
+function relationModel(
+  ref: UiObjectModel["ref"],
+  title: string,
+  owner: string,
+  relations: UiObjectModel["relations"],
+): UiObjectModel {
+  return {
+    ref,
+    title,
+    owner,
+    revision: 1,
+    schema: {
+      entityType: owner,
+      kind: ref.entityKind,
+      titleField: "name",
+      fieldRules: {},
+      bodyFields: [],
+      acceptsBlocks: false,
+    },
+    properties: {},
+    body: [],
+    relations,
+  };
 }
 
 function makeModel(relations: UiObjectModel["relations"]): UiObjectModel {
-  return {
-    ref: { entityKind: "product.use-case", id: "uc-1" },
-    title: "Оформление заказа",
-    owner: "use-case",
-    schema: { fields: [] },
-    fields: {},
-    relations,
-  } as unknown as UiObjectModel;
+  return relationModel({ entityKind: "product.use-case", id: "uc-1" }, "Оформление заказа", "use-case", relations);
 }
 
 function installRuLocale(): void {
@@ -89,8 +111,7 @@ function installRuLocale(): void {
       const tpl = ru[key] ?? key;
       return tpl.replace(/\{\{(\w+)\}\}/g, (_match: string, k: string) => String(values?.[k] ?? `{{${k}}}`));
     },
-    format: (v: unknown) => String(v),
-  } as unknown as Parameters<typeof installLocalization>[0]);
+  });
 }
 
 function sampleExpandedGroups() {
@@ -270,24 +291,19 @@ function makeIncomingFeatureContext(capture: CapturedFrame): UiComponentContext 
     operations: [
       {
         name: "feature.list",
+        owner: "feature",
+        description: "Features",
         entityKind: "product.feature",
         collection: { space: "Entities", label: "Фичи", columns: ["name"] },
       },
     ],
-  } as unknown as UiComponentContext;
+  };
 }
 
 function makeIncomingFeatureModel(): UiObjectModel {
-  return {
-    ref: { entityKind: "product.feature", id: "feat-b" },
-    title: "Фича B",
-    owner: "feature",
-    schema: { fields: [] },
-    fields: {},
-    relations: [
-      { direction: "in", key: "hasPart", target: { entityKind: "product.feature", id: "feat-a" }, label: "Фича A" },
-    ],
-  } as unknown as UiObjectModel;
+  return relationModel({ entityKind: "product.feature", id: "feat-b" }, "Фича B", "feature", [
+    { direction: "in", key: "hasPart", target: { entityKind: "product.feature", id: "feat-a" }, label: "Фича A" },
+  ]);
 }
 
 function assertIncomingForwardLabel(props: UiDiagramFrameProps): void {

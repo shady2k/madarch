@@ -1,3 +1,4 @@
+import type { GraphRow } from "@madarch/contract-graph";
 import {
   declaredEntitySchema,
   describeDependencies,
@@ -373,9 +374,7 @@ export function registeredEntityKind(prefix: string) {
   const entry = [...registrations].find(([id]) => id === prefix)?.[1];
   return entry && declaredEntitySchema(entry.token)?.kind;
 }
-export function entityReferencePolicy(
-  node: Readonly<Record<string, string | number | boolean | null | undefined | object>>,
-) {
+export function entityReferencePolicy(node: GraphRow) {
   const type = node["entityType"];
   const entry = [...registrations].find(([id]) => id === type)?.[1];
   const schema = entry && declaredEntitySchema(entry.token);
