@@ -194,6 +194,19 @@ it("validates field flags without coercion and reports the first invalid flag", 
   expect(() => parseFlags({ technical: null })).toThrow(/\.technical: must be true/);
 });
 
+it("reports schema identity issues before optional settings and fields", () => {
+  const yaml = fs.readFileSync(PILOT_YAML, "utf8");
+  const spec = parseDomainPackYaml(yaml);
+  const entity = spec.entities[0];
+  if (!entity) throw new Error("Missing pilot entity");
+  const check = (patch: object) =>
+    parseDomainPackYaml(yaml, () => ({ ...spec, entities: [{ ...entity, schema: { ...entity.schema, ...patch } }] }));
+  expect(() => check({ prefix: "other", catalogId: null })).toThrow(/schema\.prefix "other" must match id/);
+  expect(() => check({ kind: "two words", title: null })).toThrow(/schema\.kind must not contain whitespace/);
+  expect(() => check({ summaryField: " ", dag: false })).toThrow(/schema\.summaryField: must be a non-empty string/);
+  expect(() => check({ idPrefix: 4, fields: null })).toThrow(/schema\.idPrefix: must be a non-empty string/);
+});
+
 it("validates field declarations and both relation direction lists", () => {
   const yaml = fs.readFileSync(PILOT_YAML, "utf8");
   const spec = parseDomainPackYaml(yaml);
