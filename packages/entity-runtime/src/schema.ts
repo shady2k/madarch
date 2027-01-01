@@ -9,6 +9,7 @@ import {
   type EntityDependencies,
   type EntityDependency,
 } from "@madarch/contract-operations";
+import type { ObjectBodyField, ObjectPresentation } from "@madarch/contract-object";
 import { resolvePresentation } from "./body-fields.ts";
 import { checkGroundingPolicy, type GroundingPolicy } from "./grounding.ts";
 import { isRecord, type RecordData } from "./graph.ts";
@@ -96,7 +97,7 @@ export interface EntitySchema extends Pick<Collection, "locales" | "summaryField
   readonly pathProjection?: { readonly path: string; readonly measures?: readonly string[] };
   readonly relations: RelationRules;
   readonly stampsRelationEvidence?: true;
-  readonly presentation?: Readonly<Record<string, unknown>>;
+  readonly presentation?: Omit<ObjectPresentation, "bodyFields"> & Pick<Partial<ObjectPresentation>, "bodyFields">;
   readonly grounding?: GroundingPolicy;
   readonly template?: { readonly format: "markdown"; readonly source: string };
 }
@@ -355,7 +356,7 @@ function hasLabelList(s: EntitySchema, name: string): boolean {
   return (
     Array.isArray(body) &&
     body.some(
-      (entry: unknown) =>
+      (entry: ObjectBodyField) =>
         isRecord(entry) &&
         entry["field"] === name &&
         (entry["format"] === "step-list" || entry["format"] === "label-list"),
