@@ -1,4 +1,4 @@
-import { eventsTraceOperation, type EventTraceSpan } from "@madarch/contract-graph/operations";
+import { eventsTraceOperation, graphOperation, type EventTraceSpan } from "@madarch/contract-graph/operations";
 import { localization, lookupLabel, lookupRecordTitle } from "@madarch/contract-i18n";
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import {
@@ -70,18 +70,21 @@ function RelatedRecord({ context, id, label }: { context: UiComponentContext; id
   const [href, setHref] = useState<string>();
   const Button = context.component<UiButtonProps>("ui.button");
   useEffect(() => {
-    if (context.objectRouteAvailable === false || !context.operations.some((op) => op.name === "graph.show")) return;
+    if (
+      context.objectRouteAvailable === false ||
+      !context.operations.some((op) => op.name === graphOperation.show.name)
+    )
+      return;
     const abort = new AbortController();
     const signal = AbortSignal.any([context.signal, abort.signal]);
-    void context.invoke("graph.show", { id, include: [] }, signal).then(
-      (raw) => {
-        const type = record(raw)?.type;
-        if (!signal.aborted && typeof type === "string") {
-          setHref(recordHref(context, type, id));
-        }
-      },
-      () => undefined,
-    );
+    void graphOperation.show
+      .call({ invoke: (name, input) => context.invoke(name, input, signal) }, { id, include: [] })
+      .then(
+        (node) => {
+          if (!signal.aborted && node.status === "found") setHref(recordHref(context, node.type, id));
+        },
+        () => undefined,
+      );
     return () => {
       abort.abort();
     };
