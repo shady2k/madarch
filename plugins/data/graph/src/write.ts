@@ -12,6 +12,7 @@ import {
   type NodeWritePolicy,
 } from "./evidence.ts";
 import {
+  bodyOf,
   collectGroundingInvalidations,
   decisionSourceLocator,
   decisionText,
@@ -22,11 +23,11 @@ import {
   syncFragmentRefAboutEdges,
   validateAboutEdgeLocks,
   isHex64,
+  kindOf,
   nonBlank,
   statementMatchesFragment,
 } from "./grounding.ts";
 import { isVisible, orderedIntent, place } from "./placement.ts";
-export type Fact = { kind?: unknown; value?: Record<string, unknown> } | null;
 type Cond = NonNullable<Parameters<G.Graph["apply"]>[4]>;
 type Over = Extract<Cond, { overlay: unknown }>;
 type Guard = Exclude<Cond, { ordered: G.OrderedEdge } | Over>;
@@ -68,7 +69,10 @@ function parse({ kind: a, value }: G.Change): Action {
 export function checkScope({ graphId, subject, revision }: G.Scope) {
   if (![graphId, subject, revision].every(Boolean)) throw bad("Invalid graph scope");
 }
-const body = (r?: J) => (r?.fact as Fact)?.value;
+function body(row?: J): Rec | undefined {
+  const value = obj(row?.fact).value;
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? obj(value) : undefined;
+}
 const intent = (g: Guard, actor: string) =>
   "patch" in g
     ? [actor, g.id, g.expectedVersion, g.patch, ...(g.expectedApproval !== undefined ? [g.expectedApproval] : [])]
@@ -81,9 +85,9 @@ function ids(cs: Action[], g?: Guard) {
   return [id];
 }
 function endpoints(row: Action | J) {
-  const f = ("fact" in row ? row.fact : null) as Fact,
-    v = f?.value;
-  return f?.kind === "edge" && v && v.active !== false ? [v.fromId, v.toId].filter(text).map((id) => `node:${id}`) : [];
+  if (!("fact" in row) || kindOf(row) !== "edge") return [];
+  const v = bodyOf(row);
+  return v["active"] !== false ? [v["fromId"], v["toId"]].filter(text).map((id) => `node:${id}`) : [];
 }
 type BatchRejection = {
   readonly outcome: "rolled_back";
@@ -180,7 +184,7 @@ const isHasStatementEdge = (edge: J, statementId: string): boolean => {
 
 const mergeEdgeRows = (existing: readonly J[], allRows: readonly J[]): J[] => {
   const merged = new Map(existing.map((r) => [r.id, r]));
-  for (const r of allRows) if ((r.fact as Fact)?.kind === "edge") merged.set(r.id, r);
+  for (const r of allRows) if (kindOf(r) === "edge") merged.set(r.id, r);
   return [...merged.values()];
 };
 
@@ -642,7 +646,7 @@ function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[
   });
 }
 const current = (r: J | undefined, at: number) =>
-  r && !r.revokedAt && isVisible(r, at) && (r.fact as Fact)?.kind === "node" ? body(r) : undefined;
+  r && !r.revokedAt && isVisible(r, at) && kindOf(r) === "node" ? body(r) : undefined;
 const patchVersionOk = (g: Extract<Guard, { patch: unknown }>, v: Rec | undefined) =>
   g.expectedVersion === 0
     ? !v && g.observedVersion === 0
@@ -796,11 +800,10 @@ function translationTarget(value: unknown): G.BatchTranslationTarget | undefined
 function batchTargets(rows: readonly J[], prior: readonly J[]): G.BatchTranslationTarget[] {
   const previous = new Map(prior.map((row) => [row.id, row]));
   return rows.flatMap((row) => {
-    const fact = row.fact as Fact;
-    if (row.revokedAt || fact?.kind !== "node") return [];
+    if (row.revokedAt || kindOf(row) !== "node") return [];
     const before = previous.get(row.id);
     if (before && !before.revokedAt && canonical(before.fact) === canonical(row.fact)) return [];
-    const target = translationTarget(fact.value);
+    const target = translationTarget(bodyOf(row));
     return target ? [target] : [];
   });
 }
