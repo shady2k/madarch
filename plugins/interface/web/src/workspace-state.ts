@@ -124,7 +124,7 @@ export function useAllowedPages(
   }, [slots, pagesVersion, language, operations, current]);
 }
 
-function parseNavigationSnapshot(raw: unknown): UiNavigationSnapshot | undefined {
+function parseNavigationSnapshot(raw: Awaited<ReturnType<typeof invoke>>): UiNavigationSnapshot | undefined {
   const value = record(raw);
   if (typeof value?.workspaceId !== "string" || typeof value.principalId !== "string") return undefined;
   try {

@@ -74,7 +74,6 @@ export function buildTaskSummary(
   };
 }
 export async function listTasks(rt: EntityRuntime, ctx: OperationContext, input: TaskListInput) {
-  const raw = input as TaskListInput & Readonly<Record<string, unknown>>;
   if (rt.backend.queryNodes) {
     const access = checkedScope(rt, ctx);
     const types = ctx.principal.types;
@@ -86,7 +85,7 @@ export async function listTasks(rt: EntityRuntime, ctx: OperationContext, input:
       ...(input.identifier !== undefined ? [{ op: "eq" as const, field: "identifier", value: input.identifier }] : []),
     ];
     const extraFilter = extraItems.length ? { op: "and" as const, items: extraItems } : undefined;
-    const baseQuery = buildNodeListQuery("task", raw, extraFilter);
+    const baseQuery = buildNodeListQuery("task", { ...input }, extraFilter);
     const rels = [
       ...(baseQuery.relations ?? []),
       ...(input.relatedTo && input.relationType

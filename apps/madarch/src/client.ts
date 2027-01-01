@@ -209,8 +209,12 @@ export async function runClient(args: readonly string[]) {
     connect,
     mcp: (url) => runMcpApp(client(url, "mcp")),
   });
-  if (result.output !== undefined)
-    console.log(result.format === "text" ? result.output : JSON.stringify(result.output));
+  if (result.output !== undefined) {
+    const rendered =
+      result.format === "text" && typeof result.output === "string" ? result.output : JSON.stringify(result.output);
+    if (result.stream === "stderr") console.error(rendered);
+    else console.log(rendered);
+  }
   process.exitCode = result.exitCode;
 }
 
