@@ -175,12 +175,16 @@ test("block dynamic ownership publishes acceptsBlocks, links ordered blocks with
   }
 });
 
-test("block placement accepts a registered owner schema without a .schema suffix", async () => {
+test("block placement and listing accept a registered owner schema without a .schema suffix", async () => {
   const { kernel, call } = await startFixture(ALL_PERMS, false, true);
   try {
-    const { outcomes, note } = await seedOrderedBlocks(call);
+    const { msId, outcomes, note } = await seedOrderedBlocks(call);
     expect(outcomes).toEqual(["committed", "committed"]);
     expect(note).toBe("Fixture link note");
+    const listed = await call<{ blocks: { title: string }[] }>("block.list-by-owner", {
+      owner: { entityKind: "milestone", id: msId },
+    });
+    expect(listed.blocks.map((block) => block.title)).toEqual(["Beta", "Alpha"]);
   } finally {
     await kernel.stop();
   }

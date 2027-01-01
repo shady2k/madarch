@@ -118,8 +118,7 @@ async function fetchReferences(
   signal: AbortSignal,
 ): Promise<ReadonlyMap<string, FragmentReference>> {
   const result = new Map<string, FragmentReference>();
-  const invoke = context.invoke;
-  if (!invoke) return result;
+  if (!context.invoke) return result;
   const kinds = new Map(reads.map((op) => [op.entityType, op.entityKind]));
   const targets = [...nodes.values()];
   const batchSize = 16;
@@ -129,7 +128,7 @@ async function fetchReferences(
     const references = await Promise.all(
       batch.map((node) => {
         const kind = kinds.get(node.entityType);
-        return kind ? readReference(node.id, kind, reads, invoke, signal) : Promise.resolve(undefined);
+        return kind ? readReference(node.id, kind, reads, context, signal) : Promise.resolve(undefined);
       }),
     );
     for (const reference of references) {
@@ -164,11 +163,12 @@ async function readReference(
   id: string,
   kind: string,
   reads: readonly OperationDescriptor[],
-  invoke: NonNullable<OperationContext["invoke"]>,
+  context: OperationContext,
   signal: AbortSignal,
 ) {
-  const detail = resolveEntityDescriptors(reads, kind)?.detail;
-  if (!detail) return undefined;
+  const { invoke } = context;
+  const detail = resolveEntityDescriptors(reads, kind, context)?.detail;
+  if (!detail || !invoke) return undefined;
   const raw = await invoke(detail.operation, { [detail.inputField]: id }, signal).catch((error: unknown) => {
     signal.throwIfAborted();
     if (isMaskedReadError(error)) return undefined;
@@ -208,7 +208,7 @@ async function fetchAuthorizedStatements(
   signal: AbortSignal,
 ): Promise<ReadonlyMap<string, AuthorizedStatement>> {
   if (!stmtIds.length) return new Map();
-  const binding = resolveEntityDescriptors(reads, "doc.statement");
+  const binding = resolveEntityDescriptors(reads, "doc.statement", context);
   if (!binding || !context.invoke) throw new Error("Statement read forbidden");
   const uniq = [...new Set(stmtIds)];
   const results = await Promise.all(
