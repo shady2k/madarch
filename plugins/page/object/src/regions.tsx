@@ -40,6 +40,7 @@ import {
 import { Confirmation } from "./confirmation.tsx";
 import { StatusControl } from "./status-control.tsx";
 import { fieldLabel, t } from "./messages.ts";
+import { readableRelationTarget } from "./relations.ts";
 
 export { FormatValue };
 
@@ -92,31 +93,40 @@ function nonEmptyStr(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
-function quoteFromGrounds(grounds: unknown): { readonly label: string; readonly href?: string } | undefined {
+function hrefForTarget(operations: UiComponentContext["operations"], id: string | undefined): string | undefined {
+  const ref = id ? readableRelationTarget(operations, id) : undefined;
+  return ref ? targetHref({ kind: "object", ref }) : undefined;
+}
+
+function quoteFromGrounds(
+  operations: UiComponentContext["operations"],
+  grounds: unknown,
+): { readonly label: string; readonly href?: string } | undefined {
   if (!Array.isArray(grounds)) return undefined;
   const quoteGround = grounds.map((entry) => record(entry)).find((g) => g?.resolvedKind === "quote");
   if (!quoteGround) return undefined;
   const evidence = record(quoteGround.resolvedEvidence);
   const author = nonEmptyStr(evidence?.author);
   const quoteId = nonEmptyStr(quoteGround.toId) ?? nonEmptyStr(record(quoteGround.approvalBinding)?.sourceId);
+  const href = hrefForTarget(operations, quoteId);
   return {
     label: author ? t("source-quote", { author }) : t("source-quote-plain"),
-    ...(quoteId ? { href: targetHref({ kind: "object", ref: { entityKind: "quote", id: quoteId } }) } : {}),
+    ...(href ? { href } : {}),
   };
 }
 
 function sourceFromStatement(
+  operations: UiComponentContext["operations"],
   statements: readonly unknown[],
   rawSource: string,
 ): { readonly label: string; readonly href?: string } | undefined {
   const row = statements.map((entry) => record(entry)).find((r) => nonEmptyStr(record(r?.statement)?.id) === rawSource);
   if (!row) return undefined;
-  const quote = quoteFromGrounds(row.grounds);
+  const quote = quoteFromGrounds(operations, row.grounds);
   if (quote) return quote;
-  const stmt = record(row.statement);
-  const name = nonEmptyStr(stmt?.name);
-  const kind = nonEmptyStr(stmt?.entityType) ?? "doc.statement";
-  return name ? { label: name, href: targetHref({ kind: "object", ref: { entityKind: kind, id: rawSource } }) } : undefined;
+  const name = nonEmptyStr(record(row.statement)?.name);
+  const href = hrefForTarget(operations, rawSource);
+  return name ? { label: name, ...(href ? { href } : {}) } : undefined;
 }
 
 function sourceFromRelation(
@@ -132,11 +142,15 @@ function sourceFromRelation(
 }
 
 function resolveStatementSource(
+  operations: UiComponentContext["operations"],
   model: UiObjectModel,
   rawSource: string,
 ): { readonly label: string; readonly href?: string } | undefined {
   if (!rawSource) return undefined;
-  return sourceFromStatement(model.fragmentStatements ?? [], rawSource) ?? sourceFromRelation(model.relations, rawSource);
+  return (
+    sourceFromStatement(operations, model.fragmentStatements ?? [], rawSource) ??
+    sourceFromRelation(model.relations, rawSource)
+  );
 }
 
 function computeProvenanceDisplay(
@@ -167,7 +181,7 @@ function ObjectProvenance({
   const { source, commit } = readProvenance([entity]);
   const [links, setLinks] = useState<Awaited<ReturnType<typeof resolveSourceReferences>>>();
   const isRawStatement = /^statement-[0-9a-f-]{8,}$/i.test(source);
-  const resolved = resolveStatementSource(model, source);
+  const resolved = resolveStatementSource(context.operations, model, source);
   const lookupSource = resolved || isRawStatement ? "" : source;
   useEffect(() => {
     if (!lookupSource && !commit) return undefined;
