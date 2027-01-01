@@ -779,7 +779,6 @@ plugins/renderer/likec4/src/browser.ts	strict-typing/string-invoke	7ddb33aa3ea44
 plugins/renderer/likec4/src/browser.ts	strict-typing/unknown	7b8cf4d8fb179461ac603656
 plugins/renderer/likec4/src/browser.ts	strict-typing/unknown	a9168972526280ccbd6593e9
 plugins/renderer/likec4/src/browser.ts	strict-typing/unknown	c5e26e54e04b8951643a0e2f
-plugins/renderer/likec4/src/engine.ts	strict-typing/unknown	76b5e9ef9cda061f9f8165f3
 plugins/renderer/likec4/src/xyflow-react.d.ts	strict-typing/unknown	170fb1f57b4d90d92715b647
 plugins/renderer/likec4/src/xyflow-react.d.ts	strict-typing/unknown	1e178dbc37946bda1bb7a4dc
 plugins/storage/auth/src/index.ts	strict-typing/unknown	17391ec5c9d060e761ac65fc
