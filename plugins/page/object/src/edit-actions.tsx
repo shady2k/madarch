@@ -13,13 +13,14 @@ import {
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import type { LoadedObjectModel } from "./model.ts";
-import { ObjectEditForm } from "./object-edit.tsx";
+import { ObjectEditForm, type PendingEditStore } from "./object-edit.tsx";
 import { TranslationEditForm } from "./translation-edit.tsx";
 import { RelationsEditor } from "./relations-editor.tsx";
 import { returnHref } from "./return-href.ts";
 
 export interface ObjectEditActions {
   readonly loaded: LoadedObjectModel;
+  readonly pendingEdits?: PendingEditStore;
   readonly canEdit: boolean;
   readonly canEditObject: boolean;
   readonly canWriteTranslation: boolean;
@@ -51,8 +52,10 @@ function EditDialogBody({
         <ObjectEditForm
           context={context}
           loaded={loaded}
+          pendingEdits={actions.pendingEdits}
           onCancel={onCloseEdit}
           onSaved={finish}
+          onNewIntent={onChanged}
           plain
           dialog={singleObjectEdit}
         />
@@ -200,7 +203,14 @@ export function ObjectEditPanel({
   return (
     <div className="flex flex-col gap-3">
       {actions.canEditObject ? (
-        <ObjectEditForm context={context} loaded={loaded} onCancel={onCloseEdit} onSaved={finish} />
+        <ObjectEditForm
+          context={context}
+          loaded={loaded}
+          pendingEdits={actions.pendingEdits}
+          onCancel={onCloseEdit}
+          onSaved={finish}
+          onNewIntent={onChanged}
+        />
       ) : null}
       {actions.canWriteTranslation ? <TranslationEditForm context={context} loaded={loaded} onSaved={finish} /> : null}
     </div>
