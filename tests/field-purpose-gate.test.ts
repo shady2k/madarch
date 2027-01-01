@@ -10,7 +10,7 @@ const SCHEMA_FIXTURE = `export const schema = {
   relations: { out: [], in: [] },
 } as const;\n`;
 
-function runWithLocales(en: Record<string, unknown>, ru: Record<string, unknown>): Violation[] {
+function runWithLocales(en: Record<string, string>, ru: Record<string, string>): Violation[] {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "field-purpose-"));
   try {
     const schemaDir = path.join(root, "plugins/entity/demo/src");
@@ -19,7 +19,7 @@ function runWithLocales(en: Record<string, unknown>, ru: Record<string, unknown>
     const plugins = new Map([
       [
         "plugins/entity/demo",
-        new Map<string, Readonly<Record<string, unknown>>>([
+        new Map<string, Readonly<Record<string, string>>>([
           ["en", en],
           ["ru", ru],
         ]),

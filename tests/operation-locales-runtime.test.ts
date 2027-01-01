@@ -9,11 +9,12 @@ import {
   metadataTitle,
   type Localization,
 } from "../packages/contracts/i18n/src/index.ts";
-import { operations } from "../packages/contracts/operations/src/index.ts";
+import { eventsCatalogOperation } from "../packages/contracts/graph/src/operations.ts";
+import { operations, type OperationLocales } from "../packages/contracts/operations/src/index.ts";
 
 interface OperationEntry {
   readonly name: string;
-  readonly locales: unknown;
+  readonly locales: OperationLocales | undefined;
 }
 
 const REQUIRED_LANGUAGES = ["en", "ru"] as const;
@@ -105,17 +106,16 @@ test("every runtime operation registered by madarch has non-empty en and ru titl
     expect(entries.some((entry) => entry.name === "likec4.preview")).toBe(true);
     expect(entries.some((entry) => entry.name === "catalog.dependencies")).toBe(true);
     expect(findMissingOperationTitles(entries)).toEqual([]);
+    const entriesByName = new Map(entries.map((entry) => [entry.name, entry]));
     for (const [prefix, title] of [
       ["adr", "Архитектурное решение"],
       ["file", "Файл"],
       ["database", "База данных"],
     ] as const) {
-      const link = entries.find(({ name }) => name === `${prefix}.relation.link`);
+      const link = entriesByName.get(`${prefix}.relation.link`);
       expect(link?.locales).toHaveProperty("ru.title", `Добавление связи (${title})`);
     }
-    const { items } = (await kernel.use(operations, (api) => api.invoke("events.catalog", {}))) as {
-      items: Array<{ topic: string; locales: unknown }>;
-    };
+    const { items } = await kernel.use(operations, (api) => eventsCatalogOperation.call(api, {}));
     expect(items.map(({ topic }) => topic).sort()).toEqual(
       kernel
         .events()
