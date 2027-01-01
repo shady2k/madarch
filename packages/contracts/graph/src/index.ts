@@ -6,6 +6,15 @@ export { eventRelation, isRelation } from "./event-relation.ts";
 export { graphObservation, type GraphObservation } from "./graph-observation.ts";
 export { GRAPH_EVENTS } from "./events.ts";
 export { nodeListFilter, nodeListRelations } from "./node-list-input.ts";
+export {
+  NODE_SORT_DIGIT_KIND,
+  NODE_SORT_TEXT_KIND,
+  NODE_SORT_TOKEN_PATTERN,
+  compareCodePoints,
+  compareNodeSortTieBreaker,
+  compareNodeSortValue,
+  toNodeSortString,
+} from "./node-sort.ts";
 export { decodeGraphReadRow, graphRow, graphValue, type GraphRow, type GraphValue } from "./graph-values.ts";
 import type { GraphBatchItem } from "./graph-values.ts";
 export { graphBatchItems, type GraphBatchItem } from "./graph-values.ts";

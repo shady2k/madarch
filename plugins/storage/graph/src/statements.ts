@@ -1,4 +1,12 @@
-import type { NodeListFilter, NodeListRelation, NodeListSort, NodeListQuery } from "@madarch/contract-graph";
+import {
+  NODE_SORT_DIGIT_KIND,
+  NODE_SORT_TEXT_KIND,
+  NODE_SORT_TOKEN_PATTERN,
+  type NodeListFilter,
+  type NodeListQuery,
+  type NodeListRelation,
+  type NodeListSort,
+} from "@madarch/contract-graph";
 export const MIGRATION_ID = "graph.v1.schema.1";
 export const MIGRATION_CHECKSUM = "sha256:graph-v1-justifications-receipts-1";
 export const CREATE_JUSTIFICATIONS_DDL =
@@ -351,17 +359,17 @@ function compileRelation(
 }
 
 function compileOrderBy(params: Params, rowValExpr: string, sort?: NodeListSort): string {
-  if (!sort) return "id ASC";
+  if (!sort) return 'id COLLATE "C" ASC';
   const fieldRef = params.add(sort.field);
   const expr = toStrExpr(fieldExpr(rowValExpr, fieldRef));
   const naturalKey = `(SELECT array_agg(ROW(
-    CASE WHEN _m[1] IS NOT NULL THEN 1 ELSE 0 END,
+    CASE WHEN _m[1] IS NOT NULL THEN ${String(NODE_SORT_DIGIT_KIND)} ELSE ${String(NODE_SORT_TEXT_KIND)} END,
     CASE WHEN _m[1] IS NOT NULL THEN length(ltrim(_m[1], '0')) ELSE 0 END,
-    CASE WHEN _m[1] IS NOT NULL THEN ltrim(_m[1], '0') ELSE '' END,
-    COALESCE(_m[2], '')
-  ) ORDER BY _ord) FROM regexp_matches(lower(${expr}), '([0-9]+)|([^0-9]+)', 'g') WITH ORDINALITY AS _t(_m, _ord))`;
+    CASE WHEN _m[1] IS NOT NULL THEN ltrim(_m[1], '0') COLLATE "C" ELSE ''::text COLLATE "C" END,
+    COALESCE(_m[2], '') COLLATE "C"
+  ) ORDER BY _ord) FROM regexp_matches(lower(${expr}), '${NODE_SORT_TOKEN_PATTERN}', 'g') WITH ORDINALITY AS _t(_m, _ord))`;
   const dir = sort.direction === "desc" ? "DESC NULLS LAST" : "ASC NULLS FIRST";
-  return `${naturalKey} ${dir}, id ASC`;
+  return `${naturalKey} ${dir}, id COLLATE "C" ASC`;
 }
 
 export function buildNodePageSql(
