@@ -472,17 +472,35 @@ function hasGroundingBlocks(grounding: ts.Type | undefined, field: ReadField): b
   return Boolean(blocks && !(count?.isNumberLiteral() && count.value === 0));
 }
 
+function readEffectiveRelations(
+  kind: string,
+  hasGrounding: boolean,
+  rules: ts.Type | undefined,
+  field: ReadField,
+  strings: ReadStrings,
+) {
+  const out = strings(field(rules, "out"));
+  const inn = strings(field(rules, "in"));
+  const endpoints = readEndpoints(field(rules, "endpoints"), field, strings);
+  const { relation, target } = BLOCK_GROUNDING_DEPENDENCY;
+  if (!hasGrounding || kind === target) return { out, inn, endpoints };
+  const nextOut = out.includes(relation) ? out : [...out, relation];
+  const nextEndpoints = Object.hasOwn(endpoints, relation)
+    ? endpoints
+    : { ...endpoints, [relation]: { from: [kind], to: [target] } };
+  return { out: nextOut, inn, endpoints: nextEndpoints };
+}
+
 function readDeclaration(
   kind: string,
   file: string,
   source: ts.SourceFile | undefined,
   checker: ts.TypeChecker,
 ): Declaration {
-  const fallback = { kind, file, relations: [], parents: [] };
-  const module = source && checker.getSymbolAtLocation(source);
+  const mod = source && checker.getSymbolAtLocation(source);
   const symbol =
-    module && checker.getExportsOfModule(module).find(({ name }) => name === "schema" || name.endsWith("_TYPE_RULE"));
-  if (!source || !symbol) return fallback;
+    mod && checker.getExportsOfModule(mod).find(({ name }) => name === "schema" || name.endsWith("_TYPE_RULE"));
+  if (!source || !symbol) return { kind, file, relations: [], parents: [] };
   const field = (type: ts.Type | undefined, name: string) => {
     const prop = type?.getProperty(name);
     return prop && checker.getTypeOfSymbolAtLocation(prop, source);
@@ -494,15 +512,14 @@ function readDeclaration(
   const rules = field(schema, "relations");
   const edge = field(schema, "keyEdge");
   const parents = readParents(edge, field(rules, "required"), field, strings, checker);
-  const out = strings(field(rules, "out"));
-  const inn = strings(field(rules, "in"));
-  const endpoints = readEndpoints(field(rules, "endpoints"), field, strings);
+  const hasGrounding = Boolean(grounding);
+  const { out, inn, endpoints } = readEffectiveRelations(kind, hasGrounding, rules, field, strings);
   return {
     kind,
     file,
     sources: field(schema, "sources") ? strings(field(schema, "sources")) : undefined,
     mode: text(dag) ?? textMode(field(dag, "root"), checker),
-    hasGrounding: Boolean(grounding),
+    hasGrounding,
     hasGroundingBlocks: hasGroundingBlocks(grounding, field),
     relations: [...out, ...inn],
     out,

@@ -12,7 +12,12 @@ import {
 } from "../packages/contracts/operations/src/index.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { allowsEntityRelation, entityReferencePolicy, wireEntityPlugins } from "../apps/madarch/src/entities.ts";
+import {
+  allowsEntityRelation,
+  allowsWorkspaceEntityRelation,
+  entityReferencePolicy,
+  wireEntityPlugins,
+} from "../apps/madarch/src/entities.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
@@ -283,6 +288,115 @@ void test(
     await kernel.start();
     try {
       await kernel.use(operations, (api) => verifyPresetSoftwareSystem(kernel, api));
+    } finally {
+      await kernel.stop();
+    }
+  },
+);
+
+async function seedNode(
+  kernel: ReturnType<typeof buildKernel>,
+  workspaceId: string,
+  value: Record<string, unknown>,
+): Promise<void> {
+  const id = String(value.id);
+  const scope = { graphId: workspaceId, subject: "grounding-test-agent", revision: "1" };
+  const res = await kernel.use(graphStorage, (st) =>
+    st.transaction(scope, new AbortController().signal, (tx) =>
+      tx.upsert([{ id: `node:${id}`, validFrom: NOW, fact: { kind: "node", value } }]),
+    ),
+  );
+  assert.equal(res.outcome, "committed", JSON.stringify(res));
+}
+
+const LEGACY_ROWS = [
+  { id: "task-hs-1", entityType: "task", title: "Task HS", summary: "S", status: "todo", priority: "medium", tags: [] },
+  {
+    id: "adr-hs-1",
+    entityType: "adr",
+    title: "ADR HS",
+    context: "C",
+    decision: "D",
+    consequences: "Q",
+    date: "2026-12-20",
+    status: "proposed",
+    tags: [],
+  },
+  {
+    id: "stmt-hs-1",
+    entityType: "statement",
+    name: "stmt-hs-1",
+    title: "Stmt",
+    text: "S",
+    page: "task",
+    order: 0,
+    language: "en",
+    author: "t",
+    authorKind: "agent",
+    availability: "available",
+    support: "unverified",
+    acceptance: "proposed",
+    freshness: "fresh",
+  },
+] as const;
+
+async function seedEdge(kernel: ReturnType<typeof buildKernel>, ws: string, value: Record<string, unknown>) {
+  const id = String(value.id);
+  const scope = { graphId: ws, subject: "grounding-test-agent", revision: "1" };
+  const res = await kernel.use(graphStorage, (st) =>
+    st.transaction(scope, new AbortController().signal, (tx) =>
+      tx.upsert([{ id: `edge:${id}`, validFrom: NOW, fact: { kind: "edge", value } }]),
+    ),
+  );
+  assert.equal(res.outcome, "committed", JSON.stringify(res));
+}
+
+async function seedLegacyEntities(kernel: ReturnType<typeof buildKernel>, ws: string, citation: object) {
+  const ev = { ...citation, verifiedAt: NOW };
+  const base = { fillMode: "deterministic", evidence: ev, version: 1, createdAt: NOW, updatedAt: NOW, updatedBy: "t" };
+  for (const row of LEGACY_ROWS) await seedNode(kernel, ws, { ...base, ...row });
+  await seedEdge(kernel, ws, {
+    ...base,
+    id: "grounded-in:stmt-hs-1:doc-legacy-1",
+    relationType: "grounded-in",
+    fromId: "stmt-hs-1",
+    toId: "doc-legacy-1",
+    active: true,
+  });
+}
+
+async function verifyLegacyHasStatementWrites(kernel: ReturnType<typeof buildKernel>, api: Operations): Promise<void> {
+  const ws = "pm-legacy-has-statement-ws";
+  const allOn = () => true;
+  assert.equal(allowsWorkspaceEntityRelation("has-statement", "task", "statement", allOn), true);
+  assert.equal(allowsWorkspaceEntityRelation("has-statement", "adr", "statement", allOn), true);
+  const src = await seedSourceDocument(kernel, ws, "doc-legacy-1", "Legacy rule grounding.", "docs/legacy.md");
+  await seedLegacyEntities(kernel, ws, src);
+  for (const type of ["task", "adr"] as const) {
+    const schema = (await api.invoke(`${type}.schema`, {})) as {
+      directedRelations?: { outgoing?: { relation?: string; to?: string }[] };
+    };
+    assert.ok(schema.directedRelations?.outgoing?.some((e) => e.relation === "has-statement" && e.to === "statement"));
+    const res = (await api.invoke(`${type}.relation.link`, {
+      requestId: `link-${type}-hs`,
+      relationType: "has-statement",
+      fromId: `${type}-hs-1`,
+      toId: "stmt-hs-1",
+      evidence: "stmt-hs-1",
+    })) as { outcome?: string };
+    assert.equal(res.outcome, "committed", `${type}.relation.link failed: ${JSON.stringify(res)}`);
+  }
+}
+
+void test(
+  "task and adr allow and commit has-statement links through graph relation index",
+  { timeout: 15_000 },
+  async () => {
+    const pmEntities = new Set(PRODUCT_MANAGEMENT_PRESET.pluginIds);
+    const kernel = buildKernel("pm-legacy-has-statement-ws", { filterPrefixes: pmEntities, withPreset: true });
+    await kernel.start();
+    try {
+      await kernel.use(operations, (api) => verifyLegacyHasStatementWrites(kernel, api));
     } finally {
       await kernel.stop();
     }

@@ -41,11 +41,11 @@ import {
 } from "./spec.ts";
 import type { TaskEntity } from "./spec.ts";
 import { checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
+const normalizedTaskRule = { ...TASK_TYPE_RULE, relations: withGroundingRelation(TASK_TYPE_RULE) };
 const entitySchema = () => ({
-  ...TASK_TYPE_RULE,
-  relations: withGroundingRelation(TASK_TYPE_RULE),
+  ...normalizedTaskRule,
   createFields: { causeId: { type: "text", required: true } },
-  directedRelations: describeSchemaRelations(TASK_TYPE_RULE),
+  directedRelations: describeSchemaRelations(normalizedTaskRule),
   catalogSources: describeCatalogSources(TASK_TYPE_RULE.sources),
 });
 function schemaOp(): OperationSpec {

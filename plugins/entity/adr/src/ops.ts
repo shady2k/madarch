@@ -46,10 +46,10 @@ import {
 import { isEntity, checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
 import { upsertOp } from "./upsert.ts";
 import { relationId } from "./relation-id.ts";
+const normalizedAdrRule = { ...ADR_TYPE_RULE, relations: withGroundingRelation(ADR_TYPE_RULE) };
 const entitySchema = () => ({
-  ...ADR_TYPE_RULE,
-  relations: withGroundingRelation(ADR_TYPE_RULE),
-  directedRelations: describeSchemaRelations(ADR_TYPE_RULE),
+  ...normalizedAdrRule,
+  directedRelations: describeSchemaRelations(normalizedAdrRule),
   catalogSources: describeCatalogSources(ADR_TYPE_RULE.sources),
 });
 const schemaOp = (): OperationSpec => ({

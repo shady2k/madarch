@@ -1,6 +1,7 @@
 import type { GraphRow } from "@madarch/contract-graph";
 import {
   declaredEntitySchema,
+  withGroundingRelation,
   describeDependencies,
   describeRelationIndex,
   isEntityPublished,
@@ -247,8 +248,7 @@ export const indexedSchemas = [...registrations].map(
     const schema = declaredEntitySchema(entry.token);
     if (schema?.prefix === id) return schema;
     if ("rule" in entry && entry.rule.prefix === id) {
-      const { prefix, relations } = entry.rule;
-      return { prefix, relations };
+      return { prefix: entry.rule.prefix, relations: withGroundingRelation(entry.rule) };
     }
     throw new Error(`Missing relation schema for registered entity: ${id}`);
   },
