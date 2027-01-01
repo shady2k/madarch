@@ -12,6 +12,7 @@ import { join, resolve } from "node:path";
 import ts from "typescript";
 import { parseQueryFilter } from "../packages/contracts/object/src/index.ts";
 import { entityInputs } from "../packages/entity-runtime/src/entity-inputs.ts";
+import { searchSchema } from "../packages/graph-query/src/graph-query.operation-schemas.ts";
 import { schema as useCaseSchema } from "../plugins/entity/use-case/src/schema.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { schemaKey } from "../plugins/platform/contract-validator/src/schema-key.ts";
@@ -142,6 +143,23 @@ test("compiled assertion rejects values outside JSON without leaking details or 
     assertInput({ ...base, patch: { steps: null } });
   }).not.toThrow();
   expect(() => compile({ ...closed, properties: { unregistered: string } })).toThrow("*.operation-schemas.ts");
+});
+
+test("published list and search schemas resolve bounded local filter definitions", () => {
+  const leaf = { op: "eq", field: "status", value: "active" };
+  const nest = (depth: number): object => (depth === 0 ? leaf : { op: "and", items: [nest(depth - 1)] });
+  for (const schema of [entityInputs(useCaseSchema).list, searchSchema]) {
+    assertClosedSchema(schema);
+    const assertInput = compile(schema);
+    expect(() => {
+      assertInput({ filter: nest(10) });
+    }).not.toThrow();
+    for (const filter of [nest(11), { op: "and", items: [{ ...leaf, value: { invalid: true } }] }]) {
+      expect(() => {
+        assertInput({ filter });
+      }).toThrow(/^Invalid input:/);
+    }
+  }
 });
 
 test("schema keys sort object keys without erasing constraints, data or branch order", () => {

@@ -4,7 +4,6 @@ import {
   GRAPH_TRAVERSAL_MAX_LIMIT,
   MAX_BATCH_ITEMS,
 } from "@madarch/contract-graph/operations";
-import type { OperationSchema } from "@madarch/contract-operations";
 import { listFilterDefinitions, listQueryProps } from "@madarch/entity-runtime";
 import { jsonDictionary } from "@madarch/plugin-api";
 import { MAX_SHOW_LIMIT } from "./inspect.ts";
@@ -50,9 +49,9 @@ export const searchSchema = {
   ...emptySchema,
   definitions: listFilterDefinitions,
   properties: {
-    sort: listQueryProps["sort"] as OperationSchema,
-    filter: listQueryProps["filter"] as OperationSchema,
-    relations: listQueryProps["relations"] as OperationSchema,
+    sort: listQueryProps.sort,
+    filter: listQueryProps.filter,
+    relations: listQueryProps.relations,
     offset: { ...positiveInt, minimum: 0 },
     query: nonEmpty,
     path: nonEmpty,
