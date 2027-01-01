@@ -403,6 +403,20 @@ void test("fill summary counts problem entries, not the length of malformed fiel
   }
 });
 
+void test("automation ignores receipt properties attached to an array", async () => {
+  const scoped: ScopedOperations = {
+    invoke: () => Promise.resolve(Object.assign([], { outcome: "rolled_back" })),
+  };
+  const result = await invokeRule(
+    scoped,
+    buildRunAuthority(WORKER_RULE, WORKER_RUN, []),
+    WORKER_RULE,
+    new AbortController().signal,
+    () => Promise.resolve(),
+  );
+  assert.equal(result, "completed");
+});
+
 void test("automation receipt preserves settlement and stop precedence", () => {
   assert.equal(statusOf({ outcome: "unknown" }, true, true), "unknown");
   assert.equal(statusOf({ outcome: "rolled_back" }, false, false), "failed");
