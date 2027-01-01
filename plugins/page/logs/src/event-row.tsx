@@ -36,7 +36,8 @@ export type EventItem = {
   purpose?: EventPurpose;
   workspaceId?: string;
 } & Partial<Record<"entityType" | "entityId" | "actor" | "summary", string>>;
-export function isEventItem(row: Record<string, unknown> | undefined): row is Record<string, unknown> & EventItem {
+export function isEventItem(raw: unknown): raw is EventItem {
+  const row = record(raw);
   return (
     row !== undefined &&
     (typeof row.seq === "string" ? /^\d+$/.test(row.seq) : Number.isInteger(row.seq)) &&
