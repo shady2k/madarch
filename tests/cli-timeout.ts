@@ -26,8 +26,8 @@ const realTimer: TimerScheduler = (fn, ms) => {
 interface ServerProcessLike {
   readonly stdout: Readable | null;
   readonly exitCode?: number | null;
-  once(event: "exit" | "error", listener: () => void): unknown;
-  off?(event: "exit" | "error", listener: () => void): unknown;
+  once(event: "exit" | "error", listener: () => void): void;
+  off?(event: "exit" | "error", listener: () => void): void;
 }
 
 export function waitForServerUrl(

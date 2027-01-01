@@ -11,13 +11,22 @@ const bounds = (row: RefreshRow, input: A.OAuthRotateStoreInput) =>
   !row.revoked && row.clientId === input.clientId && row.resource === input.resource;
 const within = (req: readonly string[] | undefined, granted: readonly string[]) =>
   req === undefined || (req.length > 0 && req.every((value) => granted.includes(value)));
-export class MemoryStore {
+const unsupportedAuthStoreCall = () => Promise.reject(new Error("Unexpected OAuth fixture store call"));
+
+export class MemoryStore implements A.AuthStore {
   private readonly loginCodes = new Set<string>();
   private readonly sessions = new Map<string, A.AuthGrant>();
   private readonly clients = new Map<string, A.OAuthClient>();
   private readonly codes = new Map<string, { input: A.OAuthCodeInput; used: boolean }>();
   private readonly access = new Map<string, GrantRow>();
   private readonly refresh = new Map<string, RefreshRow>();
+  readonly issueToken = unsupportedAuthStoreCall;
+  readonly listTokens = unsupportedAuthStoreCall;
+  readonly revokeToken = unsupportedAuthStoreCall;
+  readonly createPairing = unsupportedAuthStoreCall;
+  readonly approvePairing = unsupportedAuthStoreCall;
+  readonly rejectPairing = unsupportedAuthStoreCall;
+  readonly claimPairing = unsupportedAuthStoreCall;
   private session(): A.AuthGrant {
     return {
       grantId: randomUUID(),
@@ -131,8 +140,7 @@ export class MemoryStore {
 }
 export function createOAuthFixture(overrides: Partial<OAuthRoute> = {}) {
   const memory = new MemoryStore();
-  const store = memory as unknown as A.AuthStore;
-  const svc = createService(store);
+  const svc = createService(memory);
   const route: OAuthRoute = {
     auth: () => svc,
     scope: () => ({ workspaceId: "ws-1", revision: "1" }),

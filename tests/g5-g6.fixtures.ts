@@ -191,7 +191,7 @@ function runKnipFixtures(): number {
     [`${API}/lib.ts`]: "export const u = 1;\nexport const tOnly = 2;\n",
     "tests/t.test.ts": `import { tOnly } from "../${API}/lib.ts";\nconsole.log(tOnly);\n`,
   };
-  const run = (f: Record<string, string>, a: string[], fn: (r: ReturnType<typeof H.runBin>) => unknown) =>
+  const run = (f: Record<string, string>, a: string[], fn: (r: ReturnType<typeof H.runBin>) => boolean) =>
     H.withTempDir(f, (d) => fn(H.runBin("knip", a, d)));
   return (
     H.runPair(

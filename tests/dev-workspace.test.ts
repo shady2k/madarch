@@ -35,7 +35,7 @@ interface ListView<T> {
   readonly total: number;
 }
 
-type Caller = <T>(name: string, input: unknown) => Promise<T>;
+type Caller = <T>(name: string, input: object) => Promise<T>;
 
 const resolveScope = (ctx: { workspaceId: string; principal: { id: string }; revision: string }) => ({
   graphId: ctx.workspaceId,

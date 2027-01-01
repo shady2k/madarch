@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
-import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
+import { operations, type OperationContext, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -69,8 +69,8 @@ export async function bootEnv(
   await kernel.start();
   let seq = 0;
   const req = () => `r-${String(++seq)}`;
-  const call = <T>(name: string, input: unknown) =>
-    kernel.use(operations, (api) => api.invoke(name, input)) as Promise<T>;
+  const call = <T>(...args: Parameters<Operations["invoke"]>) =>
+    kernel.use(operations, (api) => api.invoke(...args)) as Promise<T>;
   return { kernel, req, call, stop: () => kernel.stop() };
 }
 
