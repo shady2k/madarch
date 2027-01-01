@@ -121,3 +121,60 @@ test("rejected token and event log append contracts declare English and Russian 
     }
   }
 });
+
+test("auth.request.rejected records audit block and HTTP request metadata", async () => {
+  const { audit, entries } = fakeAudit(() => Promise.resolve(undefined));
+  const anonReq = new Request("https://madarch.example/api/operations/invoke?name=graph.apply", {
+    method: "POST",
+    headers: {
+      "x-forwarded-for": "203.0.113.10, 10.0.0.1",
+      "user-agent": "madarch-cli/1.0",
+    },
+  });
+  await auditUnauthorized(anonReq, undefined, audit);
+  const anon = entries[0];
+  assert.ok(anon);
+  assert.equal(anon.topic, requestRejected.id);
+  assert.deepEqual(anon.audit, {
+    actor: { kind: "system", id: "anonymous-http", name: "Анонимный HTTP-запрос" },
+    via: "web",
+    effectivePrincipal: { id: "anonymous-http", revision: "0", scope: { permissions: [] } },
+  });
+  assert.deepEqual(graphRow.parse(anon.payload), {
+    reason: "anonymous",
+    source: "POST /api/operations/invoke?name=graph.apply",
+    method: "POST",
+    path: "/api/operations/invoke",
+    operation: "graph.apply",
+    ip: "203.0.113.10",
+    userAgent: "madarch-cli/1.0",
+    count: 1,
+  });
+
+  const mcpReq = new Request("https://madarch.example/mcp", {
+    method: "POST",
+    headers: {
+      authorization: "Bearer unknown-secret-token",
+      "x-real-ip": "198.51.100.42",
+      "user-agent": "mcp-client/2.1",
+    },
+  });
+  await auditUnauthorized(mcpReq, "unknown-secret-token", audit);
+  const unknown = entries[1];
+  assert.ok(unknown);
+  assert.deepEqual(unknown.audit, {
+    actor: { kind: "system", id: "unknown-token", name: "Неизвестный токен" },
+    via: "mcp",
+    effectivePrincipal: { id: "unknown-token", revision: "0", scope: { permissions: [] } },
+  });
+  assert.deepEqual(graphRow.parse(unknown.payload), {
+    reason: "invalid",
+    source: "POST /mcp",
+    method: "POST",
+    path: "/mcp",
+    ip: "198.51.100.42",
+    userAgent: "mcp-client/2.1",
+    count: 1,
+  });
+  assert.doesNotMatch(JSON.stringify(unknown), /unknown-secret-token/);
+});

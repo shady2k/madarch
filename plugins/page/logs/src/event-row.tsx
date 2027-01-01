@@ -115,6 +115,8 @@ const SYSTEM_ACTORS: Readonly<Record<string, () => string>> = {
   local: () => t("actor-local"),
   system: () => t("actor-kind-system"),
   translation: () => t("actor-translation"),
+  "anonymous-http": () => t("actor-anonymous-http"),
+  "unknown-token": () => t("actor-unknown-token"),
 };
 function operationTitle(ctx: UiComponentContext, opName: string): string {
   const op = ctx.operations.find((o) => o.name === opName);

@@ -1126,3 +1126,52 @@ void test("eventLog.list keeps page, total, and snapshot consistent across concu
     assert.equal(fresh.items[0]?.id, "concurrent-after-sel");
   });
 });
+
+void test("PostgreSQL event log search matches Russian and domain text inside payload safeArgs and response", async () => {
+  await withStorage("pg-event-payload-search", 1, async (svc) => {
+    const log = svc.eventLog;
+    assert.ok(log);
+    await log.initialize();
+    const workspaceId = `payload-search-${crypto.randomUUID()}`;
+    await log.append(undefined, [
+      {
+        id: "cli-req",
+        workspaceId,
+        topic: "operation.receipt",
+        summary: "graph.apply (committed)",
+        occurredAt: "2027-01-01T12:00:00Z",
+        payload: {
+          operation: "graph.apply",
+          mode: "write",
+          outcome: "committed",
+          safeArgs: { title: "Согласование платежей поставщикам" },
+        },
+      },
+      {
+        id: "rollback-req",
+        workspaceId,
+        topic: "operation.receipt",
+        summary: "graph.apply (rolled_back)",
+        occurredAt: "2027-01-01T12:01:00Z",
+        payload: {
+          operation: "graph.apply",
+          mode: "write",
+          outcome: "rolled_back",
+          response: { kind: "validation", message: "Недостаточно оснований для домена Биллинг" },
+        },
+      },
+    ]);
+    const byArgs = await log.list({ workspaceId, search: "платежей поставщикам" });
+    assert.deepEqual(
+      byArgs.items.map((item) => item.id),
+      ["cli-req"],
+    );
+    const byResponse = await log.list({ workspaceId, search: "домена биллинг" });
+    assert.deepEqual(
+      byResponse.items.map((item) => item.id),
+      ["rollback-req"],
+    );
+    const noMatch = await log.list({ workspaceId, search: "отсутствующая-подстрока" });
+    assert.equal(noMatch.items.length, 0);
+  });
+});

@@ -75,9 +75,29 @@ function okMeta(e: EventRecord, q: EventQuery) {
 const okRunAndOutcome = (e: EventRecord, q: EventQuery) =>
   (!q.runId || [e.entityId, e.audit?.runId, eventPayload(e)?.runId, e.progress?.runId].includes(q.runId)) &&
   (!q.outcome || outcome(e) === q.outcome);
+function payloadText(payload: unknown): string {
+  if (payload === undefined || payload === null) return "";
+  if (typeof payload === "string") return payload;
+  try {
+    return JSON.stringify(payload) ?? "";
+  } catch {
+    return "";
+  }
+}
 const okText = (e: EventRecord, needle?: string) =>
   !needle ||
-  [e.topic, e.summary, e.entityType, e.entityId, e.id, e.actor, e.audit?.actor.id, e.audit?.actor.name, e.audit?.via]
+  [
+    e.topic,
+    e.summary,
+    e.entityType,
+    e.entityId,
+    e.id,
+    e.actor,
+    e.audit?.actor.id,
+    e.audit?.actor.name,
+    e.audit?.via,
+    payloadText(e.payload),
+  ]
     .filter(Boolean)
     .join(" ")
     .toLowerCase()
