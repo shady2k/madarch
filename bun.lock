@@ -297,6 +297,7 @@
         "@madarch/plugin-webhooks": "workspace:*",
         "@madarch/plugin-workspace": "workspace:*",
         "@madarch/plugin-workspace-storage": "workspace:*",
+        "zod": "4.6.7",
       },
     },
     "packages/ai-run-support": {
