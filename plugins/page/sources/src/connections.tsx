@@ -1,4 +1,9 @@
-import { connectionsListOperation, connectionsTypesOperation } from "@madarch/contract-fill";
+import {
+  connectionsConnectOperation as connectSource,
+  connectionsListOperation,
+  connectionsRemoveOperation as removeSource,
+  connectionsTypesOperation,
+} from "@madarch/contract-fill";
 import { useEffect, useState } from "react";
 import {
   fillTarget,
@@ -22,14 +27,12 @@ import {
   type UiPageHeaderProps,
   type UiRowAction,
 } from "@madarch/contract-ui";
-import { readOperationErrorCode } from "@madarch/contract-operations";
+import { readOperationErrorCode, type OperationErrorCode, type TypedOperation } from "@madarch/contract-operations";
 import { localization } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
 import { ServerFolderPicker } from "./folder-picker.tsx";
 
 const actions = {
-  connect: "connections.connect",
-  remove: "connections.remove",
   folders: "connections.folders",
   preview: "connections.preview",
 };
@@ -39,16 +42,18 @@ const translated = (v: JsonValue | undefined) => {
   const lang = localization()?.language().split("-")[0] ?? "en";
   return text(labels?.[lang] ?? labels?.en);
 };
-function reportWriteFailure(op: string, failure: unknown, fieldError: (message: string) => void) {
-  const code = readOperationErrorCode(failure);
+function reportWriteFailure(op: string, code: OperationErrorCode | undefined, fieldError: (message: string) => void) {
   if (
-    op === actions.connect &&
+    op === connectSource.name &&
     (code === "validation" || code === "source_absolute_path_required" || code === "source_git_url_invalid")
   ) {
     fieldError(t(code));
     return;
   }
-  showToast({ variant: "alert", message: t(code ?? (op === actions.connect ? "connect-error" : "disconnect-error")) });
+  showToast({
+    variant: "alert",
+    message: t(code ?? (op === connectSource.name ? "connect-error" : "disconnect-error")),
+  });
 }
 
 function readFailure(signal: AbortSignal) {
@@ -89,13 +94,16 @@ function useConnections(context: UiComponentContext, afterWrite: () => void) {
   const [fieldError, setFieldError] = useState<string>();
   const [busy, setBusy] = useState(false);
   useLoadConnections(context, setRows, setTypes);
-  async function write(op: string, params: JsonObject) {
+  async function write<Input, Output extends boolean | JsonObject | undefined>(
+    op: TypedOperation<Input, Output>,
+    params: Input,
+  ) {
     setFieldError(undefined);
     setBusy(true);
     const { signal } = context;
     try {
-      const result = record(await context.invoke(op, params, signal));
-      if (result?.outcome !== "committed") throw new Error("Source change failed");
+      const result = await op.call({ invoke: (name, input) => context.invoke(name, input, signal) }, params);
+      if (!result) throw new Error("Source change failed");
       afterWrite();
       await connectionsListOperation.call({ invoke: (name, input) => context.invoke(name, input, signal) }, {}).then(
         (list) => {
@@ -106,7 +114,7 @@ function useConnections(context: UiComponentContext, afterWrite: () => void) {
         },
       );
     } catch (failure) {
-      if (!signal.aborted) reportWriteFailure(op, failure, setFieldError);
+      if (!signal.aborted) reportWriteFailure(op.name, readOperationErrorCode(failure), setFieldError);
     } finally {
       setBusy(false);
     }
@@ -124,10 +132,10 @@ export function Connections({ context }: { context: UiComponentContext }) {
   };
   const state = useConnections(context, close);
   const connect = (type: string, location: string, name?: string, branch?: string) => {
-    void state.write(actions.connect, { type, location, ...(name ? { name } : {}), ...(branch ? { branch } : {}) });
+    void state.write(connectSource, { type, location, ...(name ? { name } : {}), ...(branch ? { branch } : {}) });
   };
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
-  const canConnect = has(context, actions.connect);
+  const canConnect = has(context, connectSource.name);
   if (canConnect && open) {
     return (
       <section className="grid gap-3">
@@ -178,13 +186,13 @@ function sourceActions(context: UiComponentContext, state: State, id: string): r
   const fill = fillTarget(context);
   const result: UiRowAction[] = [];
   if (fill) result.push({ id: "fill", label: t("fill"), href: fill, variant: "default" });
-  if (has(context, actions.remove))
+  if (has(context, removeSource.name))
     result.push({
       id: "disconnect",
       label: t("disconnect"),
       disabled: state.busy,
       onClick: () => {
-        void state.write(actions.remove, { id });
+        void state.write(removeSource, { id });
       },
     });
   return result;
