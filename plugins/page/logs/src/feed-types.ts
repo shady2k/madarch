@@ -1,4 +1,5 @@
-import { isEventItem, type EventItem } from "./event-row.tsx";
+import { record } from "@madarch/contract-ui";
+import { decodeEventItem, type EventItem } from "./event-row.tsx";
 
 export type EventFilters = Readonly<Record<string, string>>;
 export type FeedState = {
@@ -19,5 +20,5 @@ export type FeedRequest = Readonly<{
 
 export const asRows = (page: object | undefined): EventItem[] => {
   const rows = page && "items" in page ? page.items : undefined;
-  return Array.isArray(rows) ? rows.filter(isEventItem) : [];
+  return Array.isArray(rows) ? rows.flatMap((raw) => decodeEventItem(record(raw)) ?? []) : [];
 };

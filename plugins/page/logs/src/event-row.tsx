@@ -31,14 +31,14 @@ export type EventItem = {
   topic: string;
   occurredAt: string;
   payload?: unknown;
-  labels?: unknown;
-  records?: unknown;
-  progress?: unknown;
+  labels?: object | undefined;
+  records?: object | undefined;
+  progress?: object | undefined;
   audit?: Audit;
   purpose?: EventPurpose;
   workspaceId?: string;
 } & Partial<Record<"entityType" | "entityId" | "actor" | "summary", string>>;
-export function isEventItem(raw: unknown): raw is EventItem {
+function hasEventIdentity(raw: object | undefined): raw is Omit<EventItem, "labels" | "records" | "progress"> {
   const row = record(raw);
   return (
     row !== undefined &&
@@ -48,6 +48,16 @@ export function isEventItem(raw: unknown): raw is EventItem {
       (key) => row[key] === undefined || typeof row[key] === "string",
     )
   );
+}
+export function decodeEventItem(raw: object | undefined): EventItem | undefined {
+  if (!hasEventIdentity(raw)) return undefined;
+  const fields = record(raw);
+  return {
+    ...raw,
+    labels: record(fields?.labels),
+    records: record(fields?.records),
+    progress: record(fields?.progress),
+  };
 }
 type Names = ReadonlyMap<string, string>;
 export type EventCatalog = Readonly<Record<string, string>>;

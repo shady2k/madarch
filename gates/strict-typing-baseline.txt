@@ -415,8 +415,6 @@ plugins/page/home/src/first-run.tsx	strict-typing/string-invoke	5c204886477ffe84
 plugins/page/home/src/first-run.tsx	strict-typing/string-operation-filter	5cb6aa11d2a96b734606b2ad
 plugins/page/home/src/first-run.tsx	strict-typing/string-operation-filter	6e533d08069221f8f033a9ad
 plugins/page/logs/src/event-row.tsx	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/page/logs/src/event-row.tsx	strict-typing/unknown	77615a332eddcafeebb0381d
-plugins/page/logs/src/event-row.tsx	strict-typing/unknown	e4bd5564ce3abaa26a5e30bf
 plugins/page/logs/src/event-row.tsx	strict-typing/unknown	e8e4a54420907e8f10cb66d5
 plugins/page/logs/src/events.tsx	strict-typing/string-invoke	3d8a85e63ba45a8870ccd465
 plugins/page/logs/src/events.tsx	strict-typing/string-operation-filter	869bbca77a27e603ddce8e1d
