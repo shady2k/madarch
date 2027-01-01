@@ -1015,10 +1015,6 @@ plugins/entity/use-case/src/diagram-fields.ts	strict-typing/unknown	b4cf14681df7
 plugins/entity/use-case/src/diagram-fields.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/entity/use-case/src/diagram-fields.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/entity/use-case/src/diagram-fields.ts	strict-typing/unknown	c2f6c167c8c05ae63add5f25
-plugins/entity/use-case/src/index.ts	strict-typing/string-operation-filter	a1a8ac8e7e1154050caad14a
-plugins/entity/use-case/src/index.ts	strict-typing/string-operation-filter	a7147827e5b86bfd5b191123
-plugins/entity/use-case/src/index.ts	strict-typing/string-operation-filter	fd37e4e2507319d20296d017
-plugins/entity/use-case/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 plugins/fill/agent/src/index.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/fill/agent/src/index.ts	strict-typing/unknown	aa1463dbd0aa1abe89759cf4
 plugins/fill/agent/src/index.ts	strict-typing/unknown	df4a96eaf982a6a1aac21724
