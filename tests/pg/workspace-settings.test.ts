@@ -111,7 +111,7 @@ async function seedAndRollbackWorkspace(svc: Storage, id: string, stamp: string)
       state.lastWorkspaceId = id;
       state.sources = { [id]: [{ id: "src-1" }] };
     });
-    let caught: unknown;
+    let caught: Error | undefined;
     try {
       await first.store.transactAsync?.("ignored.json", (state) => {
         const current = state.workspaces[0];
@@ -119,10 +119,11 @@ async function seedAndRollbackWorkspace(svc: Storage, id: string, stamp: string)
         throw new Error("boom");
       });
     } catch (error) {
+      if (!(error instanceof Error)) throw error;
       caught = error;
     }
     expect(caught).toBeInstanceOf(Error);
-    expect((caught as Error).message).toBe("boom");
+    expect(caught?.message).toBe("boom");
     expect(first.store.read("ignored.json").workspaces[0]?.translationLanguages).toEqual(["ru"]);
   } finally {
     await first.kernel.stop();
