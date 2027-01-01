@@ -205,14 +205,43 @@ const graphWriteEntry = z.strictObject({
     .optional(),
   binding: z.strictObject({ target: readId, field: readId, id: readId }).optional(),
 });
-export const graphWriteInput = z.strictObject({
+const writeHeader = {
   key: readId
     .regex(GRAPH_WRITE_PATTERNS.key)
     // JSON Schema maxLength counts Unicode code points, not UTF-16 code units.
     .refine((key) => Array.from(key).length <= GRAPH_WRITE_LIMITS.key, "Write key is too long"),
   dryRun: z.boolean().optional(),
-  writes: graphWriteEntry.array().min(1).max(GRAPH_WRITE_LIMITS.writes).readonly(),
+};
+const sourceId = readId.refine((id) => !id.startsWith("@local:"), "Expected an existing source ID");
+const writeGrounding = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("quote"), text: readId, author: readId, context: readId }),
+  z.strictObject({ kind: z.literal("quote-ref"), id: sourceId }),
+  z.strictObject({
+    kind: z.literal("citation"),
+    id: sourceId,
+    source: readId,
+    path: readId,
+    commitSha: readId,
+    lineStart: z.int().positive(),
+    lineEnd: z.int().positive(),
+    digest: z.string().regex(GRAPH_WRITE_PATTERNS.digest),
+  }),
+]);
+const groundedWrite = z.strictObject({
+  ...writeHeader,
+  create: z.strictObject({
+    type: z.string().regex(GRAPH_WRITE_PATTERNS.type),
+    input: z.record(z.string(), z.json()),
+    grounding: writeGrounding,
+    field: readId.optional(),
+    language: readId.optional(),
+  }),
 });
+export const graphWriteInput = z.union([
+  z.strictObject({ ...writeHeader, writes: graphWriteEntry.array().min(1).max(GRAPH_WRITE_LIMITS.writes).readonly() }),
+  groundedWrite,
+]);
+export type GroundedWriteInput = z.infer<typeof groundedWrite>;
 export type GraphWriteEnvelope = z.infer<typeof graphWriteInput>;
 export type GraphWriteReceipt = z.infer<typeof results.write>;
 
@@ -382,6 +411,7 @@ export function graphOperationsClient(operations: Pick<Operations, "invoke">) {
     neighbors: (input: NeighborsInput, signal?: AbortSignal) =>
       graphOperation.neighbors.call(operations, input, signal),
     impact: (input: ImpactInput, signal?: AbortSignal) => graphOperation.impact.call(operations, input, signal),
-    write: (input: WriteInput, signal?: AbortSignal) => graphOperation.write.call(operations, input, signal),
+    write: (input: WriteInput | GroundedWriteInput, signal?: AbortSignal) =>
+      graphOperation.write.call(operations, input, signal),
   });
 }

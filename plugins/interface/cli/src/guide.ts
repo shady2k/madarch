@@ -15,7 +15,9 @@ Check evidence.source, commitSha and verifiedAt before citing a fact.
 Treat missing evidence or deployment links as unknown.
 
 # Write project knowledge with madarch
-Use madarch write or madarch_write to submit ordered changes in one atomic batch.
-Pass an idempotency key with --key and a JSON array of {type, action, input} entries with --writes.
-Use --dry-run (dryRun in MCP) to validate the batch before committing it.
+To create one grounded entity, pass {key, create: {type, input, grounding}} to madarch_write or pipe the same JSON to madarch write --stdin.
+Use grounding kind quote with text, author and context; quote-ref with an existing quote id; or citation with an existing file/document id and its verified excerpt locator and digest.
+Omit input.identifier on a type with an idPrefix and the server allocates its next code.
+For advanced batches use {key, writes} in MCP or --stdin, or pass --key and a JSON array of {type, action, input} entries with --writes.
+Use --dry-run (dryRun in JSON) to validate without committing.
 Run madarch write --help for the command syntax and a copy/paste example.`;
