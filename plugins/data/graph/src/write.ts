@@ -13,6 +13,7 @@ import {
 } from "./evidence.ts";
 import {
   bodyOf,
+  canonicalValue as canonical,
   collectGroundingInvalidations,
   decisionSourceLocator,
   decisionText,
@@ -47,13 +48,6 @@ const text = (x: unknown): x is string => typeof x === "string" && Boolean(x);
 function readDate(value: Rec, field: "validFrom" | "revokedAt"): string | undefined {
   const raw = value[field];
   return text(raw) && Number.isFinite(Date.parse(raw)) ? raw : undefined;
-}
-function canonical(v: unknown): string {
-  if (!v || typeof v !== "object") return JSON.stringify(v);
-  if (Array.isArray(v)) return `[${v.map((x) => canonical(x ?? null)).join(",")}]`;
-  const es = Object.entries(obj(v)).filter(([, x]) => x !== undefined);
-  es.sort(([a], [b]) => (a < b ? -1 : 1));
-  return `{${es.map(([k, x]) => `${JSON.stringify(k)}:${canonical(x)}`).join(",")}}`;
 }
 const keys = (v: object, ks: string[]) => Object.keys(v).length === ks.length && ks.every((k) => Object.hasOwn(v, k));
 function parseSupportChange(kind: G.Change["kind"], id: string, value: Rec): G.SupportChange {
