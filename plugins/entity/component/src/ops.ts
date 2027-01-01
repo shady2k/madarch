@@ -66,14 +66,19 @@ function componentRead(
     mode: "read",
   };
 }
+const entitySchema = () => ({
+  ...COMPONENT_TYPE_RULE,
+  directedRelations: describeSchemaRelations(COMPONENT_TYPE_RULE),
+  catalogSources: describeCatalogSources(COMPONENT_TYPE_RULE.sources),
+});
 function schemaOp(): OperationSpec {
-  return componentRead("schema", "Return the component entity type descriptor", emptySchema, () =>
-    Promise.resolve({
-      ...COMPONENT_TYPE_RULE,
-      directedRelations: describeSchemaRelations(COMPONENT_TYPE_RULE),
-      catalogSources: describeCatalogSources(COMPONENT_TYPE_RULE.sources),
-    }),
-  );
+  return {
+    ...componentRead("schema", "Return the component entity type descriptor", emptySchema, () =>
+      Promise.resolve(entitySchema()),
+    ),
+    entityType: COMPONENT_TYPE_RULE.entityType,
+    entitySchema,
+  };
 }
 function resolveOp(rt: EntityRuntime): OperationSpec {
   return componentRead("resolve", "Resolve a component by name and service owner", keySchema, async (raw, ctx) => {
@@ -238,6 +243,8 @@ export function buildProvider(rt: EntityRuntime): OperationProvider {
   return Object.freeze({
     owner: "component",
     prefix: "component",
+    entityType: COMPONENT_TYPE_RULE.entityType,
+    entitySchema,
     operations: Object.freeze(ops.map((spec) => Object.freeze({ ...spec, entityKind: COMPONENT_TYPE_RULE.kind }))),
   });
 }
