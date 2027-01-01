@@ -603,3 +603,97 @@ void test("scoped dispatch omits edges when host lacks schema permission and sur
     assert.rejects(() => invoke(["catalog.dependencies", "diagram.schema"]), /Operation failed|schema metadata boom/),
   );
 });
+
+function makeLegacyProvider(schemaCalls: string[], schemaScope: "app" | "workspace"): OperationProvider {
+  return {
+    owner: "legacy",
+    prefix: "legacy",
+    operations: [
+      makeScopedListOp("legacy", false),
+      {
+        name: "legacy.schema",
+        description: "legacy schema",
+        locales: { en: { title: "Legacy schema" }, ru: { title: "Схема legacy" } },
+        permission: "legacy.read",
+        scope: schemaScope,
+        mode: "read",
+        inputSchema: emptySchema,
+        handler: () => {
+          schemaCalls.push("legacy.schema");
+          return Promise.resolve({});
+        },
+      },
+    ],
+  };
+}
+
+function makeSchemaScopeKernel(
+  schemaCalls: string[],
+  perms: readonly string[],
+  sig: AbortSignal,
+  scope: "app" | "workspace",
+) {
+  const access = {
+    principal: { id: "u1" },
+    workspaceId: "ws-1",
+    revision: "1",
+    permissions: perms,
+    opaque: {},
+    signal: sig,
+  };
+  const host = { current: () => access, subscribe: () => () => {} };
+  const token: ServiceToken<OperationProvider> = { name: "fixture.legacy", version: "1.0.0" };
+  return createKernel({
+    plugins: [
+      fixturePlugin("legacy-fixture", token, makeLegacyProvider(schemaCalls, scope)),
+      createOperations({
+        host,
+        allowRegistration: true,
+        validator: createContractValidator(),
+        ruleHost: () => host,
+        providers: [{ token, owner: "legacy", prefix: "legacy" }],
+      }),
+      createCatalogDependenciesPlugin(() => undefined),
+    ],
+    grants: {
+      "legacy-fixture": { provide: [token] },
+      operations: { read: [token], provide: [operations, operationRegistry, scopedOperations] },
+      ...catalogDependenciesGrants,
+    },
+  });
+}
+
+void test("describeWorkspaceReads skips app-scoped schema without metadata and fails for visible workspace schema without metadata", async () => {
+  const schemaCalls: string[] = [];
+  const perms = ["diagram.read", "legacy.read"];
+  const sig = new AbortController().signal;
+  const appKernel = makeSchemaScopeKernel(schemaCalls, perms, sig, "app");
+  await appKernel.start();
+  try {
+    await appKernel.use(operations, async (api) => {
+      const res = (await api.invoke("catalog.dependencies", { scope: "space:code", locale: "en" }, sig)) as ReturnType<
+        typeof buildCatalogDependencyDiagram
+      >;
+      assert.deepEqual(
+        res.nodes.map((n) => n.id),
+        ["type:legacy"],
+      );
+      assert.deepEqual(res.edges, []);
+      assert.deepEqual(schemaCalls, []);
+    });
+  } finally {
+    await appKernel.stop();
+  }
+  const wsKernel = makeSchemaScopeKernel(schemaCalls, perms, sig, "workspace");
+  await wsKernel.start();
+  try {
+    await wsKernel.use(operations, (api) =>
+      assert.rejects(
+        () => api.invoke("catalog.dependencies", { scope: "space:code", locale: "en" }, sig),
+        /Operation failed|Missing entity schema metadata/,
+      ),
+    );
+  } finally {
+    await wsKernel.stop();
+  }
+});
