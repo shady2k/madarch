@@ -4,8 +4,13 @@
   "field-statement": "Statement",
   "field-status": "Status",
   "menu": "Acceptance criteria",
+  "rel-checks:forward": "Checks criterion",
+  "rel-checks:inverse": "Checked by test",
   "rel-verifies:forward": "Verifies",
   "rel-verifies:inverse": "Verified by",
   "space": "Entities",
-  "title": "Acceptance criterion"
+  "title": "Acceptance criterion",
+  "field-identifier-purpose": "Unique code of the acceptance criterion.",
+  "field-statement-purpose": "Testable condition that must hold for acceptance.",
+  "field-status-purpose": "Current readiness state of the criterion."
 }

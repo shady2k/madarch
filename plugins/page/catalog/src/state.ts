@@ -2,40 +2,164 @@ import { useEffect, useRef, useState } from "react";
 import { record, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import type { CatalogBindings } from "./bindings.ts";
-import { groupAreas, loadCatalogEntries, matchesQuery, type CatalogEntry } from "./model.ts";
+import { groupAreas, loadCatalogEntries, rankCatalogEntries, type CatalogEntry } from "./model.ts";
 
-import { availableEntries, canManagePlugins, loadPlugins, updatePlugin } from "./plugins.ts";
+import { availableEntries, canManagePlugins, loadPlugins, pluginTypeLabels, updatePlugin } from "./plugins.ts";
 
 const STORAGE_KEY = "madarch.catalog.state";
+
+export type CatalogViewMode = "list" | "schema";
 
 interface SavedCatalogState {
   readonly query: string;
   readonly areaId: string;
   readonly menuOpen: boolean;
+  readonly viewMode: CatalogViewMode;
+}
+
+const LIVE_DEBOUNCE_MS = 200;
+
+function extractLiveCounts(payload: unknown): ReadonlyMap<string, number> | undefined {
+  const raw = record(record(payload)?.counts);
+  if (!raw) return undefined;
+  const counts = new Map<string, number>();
+  for (const [name, value] of Object.entries(raw)) {
+    if (typeof value === "number") counts.set(name, value);
+  }
+  return counts;
+}
+
+function applyLiveCounts(
+  entries: readonly CatalogEntry[],
+  liveCounts: ReadonlyMap<string, number>,
+): readonly CatalogEntry[] | undefined {
+  const enabled = entries.filter((entry) => entry.enabled);
+  if (!enabled.length || !enabled.every((entry) => liveCounts.has(entry.listOp))) return undefined;
+  return entries.map((entry) => {
+    if (!entry.enabled) return entry;
+    const count = liveCounts.get(entry.listOp);
+    return count === undefined || entry.count === count ? entry : { ...entry, count };
+  });
+}
+
+const DIGITS = /^\d+$/;
+
+function isOlderRevision(incoming: string, current: string | undefined): boolean {
+  if (current === undefined) return false;
+  if (DIGITS.test(incoming) && DIGITS.test(current)) return BigInt(incoming) < BigInt(current);
+  return false;
+}
+
+function useLiveCatalogSync(
+  subscribeEvent: UiComponentContext["subscribeEvent"],
+  signal: AbortSignal,
+  onLiveCounts: (counts: ReadonlyMap<string, number>, revision: string) => boolean,
+  onInvalidate: () => void,
+): number {
+  const [liveTick, setLiveTick] = useState(0);
+  const handlersRef = useRef({ onLiveCounts, onInvalidate });
+  handlersRef.current = { onLiveCounts, onInvalidate };
+  useEffect(() => {
+    if (!subscribeEvent) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (signal.aborted) return;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (!signal.aborted) setLiveTick((n) => n + 1);
+      }, LIVE_DEBOUNCE_MS);
+    };
+    const offCounts = subscribeEvent("graph.counts.live", "1.0.0", (payload) => {
+      const data = record(payload);
+      if (typeof data?.revision !== "string") return;
+      const counts = extractLiveCounts(payload);
+      if (counts && handlersRef.current.onLiveCounts(counts, data.revision)) return;
+      schedule();
+    });
+    const offFill = subscribeEvent("fill.changed", "1.0.0", () => {
+      handlersRef.current.onInvalidate();
+      schedule();
+    });
+    return () => {
+      if (timer !== undefined) clearTimeout(timer);
+      offFill();
+      offCounts();
+    };
+  }, [subscribeEvent, signal]);
+  return liveTick;
 }
 
 export function useCatalogData(context: UiComponentContext, config?: CatalogBindings) {
   const [data, setData] = useState<{
-    context: UiComponentContext;
+    operations: UiComponentContext["operations"];
+    invoke: UiComponentContext["invoke"];
     entries?: readonly CatalogEntry[];
     plugins?: Awaited<ReturnType<typeof loadPlugins>>;
   }>();
+  const { operations, invoke, signal, subscribeEvent } = context;
+  const liveCountsRef = useRef<ReadonlyMap<string, number> | undefined>(undefined);
+  const liveRevisionRef = useRef<string | undefined>(undefined);
+  const liveVersionRef = useRef(0);
+  const dataRef = useRef(data);
+  dataRef.current = data;
+  const liveTick = useLiveCatalogSync(
+    subscribeEvent,
+    signal,
+    (counts, revision) => {
+      if (isOlderRevision(revision, liveRevisionRef.current)) return true;
+      liveRevisionRef.current = revision;
+      liveCountsRef.current = counts;
+      liveVersionRef.current += 1;
+      const current = dataRef.current;
+      if (!current?.entries || current.operations !== operations || current.invoke !== invoke) return false;
+      const updated = applyLiveCounts(current.entries, counts);
+      if (!updated) return false;
+      setData({ ...current, entries: updated });
+      return true;
+    },
+    () => {
+      liveCountsRef.current = undefined;
+      liveVersionRef.current += 1;
+    },
+  );
+  const contextRef = useRef(context);
+  contextRef.current = context;
   useEffect(() => {
     let active = true;
-    void Promise.all([loadCatalogEntries(context, config), loadPlugins(context)]).then(
-      ([entries, plugins]) => {
-        if (active && !context.signal.aborted)
-          setData({ context, entries: [...entries, ...availableEntries(plugins, config ?? {})], plugins });
-      },
-      () => {
-        if (active && !context.signal.aborted) setData({ context });
-      },
-    );
+    const current = contextRef.current;
+    const liveCounts = liveCountsRef.current;
+    const startVersion = liveVersionRef.current;
+    void loadPlugins(current)
+      .then(
+        async (plugins) => {
+          const entries = await loadCatalogEntries(current, config, pluginTypeLabels(plugins), liveCounts);
+          return { entries: [...entries, ...availableEntries(plugins, config ?? {})], plugins };
+        },
+        async () => ({ entries: await loadCatalogEntries(current, config, undefined, liveCounts) }),
+      )
+      .then(
+        (result) => {
+          if (!active || signal.aborted) return;
+          const newer = liveVersionRef.current !== startVersion ? liveCountsRef.current : undefined;
+          const entries = newer
+            ? result.entries.map((entry) => {
+                if (!entry.enabled) return entry;
+                const count = newer.get(entry.listOp);
+                return count === undefined ? entry : { ...entry, count };
+              })
+            : result.entries;
+          setData({ operations, invoke, ...result, entries });
+        },
+        () => {
+          if (active && !signal.aborted) setData({ operations, invoke });
+        },
+      );
     return () => {
       active = false;
     };
-  }, [context, config]);
-  return data?.context === context ? data : undefined;
+  }, [operations, invoke, signal, config, liveTick]);
+  return data?.operations === operations && data.invoke === invoke ? data : undefined;
 }
 
 export function usePluginUpdate(context: UiComponentContext) {
@@ -76,6 +200,7 @@ function readSavedStorage(): SavedCatalogState | undefined {
       query: typeof parsed.query === "string" ? parsed.query : "",
       areaId: typeof parsed.areaId === "string" ? parsed.areaId : "",
       menuOpen: parsed.menuOpen === true,
+      viewMode: parsed.viewMode === "schema" ? "schema" : "list",
     };
   } catch {
     return undefined;
@@ -88,7 +213,10 @@ function initialCatalogState(entries: readonly CatalogEntry[]) {
   const saved = readSavedStorage();
   const knownAreas = new Set(entries.map((item) => item.areaId));
   const { query, areaId } = resolveInitialFilter(params, saved, knownAreas);
-  return { query, areaId, menuOpen: saved?.menuOpen ?? false };
+  const rawView = params.get("view");
+  const viewMode: CatalogViewMode =
+    rawView === "schema" ? "schema" : rawView === "list" ? "list" : (saved?.viewMode ?? "list");
+  return { query, areaId, menuOpen: saved?.menuOpen ?? false, viewMode };
 }
 
 const orEmpty = (value: string | null | undefined): string => value ?? "";
@@ -109,12 +237,13 @@ function resolveInitialFilter(
   return { query, areaId: knownAreas.has(rawArea) ? rawArea : "" };
 }
 
-function writeCatalogHash(query: string, areaId: string, detailOp: string): void {
+function writeCatalogHash(query: string, areaId: string, detailOp: string, viewMode: CatalogViewMode): void {
   const path = catalogHashPath();
   if (!path) return;
   const params = new URLSearchParams();
   if (query) params.set("q", query);
   if (areaId) params.set("area", areaId);
+  if (viewMode === "schema") params.set("view", "schema");
   if (detailOp) params.set("type", detailOp);
   const suffix = params.toString();
   const next = suffix ? `${path}?${suffix}` : path;
@@ -122,22 +251,22 @@ function writeCatalogHash(query: string, areaId: string, detailOp: string): void
 }
 
 function persistCatalogState(state: SavedCatalogState, detailOp: string): void {
-  const { query, areaId, menuOpen } = state;
+  const { query, areaId, menuOpen, viewMode } = state;
   try {
-    const empty = !query && !areaId && !menuOpen;
+    const empty = !query && !areaId && !menuOpen && viewMode === "list";
     if (empty) sessionStorage.removeItem(STORAGE_KEY);
     else sessionStorage.setItem(STORAGE_KEY, JSON.stringify(state));
   } catch {
     // Storage may be unavailable in restricted contexts.
   }
-  writeCatalogHash(query, areaId, detailOp);
+  writeCatalogHash(query, areaId, detailOp, viewMode);
 }
 
 function deriveCatalog(entries: readonly CatalogEntry[], query: string, areaId: string) {
-  const queryMatches = entries.filter((item) => matchesQuery(item, query));
+  const queryMatches = rankCatalogEntries(entries, query);
   const allAreas = groupAreas(entries).map((area) => ({
     ...area,
-    items: area.items.filter((item) => matchesQuery(item, query)),
+    items: rankCatalogEntries(area.items, query),
   }));
   const visible = areaId ? queryMatches.filter((i) => i.areaId === areaId) : queryMatches;
   const areaTitle = areaId ? (allAreas.find((a) => a.id === areaId)?.label ?? t("all-areas")) : t("all-areas");
@@ -198,6 +327,7 @@ export function useCatalogState(entries: readonly CatalogEntry[], serviceIds: Re
   const [query, setQuery] = useState(initial.query);
   const [areaId, setAreaId] = useState(initial.areaId);
   const [menuOpen, setMenuOpen] = useState(initial.menuOpen);
+  const [viewMode, setViewMode] = useState<CatalogViewMode>(initial.viewMode);
   const [detailOp, setDetailOp] = useDetailOp(entries);
   const filters = useStatusFilter(query, admin, setAreaId);
   const filtered = entries.filter((entry) => {
@@ -205,8 +335,8 @@ export function useCatalogState(entries: readonly CatalogEntry[], serviceIds: Re
     return filters.selected === "all" || entry.enabled === (filters.selected === "active");
   });
   useEffect(() => {
-    persistCatalogState({ query, areaId, menuOpen }, detailOp);
-  }, [query, areaId, menuOpen, detailOp]);
+    persistCatalogState({ query, areaId, menuOpen, viewMode }, detailOp);
+  }, [query, areaId, menuOpen, viewMode, detailOp]);
   const derived = deriveCatalog(filtered, query, areaId);
   const detailEntry = entries.find((entry) => entry.listOp === detailOp && (entry.enabled || filtered.includes(entry)));
   const pickArea = (next: string) => {
@@ -223,6 +353,8 @@ export function useCatalogState(entries: readonly CatalogEntry[], serviceIds: Re
     areaId,
     menuOpen,
     setMenuOpen,
+    viewMode,
+    setViewMode,
     setDetailOp,
     ...derived,
     detailEntry,

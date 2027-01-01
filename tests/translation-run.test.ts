@@ -1,3 +1,4 @@
+import { taskTranslation } from "../test-support/translation-test-operations.ts";
 import { expect, test } from "bun:test";
 import { operations as operationsToken } from "../packages/contracts/operations/src/index.ts";
 import { translation } from "../plugins/platform/translation/src/index.ts";
@@ -21,8 +22,8 @@ async function withFixture<T>(options: Parameters<typeof createRunFixture>[0], f
 
 async function saveManualTitle(fx: RunFixture, revision: number) {
   const sourceDigest = await digestOf("Hello");
-  const result = (await fx.kernel.use(operationsToken, (ops) =>
-    ops.invoke("task.translation.write", {
+  const result = await fx.kernel.use(operationsToken, (ops) =>
+    taskTranslation.write.call(ops, {
       id: "t1",
       locale: "ru",
       requestId: "manual-1",
@@ -30,7 +31,7 @@ async function saveManualTitle(fx: RunFixture, revision: number) {
       expectedOverlayRevision: revision,
       fields: { title: { value: "Manual title", sourceVersion: 1, sourceDigest, status: "fresh" } },
     }),
-  )) as { outcome: string };
+  );
   return result.outcome;
 }
 
@@ -122,14 +123,15 @@ test("disabled AI and cancellation report honestly without writing overlays", as
     expect(source?.status).toBe("source");
     const ac = new AbortController();
     ac.abort(abortError());
-    let failure: unknown;
+    let failure: Error | undefined;
     try {
       await fx.translateAsUser("t1", "ru", ["ru"], ac.signal);
     } catch (error) {
+      if (!(error instanceof Error)) throw error;
       failure = error;
     }
     expect(failure).toBeInstanceOf(Error);
-    expect(failure instanceof Error ? failure.message : "").toMatch(/abort|cancel/i);
+    expect(failure?.message ?? "").toMatch(/abort|cancel/i);
     expect(fx.calls).toHaveLength(0);
     expect(await fx.readOverlay()).toBeNull();
   });

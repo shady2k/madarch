@@ -1,3 +1,4 @@
+import type { WebhookPayload } from "./inbound-types.ts";
 import type { Logger } from "@madarch/plugin-api";
 import { authorizeInbound } from "./inbound-auth.ts";
 import type {
@@ -35,7 +36,7 @@ const DEFAULT_MAX_SKEW_SECONDS = 300;
 const ENCODER = new TextEncoder();
 
 type Prepared = { routeKey: string; route: InboundWebhookRoute; headers: Record<string, string>; rawBytes: Uint8Array };
-type Verified = { timestamp: number; deliveryId: string; eventType: string; payload: Record<string, unknown> };
+type Verified = { timestamp: number; deliveryId: string; eventType: string; payload: WebhookPayload };
 type Runtime = Readonly<{ options: InboundWebhookOptions; replay: ReplayGuard; now: () => number; log: Logger }>;
 
 function replayKeyAndExpiry(route: InboundWebhookRoute, deliveryId: string, nowMs: number) {

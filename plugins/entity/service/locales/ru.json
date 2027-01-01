@@ -1,4 +1,6 @@
 {
+  "rel-verifies:inverse": "Проверяется",
+  "rel-verifies:forward": "Проверяет",
   "description": "Сервисы и точки входа",
   "field-frameworks": "Фреймворки",
   "field-language": "Язык",
@@ -8,7 +10,7 @@
   "field-runtime": "Среда выполнения",
   "menu": "Сервисы",
   "rel-code.service.contains:forward": "Сервис содержит",
-  "rel-code.service.contains:inverse": "Входящая: Сервис содержит",
+  "rel-code.service.contains:inverse": "Входит в сервис",
   "rel-consumesApi:forward": "Потребляет API",
   "rel-consumesApi:inverse": "Используется в",
   "rel-container.contains-component:forward": "Содержит компонент",
@@ -28,5 +30,15 @@
   "rel-subscribes:forward": "Подписано на",
   "rel-subscribes:inverse": "Входящая: Подписано на",
   "space": "Сущности",
-  "title": "Сервис"
+  "title": "Сервис",
+  "rel-service-system:forward": "Система",
+  "rel-service-system:inverse": "Содержит сервис",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для",
+  "field-frameworks-purpose": "Фреймворки и библиотеки сервиса.",
+  "field-language-purpose": "Основной язык разработки сервиса.",
+  "field-name-purpose": "Название сервиса.",
+  "field-path-purpose": "Путь к каталогу сервиса в репозитории.",
+  "field-purpose-purpose": "Назначение и ответственность сервиса.",
+  "field-runtime-purpose": "Среда выполнения сервиса (Bun, Node, JVM и т. п.)."
 }

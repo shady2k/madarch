@@ -12,6 +12,16 @@
     "@madarch/plugin-api": "workspace:*"
   },
   "madarch": {
-    "id": "webhooks"
+    "id": "webhooks",
+    "locales": {
+      "ru": {
+        "title": "Вебхуки",
+        "description": "Модуль приложения «Вебхуки»."
+      },
+      "en": {
+        "title": "Webhooks",
+        "description": "Application plugin for webhooks."
+      }
+    }
   }
 }

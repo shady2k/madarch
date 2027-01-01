@@ -3,6 +3,7 @@ import {
   createRequestId,
   invokeFormWrite,
   type UiButtonProps,
+  type UiCollectionMessageProps,
   type UiComponentContext,
   type UiFieldLabelProps,
   type UiFormActionsProps,
@@ -63,6 +64,7 @@ function EditorForm(p: {
   const Form = p.context.component<UiFormProps>("ui.form");
   const Actions = p.context.component<UiFormActionsProps>("ui.form-actions");
   const Button = p.context.component<UiButtonProps>("ui.button");
+  const Message = p.context.component<UiCollectionMessageProps>("ui.collection-message");
   return (
     <Form
       onSubmit={(e) => {
@@ -82,11 +84,7 @@ function EditorForm(p: {
           {t("save")}
         </Button>
       </Actions>
-      {p.status ? (
-        <p role="status" className="m-0 text-small text-secondary">
-          {p.status}
-        </p>
-      ) : null}
+      {p.status ? <Message kind="message" text={p.status} className="text-secondary" /> : null}
     </Form>
   );
 }

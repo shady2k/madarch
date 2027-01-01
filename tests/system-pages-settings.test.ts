@@ -1,3 +1,6 @@
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import PageLoadingPlugin from "../plugins/ui/page-loading/src/browser.tsx";
 import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
@@ -6,7 +9,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { installLocalization, type Localization } from "../packages/contracts/i18n/src/index.ts";
-import { operations, type OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
+import { defineOperation, operations, type OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
 import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
@@ -25,19 +28,20 @@ import FormPlugin from "../plugins/ui/form/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
-import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
+import WorkspaceSettingsPlugin from "../plugins/ui/workspace-settings/src/browser.tsx";
 import SettingsView from "../plugins/page/settings/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const { createRoot } = __modules["react-dom/client"] as {
-  readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
-};
-type Call = { op: string; input: unknown };
+const { createRoot } = __modules["react-dom/client"] as typeof import("react-dom/client");
+type Call = { op: string; input: GraphRow };
 const op = (name: string, owner: string): OperationDescriptor => ({ name, owner, description: name });
+const current = defineOperation<GraphRow, GraphRow>("workspace.current", (raw) => graphRow.parse(raw));
+const updateSettings = defineOperation<GraphRow, GraphRow>("workspace.update-settings", (raw) => graphRow.parse(raw));
+const create = defineOperation<GraphRow, GraphRow>("workspace.create", (raw) => graphRow.parse(raw));
 const OPS: readonly OperationDescriptor[] = [
-  op("workspace.current", "workspace"),
-  op("workspace.update-settings", "workspace"),
+  op(current.name, "workspace"),
+  op(updateSettings.name, "workspace"),
   op("template.state", "product-management"),
   op("marketplace.list", "marketplace"),
 ];
@@ -55,11 +59,12 @@ const WIDGETS = Object.entries({
   "ui.icon": IconPlugin,
   "ui.input": InputPlugin,
   "ui.page-header": PageHeaderPlugin,
-  "ui.skeleton": SkeletonPlugin,
+  "ui.page-loading": PageLoadingPlugin,
   "ui.textarea": TextareaPlugin,
+  "ui.workspace-settings": WorkspaceSettingsPlugin,
   "page.settings": SettingsView,
 });
-const REPLIES: Readonly<Record<string, unknown>> = {
+const REPLIES: Readonly<Record<string, GraphRow>> = {
   "template.state": { applied: false, state: null, preset: { id: "product-management", title: "Product management" } },
   "marketplace.list": { sources: [] },
 };
@@ -83,7 +88,7 @@ function makeI18n(lang: "ru" | "en"): Localization {
   };
 }
 
-async function mountSettings(invoke: (name: string, input: unknown) => Promise<unknown>) {
+async function mountSettings(invoke: UiComponentContext["invoke"]) {
   installLocalization(makeI18n("ru"));
   const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
   const slots = loadSlots(
@@ -173,18 +178,25 @@ async function bootWorkspace(stateFile: string, workspaceId = "") {
     },
   });
   await kernel.start();
-  return { kernel, invoke: (name: string, input: unknown) => kernel.use(operations, (api) => api.invoke(name, input)) };
+  return {
+    kernel,
+    call: (operation: typeof current, input: GraphRow) => kernel.use(operations, (api) => operation.call(api, input)),
+  };
 }
 
 type WsEnv = Awaited<ReturnType<typeof bootWorkspace>>;
-const makeWsInvoke =
-  (env: WsEnv, calls?: Call[]) =>
-  (name: string, input: unknown): Promise<unknown> => {
-    calls?.push({ op: name, input });
-    return name === "workspace.current" || name === "workspace.update-settings"
-      ? env.invoke(name, input)
-      : Promise.resolve(REPLIES[name] ?? {});
+function makeWsInvoke(env: WsEnv, calls?: Call[]): UiComponentContext["invoke"] {
+  const workspace = new Map([
+    [current.name, current],
+    [updateSettings.name, updateSettings],
+  ]);
+  return (name, input) => {
+    const data = graphRow.parse(input);
+    calls?.push({ op: name, input: data });
+    const operation = workspace.get(name);
+    return operation ? env.call(operation, data) : Promise.resolve(REPLIES[name] ?? {});
   };
+}
 
 async function saveRussianLanguage(env: WsEnv): Promise<void> {
   const calls: Call[] = [];
@@ -203,7 +215,7 @@ async function saveRussianLanguage(env: WsEnv): Promise<void> {
       input.closest("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
       await new Promise((r) => setTimeout(r, 15));
     });
-    assert.ok(calls.some((c) => c.op === "workspace.update-settings"));
+    assert.ok(calls.some((c) => c.op === updateSettings.name));
   } finally {
     await admin.stop();
   }
@@ -212,8 +224,8 @@ async function saveRussianLanguage(env: WsEnv): Promise<void> {
 async function verifyPersistedRussian(stateFile: string): Promise<void> {
   const second = await bootWorkspace(stateFile, "madarch");
   try {
-    const reloaded = (await second.invoke("workspace.current", {})) as { workspace: { contentLanguage: string } };
-    assert.equal(reloaded.workspace.contentLanguage, "ru");
+    const reloaded = await second.call(current, {});
+    assert.equal(graphRow.parse(reloaded.workspace).contentLanguage, "ru");
     const fresh = await mountSettings(makeWsInvoke(second));
     try {
       assert.equal(fresh.host.querySelector<HTMLInputElement>("input[placeholder]")?.value, "ru");
@@ -231,7 +243,7 @@ void test("settings persists contentLanguage via real workspace store and reload
   try {
     const first = await bootWorkspace(stateFile);
     try {
-      await first.invoke("workspace.create", { id: "madarch", name: "madarch", contentLanguage: "en" });
+      await first.call(create, { id: "madarch", name: "madarch", contentLanguage: "en" });
       await saveRussianLanguage(first);
     } finally {
       await first.kernel.stop();

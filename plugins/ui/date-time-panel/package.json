@@ -19,6 +19,16 @@
         "name": "ui.date-time-panel",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Панель даты и времени",
+        "description": "Компонент интерфейса «Панель даты и времени»."
+      },
+      "en": {
+        "title": "Date time panel",
+        "description": "Interface component for date time panel."
+      }
+    }
   }
 }

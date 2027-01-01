@@ -108,7 +108,7 @@ for (const stage of ["load", "reserve"] as const) {
       }
       f.release();
       if (stage === "load") {
-        await assert.rejects(pending, (e: unknown) => e instanceof AiError && e.code === "access_revoked");
+        await assert.rejects(pending, (e) => e instanceof AiError && e.code === "access_revoked");
       } else {
         const res = await pending;
         assert.equal((res as { outcome: string }).outcome, "cancelled");
@@ -128,6 +128,6 @@ for (const stage of ["load", "reserve"] as const) {
 void test("already-aborted host access does not query policy", async () => {
   const f = fixture("load");
   f.original.abort();
-  await assert.rejects(f.open, (e: unknown) => e instanceof AiError && e.code === "access_revoked");
+  await assert.rejects(f.open, (e) => e instanceof AiError && e.code === "access_revoked");
   assert.equal(f.counts.load, 0);
 });

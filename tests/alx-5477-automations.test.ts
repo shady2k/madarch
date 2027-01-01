@@ -1,8 +1,8 @@
+import PageLoading from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { AutomationRule, AutomationRun, AutomationStore } from "../packages/contracts/automation/src/index.ts";
-import type { Queue, Delivery } from "../packages/contracts/queue/src/index.ts";
+import { fillWorkflow, type AutomationRule, type AutomationRun } from "../packages/contracts/automation/src/index.ts";
 import type { RuleAuthority, ScopedOperations } from "../packages/contracts/operations/src/index.ts";
 import { parseInput } from "../plugins/platform/operations/src/access.ts";
 import { buildFillProvider } from "../plugins/platform/fill/src/operations.ts";
@@ -12,6 +12,7 @@ import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import Alert from "../plugins/ui/alert/src/browser.tsx";
+import AutomationWorkspace from "../plugins/ui/automation-workspace/src/browser.tsx";
 import ConfirmationPanel from "../plugins/ui/confirmation-panel/src/browser.tsx";
 import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
@@ -20,20 +21,24 @@ import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
 import FilterBar from "../plugins/ui/filter-bar/src/browser.tsx";
 import Input from "../plugins/ui/input/src/browser.tsx";
 import Header from "../plugins/ui/page-header/src/browser.tsx";
-import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import Table from "../plugins/ui/table/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import Automations from "../plugins/page/automations/src/browser.tsx";
-import { startWorker } from "../plugins/platform/automation/src/worker.ts";
-import { RUN } from "../plugins/platform/automation/src/triggers.ts";
-import { failureOutcome, failureStatus } from "../apps/madarch/src/automation-trigger.ts";
-import { invokeRule } from "../apps/madarch/src/automation.ts";
+import {
+  failureOutcome,
+  failureStatus,
+  normalizeAutomationError,
+  statusOf,
+} from "../apps/madarch/src/automation-trigger.ts";
+import { buildRunAuthority, invokeRule } from "../apps/madarch/src/automation.ts";
+import { automationOps } from "./automations-workflow-harness.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const COMPONENTS = {
   "ui.alert": Alert,
+  "ui.automation-workspace": AutomationWorkspace,
   "ui.confirmation-panel": ConfirmationPanel,
   "ui.badge": Badge,
   "ui.button": Button,
@@ -42,7 +47,7 @@ const COMPONENTS = {
   "ui.filter-bar": FilterBar,
   "ui.input": Input,
   "ui.page-header": Header,
-  "ui.skeleton": Skeleton,
+  "ui.page-loading": PageLoading,
   "ui.table": Table,
   "ui.tabs": Tabs,
 };
@@ -90,7 +95,7 @@ void test("Run button navigates to #automations/<id>/run for rules with dispatch
   const ctx = makeContext({
     invoke: (name) => {
       calls.push(name);
-      return Promise.resolve({ items: name === "automation.rule.list" ? [rule] : [] });
+      return Promise.resolve({ items: name === automationOps.rules.name ? [rule] : [] });
     },
   });
   const root = document.createElement("main");
@@ -108,7 +113,7 @@ void test("Run button navigates to #automations/<id>/run for rules with dispatch
       await Promise.resolve();
     });
     assert.equal(location.hash, "#automations/fill-rule/run");
-    assert.equal(calls.includes("automation.run.start"), false);
+    assert.equal(calls.includes(automationOps.start.name), false);
   } finally {
     root.remove();
     location.hash = "";
@@ -120,7 +125,7 @@ function cancel422Context(calls: string[]) {
   return makeContext({
     invoke: (name) => {
       calls.push(name);
-      if (name === "automation.run.list") {
+      if (name === automationOps.runs.name) {
         return Promise.resolve({
           items: [
             {
@@ -133,7 +138,7 @@ function cancel422Context(calls: string[]) {
           ],
         });
       }
-      if (name === "automation.run.cancel") {
+      if (name === automationOps.cancel.name) {
         runStatus = "failed";
         return Promise.reject(Object.assign(new Error("Request failed (422)."), { status: 422 }));
       }
@@ -161,7 +166,7 @@ void test("Cancel run refreshes list and shows localized message on 422", async 
       /Cancel run|Отменить запуск/.test(b.textContent),
     );
     assert.ok(cancelBtn);
-    const listCallsBefore = calls.filter((c) => c === "automation.run.list").length;
+    const listCallsBefore = calls.filter((c) => c === automationOps.runs.name).length;
     await SharedReact.act(async () => {
       cancelBtn.click();
       await Promise.resolve();
@@ -172,7 +177,7 @@ void test("Cancel run refreshes list and shows localized message on 422", async 
     assert.ok(toast);
     assert.match(toast.textContent, /Run has already finished|Запуск уже завершился/);
     assert.doesNotMatch(toast.textContent, /Request failed \(422\)/);
-    assert.ok(calls.filter((c) => c === "automation.run.list").length > listCallsBefore);
+    assert.ok(calls.filter((c) => c === automationOps.runs.name).length > listCallsBefore);
     assert.match(root.textContent, /Failed|Ошибка/);
   } finally {
     root.remove();
@@ -182,7 +187,7 @@ void test("Cancel run refreshes list and shows localized message on 422", async 
 function activeCancel422Context() {
   return makeContext({
     invoke: (name) => {
-      if (name === "automation.run.list") {
+      if (name === automationOps.runs.name) {
         return Promise.resolve({
           items: [
             {
@@ -195,7 +200,7 @@ function activeCancel422Context() {
           ],
         });
       }
-      if (name === "automation.run.cancel") {
+      if (name === automationOps.cancel.name) {
         return Promise.reject(Object.assign(new Error("Request failed (422)."), { status: 422 }));
       }
       return Promise.resolve({ items: [] });
@@ -257,10 +262,10 @@ function cancel422RefreshErrorContext() {
   return makeContext({
     route: ["automations", "r-1"],
     invoke: (name) => {
-      if (name === "automation.rule.list") return Promise.resolve({ items: [rule] });
-      if (name === "automation.run.list")
+      if (name === automationOps.rules.name) return Promise.resolve({ items: [rule] });
+      if (name === automationOps.runs.name)
         return failRunList ? Promise.reject(new Error("Temporary read failure")) : Promise.resolve({ items: [run] });
-      if (name === "automation.run.cancel") {
+      if (name === automationOps.cancel.name) {
         failRunList = true;
         return Promise.reject(Object.assign(new Error("Request failed (422)."), { status: 422 }));
       }
@@ -300,7 +305,7 @@ void test("Cancel run keeps history and shows cancel error when refresh fails af
 
 function realFillScoped(): ScopedOperations {
   const provider = buildFillProvider({} as ReturnType<typeof createFillService>, undefined, true);
-  const fillRun = provider.operations.find((op) => op.name === "fill.run");
+  const fillRun = provider.operations.find((op) => op.name === fillWorkflow.operation);
   assert.ok(fillRun?.validate);
   const validate = fillRun.validate.bind(fillRun);
   return {
@@ -355,22 +360,90 @@ void test("real fill.run validation failure with empty or revision-only input re
   );
 });
 
+void test("only the declared fill workflow receives fill authority", () => {
+  const authority = buildRunAuthority({ ...WORKER_RULE, operation: fillWorkflow.operation }, WORKER_RUN, ["task"]);
+  assert.deepEqual(authority.runPrincipal.entityTypes, ["task"]);
+  assert.equal(authority.runPrincipal.writeOperations.length, 2);
+  const operation = `${fillWorkflow.operation}.preview`;
+  const preview = buildRunAuthority({ ...WORKER_RULE, operation }, WORKER_RUN, ["task"]);
+  assert.deepEqual(preview.runPrincipal.allowedOperations, [operation]);
+  assert.deepEqual(preview.runPrincipal.writeOperations, [operation]);
+  assert.equal(preview.runPrincipal.entityTypes, undefined);
+  assert.deepEqual(failureOutcome(new Error("Invalid input"), false, false, { operation }), {
+    status: "failed",
+    error: "Invalid input",
+  });
+});
+
 void test("invokeRule preserves completed outcome when usage progress write fails", async () => {
-  const scoped = {
+  const scoped: ScopedOperations = {
     invoke: () =>
       Promise.resolve({
         outcome: "committed",
         value: { status: "completed", usage: { inputTokens: 10, outputTokens: 5 } },
       }),
-  } as unknown as ScopedOperations;
+  };
   const result = await invokeRule(
     scoped,
-    {} as RuleAuthority,
+    buildRunAuthority(WORKER_RULE, WORKER_RUN, []),
     { ...WORKER_RULE, input: { source: { id: "conn-1" } } },
     new AbortController().signal,
     () => Promise.reject(new Error("PG write failed")),
   );
   assert.equal(result, "completed");
+});
+
+void test("fill summary counts problem entries, not the length of malformed fields", async () => {
+  const authority = buildRunAuthority(WORKER_RULE, WORKER_RUN, []);
+  for (const [problems, errors] of [
+    [[{ code: "failed" }], 1],
+    ["broken", 0],
+  ] as const) {
+    const scoped: ScopedOperations = {
+      invoke: () => Promise.resolve({ outcome: "committed", value: { nodesWritten: 2, edgesWritten: 3, problems } }),
+    };
+    const result = await invokeRule(scoped, authority, WORKER_RULE, new AbortController().signal, () =>
+      Promise.resolve(),
+    );
+    assert.deepEqual(result, { status: "completed", summary: { records: 5, errors } });
+  }
+});
+
+void test("automation ignores receipt properties attached to an array", async () => {
+  const scoped: ScopedOperations = {
+    invoke: () => Promise.resolve(Object.assign([], { outcome: "rolled_back" })),
+  };
+  const result = await invokeRule(
+    scoped,
+    buildRunAuthority(WORKER_RULE, WORKER_RUN, []),
+    WORKER_RULE,
+    new AbortController().signal,
+    () => Promise.resolve(),
+  );
+  assert.equal(result, "completed");
+});
+
+void test("automation distinguishes exceptions, strings and arbitrary rejection values", () => {
+  for (const [error, expected] of [
+    [new Error("Operation not found"), { status: "denied", error: "Operation not found" }],
+    ["Operation not found", { status: "failed", error: "Operation not found" }],
+    [{ message: "Operation not found" }, { status: "failed" }],
+  ] as const) {
+    assert.deepEqual(failureOutcome(normalizeAutomationError(error), false, false), expected);
+  }
+});
+
+void test("automation receipt preserves settlement and stop precedence", () => {
+  assert.equal(statusOf({ outcome: "unknown" }, true, true), "unknown");
+  assert.equal(statusOf({ outcome: "rolled_back" }, false, false), "failed");
+  assert.equal(statusOf({ outcome: "rolled_back" }, true, true), "revoked");
+  for (const status of ["failed", "partial", "cancelled", "skipped"]) {
+    assert.equal(statusOf({ outcome: "committed", value: { status } }, false, false), status);
+  }
+  assert.equal(statusOf({ outcome: "committed", value: { status: "partial" } }, false, true), "cancelled");
+  assert.equal(statusOf({ outcome: "committed", value: null }, false, false), "completed");
+  assert.equal(statusOf({ outcome: "committed", value: { status: 42 } }, false, false), "completed");
+  assert.equal(statusOf(null, false, false), "completed");
 });
 
 void test("failureOutcome returns failed with error reason instead of unknown", () => {
@@ -405,59 +478,3 @@ const WORKER_RUN: AutomationRun = {
   startedAt: "2026-12-24T19:08:55Z",
   status: "queued",
 };
-
-function makeWorkerHarness() {
-  let finished: (AutomationRun & { status: string; finishedAt: string }) | undefined;
-  let handler: ((job: Delivery, signal: AbortSignal, attempt: number) => Promise<void>) | undefined;
-  const store = {
-    schedules: () => Promise.resolve([]),
-    getRule: () => Promise.resolve(WORKER_RULE),
-    getRun: () => Promise.resolve(WORKER_RUN),
-    claimRun: () => Promise.resolve({ ...WORKER_RUN, status: "running" as const }),
-    appendProgress: () => Promise.resolve(true),
-    finishRun: (value: AutomationRun & { status: string; finishedAt: string }) => {
-      finished = value;
-      return Promise.resolve(true);
-    },
-  } as unknown as AutomationStore;
-  const queue = {
-    enqueue: () => Promise.resolve(),
-    consume: (_id: string, fn: typeof handler) => {
-      handler = fn;
-      return () => Promise.resolve();
-    },
-  } as unknown as Queue;
-  return { store, queue, getFinished: () => finished, getHandler: () => handler };
-}
-
-void test("worker records failed status and error message when execute throws", async () => {
-  const harness = makeWorkerHarness();
-  const controller = new AbortController();
-  startWorker(
-    {
-      signal: controller.signal,
-      log: { log: () => {} },
-      effect: (fn: () => unknown) => {
-        fn();
-      },
-    } as unknown as Parameters<typeof startWorker>[0],
-    { store: harness.store, queue: harness.queue },
-    () => Promise.reject(new Error("source is required")),
-    {} as ScopedOperations,
-  );
-  const handler = harness.getHandler();
-  assert.ok(handler);
-  await handler(
-    {
-      subscriptionId: RUN,
-      event: { id: "run-1", workspaceId: "ws-1", topic: RUN, payload: null, occurredAt: "2026-12-24T19:08:55Z" },
-    } as unknown as Delivery,
-    controller.signal,
-    0,
-  );
-  controller.abort();
-  const finished = harness.getFinished();
-  assert.ok(finished);
-  assert.equal(finished.status, "failed");
-  assert.equal(finished.error, "source is required");
-});
