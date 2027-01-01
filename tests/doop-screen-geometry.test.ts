@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import {
+  findUnsafeHtmlReason,
+  isBlockedExternalRequest,
+  loadDoopHtmlFixture,
+  sanitizeDoopHtml,
+} from "../tools/doop-sync/html-fixtures.ts";
 import { verifyCapture, verifyRuntime } from "../tools/doop-sync/screen-checks.ts";
 import {
   boxDelta,
@@ -112,12 +118,14 @@ void test("verifyRuntime detects document horizontal overflow and verifyCapture 
   const violations = verifyCapture(ref, live, new Map());
   const bbox = violations.find((v) => v.check === "bbox");
   assert.ok(bbox);
+  assert.equal(bbox.frameId, ref.frameId);
   assert.equal((bbox.actual as { diff?: string }).diff, "dx=+24 dy=+0 dw=+0 dh=+0");
 
   const summary = formatViolationSummary([
     { screenId: "entity-page", results: [{ fixture: "record", viewport: ref.viewport, theme: "dark", violations }] },
   ]);
   assert.match(summary, /FAIL entity-page\/record 1440x900 dark/);
+  assert.ok(summary.includes("[bbox] [" + ref.frameId + "]"));
   assert.match(summary, /dx=\+24/);
 });
 
@@ -187,4 +195,76 @@ void test("every geometry rule in doop-screen-routes.json is synced into design/
     }
   }
   assert.ok(checked >= 2, "Expected at least entity-page/record and catalog/catalog geometry contracts");
+});
+
+void test("sanitizeDoopHtml removes scripts, handlers, unsafe URLs, and external resource links", () => {
+  const dirty = `<!doctype html><html><head>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">
+    <meta http-equiv="refresh" content="0;url=https://evil.example">
+    <style>body{color:#fff}</style>
+    <script>window.pwned = true;</script>
+  </head><body>
+    <button onclick="alert(1)">Click</button>
+    <a href="javascript:alert(2)">Bad</a>
+    <a href="#ok">Good</a>
+    <script src="https://evil.example/a.js"></script>
+  </body></html>`;
+  const result = sanitizeDoopHtml(dirty);
+  assert.equal(result.strippedScripts, 2);
+  assert.ok(result.strippedHandlers >= 2);
+  assert.equal(result.strippedExternalLinks, 2);
+  assert.equal(findUnsafeHtmlReason(result.html), null);
+  assert.match(result.html, /body\{color:#fff\}/);
+  assert.match(result.html, /href="#ok"/);
+});
+
+void test("isBlockedExternalRequest blocks network URLs and allows inline schemes", () => {
+  assert.equal(isBlockedExternalRequest("https://fonts.googleapis.com/css"), true);
+  assert.equal(isBlockedExternalRequest("http://example.com/a.js"), true);
+  assert.equal(isBlockedExternalRequest("wss://example.com/ws"), true);
+  assert.equal(isBlockedExternalRequest("data:image/png;base64,abc"), false);
+  assert.equal(isBlockedExternalRequest("blob:null/123"), false);
+  assert.equal(isBlockedExternalRequest("about:blank"), false);
+});
+
+function checkSyncedHtmlFixtures(
+  screenId: string,
+  fixture: Route["fixtures"][number],
+  contract: ScreenContract,
+  foundEntityFrames: Set<string>,
+): number {
+  const target = contract.fixtures.find((item) => item.id === fixture.id);
+  assert.ok(target, `${screenId}/${fixture.id} missing in design/doop-spec/${screenId}.json`);
+  assert.equal(target.state, fixture.state, `${screenId}/${fixture.id} state mismatch`);
+  assert.deepEqual(target.htmlFixtures, fixture.htmlFixtures, `${screenId}/${fixture.id} htmlFixtures mismatch`);
+  let count = 0;
+  for (const ref of fixture.htmlFixtures ?? []) {
+    count++;
+    assert.equal(
+      ref.path,
+      `design/doop-fixtures/${ref.frameId}.html`,
+      `Unexpected htmlFixture path for ${ref.frameId}`,
+    );
+    const html = loadDoopHtmlFixture(ref.frameId);
+    assert.ok(html.length > 0, `Empty HTML fixture for ${ref.frameId}`);
+    if (screenId === "entity-page") foundEntityFrames.add(ref.frameId);
+  }
+  return count;
+}
+
+void test("every htmlFixture binding in doop-screen-routes.json is synced into design/doop-spec/*.json and safe", () => {
+  const routes = JSON.parse(readFileSync("design/doop-screen-routes.json", "utf8")) as Route[];
+  const expectedEntityFrames = new Set(["LBQQ_K0GIH", "0-_CWdKrwp", "P6Gen592TS", "aFBqQbivLY"]);
+  const foundEntityFrames = new Set<string>();
+  let checked = 0;
+  for (const route of routes) {
+    const withHtml = route.fixtures.filter((fixture) => fixture.htmlFixtures?.length);
+    if (!withHtml.length) continue;
+    const contract = JSON.parse(readFileSync(`design/doop-spec/${route.screenId}.json`, "utf8")) as ScreenContract;
+    for (const fixture of withHtml) {
+      checked += checkSyncedHtmlFixtures(route.screenId, fixture, contract, foundEntityFrames);
+    }
+  }
+  assert.deepEqual(foundEntityFrames, expectedEntityFrames);
+  assert.ok(checked >= 12, "Expected at least 12 approved HTML fixtures on disk");
 });

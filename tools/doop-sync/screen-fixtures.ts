@@ -181,29 +181,53 @@ async function storeScreenFact(workspaceId: string, kind: string, value: { id: s
   assert.equal(result.outcome, "committed");
 }
 
-async function seedScreenEdge(workspaceId: string, relationType: string, fromId?: string, toId?: string) {
+async function seedScreenEdge(
+  workspaceId: string,
+  relationType: string,
+  fromId: string | undefined,
+  toId: string | undefined,
+  evidence?: string,
+) {
   assert.ok(fromId && toId);
   const id = await edgeId(relationType, fromId, toId);
-  await storeScreenFact(workspaceId, "edge", { id, fromId, toId, relationType, active: true });
+  await storeScreenFact(workspaceId, "edge", {
+    id,
+    fromId,
+    toId,
+    relationType,
+    active: true,
+    ...(evidence === undefined ? {} : { evidence }),
+  });
   return id;
 }
 
 async function seedGraphFixture(workspaceId: string, { kind, type }: SeedFact, args: string): Promise<string> {
-  const { name, goal, description, identifier, ownerId, requiredRelations, fromId, toId, ...fields } = JSON.parse(
-    args,
-  ) as {
-    name?: string;
-    goal?: string;
-    description?: string;
-    identifier?: string;
-    ownerId?: string;
-    requiredRelations?: Record<string, string[]>;
-    fromId?: string;
-    toId?: string;
-  };
-  if (kind === "edge") return seedScreenEdge(workspaceId, type, fromId, toId);
+  const { name, goal, description, identifier, ownerId, requiredRelations, fromId, toId, evidence, ...fields } =
+    JSON.parse(args) as {
+      name?: string;
+      goal?: string;
+      description?: string;
+      identifier?: string;
+      ownerId?: string;
+      requiredRelations?: Record<string, string[]>;
+      fromId?: string;
+      toId?: string;
+      evidence?: string;
+    };
+  if (kind === "edge") return seedScreenEdge(workspaceId, type, fromId, toId, evidence);
   const id = await entityId(type, [identifier ?? name ?? null, ownerId ?? null]);
-  const value = { ...fields, id, entityType: type, version: 1, name, title: name, goal, description, identifier };
+  const value = {
+    title: name,
+    ...fields,
+    id,
+    entityType: type,
+    version: 1,
+    name,
+    goal,
+    description,
+    identifier,
+    evidence,
+  };
   await storeScreenFact(workspaceId, kind, value);
   const links = Object.entries(requiredRelations ?? {}).flatMap(([relation, targets]) =>
     targets.map((target) => [relation, target] as const),

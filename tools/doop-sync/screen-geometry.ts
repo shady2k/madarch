@@ -492,7 +492,6 @@ export function formatViolationSummary(
       fixture: string;
       viewport: Viewport;
       theme: string;
-      frameId?: string;
       violations: readonly Violation[];
     }[];
   }[],
@@ -501,13 +500,13 @@ export function formatViolationSummary(
   for (const screen of screens) {
     for (const result of screen.results) {
       if (result.violations.length === 0) continue;
-      const frame = result.frameId ? ` [${result.frameId}]` : "";
       lines.push(
-        `FAIL ${screen.screenId}/${result.fixture} ${String(result.viewport.width)}x${String(result.viewport.height)} ${result.theme}${frame} (${String(result.violations.length)}):`,
+        `FAIL ${screen.screenId}/${result.fixture} ${String(result.viewport.width)}x${String(result.viewport.height)} ${result.theme} (${String(result.violations.length)}):`,
       );
       for (const v of result.violations.slice(0, 20)) {
+        const frame = v.frameId ? ` [${v.frameId}]` : "";
         lines.push(
-          `  - [${v.check}] ${v.path}: expected=${JSON.stringify(v.expected)} actual=${JSON.stringify(v.actual)}`,
+          `  - [${v.check}]${frame} ${v.path}: expected=${JSON.stringify(v.expected)} actual=${JSON.stringify(v.actual)}`,
         );
       }
       if (result.violations.length > 20) lines.push(`  ... +${String(result.violations.length - 20)} more`);

@@ -102,5 +102,75 @@
       "location": "{repo-root}",
       "name": "Doop fixture source"
     }
+  },
+  {
+    "saveId": "fr-001",
+    "input": {
+      "identifier": "FR-001",
+      "title": "Основания для ответа ИИ",
+      "statement": "Каждое слово, предложение и блок в ответе ИИ опираются на факты. Для любого фрагмента можно посмотреть его основания по нажатию.",
+      "type": "Требование",
+      "status": "draft"
+    },
+    "fact": {
+      "kind": "node",
+      "type": "requirement"
+    }
+  },
+  {
+    "saveId": "fr-001-quote",
+    "input": {
+      "author": "Александр",
+      "text": "ИИ не должен выдумывать, поэтому каждое предложение, каждое слово, каждый блок должно опираться на факт. Должна быть возможность увидеть факты по любому слову, предложению, блоку. Всё должно быть кликабельно.",
+      "context": "Диалог о требованиях к ответам ИИ",
+      "captureVia": "chat",
+      "reportedBy": "madarch-product-agent"
+    },
+    "fact": {
+      "kind": "node",
+      "type": "quote"
+    }
+  },
+  {
+    "saveId": "fr-001-statement",
+    "input": {
+      "page": "{fr-001}",
+      "name": "FR-001: формулировка",
+      "fragmentField": "statement",
+      "order": 0,
+      "text": "Каждое слово, предложение и блок в ответе ИИ опираются на факты.",
+      "language": "ru",
+      "author": "madarch-product-agent",
+      "authorKind": "agent",
+      "availability": "available",
+      "support": "unverified",
+      "acceptance": "proposed",
+      "freshness": "fresh"
+    },
+    "fact": {
+      "kind": "node",
+      "type": "statement"
+    }
+  },
+  {
+    "input": {
+      "fromId": "{fr-001}",
+      "toId": "{fr-001-statement}"
+    },
+    "fact": {
+      "kind": "edge",
+      "type": "has-statement"
+    }
+  },
+  {
+    "input": {
+      "fromId": "{fr-001-statement}",
+      "toId": "{fr-001-quote}",
+      "evidence": "quote"
+    },
+    "fact": {
+      "kind": "edge",
+      "type": "grounded-in"
+    }
   }
 ]

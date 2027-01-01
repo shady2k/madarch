@@ -12,6 +12,31 @@
           "kind": "no-overflow",
           "label": "document-no-overflow"
         }
+      ],
+      "state": "catalog",
+      "htmlFixtures": [
+        {
+          "frameId": "ibQ-YzOuDi",
+          "viewport": {
+            "width": 1440,
+            "height": 900
+          },
+          "route": "/#catalog",
+          "state": "catalog",
+          "status": "approved",
+          "path": "design/doop-fixtures/ibQ-YzOuDi.html"
+        },
+        {
+          "frameId": "Zwzg5RRMo3",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "route": "/#catalog",
+          "state": "catalog",
+          "status": "approved",
+          "path": "design/doop-fixtures/Zwzg5RRMo3.html"
+        }
       ]
     },
     {

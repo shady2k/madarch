@@ -231,7 +231,8 @@ export function verifyRuntime(live: Capture): Violation[] {
 }
 
 export function verifyCapture(reference: Reference, live: Capture, aliases: ReadonlyMap<string, string>): Violation[] {
-  return [...compareTree(visibleReferences(reference.instances), live.instances, "", aliases), ...verifyRuntime(live)];
+  const comparisons = compareTree(visibleReferences(reference.instances), live.instances, "", aliases);
+  return [...comparisons.map((violation) => ({ ...violation, frameId: reference.frameId })), ...verifyRuntime(live)];
 }
 
 export async function snapshot(page: Page): Promise<Capture> {

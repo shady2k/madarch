@@ -83,7 +83,7 @@ function EditDialog({
   const lang = actions.loaded.translation.targetLang ?? "";
   const title = actions.canEditObject ? t("edit-object") : t("edit-translation", { lang });
   const trigger = (
-    <Button type="button" variant="outline" size="sm" fit>
+    <Button type="button" variant="outline" size="sm" fit data-testid="entity-action-edit">
       {t("edit")}
     </Button>
   );
@@ -120,11 +120,11 @@ function AboutTypeAction({
   );
   if (context.hasReactComponent?.("ui.action-binding") === true) {
     const ActionBinding = context.component<UiActionBindingProps>("ui.action-binding");
-    return <ActionBinding href={href} variant="ghost" size="sm" label={label} />;
+    return <ActionBinding href={href} variant="ghost" size="sm" label={label} data-testid="entity-action-about-type" />;
   }
   const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <Button href={href} variant="ghost" size="sm">
+    <Button href={href} variant="ghost" size="sm" data-testid="entity-action-about-type">
       {label}
     </Button>
   );
@@ -162,7 +162,15 @@ function MoreActions({
       label={label}
       align="end"
       items={[{ id: "open-record", label: t("open-record-in-new-tab") }]}
-      trigger={<Button variant="outline" size="icon-sm" icon="more-horizontal" aria-label={label} />}
+      trigger={
+        <Button
+          variant="outline"
+          size="icon-sm"
+          icon="more-horizontal"
+          aria-label={label}
+          data-testid="entity-action-more"
+        />
+      }
       onSelect={() => {
         window.open(targetHref({ kind: "object", ref: actions.loaded.model.ref }), "_blank", "noopener,noreferrer");
       }}
@@ -179,7 +187,7 @@ export function TitleActions({
 }): ReactElement {
   const catalog = actions ? catalogTypeLocation(context.pages, actions.loaded.binding.listOperation) : undefined;
   return (
-    <div className="flex flex-wrap items-center gap-2">
+    <div data-region="title-actions" className="flex flex-wrap items-center gap-2">
       {actions && catalog ? <AboutTypeAction context={context} href={catalog.typeHref} /> : null}
       {actions?.canEdit ? <EditDialog context={context} actions={actions} /> : null}
       {actions ? <MoreActions context={context} actions={actions} /> : null}
