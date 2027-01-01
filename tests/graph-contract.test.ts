@@ -220,7 +220,7 @@ void test("retry after unknown matches canonical receipt regardless of key order
   ];
   await assert.rejects(
     service.apply(scope, "bad-revoked", bad, signal),
-    (err: unknown) => (err as { outcome?: string }).outcome === "rolled_back",
+    (err) => typeof err === "object" && err !== null && "outcome" in err && err.outcome === "rolled_back",
   );
 });
 

@@ -1,3 +1,4 @@
+import type { GraphRow } from "../packages/contracts/graph/src/index.ts";
 import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { auth, authStore, type AuthStore } from "../packages/contracts/auth/src/index.ts";
@@ -111,11 +112,11 @@ function authInputs(code: string) {
 }
 function checkAuthOp(
   op: NonNullable<typeof authOperations.type>["operations"][number],
-  input: Record<string, unknown>,
+  input: GraphRow,
   checkExpiry: boolean,
 ) {
   const assertInput = createContractValidator().compile(op.inputSchema);
-  const parse = (raw: unknown) => {
+  const parse = (raw: GraphRow) => {
     assertInput(raw);
     if (op.validate && !op.validate(raw)) throw new Error("Invalid input");
     return raw;

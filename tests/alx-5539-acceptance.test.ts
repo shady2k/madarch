@@ -1,3 +1,4 @@
+import { z } from "zod";
 import assert from "node:assert/strict";
 import { afterEach, test } from "bun:test";
 import type { Audit, Actor } from "../packages/contracts/audit/src/index.ts";
@@ -34,7 +35,11 @@ test("connected clients date follows the active UI locale", () => {
   assert.match(english, /Dec/);
 });
 test("operationActor uses client name from audit and keeps local owner as local", () => {
-  const audit = (actor: Actor): Audit => ({ actor }) as unknown as Audit;
+  const audit = (actor: Actor): Audit => ({
+    actor,
+    via: "system",
+    effectivePrincipal: { id: actor.id, revision: "1", scope: { permissions: [] } },
+  });
   assert.equal(
     operationActor({
       principal: { id: "local" },
@@ -58,7 +63,7 @@ test("operationActor uses client name from audit and keeps local owner as local"
   );
   assert.equal(operationActor({ principal: { id: "owner" } }), "owner");
 });
-function clientActor(overrides: Record<string, unknown> = {}) {
+function clientActor(overrides: NonNullable<Parameters<typeof clientHost>[1]> = {}) {
   const signal = new AbortController().signal;
   const base = {
     current: () => ({
@@ -82,7 +87,12 @@ function clientActor(overrides: Record<string, unknown> = {}) {
     live: () => true,
     ...overrides,
   });
-  return host.current() as unknown as { readonly actor?: unknown; readonly via?: string };
+  return z
+    .object({
+      actor: z.object({ kind: z.literal("agent"), id: z.string(), name: z.string() }),
+      via: z.enum(["cli", "mcp"]),
+    })
+    .parse(host.current());
 }
 test("paired CLI and MCP clients propagate their name as operation actor", () => {
   const cli = clientActor({ via: "cli", name: "Test CLI" });
