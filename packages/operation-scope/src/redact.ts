@@ -138,7 +138,7 @@ export function safeErrorCode(error: unknown): string | undefined {
   return readOperationErrorCode(error) ?? readOperationDiagnosticCode(error);
 }
 
-function extractErrorText(error: AuditValue): string | undefined {
+function extractErrorText(error: unknown): string | undefined {
   if (error instanceof Error) return error.message;
   return typeof error === "string" ? error : undefined;
 }
@@ -153,7 +153,7 @@ function redactErrorText(raw: string): string {
   return text.replace(SECRET_PATH, "[REDACTED_PATH]").replace(/\s+/g, " ").trim();
 }
 
-export function sanitizeErrorMessage(error: AuditValue, maxLength = 500): string | undefined {
+export function sanitizeErrorMessage(error: unknown, maxLength = 500): string | undefined {
   const raw = extractErrorText(error);
   if (!raw || maxLength <= 0) return undefined;
   const cleaned = redactErrorText(raw);
