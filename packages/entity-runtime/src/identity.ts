@@ -1,10 +1,12 @@
 import type { Edge, Snapshot } from "./graph.ts";
 import type { KeyEdge } from "./schema.ts";
-async function digest(value: readonly unknown[]): Promise<string> {
+type LegacyKey = { readonly key: readonly string[]; readonly values: readonly string[]; readonly owner: string | null };
+type EntityKey = readonly (string | null | LegacyKey)[];
+async function digest(value: EntityKey | readonly [string, string, number]): Promise<string> {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify(value)));
   return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
 }
-export const entityId = async (prefix: string, key: readonly unknown[]) => `${prefix}-${await digest(key)}`;
+export const entityId = async (prefix: string, key: EntityKey) => `${prefix}-${await digest(key)}`;
 export const keyId = (
   s: {
     readonly prefix: string;
