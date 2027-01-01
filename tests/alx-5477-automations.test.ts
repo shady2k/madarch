@@ -31,6 +31,7 @@ import {
   statusOf,
 } from "../apps/madarch/src/automation-trigger.ts";
 import { buildRunAuthority, invokeRule } from "../apps/madarch/src/automation.ts";
+import { automationOps } from "./automations-workflow-harness.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -94,7 +95,7 @@ void test("Run button navigates to #automations/<id>/run for rules with dispatch
   const ctx = makeContext({
     invoke: (name) => {
       calls.push(name);
-      return Promise.resolve({ items: name === "automation.rule.list" ? [rule] : [] });
+      return Promise.resolve({ items: name === automationOps.rules.name ? [rule] : [] });
     },
   });
   const root = document.createElement("main");
@@ -112,7 +113,7 @@ void test("Run button navigates to #automations/<id>/run for rules with dispatch
       await Promise.resolve();
     });
     assert.equal(location.hash, "#automations/fill-rule/run");
-    assert.equal(calls.includes("automation.run.start"), false);
+    assert.equal(calls.includes(automationOps.start.name), false);
   } finally {
     root.remove();
     location.hash = "";
@@ -124,7 +125,7 @@ function cancel422Context(calls: string[]) {
   return makeContext({
     invoke: (name) => {
       calls.push(name);
-      if (name === "automation.run.list") {
+      if (name === automationOps.runs.name) {
         return Promise.resolve({
           items: [
             {
@@ -137,7 +138,7 @@ function cancel422Context(calls: string[]) {
           ],
         });
       }
-      if (name === "automation.run.cancel") {
+      if (name === automationOps.cancel.name) {
         runStatus = "failed";
         return Promise.reject(Object.assign(new Error("Request failed (422)."), { status: 422 }));
       }
@@ -165,7 +166,7 @@ void test("Cancel run refreshes list and shows localized message on 422", async 
       /Cancel run|Отменить запуск/.test(b.textContent),
     );
     assert.ok(cancelBtn);
-    const listCallsBefore = calls.filter((c) => c === "automation.run.list").length;
+    const listCallsBefore = calls.filter((c) => c === automationOps.runs.name).length;
     await SharedReact.act(async () => {
       cancelBtn.click();
       await Promise.resolve();
@@ -176,7 +177,7 @@ void test("Cancel run refreshes list and shows localized message on 422", async 
     assert.ok(toast);
     assert.match(toast.textContent, /Run has already finished|Запуск уже завершился/);
     assert.doesNotMatch(toast.textContent, /Request failed \(422\)/);
-    assert.ok(calls.filter((c) => c === "automation.run.list").length > listCallsBefore);
+    assert.ok(calls.filter((c) => c === automationOps.runs.name).length > listCallsBefore);
     assert.match(root.textContent, /Failed|Ошибка/);
   } finally {
     root.remove();
@@ -186,7 +187,7 @@ void test("Cancel run refreshes list and shows localized message on 422", async 
 function activeCancel422Context() {
   return makeContext({
     invoke: (name) => {
-      if (name === "automation.run.list") {
+      if (name === automationOps.runs.name) {
         return Promise.resolve({
           items: [
             {
@@ -199,7 +200,7 @@ function activeCancel422Context() {
           ],
         });
       }
-      if (name === "automation.run.cancel") {
+      if (name === automationOps.cancel.name) {
         return Promise.reject(Object.assign(new Error("Request failed (422)."), { status: 422 }));
       }
       return Promise.resolve({ items: [] });
@@ -261,10 +262,10 @@ function cancel422RefreshErrorContext() {
   return makeContext({
     route: ["automations", "r-1"],
     invoke: (name) => {
-      if (name === "automation.rule.list") return Promise.resolve({ items: [rule] });
-      if (name === "automation.run.list")
+      if (name === automationOps.rules.name) return Promise.resolve({ items: [rule] });
+      if (name === automationOps.runs.name)
         return failRunList ? Promise.reject(new Error("Temporary read failure")) : Promise.resolve({ items: [run] });
-      if (name === "automation.run.cancel") {
+      if (name === automationOps.cancel.name) {
         failRunList = true;
         return Promise.reject(Object.assign(new Error("Request failed (422)."), { status: 422 }));
       }
@@ -304,7 +305,7 @@ void test("Cancel run keeps history and shows cancel error when refresh fails af
 
 function realFillScoped(): ScopedOperations {
   const provider = buildFillProvider({} as ReturnType<typeof createFillService>, undefined, true);
-  const fillRun = provider.operations.find((op) => op.name === "fill.run");
+  const fillRun = provider.operations.find((op) => op.name === fillWorkflow.operation);
   assert.ok(fillRun?.validate);
   const validate = fillRun.validate.bind(fillRun);
   return {
