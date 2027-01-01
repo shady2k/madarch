@@ -375,11 +375,6 @@ plugins/page/home/src/browser.tsx	strict-typing/unknown	dd4fb949b1bf71885aa884b4
 plugins/page/home/src/config.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/home/src/config.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/page/home/src/config.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/page/home/src/data.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/page/home/src/data.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/page/home/src/data.ts	strict-typing/unknown	b0d08d158b99f7f1c16490c1
-plugins/page/home/src/data.ts	strict-typing/unknown	e15bc62b6a42b74747fbba94
-plugins/page/home/src/data.ts	strict-typing/unknown	eb519a399b4a9213b4353fde
 plugins/page/home/src/first-run.tsx	strict-typing/string-invoke	5c204886477ffe84f66d246b
 plugins/page/home/src/first-run.tsx	strict-typing/string-operation-filter	5cb6aa11d2a96b734606b2ad
 plugins/page/home/src/first-run.tsx	strict-typing/string-operation-filter	6e533d08069221f8f033a9ad
