@@ -93,3 +93,10 @@ test("user-journey and state-event declare nullable status field and publish on 
     assert.equal(isEntityPublished(schema, { status: "active" }), true);
   }
 });
+
+test("user-journey and state-event plugins register with all enum labels", async () => {
+  const userJourney = await import("../plugins/entity/user-journey/src/index.ts");
+  const stateEvent = await import("../plugins/entity/state-event/src/index.ts");
+  assert.ok(userJourney.entityUserJourney);
+  assert.ok(stateEvent.entityStateEvent);
+});

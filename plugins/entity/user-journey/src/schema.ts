@@ -78,6 +78,7 @@ export const schema = {
           identifier: "Assign a stable route code such as UJ-001.",
           name: "Name the route from the primary actor’s perspective.",
           outcome: "State the observable result that the use cases deliver together.",
+          status: "Set draft while editing; switch to active once required links and grounded outcome are ready.",
         },
         avoid: [
           "Link existing use cases in execution order. Record branch conditions in the relation notes.",
@@ -90,6 +91,8 @@ export const schema = {
           identifier: "Задайте постоянный код маршрута, например UJ-001.",
           name: "Назовите маршрут с точки зрения основного участника.",
           outcome: "Укажите наблюдаемый результат, который сценарии дают вместе.",
+          status:
+            "Держите draft при редактировании; переведите в active, когда готовы обязательные связи и подтверждённый результат.",
         },
         avoid: [
           "Свяжите существующие сценарии в порядке выполнения. Условия ветвления укажите в примечаниях к связям.",

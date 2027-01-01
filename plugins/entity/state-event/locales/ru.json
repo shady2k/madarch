@@ -14,5 +14,7 @@
   "field-description-purpose": "Смысл и влияние события состояния.",
   "field-name-purpose": "Название события состояния.",
   "field-status": "Статус",
-  "field-status-purpose": "Текущий статус жизненного цикла события состояния."
+  "field-status-purpose": "Текущий статус жизненного цикла события состояния.",
+  "value-active": "Актуально",
+  "value-draft": "Черновик"
 }

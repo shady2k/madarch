@@ -18,5 +18,7 @@
   "field-name-purpose": "Display name of the user journey.",
   "field-outcome-purpose": "End goal the user achieves along the journey.",
   "field-status": "Status",
-  "field-status-purpose": "Lifecycle status of the user journey."
+  "field-status-purpose": "Lifecycle status of the user journey.",
+  "value-active": "Active",
+  "value-draft": "Draft"
 }
