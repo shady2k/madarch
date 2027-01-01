@@ -22,6 +22,5 @@
   "field-sortJson-purpose": "Правила сортировки в формате JSON.",
   "field-sourceKind-purpose": "Тип источника данных запроса.",
   "field-sourceOperation-purpose": "Операция выполнения запроса.",
-  "field-title-purpose": "Название запроса.",
-  "field-titleSourceOperation": "Операция-источник заголовка"
+  "field-title-purpose": "Название запроса."
 }

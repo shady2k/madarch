@@ -22,6 +22,5 @@
   "field-sortJson-purpose": "Sort specification serialized as JSON.",
   "field-sourceKind-purpose": "Kind of data source targeted by the query.",
   "field-sourceOperation-purpose": "Operation invoked to execute the query.",
-  "field-title-purpose": "Display title of the query.",
-  "field-titleSourceOperation": "Title source operation"
+  "field-title-purpose": "Display title of the query."
 }

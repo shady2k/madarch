@@ -209,8 +209,6 @@ function resolveDisplayTitle(
   return localized ?? collection?.label ?? extractTitle(entity, titleField, fallback);
 }
 
-const titleSourceOf = (d: Readonly<Record<string, unknown>>, e: Readonly<Record<string, unknown>>) =>
-  d["titleSourceOperation"] ?? e["titleSourceOperation"];
 const modelRevision = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
 const hasMissingDependencies = (value: unknown) => Array.isArray(value) && value.length > 0;
 
@@ -244,7 +242,7 @@ function assembleModel(
       owner: binding.owner,
       revision: modelRevision(entity.version),
       schema,
-      title: resolveDisplayTitle(context, titleSourceOf(dObj, entity), tr.displayEntity, schema.titleField, ref.id),
+      title: resolveDisplayTitle(context, dObj["titleSourceOperation"], tr.displayEntity, schema.titleField, ref.id),
       properties: extractProperties(tr.displayEntity, schema),
       body: [...fieldBodyItems(tr.displayEntity, schema), ...blocks.items, ...selfEmbed(context, ref, schema, entity)],
       fragmentStatements: blocks.statements,
