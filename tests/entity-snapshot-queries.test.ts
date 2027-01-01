@@ -56,6 +56,8 @@ test("entity search selects its node type while custom readers receive the snaps
   const search = ops.find(({ name }) => name === "table.search");
   const read = ops.find(({ name }) => name === "table.readers");
   assert.ok(search && read);
+  assert.equal(search.internalToWorkspace, true);
+  assert.equal(read.internalToWorkspace, undefined);
   assert.deepEqual(await search.handler({ query: "orders" }, ctx), {
     total: 1,
     items: [{ ...table, shortId: null, summary: null, createdBy: null }],
@@ -66,4 +68,28 @@ test("entity search selects its node type while custom readers receive the snaps
     queries.map(({ nodeType }) => nodeType),
     ["table", undefined, undefined],
   );
+});
+
+test("only opted-in built-in writes declare a universal action", () => {
+  const signal = new AbortController().signal;
+  const scope = { graphId: "fixture", subject: "writer", revision: "1" };
+  const graph: Graph = {
+    apply: () => Promise.resolve({ outcome: "committed" }),
+    read: () => Promise.resolve({ items: [] }),
+  };
+  const rt = { graph, signal, scope: () => scope, now: () => "2027-01-01T00:00:00Z" };
+  const queries = { "preview.create": () => null };
+  const defaults = operationsFor(rt, schema, queries);
+  const restricted = operationsFor(rt, schema, queries, undefined, true, ["confirm"]);
+  assert.deepEqual(
+    defaults.flatMap((op) => op.universalWrite ?? []),
+    ["create", "update", "confirm", "relation.link", "relation.unlink"],
+  );
+  assert.deepEqual(
+    restricted.flatMap((op) => op.universalWrite ?? []),
+    ["confirm"],
+  );
+  const custom = restricted.at(-1);
+  assert.equal(custom?.name, "table.preview.create");
+  assert.equal(custom.internalToWorkspace, undefined);
 });

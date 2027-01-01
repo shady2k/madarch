@@ -1,6 +1,7 @@
 import {
   entityBaseAttributes,
   operationActor,
+  type EntityWriteAction,
   type OperationContext,
   type OperationSpec,
 } from "@madarch/contract-operations";
@@ -459,14 +460,25 @@ const recordOp = (
   ...op(rt, s, action, action === "get" ? "read" : "write", inputSchema, fn),
   recordAction: action,
 });
-export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, deletable?: true, batching = true) {
+function relationWriteOp(
+  rt: G.Runtime,
+  s: S.EntitySchema,
+  relations: ReturnType<typeof relationInputs>,
+  on: boolean,
+): EntityOperationSpec {
+  const action = on ? "relation.link" : "relation.unlink";
+  return {
+    ...op(rt, s, action, "write", on ? relations.link : relations.unlink, (i, _a, c) =>
+      relationOpHandler(rt, s, on)(i, c),
+    ),
+    universalWrite: action,
+  };
+}
+
+function baseOperations(rt: G.Runtime, s: S.EntitySchema, deletable?: true, batching = true): EntityOperationSpec[] {
   const inputs = entityInputs(s);
   const relations = relationInputs(s);
   const entitySchema = () => S.schemaView(s);
-  const rel = (on: boolean) =>
-    op(rt, s, on ? "relation.link" : "relation.unlink", "write", on ? relations.link : relations.unlink, (i, _a, c) =>
-      relationOpHandler(rt, s, on)(i, c),
-    );
   return [
     {
       ...op(rt, s, "schema", "read", inputs.schema, () => Promise.resolve(entitySchema())),
@@ -483,19 +495,54 @@ export function operationsFor(rt: G.Runtime, s: S.EntitySchema, qs: Queries, del
     recordOp(rt, s, "create", inputs.create, writeHandler(rt, s, false)),
     recordOp(rt, s, "upsert", inputs.upsert, writeHandler(rt, s, true)),
     recordOp(rt, s, "update", inputs.update, (i, a, c) => update(rt, s, i, a, c)),
-    op(rt, s, "confirm", "write", entityDeleteInput, (i, a, c) => confirm(rt, s, i, a, c)),
+    {
+      ...op(rt, s, "confirm", "write", entityDeleteInput, (i, a, c) => confirm(rt, s, i, a, c)),
+      universalWrite: "confirm",
+    },
     ...(s.legacyUnscopedId && s.keyEdge
       ? [op(rt, s, "reconcile", "write", entityReconcileInput, (i, a, c) => reconcileOwner(rt, s, i, a, c))]
       : []),
     ...(deletable ? [createDeleteOp(rt, s)] : []),
-    rel(true),
-    rel(false),
-    ...(batching
-      ? [
-          ...(!s.legacyKey ? [op(rt, s, "upsert-batch", "write", inputs.upsertBatch, writeBatch(rt, s))] : []),
-          op(rt, s, "relation.link-batch", "write", relations.linkBatch, (i, _a, c) => relationBatch(rt, s)(i, c)),
-        ]
-      : []),
-    ...Object.entries(qs).map(([n, q]) => full(rt, s, n, entityReadInput, (i, sn) => q(sn, S.string(i["id"])))),
+    relationWriteOp(rt, s, relations, true),
+    relationWriteOp(rt, s, relations, false),
+    ...(batching ? batchOperations(rt, s, inputs, relations) : []),
+  ];
+}
+
+function batchOperations(
+  rt: G.Runtime,
+  s: S.EntitySchema,
+  inputs: ReturnType<typeof entityInputs>,
+  relations: ReturnType<typeof relationInputs>,
+) {
+  return [
+    ...(!s.legacyKey ? [op(rt, s, "upsert-batch", "write", inputs.upsertBatch, writeBatch(rt, s))] : []),
+    op(rt, s, "relation.link-batch", "write", relations.linkBatch, (i, _a, c) => relationBatch(rt, s)(i, c)),
+  ];
+}
+
+const defaultUniversalWrites = ["create", "update", "relation.link", "relation.unlink", "confirm"] as const;
+export function operationsFor(
+  rt: G.Runtime,
+  s: S.EntitySchema,
+  qs: Queries,
+  deletable?: true,
+  batching = true,
+  universalWrites: readonly EntityWriteAction[] = defaultUniversalWrites,
+) {
+  const builtins = baseOperations(rt, s, deletable, batching).map(({ universalWrite, ...operation }) => {
+    const { recordAction } = operation;
+    const action = recordAction === "create" || recordAction === "update" ? recordAction : universalWrite;
+    return Object.freeze({
+      ...operation,
+      internalToWorkspace: true as const,
+      ...(action && universalWrites.includes(action) ? { universalWrite: action } : {}),
+    });
+  });
+  return [
+    ...builtins,
+    ...Object.entries(qs).map(([n, q]) =>
+      Object.freeze(full(rt, s, n, entityReadInput, (i, sn) => q(sn, S.string(i["id"])))),
+    ),
   ];
 }
