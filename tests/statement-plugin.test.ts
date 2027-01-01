@@ -13,6 +13,7 @@ import { createEntityStatement, entityStatement } from "../plugins/entity/statem
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
+import { allowsEntityRelation } from "../apps/madarch/src/entities.ts";
 import {
   statementEdges,
   statementEntity,
@@ -62,11 +63,28 @@ const draft = (name: string) => ({
 const sourceStorage = (graphId: string) =>
   createMemoryGraphStorage({
     graphId,
-    items: [source, "file-gate", "file-control"].map((id) => ({
-      id: `node:${id}`,
-      validFrom: "2026-01-01",
-      fact: { kind: "node", value: { id, path, entityType: "file" } },
-    })),
+    items: [
+      ...[source, "file-gate", "file-control"].map((id) => ({
+        id: `node:${id}`,
+        validFrom: "2026-01-01",
+        fact: { kind: "node" as const, value: { id, path, entityType: "file" } },
+      })),
+      {
+        id: "node:account-alice",
+        validFrom: "2026-01-01",
+        fact: { kind: "node" as const, value: { id: "account-alice", name: "Alice", entityType: "account" } },
+      },
+      {
+        id: "node:person-bob",
+        validFrom: "2026-01-01",
+        fact: { kind: "node" as const, value: { id: "person-bob", name: "Bob", entityType: "person" } },
+      },
+      {
+        id: "node:task-1",
+        validFrom: "2026-01-01",
+        fact: { kind: "node" as const, value: { id: "task-1", title: "Task", entityType: "task" } },
+      },
+    ],
   });
 async function boot() {
   const workspace = "statement-test";
@@ -79,7 +97,7 @@ async function boot() {
   const storage = sourceStorage(workspace);
   const registry = createOperations({ host, providers, validator: createContractValidator() });
   const entities = [createEntityStatement(opts), createEntityFile(opts)];
-  const plugins = [storage, createGraph(), ...entities, registry];
+  const plugins = [storage, createGraph(allowsEntityRelation), ...entities, registry];
   const grants = {
     "graph-storage-memory": { read: [], provide: [graphStorage] },
     "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
@@ -342,4 +360,41 @@ void test("enriches statement.get outgoing and incoming edges with readable peer
   const toDetail = await get(to.id);
   assert.equal(fromDetail.outgoing[0]?.label, "to-stmt");
   assert.equal(toDetail.incoming[0]?.label, "from-stmt");
+});
+
+void test("rejects grounded-in targets that are account, person, or non-evidence types", async ({
+  kernel,
+  upsert,
+  link,
+}) => {
+  const row = await upsert("grounding-guard");
+  await assert.rejects(link(row.id, "account-alice"), { code: "statement_evidence_target_person_or_account" });
+  await assert.rejects(link(row.id, "person-bob"), { code: "statement_evidence_target_person_or_account" });
+  await assert.rejects(link(row.id, "task-1"), { code: "statement_evidence_target_invalid" });
+  await link(row.id, source);
+  assert.equal(allowsEntityRelation("grounded-in", "statement", "file"), true);
+  assert.equal(allowsEntityRelation("grounded-in", "statement", "quote"), true);
+  assert.equal(allowsEntityRelation("grounded-in", "statement", "document"), true);
+  assert.equal(allowsEntityRelation("grounded-in", "statement", "symbol"), true);
+  assert.equal(allowsEntityRelation("grounded-in", "statement", "commit"), true);
+  assert.equal(allowsEntityRelation("grounded-in", "statement", "test-result"), true);
+  assert.equal(allowsEntityRelation("grounded-in", "statement", "statement"), true);
+  assert.equal(allowsEntityRelation("grounded-in", "statement", "account"), false);
+  assert.equal(allowsEntityRelation("grounded-in", "statement", "person"), false);
+  assert.equal(allowsEntityRelation("grounded-in", "statement", "task"), false);
+  assert.equal(allowsEntityRelation("grounded-in", "account", "file"), false);
+  const scope = { graphId: "statement-test", subject: "fixture", revision: "r1", audit: ownerAudit };
+  const direct = (id: string, toId: string) =>
+    kernel.use(graph, (g) =>
+      g.apply(
+        scope,
+        id,
+        [{ kind: "edge", value: { id, relationType: "grounded-in", fromId: row.id, toId, active: true } }],
+        new AbortController().signal,
+      ),
+    );
+  assert.equal((await direct("direct-account", "account-alice")).outcome, "rolled_back");
+  assert.equal((await direct("direct-person", "person-bob")).outcome, "rolled_back");
+  assert.equal((await direct("direct-task", "task-1")).outcome, "rolled_back");
+  assert.equal((await direct("direct-file", source)).outcome, "committed");
 });

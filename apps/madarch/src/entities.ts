@@ -36,7 +36,7 @@ import { createEntityGlossaryTerm, entityGlossaryTerm } from "@madarch/plugin-gl
 import { createEntityHost, entityHost } from "@madarch/plugin-host";
 import { createEntityAccount, entityAccount } from "@madarch/plugin-account";
 import { createEntityPerson, entityPerson } from "@madarch/plugin-person";
-import { createEntityStatement, entityStatement } from "@madarch/plugin-statement";
+import { GROUNDED_IN_TARGETS, createEntityStatement, entityStatement } from "@madarch/plugin-statement";
 import { blocksRelation, createEntityTask, entityTask, implementsRelation, TASK_TYPE_RULE } from "@madarch/plugin-task";
 import { createEntityUserJourney, entityUserJourney } from "@madarch/plugin-user-journey";
 import { createEntityUseCase, entityUseCase } from "@madarch/plugin-use-case";
@@ -318,6 +318,7 @@ export function workspaceRelationIndex(enabled: (id: string) => boolean) {
   return index;
 }
 
+const GROUNDED_IN_TARGET_SET: ReadonlySet<string> = new Set(GROUNDED_IN_TARGETS);
 export function allowsWorkspaceEntityRelation(
   type: string | undefined,
   from: string | undefined,
@@ -326,6 +327,9 @@ export function allowsWorkspaceEntityRelation(
 ): boolean {
   if (type === undefined) return true;
   if (from !== undefined && isRemovedFromMigrated(from, type)) return false;
+  if (type === "grounded-in") {
+    return from === "statement" && to !== undefined && enabled(from) && enabled(to) && GROUNDED_IN_TARGET_SET.has(to);
+  }
   if (!exactRelationTypes.has(type)) return true;
   if (from === undefined || to === undefined) return false;
   return allowsIndexedRelation(type, from, to, enabled);

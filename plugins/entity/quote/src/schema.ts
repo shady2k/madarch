@@ -15,5 +15,9 @@ export const schema = {
   summaryField: "text",
   fields: { text, author: text, context: text, captureVia: text, reportedBy: text },
   key: ["reportedBy", "captureVia", "author", "context", "text"],
-  relations: { out: [], in: ["grounded-in"] },
+  relations: {
+    out: [],
+    in: ["grounded-in"],
+    endpoints: { "grounded-in": [["statement"], ["quote"]] },
+  },
 } as const;

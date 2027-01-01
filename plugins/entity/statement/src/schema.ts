@@ -3,6 +3,15 @@ const text = { type: "text" } as const;
 const nullable = { ...text, nullable: true } as const;
 const choices = <const T extends readonly string[]>(...values: T) => ({ type: "value-set-value", values }) as const;
 export const availability = choices("available", "changed", "unavailable", "missing");
+export const GROUNDED_IN_TARGETS = [
+  "quote",
+  "document",
+  "file",
+  "symbol",
+  "commit",
+  "test-result",
+  "statement",
+] as const;
 export const schema = {
   dag: "root",
   prefix: "statement",
@@ -40,6 +49,9 @@ export const schema = {
   relations: {
     out: ["grounded-in", "about"],
     in: ["verifies", "grounded-in", "has-statement"],
+    endpoints: {
+      "grounded-in": [["statement"], GROUNDED_IN_TARGETS],
+    },
   },
   presentation: {
     version: "1.0.0",

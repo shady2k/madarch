@@ -11,6 +11,7 @@ import {
   statementUpdateInput,
 } from "./statement.operation-schemas.ts";
 import { schema } from "./schema.ts";
+export { GROUNDED_IN_TARGETS } from "./schema.ts";
 import { get, page, dependents } from "./queries.ts";
 import { guardStatementRelation, guardStatementWrite } from "./write-policy.ts";
 import { invalidate } from "./invalidate.ts";

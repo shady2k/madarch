@@ -48,6 +48,14 @@ const publicErrorMessages = {
     "Агент не может отозвать ссылку на источник",
   ],
   statement_evidence_source_unavailable: ["Evidence source unavailable", "Источник основания недоступен"],
+  statement_evidence_target_person_or_account: [
+    "Cannot ground a statement in an account or person; create a quote entity and ground the statement in it",
+    "Нельзя обосновывать утверждение аккаунтом или человеком; создайте сущность quote (цитату) и привяжите основание к ней",
+  ],
+  statement_evidence_target_invalid: [
+    "Grounded-in target is not an allowed evidence source",
+    "Целевая сущность grounded-in не является допустимым источником свидетельств",
+  ],
   block_statement_relation_requires_provider: [
     "Block-owned has-statement relations must be written via block provider",
     "Связь has-statement для блока нужно менять через операции блока",
@@ -147,7 +155,14 @@ export function operationLocale(preferences: string | null): Locale {
   return supported[0]?.language === "ru" ? "ru" : "en";
 }
 
-type RefusalValue = string | number | boolean | null | undefined | readonly RefusalValue[] | { readonly [key: string]: RefusalValue };
+type RefusalValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly RefusalValue[]
+  | { readonly [key: string]: RefusalValue };
 type RefusalRecord = Record<string, RefusalValue>;
 
 function translate(messages: Record<string, readonly [string, string]>, code: RefusalValue, locale: Locale) {

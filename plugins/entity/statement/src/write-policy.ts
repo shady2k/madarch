@@ -1,6 +1,6 @@
 import { PublicOperationError, type OperationSpec } from "@madarch/contract-operations";
 import { entityId } from "@madarch/entity-runtime";
-import { schema } from "./schema.ts";
+import { GROUNDED_IN_TARGETS, schema } from "./schema.ts";
 import {
   canRead,
   visibleTypes,
@@ -161,14 +161,26 @@ function prepLink(i: Data, now: () => string) {
   return object(i["evidence"]) ? { ...i, evidence: { verifiedAt: now(), ...i["evidence"] } } : i;
 }
 type RelationAction = "relation.link" | "relation.unlink";
+const ALLOWED_GROUNDED_IN_TARGETS: ReadonlySet<string> = new Set(GROUNDED_IN_TARGETS);
+function assertGroundedInTargetType(type: string) {
+  if (type === "account" || type === "person")
+    throw new PublicOperationError("statement_evidence_target_person_or_account");
+  if (!ALLOWED_GROUNDED_IN_TARGETS.has(type)) throw new PublicOperationError("statement_evidence_target_invalid");
+}
 async function checkGrounding(a: Access, i: Data, action: RelationAction) {
-  if (i["relationType"] !== "grounded-in" || !isAgent(a, i)) return;
-  if (action !== "relation.link") throw new PublicOperationError("statement_evidence_retraction_denied");
-  const sourceId = string(i["toId"]);
+  if (i["relationType"] !== "grounded-in") return;
+  const agent = isAgent(a, i);
+  if (action !== "relation.link") {
+    if (agent) throw new PublicOperationError("statement_evidence_retraction_denied");
+    return;
+  }
+  const sourceId = agent ? string(i["toId"]) : typeof i["toId"] === "string" ? i["toId"].trim() : "";
+  if (!sourceId) return;
   const source = (await sourceNodes(a, [sourceId])).get(sourceId);
-  if (!source || !canRead(visibleTypes(a, [source]), source))
+  if (agent && (!source || !canRead(visibleTypes(a, [source]), source)))
     throw new PublicOperationError("statement_evidence_source_unavailable");
-  if (source.entityType === "quote" && i["evidence"] !== "quote")
+  if (source) assertGroundedInTargetType(source.entityType);
+  if (agent && source?.entityType === "quote" && i["evidence"] !== "quote")
     throw new PublicOperationError("statement_evidence_required");
 }
 export const guardStatementRelation = (op: OperationSpec, action: RelationAction) => async (a: Access, i: Data) => {
