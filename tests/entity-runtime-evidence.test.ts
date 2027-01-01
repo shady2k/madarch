@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "bun:test";
-import { parseEvidence, sameProps } from "../packages/entity-runtime/src/schema.ts";
+import { parseEvidence, record, sameProps, splitProvenance } from "../packages/entity-runtime/src/schema.ts";
 
 const anchor = {
   source: "repo",
@@ -32,4 +32,18 @@ test("evidence equality uses source location and ignores re-verification metadat
   const refreshed = { evidence: { ...anchor, verifiedAt: "2027-01-02T00:00:00Z", metadata: true } };
   assert.ok(sameProps(existing, refreshed, ["evidence"]));
   assert.ok(!sameProps(existing, { evidence: { ...anchor, lineEnd: 5 } }, ["evidence"]));
+});
+
+test("provenance parsing preserves field overrides and stable errors", () => {
+  const input = { title: "Widget", evidence: anchor, verifiedAt: "draft label", fillMode: "agent" };
+  const schema = { fields: { verifiedAt: { type: "text" as const } } };
+  assert.equal(record(input), input);
+  assert.deepEqual(splitProvenance(input, schema), {
+    fields: { title: "Widget", verifiedAt: "draft label" },
+    prov: { evidence: anchor, fillMode: "agent" },
+  });
+  assert.throws(() => splitProvenance(input), /Invalid verifiedAt/);
+  assert.throws(() => splitProvenance({ validFrom: null }), /Invalid validFrom/);
+  assert.throws(() => splitProvenance({ fillMode: "manual" }), /Invalid fillMode/);
+  assert.throws(() => record([]), /Expected object/);
 });
