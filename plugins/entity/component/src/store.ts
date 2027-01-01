@@ -1,5 +1,12 @@
 import { readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
-import type { ApplyOutcome, Graph, Query, Scope } from "@madarch/contract-graph";
+import {
+  graphRow,
+  type ApplyOutcome,
+  type Graph,
+  type GraphRow,
+  type Query,
+  type Scope,
+} from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
 export { safeApply } from "@madarch/entity-runtime";
 export const IMPLEMENTED_BY = "component.implemented-by";
@@ -57,13 +64,10 @@ export interface EntityRuntime {
   readonly pageSize: number;
   readonly now: () => string;
 }
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 export function isEntity<T extends EntityBase>(
-  value: Record<string, unknown>,
+  value: GraphRow | Node,
   expectedType: T["entityType"],
-): value is Record<string, unknown> & T {
+): value is T & (GraphRow | Node) {
   return value["entityType"] === expectedType && typeof value["version"] === "number";
 }
 export function checkedScope(rt: EntityRuntime, context: OperationContext): { scope: Scope; signal: AbortSignal } {
@@ -95,17 +99,17 @@ export async function loadSnapshot<T extends EntityBase>(
   rt.assertActive();
   return { scope, signal, snapshot: { nodeIds: raw.nodeIds, nodes: raw.nodes, entities, edges: raw.edges } };
 }
-function isNewer(current: unknown, next: Record<string, unknown>): boolean {
-  if (typeof current !== "object" || current === null || !("version" in current)) return true;
+function isNewer(current: Node | Edge | EntityBase | undefined, next: GraphRow): boolean {
+  if (!current || !("version" in current)) return true;
   return Number(next["version"] ?? 0) >= Number(current.version ?? 0);
 }
-function isEdgeLike(val: Record<string, unknown>): val is Record<string, unknown> & Edge {
+function isEdgeLike(val: GraphRow): val is GraphRow & Edge {
   const strKeys = ["id", "relationType", "fromId", "toId"].every((k) => typeof val[k] === "string");
   return strKeys && typeof val["active"] === "boolean";
 }
 function foldNode<T extends EntityBase>(
   state: { nodeIds: Set<string>; nodes: Map<string, Node>; entities: Map<string, T> },
-  val: Record<string, unknown>,
+  val: GraphRow,
   expectedType: string,
 ): void {
   const id = val["id"];
@@ -115,17 +119,19 @@ function foldNode<T extends EntityBase>(
   if (isNewer(state.nodes.get(id), val)) state.nodes.set(id, val as Node);
   if (isEntity<T>(val, expectedType) && isNewer(state.entities.get(id), val)) state.entities.set(id, val);
 }
-function foldEdge(edges: Map<string, Edge>, val: Record<string, unknown>): void {
+function foldEdge(edges: Map<string, Edge>, val: GraphRow): void {
   if (isEdgeLike(val) && isNewer(edges.get(val.id), val)) edges.set(val.id, val);
 }
 function foldItem<T extends EntityBase>(
   state: { nodeIds: Set<string>; nodes: Map<string, Node>; entities: Map<string, T>; edges: Map<string, Edge> },
-  item: unknown,
+  raw: Parameters<typeof graphRow.safeParse>[0],
   expectedType: string,
 ): void {
-  if (!isRecord(item) || !isRecord(item["value"])) return;
-  if (item["kind"] === "node") foldNode(state, item["value"], expectedType);
-  else if (item["kind"] === "edge") foldEdge(state.edges, item["value"]);
+  const item = graphRow.safeParse(raw).data;
+  const value = graphRow.safeParse(item?.["value"]).data;
+  if (!item || !value) return;
+  if (item["kind"] === "node") foldNode(state, value, expectedType);
+  else if (item["kind"] === "edge") foldEdge(state.edges, value);
 }
 export async function loadByIds<T extends EntityBase>(
   rt: EntityRuntime,
