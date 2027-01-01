@@ -15,8 +15,8 @@ let cachedDcConfig: Promise<IConfiguration> | undefined;
 async function loadDepcruiseConfig(): Promise<IConfiguration> {
   if (cachedDcConfig === undefined) {
     const url = pathToFileURL(path.join(ROOT, ".dependency-cruiser.cjs")).href;
-    cachedDcConfig = import(url).then((mod: unknown) => {
-      const cfg = (mod as { default?: IConfiguration }).default;
+    cachedDcConfig = import(url).then((mod: { default?: IConfiguration }) => {
+      const cfg = mod.default;
       if (cfg === undefined) throw new Error("Failed to load .dependency-cruiser.cjs");
       return cfg;
     });
@@ -61,7 +61,7 @@ export async function withAsyncTempDir<T>(files: Record<string, string>, fn: (di
   }
 }
 
-export async function runAsyncPair(pass: () => Promise<unknown>, fail: () => Promise<unknown>): Promise<number> {
+export async function runAsyncPair<A, B>(pass: () => Promise<A>, fail: () => Promise<B>): Promise<number> {
   await pass();
   await fail();
   return 1;
