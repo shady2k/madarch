@@ -1,4 +1,4 @@
-import type { UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
+import type { JsonValue, UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
 import { localization } from "@madarch/contract-i18n";
 import { type ReactElement } from "react";
 import { t } from "./messages.ts";
@@ -135,13 +135,13 @@ function CalendarFigure({ context, title, days, activity, window }: CalendarFigu
 }
 export function CalendarChart({ context, props }: UiReactComponentProps): ReactElement {
   const title = strProp(props, "title", t("chart"));
-  const days = parseDays(props?.days ?? context.data);
-  const activity = normalizeKind(props?.kind ?? context.props?.kind ?? "calendar") === "activity";
+  const days = parseDays((props?.days ?? context.data) as JsonValue | undefined);
+  const activity = normalizeKind((props?.kind ?? context.props?.kind ?? "calendar") as JsonValue | undefined) === "activity";
   return <CalendarFigure context={context} title={title} days={days} activity={activity} window={windowOf(props)} />;
 }
 export function HeatmapChart({ context, props }: UiReactComponentProps): ReactElement {
   const title = strProp(props, "title", t("chart"));
-  const matrix = parseMatrix(props?.matrix ?? context.data);
+  const matrix = parseMatrix((props?.matrix ?? context.data) as JsonValue | undefined);
   if (!matrix || !matrix.values.some((row) => row.some((value) => value > 0))) {
     return (
       <ChartShell>
