@@ -1,6 +1,8 @@
+import { entityRegressionCalls, entityRegressionOps } from "../test-support/entity-regression-operations.ts";
+import { defineEntityTestOperation, type EntityCall } from "../test-support/entity-test-operations.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { graph } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -9,9 +11,6 @@ import { createEntityRuleCheck, entityRuleCheck } from "../plugins/entity/rule-c
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
-
-type Call = <T>(name: string, input: unknown) => Promise<T>;
-type Created = { outcome: string; value: { entity: { id: string } } };
 
 function resolveScope(context: OperationContext) {
   return { graphId: context.workspaceId, revision: context.revision, subject: context.principal.id };
@@ -39,18 +38,18 @@ async function boot() {
     },
   });
   await kernel.start();
-  const call: Call = (name, input) => kernel.use(operations, (api) => api.invoke(name, input)) as Promise<never>;
+  const call = entityRegressionCalls(kernel);
   return { kernel, call };
 }
 
-async function create(call: Call, prefix: string, input: Record<string, unknown>): Promise<string> {
-  const res = await call<Created>(`${prefix}.create`, { requestId: crypto.randomUUID(), ...input });
+async function create(call: EntityCall, prefix: string, input: GraphRow): Promise<string> {
+  const res = await call(entityRegressionOps.create(`${prefix}.create`), { requestId: crypto.randomUUID(), ...input });
   assert.equal(res.outcome, "committed");
   return res.value.entity.id;
 }
 
-async function seedChecks(call: Call) {
-  const schema = await call<{ kind: string; key: string[] }>("rule-check.schema", {});
+async function seedChecks(call: EntityCall) {
+  const schema = await call(defineEntityTestOperation("rule-check.schema", graphRow), {});
   assert.equal(schema.kind, "arch.rule-check");
   assert.deepEqual(schema.key, ["checkedAt"]);
   const ruleId = await create(call, "rule", {
@@ -77,12 +76,12 @@ async function seedChecks(call: Call) {
   return { ruleId, first, second };
 }
 
-async function verifyRuleChecks(call: Call) {
+async function verifyRuleChecks(call: EntityCall) {
   const { ruleId, first, second } = await seedChecks(call);
-  const page = await call<{ total: number; items: { ruleVersion: number }[] }>("rule-check.list", {});
+  const page = await call(entityRegressionOps.list("rule-check.list"), {});
   assert.equal(page.total, 2);
   assert.deepEqual(page.items.map((item) => item.ruleVersion).sort(), [1, 2]);
-  const firstVersion = await call<{ total: number; items: { ruleVersion: number }[] }>("rule-check.list", {
+  const firstVersion = await call(entityRegressionOps.list("rule-check.list"), {
     where: { ruleVersion: 1 },
   });
   assert.equal(firstVersion.total, 1);
@@ -90,14 +89,14 @@ async function verifyRuleChecks(call: Call) {
     firstVersion.items.map((item) => item.ruleVersion),
     [1],
   );
-  const detail = await call<{ outgoing: { relationType: string; toId: string }[] }>("rule-check.get", { id: second });
+  const detail = await call(entityRegressionOps.detail("rule-check.get"), { id: second });
   assert.deepEqual(
     detail.outgoing.map(({ relationType, toId }) => ({ relationType, toId })),
     [{ relationType: "rule-check-rule", toId: ruleId }],
   );
   assert.notEqual(first, second);
   await assert.rejects(() =>
-    call("rule-check.create", {
+    call(entityRegressionOps.create("rule-check.create"), {
       requestId: crypto.randomUUID(),
       ruleVersion: 3,
       checkedAt: "2026-12-25T12:00:00.000Z",

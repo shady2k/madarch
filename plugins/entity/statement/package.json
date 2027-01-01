@@ -10,10 +10,12 @@
     "@madarch/contract-i18n": "workspace:*",
     "@madarch/contract-operations": "workspace:*",
     "@madarch/entity-runtime": "workspace:*",
-    "@madarch/plugin-api": "workspace:*"
+    "@madarch/plugin-api": "workspace:*",
+    "zod": "4.6.7"
   },
   "madarch": {
     "id": "statement",
+    "catalogService": true,
     "requires": [
       {
         "name": "graph",

@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
-import { graph, type Graph, type Scope } from "../packages/contracts/graph/src/index.ts";
+import { graph, type Graph, type GraphValue, type Scope } from "../packages/contracts/graph/src/index.ts";
 import type { createKernel } from "../packages/kernel/src/bootstrap.ts";
 
 type GraphKernelFactory = () => ReturnType<typeof createKernel>;
 
 const NO_ABORT = () => new AbortController().signal;
 const scopeOf = (graphId: string): Scope => ({ graphId, subject: "alice", revision: "1" });
-const support = (id: string, fact: unknown, validFrom = "2026-01-01T00:00:00Z") => ({
+const support = (id: string, fact: GraphValue, validFrom = "2026-01-01T00:00:00Z") => ({
   kind: "support",
   value: { id, fact, validFrom },
 });
@@ -36,7 +36,7 @@ export async function verifyGraphStorageContract(factory: GraphKernelFactory, ta
     assert.deepEqual(await svc.apply(g1, "req-1", reordered, NO_ABORT()), { outcome: "committed" });
     await assert.rejects(
       svc.apply(g1, "req-1", [support("j1", { z: 2 })], NO_ABORT()),
-      (err: unknown) => err instanceof Error && (err as { outcome?: unknown }).outcome === "rolled_back",
+      (err) => err instanceof Error && "outcome" in err && err.outcome === "rolled_back",
     );
     assert.deepEqual(await svc.apply(g2, "req-1", [support("j1", { other: true })], NO_ABORT()), {
       outcome: "committed",
@@ -48,7 +48,7 @@ export async function verifyGraphStorageContract(factory: GraphKernelFactory, ta
     assert.equal((await svc.read(g2, { asOf: "2026-03-01T00:00:00Z" }, NO_ABORT())).items.length, 1);
     await assert.rejects(
       svc.apply(g1, "req-bad", [support("j2", "ok"), support("j1", "dup")], NO_ABORT()),
-      (err: unknown) => err instanceof Error && (err as { outcome?: unknown }).outcome === "rolled_back",
+      (err) => err instanceof Error && "outcome" in err && err.outcome === "rolled_back",
     );
     assert.equal((await svc.read(g1, { asOf: "2026-01-15T00:00:00Z" }, NO_ABORT())).items.length, 1);
     assert.deepEqual(await svc.apply(g1, "req-aborted", [support("j3", "no")], AbortSignal.abort()), {

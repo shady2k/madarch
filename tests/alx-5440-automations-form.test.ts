@@ -7,11 +7,13 @@ import {
   makeRule,
   mountAutomations,
   repliesInvoke,
+  automationOps,
+  type AutomationCall,
   setInputValue,
   setSelectValue,
 } from "./automations-workflow-harness.ts";
 
-function settingsInvoke(calls: { op: string; input: unknown }[]) {
+function settingsInvoke(calls: AutomationCall[]) {
   return repliesInvoke(
     {
       "workspace.current": { workspace: { timeZone: "Europe/Moscow" } },
@@ -47,7 +49,7 @@ function assertTopicError(topic: HTMLInputElement): HTMLElement {
 }
 
 void test("event trigger without topic variants shows hint, error, focus, and saves entered topic", async () => {
-  const calls: { op: string; input: unknown }[] = [];
+  const calls: AutomationCall[] = [];
   const host = await mountAutomations(
     makeContext(["automations", "fill-from-sources", "settings"], settingsInvoke(calls)),
   );
@@ -63,9 +65,9 @@ void test("event trigger without topic variants shows hint, error, focus, and sa
     assert.doesNotMatch(field.textContent, /Enter an event topic/);
     assert.equal(submit.disabled, false);
     await clickButton(host, /^Save$/);
-    const saved = calls.find((call) => call.op === "automation.rule.update");
-    assert.deepEqual((saved?.input as { trigger?: unknown } | undefined)?.trigger, { topic: "source.changed" });
-    assert.equal((saved?.input as { name?: unknown } | undefined)?.name, "Fill from sources");
+    const saved = calls.find((call) => call.op === automationOps.update.name);
+    assert.deepEqual(saved?.input.trigger, { topic: "source.changed" });
+    assert.equal(saved.input.name, "Fill from sources");
   } finally {
     host.remove();
   }

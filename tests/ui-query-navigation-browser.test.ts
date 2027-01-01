@@ -1,3 +1,4 @@
+import { browserWorkspaceCalls, browserWorkspaceOps as ops } from "../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
@@ -40,7 +41,7 @@ void test(
   async () => {
     const server = await startMemoryWebServer();
     try {
-      await server.invoke("workspace.create", {
+      await browserWorkspaceCalls(server)(ops.create, {
         name: "Navigation",
         template: "product-management",
         plugins: ["person"],
@@ -50,7 +51,11 @@ void test(
         for (const [width] of VIEWPORTS) {
           await assertCollectionLinks(page, await openSidebar(page, server.url, width), []);
         }
-        await server.invoke("person.create", { uid: "ada", name: "Ada Example", requestId: "person-ada" });
+        await browserWorkspaceCalls(server)(ops.person.create, {
+          uid: "ada",
+          name: "Ada Example",
+          requestId: "person-ada",
+        });
         for (const [width, records] of VIEWPORTS) {
           const groups = await openSidebar(page, server.url, width);
           const people = `[...document.querySelectorAll('${groups} a')].find((link) => link.querySelector('span')?.textContent === 'People')`;
@@ -105,9 +110,9 @@ async function checkListPanels(page: CdpPage) {
   assert.equal(await page.evalJs(`location.hash.includes("type=repository.list")`), true);
   await page.waitFor(`Boolean(document.querySelector('[data-testid="type-schema-diagram"]'))`);
   assert.equal(
-    await page.evalJs(`Boolean(document.querySelector('[data-testid="open-records"]'))`),
+    await page.evalJs(`Boolean(document.querySelector('[data-testid="type-page-tabs-records"]'))`),
     true,
-    "type page must offer open records",
+    "type page must offer a records tab",
   );
   await page.evalJs(`history.back()`);
   await page.waitFor(`!!document.querySelector('[data-layout-mode="list"] .ui-collection-view')`);
@@ -155,14 +160,17 @@ void test("repository query stays a list on empty, single and large results", { 
   const server = await startMemoryWebServer();
   const page = await launchCdpPage();
   try {
-    await server.invoke("workspace.create", {
+    await browserWorkspaceCalls(server)(ops.create, {
       name: "List workspace",
       template: "product-management",
       plugins: ["repository"],
     });
-    await server.invoke("repository.create", { name: "madarch", requestId: "repo-madarch" });
+    await browserWorkspaceCalls(server)(ops.repository.create, { name: "madarch", requestId: "repo-madarch" });
     for (let i = 1; i < 205; i++) {
-      await server.invoke("repository.create", { name: `repo-${String(i)}`, requestId: `repo-${String(i)}` });
+      await browserWorkspaceCalls(server)(ops.repository.create, {
+        name: `repo-${String(i)}`,
+        requestId: `repo-${String(i)}`,
+      });
     }
     await openRepositoryList(page, server.url);
     await checkListPanels(page);
@@ -177,24 +185,10 @@ void test("repository query stays a list on empty, single and large results", { 
 void test("template task list and board are separate links and separately pinned", { timeout: 60_000 }, async () => {
   const server = await startMemoryWebServer();
   try {
-    await server.invoke("workspace.create", {
-      name: "View navigation",
-      template: "product-management",
-      plugins: ["task"],
-    });
-    const defaults = await server.invoke("workspace.navigation", {});
-    const initial = defaults.navigation as { pages: string[]; views: { operation: string; view: string }[] };
-    assert.deepEqual(
-      initial.views.filter(({ operation }) => operation === "task.list").map(({ view }) => view),
-      ["default", "board"],
-    );
-    assert.ok(
-      initial.views.every(({ operation }) => operation !== "data-query.list" && operation !== "saved-view.list"),
-    );
-    await server.invoke("task.create", { title: "Sample task", status: "todo", requestId: "nav-task" });
+    const pages = await seedTemplateNavigation(server);
     const page = await launchCdpPage();
     try {
-      await verifyTemplatePins(page, server, initial.pages);
+      await verifyTemplatePins(page, server, pages);
     } finally {
       await page.close();
     }
@@ -202,6 +196,35 @@ void test("template task list and board are separate links and separately pinned
     await server.stop();
   }
 });
+
+async function seedTemplateNavigation(server: Awaited<ReturnType<typeof startMemoryWebServer>>) {
+  const call = browserWorkspaceCalls(server);
+  await call(ops.create, {
+    name: "View navigation",
+    template: "product-management",
+    plugins: ["task"],
+  });
+  const defaults = await call(ops.navigation, {});
+  const initial = defaults.navigation;
+  assert.deepEqual(
+    initial.views.filter(({ operation }) => operation === ops.task.list.name).map(({ view }) => view),
+    ["default", "board"],
+  );
+  assert.ok(
+    initial.views.every(
+      ({ operation }) => operation !== ops.dataQuery.list.name && operation !== ops.savedView.list.name,
+    ),
+  );
+  const causeId = (
+    await call(ops.requirement.create, {
+      requestId: "task-cause",
+      identifier: "FR-TASK-CAUSE",
+      statement: "Task fixture requirement",
+    })
+  ).value.entity.id;
+  await call(ops.task.create, { causeId, title: "Sample task", status: "todo", requestId: "nav-task" });
+  return initial.pages;
+}
 
 async function verifyTemplatePins(
   page: CdpPage,
@@ -228,7 +251,7 @@ async function verifyTemplatePins(
   const pinList = `document.querySelector('main [aria-label="Pin Tasks to sidebar"]')`;
   await page.waitFor(`Boolean(${pinList})`);
   await page.evalJs(`${pinList}.click()`);
-  await server.invoke("workspace.update-navigation", { pages, views: [] });
+  await browserWorkspaceCalls(server)(ops.updateNavigation, { pages: [...pages], views: [] });
   await openSidebar(page, server.url, 1200);
   await page.waitFor(`Boolean(${board} && ${list})`);
   await page.evalJs(`${board}.click()`);

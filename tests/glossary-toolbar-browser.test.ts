@@ -1,3 +1,5 @@
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { browserWorkspaceCalls, browserWorkspaceOps as ops } from "../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { verifyBoard } from "./glossary-board-browser.test.ts";
@@ -28,7 +30,7 @@ interface ToolbarMetrics {
 
 interface TestServer {
   readonly url: string;
-  invoke(operation: string, input: Record<string, unknown>): Promise<unknown>;
+  invoke(operation: string, input: GraphRow): Promise<GraphRow>;
   stop(): Promise<void>;
 }
 
@@ -48,7 +50,7 @@ async function openTestServer(): Promise<TestServer> {
         body: JSON.stringify(input),
       });
       if (!res.ok) throw new Error(`${operation} failed with HTTP ${String(res.status)}`);
-      return (await res.json()) as Record<string, unknown>;
+      return graphRow.parse(await res.json());
     },
     stop: () => Promise.resolve(),
   };
@@ -195,20 +197,20 @@ void test(
     let page: CdpPage | undefined;
     try {
       page = await launchCdpPage();
-      await server.invoke("workspace.create", {
+      await browserWorkspaceCalls(server)(ops.create, {
         name: "Glossary Test",
         template: "product-management",
         plugins: ["glossary-term"],
         language: "ru",
       });
-      await server.invoke("glossary-term.create", {
+      await browserWorkspaceCalls(server)(ops.createGlossaryTerm, {
         requestId: "req-glossary-1",
         identifier: "TRM-1",
         name: "Kernel",
         definition: "Minimal runtime core",
         status: "active",
       });
-      await server.invoke("glossary-term.create", {
+      await browserWorkspaceCalls(server)(ops.createGlossaryTerm, {
         requestId: "req-glossary-2",
         identifier: "TERM-ACP-SESSION",
         name: "A term with a longer heading to exercise the card layout",

@@ -1,10 +1,13 @@
+import type { EntityCall } from "../test-support/entity-test-operations.ts";
+import { type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { entityRegressionCalls, entityRegressionOps } from "../test-support/entity-regression-operations.ts";
 import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
-import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
+import { operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createEntityAccount, entityAccount } from "../plugins/entity/account/src/index.ts";
@@ -14,10 +17,8 @@ import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { createTestHost } from "./dev-workspace-graph.ts";
 
-type Call = <T>(name: string, input: unknown) => Promise<T>;
 type Grant = { read: Plugin["manifest"]["provides"]; provide: Plugin["manifest"]["provides"] };
-type EntityResponse = { outcome: string; value?: { entity: { id: string } } };
-type LinkResponse = { outcome: string; value?: { unchanged?: boolean; relation?: { active: boolean } } };
+
 type Seed = { accountId: string; commitId: string; personId: string };
 
 const ENTITIES = [
@@ -56,27 +57,29 @@ async function boot() {
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
   });
   await kernel.start();
-  const call: Call = <T>(name: string, input: unknown) =>
-    kernel.use(operations, (ops: Operations) => ops.invoke(name, input)) as Promise<T>;
+  const call = entityRegressionCalls(kernel);
   return { kernel, call };
 }
 
-async function create(call: Call, prefix: string, body: Record<string, unknown>): Promise<string> {
-  const response = await call<EntityResponse>(`${prefix}.create`, { requestId: `create-${prefix}`, ...body });
+async function create(call: EntityCall, prefix: string, body: GraphRow): Promise<string> {
+  const response = await call(entityRegressionOps.writeEntity(`${prefix}.create`), {
+    requestId: `create-${prefix}`,
+    ...body,
+  });
   expect(response.outcome).toBe("committed");
   if (!response.value) throw new Error(`Missing ${prefix} create value`);
   return response.value.entity.id;
 }
 
-async function seed(call: Call): Promise<Seed> {
+async function seed(call: EntityCall): Promise<Seed> {
   const accountId = await create(call, "account", { uid: "alice", name: "Alice", kind: "user" });
   const commitId = await create(call, "commit", { hash: "aaaa1111", commitSubject: "Initial" });
   const personId = await create(call, "person", { uid: "alice-person", name: "Alice" });
   return { accountId, commitId, personId };
 }
 
-function link(call: Call, prefix: string, fromId: string, toId: string, requestId: string): Promise<LinkResponse> {
-  return call<LinkResponse>(`${prefix}.relation.link`, {
+function link(call: EntityCall, prefix: string, fromId: string, toId: string, requestId: string) {
+  return call(entityRegressionOps.relation(`${prefix}.relation.link`), {
     requestId,
     relationType: "authoredBy",
     fromId,
@@ -84,8 +87,8 @@ function link(call: Call, prefix: string, fromId: string, toId: string, requestI
   });
 }
 
-function linkBatch(call: Call, prefix: string, fromId: string, toId: string, requestId: string): Promise<LinkResponse> {
-  return call<LinkResponse>(`${prefix}.relation.link-batch`, {
+function linkBatch(call: EntityCall, prefix: string, fromId: string, toId: string, requestId: string) {
+  return call(entityRegressionOps.outcome(`${prefix}.relation.link-batch`), {
     requestId,
     items: [{ relationType: "authoredBy", fromId, toId }],
     progress: { runId: `run-${requestId}`, producerId: "test", processed: 1, total: 1 },
@@ -120,7 +123,7 @@ test("ALX-5495 both providers and batches reject wrong types while commit to acc
     expect(duplicate.outcome).toBe("committed");
     expect(duplicate.value?.unchanged).toBe(true);
 
-    const detail = await call<{ outgoing: Array<{ relationType: string; toId: string }> }>("commit.get", {
+    const detail = await call(entityRegressionOps.detail("commit.get"), {
       id: entity.commitId,
     });
     expect(detail.outgoing.some((e) => e.relationType === "authoredBy" && e.toId === entity.accountId)).toBe(true);

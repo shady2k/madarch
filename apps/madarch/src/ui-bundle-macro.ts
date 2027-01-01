@@ -1,36 +1,25 @@
 import path from "node:path";
+import { z } from "zod";
 import type { createWeb } from "@madarch/plugin-web";
 
 type PrebuiltUiAssets = NonNullable<Parameters<typeof createWeb>[0]["prebuilt"]>;
 
-const SLOTS = new Set<string>(["renderer", "component", "page", "theme"]);
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const isStringRecord = (v: unknown): v is Record<string, string> =>
-  isRecord(v) && Object.values(v).every((item) => typeof item === "string");
-
-function isRefRecord(value: unknown, count: number): boolean {
-  if (!isRecord(value)) return false;
-  return Object.values(value).every(
-    (item) =>
-      isRecord(item) &&
-      Number.isInteger(item.index) &&
-      (item.index as number) >= 0 &&
-      (item.index as number) < count &&
-      typeof item.slot === "string" &&
-      SLOTS.has(item.slot) &&
-      typeof item.id === "string",
-  );
-}
-
-function isPrebuiltPayload(value: unknown): value is PrebuiltUiAssets {
-  if (!isRecord(value) || !Array.isArray(value.modules)) return false;
-  const stringsOk =
-    typeof value.shell === "string" &&
-    typeof value.platformRuntime === "string" &&
-    typeof value.localization === "string" &&
-    value.modules.every((item: unknown) => typeof item === "string");
-  return stringsOk && isRefRecord(value.byKey, value.modules.length) && isStringRecord(value.styles);
-}
+const prebuiltSlotSchema = z.enum(["renderer", "component", "page", "theme"]);
+const prebuiltRefSchema = z.object({
+  index: z.number().int().nonnegative(),
+  slot: prebuiltSlotSchema,
+  id: z.string(),
+});
+const prebuiltPayloadSchema = z
+  .object({
+    shell: z.string(),
+    platformRuntime: z.string(),
+    localization: z.string(),
+    modules: z.array(z.string()),
+    byKey: z.record(z.string(), prebuiltRefSchema),
+    styles: z.record(z.string(), z.string()),
+  })
+  .refine((value) => Object.values(value.byKey).every((item) => item.index < value.modules.length));
 
 function buildPrebuiltUi(): PrebuiltUiAssets | undefined {
   if (Bun.main !== "") return undefined;
@@ -44,9 +33,9 @@ function buildPrebuiltUi(): PrebuiltUiAssets | undefined {
   if (proc.exitCode !== 0) {
     throw new Error(`UI asset bundling failed (exit ${String(proc.exitCode)}): ${proc.stderr.toString("utf8").trim()}`);
   }
-  const parsed: unknown = JSON.parse(proc.stdout.toString("utf8"));
-  if (!isPrebuiltPayload(parsed)) throw new Error("UI asset bundling returned an invalid payload");
-  return parsed;
+  const parsed = prebuiltPayloadSchema.safeParse(JSON.parse(proc.stdout.toString("utf8")) as unknown);
+  if (!parsed.success) throw new Error("UI asset bundling returned an invalid payload");
+  return parsed.data;
 }
 
 export function prebuiltWebOption(): { readonly prebuilt?: PrebuiltUiAssets } {

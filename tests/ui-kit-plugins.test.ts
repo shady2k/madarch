@@ -1,3 +1,6 @@
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { startOperations } from "../test-support/start-flow-operations.ts";
 import "./dom.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -138,8 +141,10 @@ const KIT_SLOTS = [
   })),
 ] as const;
 
+const workspaceCurrent = defineEntityTestOperation("workspace.current", graphRow);
+
 const SAMPLE_OPS = [
-  { name: "workspace.current", owner: "workspace", description: "Current" },
+  { name: workspaceCurrent.name, owner: "workspace", description: "Current" },
   {
     name: "docs.list",
     owner: "docs",
@@ -150,11 +155,11 @@ const SAMPLE_OPS = [
 
 const mockInvoke = (op: string) =>
   Promise.resolve(
-    op === "workspace.current"
+    op === workspaceCurrent.name
       ? { workspace: null }
-      : op === "workspace.list"
+      : op === startOperations.list.name
         ? { workspaces: [] }
-        : op === "marketplace.list"
+        : op === startOperations.catalog.name
           ? { templates: [] }
           : { items: [{ id: "1", title: "Item One" }] },
   );

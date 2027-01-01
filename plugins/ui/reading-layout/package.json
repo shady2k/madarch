@@ -1,0 +1,22 @@
+{
+  "name": "@madarch/plugin-ui-reading-layout",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-ui": "workspace:*",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "ui-reading-layout",
+    "provides": [
+      {
+        "name": "ui.reading-layout",
+        "version": "1.0.0"
+      }
+    ]
+  }
+}

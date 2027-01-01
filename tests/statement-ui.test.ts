@@ -4,42 +4,47 @@ import { once } from "node:events";
 import { installLocalization, localization } from "../packages/contracts/i18n/src/index.ts";
 import { bootLocalization } from "../plugins/platform/i18n/src/browser.ts";
 import { test } from "node:test";
-import { record, type UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { statementOperations } from "../test-support/statement-operations.ts";
+import { type UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import Home from "../plugins/page/home/src/browser.tsx";
 import { setup as baseSetup } from "../test-support/statement-ui-fixture.ts";
-import { source } from "./statement-ui-fixture.ts";
+import { source, sourceExcerpt } from "./statement-ui-fixture.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const milestoneList = { name: "milestone.list", owner: "milestone", entityKind: "milestone", description: "" };
 
 function setup() {
   const { context, calls } = baseSetup();
   const tabs = createComponentLookup(new Map([["ui.tabs", { render: Tabs, framework: "react" }]]));
   const milestone = { id: "milestone-legacy", name: "Existing milestone", updatedAt: "2026-12-21" };
   const invoke: UiComponentContext["invoke"] = async (name, input, signal) => {
-    if (name === "milestone.list") {
-      calls.push([name, input]);
-      return { items: record(input)?.where ? [] : [milestone] };
+    if (name === milestoneList.name) {
+      const row = graphRow.parse(input);
+      calls.push([name, row]);
+      return { items: row.where ? [] : [milestone] };
     }
     const result = await context.invoke(name, input, signal);
-    return name === "statement.page" ? withHomeSections(result) : result;
+    return name === statementOperations.page.name ? withHomeSections(graphRow.parse(result)) : result;
   };
   const component: UiComponentContext["component"] = (id) => (id === "ui.tabs" ? tabs(id) : context.component(id));
-  const operations = [
-    ...context.operations,
-    { name: "milestone.list", owner: "milestone", entityKind: "milestone", description: "" },
-  ];
+  const operations = [...context.operations, milestoneList];
   return { context: { ...context, invoke, component, operations, props: PRODUCT_MANAGEMENT_PRESET.views.home }, calls };
 }
 
-function withHomeSections(result: unknown) {
-  const items = record(result)?.items;
+function withHomeSections(result: GraphRow) {
+  const { items } = result;
   if (!Array.isArray(items)) return result;
-  const [register, why, gate] = (items as unknown[]).map((row) => record(record(row)?.entity));
+  const [register, why, gate] = graphRow
+    .array()
+    .parse(items)
+    .map((row) => graphRow.parse(row.entity));
   if (!register || !why || !gate) return result;
   return {
     items: [
@@ -110,9 +115,9 @@ void test("home opens graph statements, separates statuses and never reads a red
   }
 });
 
-async function verifyHomeTabs(root: HTMLElement, calls: [string, unknown][]) {
+async function verifyHomeTabs(root: HTMLElement, calls: [string, GraphRow][]) {
   assert.deepEqual(
-    calls.filter(([name]) => name === "milestone.list"),
+    calls.filter(([name]) => name === milestoneList.name),
     [
       ["milestone.list", { where: { status: "active" }, limit: 1 }],
       ["milestone.list", { limit: 1 }],
@@ -138,13 +143,13 @@ async function verifyHomeTabs(root: HTMLElement, calls: [string, unknown][]) {
   assert.equal(calls.length, before);
 }
 
-async function verifySource(calls: [string, unknown][]) {
+async function verifySource(calls: [string, GraphRow][]) {
   const trigger = button(dialog(), "composition.ts");
   await act(() => {
     trigger.click();
   });
   assert.deepEqual(
-    calls.find(([name]) => name === "source.excerpt"),
+    calls.find(([name]) => name === sourceExcerpt.name),
     [
       "source.excerpt",
       {

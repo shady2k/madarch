@@ -111,8 +111,20 @@ void test("fill.run rejects agent producer before ai.open() when scoped binding 
 const kindSchemas: Record<string, unknown> = {
   "repository.schema": { keyEdge: undefined },
   "directory.schema": { keyEdge: { relationType: "code.directory-repository", target: "repository", optional: true } },
-  "file.schema": { keyEdge: { relationType: "code.file-repository", target: "repository" } },
-  "symbol.schema": { keyEdge: { relationType: "code.symbol-file", target: "file" } },
+  "file.schema": {
+    keyEdge: { relationType: "code.file-repository", target: "repository" },
+    dag: {
+      root: false,
+      dependencies: [{ relationType: "code.file-repository", targets: ["repository"], requiredForFillOnly: false }],
+    },
+  },
+  "symbol.schema": {
+    keyEdge: { relationType: "code.symbol-file", target: "file" },
+    dag: {
+      root: false,
+      dependencies: [{ relationType: "code.symbol-file", targets: ["file"], requiredForFillOnly: false }],
+    },
+  },
 };
 const kindOps: Operations = {
   list: () => [
@@ -181,17 +193,17 @@ void test("ALX-5452: agent session receives single effective kinds set with tran
     ctx,
   )) as { value: { status: string; problems: unknown[] } };
   assert.equal(out.value.status, "completed", JSON.stringify(out.value.problems));
-  assert.equal(captured.length, 3);
+  assert.equal(captured.length, 1);
   assert.deepEqual(
     captured.flatMap((c) => c.inputKinds),
     ["code.repository", "code.file", "code.symbol"],
   );
   assert.deepEqual(
-    captured.flatMap((c) => c.allowed),
-    ["code.repository", "code.file", "code.symbol"],
+    captured.flatMap((c) => c.allowed).sort(),
+    ["code.file", "code.repository", "code.symbol"],
   );
   assert.deepEqual(
-    captured.flatMap((c) => c.schemas),
-    ["code.repository", "code.file", "code.symbol"],
+    captured.flatMap((c) => c.schemas).sort(),
+    ["code.file", "code.repository", "code.symbol"],
   );
 });

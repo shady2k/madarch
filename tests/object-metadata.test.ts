@@ -27,7 +27,12 @@ const spec = {
   },
 } as const;
 
-const componentContribution = (componentId: string, renders?: unknown, render = () => null): BrowserContribution =>
+type RendererFixture = { format: string | null; version: string | number } | string;
+const componentContribution = (
+  componentId: string,
+  renders?: RendererFixture,
+  render = () => null,
+): BrowserContribution =>
   ({
     slot: "component",
     componentId,
@@ -36,7 +41,7 @@ const componentContribution = (componentId: string, renders?: unknown, render = 
     framework: "react",
     ...(renders === undefined ? {} : { renders }),
     render,
-  }) as unknown as BrowserContribution;
+  }) as BrowserContribution;
 
 test("object role survives descriptor serialization and localization", () => {
   const { descriptor } = compileSpec(owner, { ...spec, objectRole: "rows" }, compile);
@@ -46,7 +51,11 @@ test("object role survives descriptor serialization and localization", () => {
 });
 
 test("roles require valid explicit mode and scope while keeping defaults when omitted", () => {
-  const asSpec = (extra: Record<string, unknown>) => ({ ...spec, ...extra }) as Parameters<typeof compileSpec>[1];
+  const asSpec = (extra: {
+    objectRole?: "blocks";
+    mode?: string;
+    scope?: Parameters<typeof compileSpec>[1]["scope"] | null;
+  }) => ({ ...spec, ...extra }) as Parameters<typeof compileSpec>[1];
   expect(() => compileSpec(owner, { ...spec, objectRole: "rows", mode: "write" }, compile)).toThrow(
     "Invalid object role",
   );
@@ -127,14 +136,14 @@ test("structured renderer conflicts disable only that version until the duplicat
 
 test("asset delivery preserves framework, filters invalid renders, and detects in-place renders mutation over SSE", async () => {
   const entry = new URL("../plugins/interface/web/src/renderer-metadata.ts", import.meta.url).pathname;
-  const component = { slot: "component", version: "1.0.0", entry };
+  const component = { slot: "component", version: "1.0.0", entry } as const;
   const mutableRenders = { format: "structured", version: "1" };
-  const reusable = { ...component, componentId: "valid", framework: "react", renders: mutableRenders };
+  const reusable = { ...component, componentId: "valid", framework: "react" as const, renders: mutableRenders };
   const modules = [
     { ...component, componentId: "dom", framework: "dom", renders: { format: "structured", version: "1" } },
     { ...component, componentId: "malformed", framework: "react", renders: { format: "structured", version: 1 } },
     reusable,
-  ] as unknown as UiModule[];
+  ] as UiModule[];
   const assets = uiAssets(() => modules);
   const initial = assets.list();
   expect(initial.find((item) => item.componentId === "dom")).toMatchObject({ framework: "dom" });
@@ -144,7 +153,7 @@ test("asset delivery preserves framework, filters invalid renders, and detects i
   const before = initial.find((item) => item.componentId === "valid");
   expect(before).toMatchObject({ framework: "react", renders: { format: "structured", version: "1" } });
 
-  const events: { changed: readonly unknown[] }[] = [];
+  const events: Parameters<Parameters<ReturnType<typeof uiAssets>["subscribe"]>[0]>[0][] = [];
   const unsubscribe = assets.subscribe((event) => events.push(event));
   try {
     await assets.check();
@@ -182,7 +191,7 @@ const assetText = async (assets: ReturnType<typeof uiAssets>, url: string) => (a
 test("prebuilt component keeps serving bundled JS after in-place renders mutation without source file", async () => {
   const renders = { format: "structured", version: "1" };
   const assets = await buildPrebuiltRenderer(renders);
-  const events: { changed: readonly unknown[] }[] = [];
+  const events: Parameters<Parameters<ReturnType<typeof uiAssets>["subscribe"]>[0]>[0][] = [];
   const unsubscribe = assets.subscribe((event) => events.push(event));
   try {
     const [before] = await assets.workspaceItems();

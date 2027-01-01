@@ -18,6 +18,8 @@ import {
   assertSafeRelativePath,
   assertSafeRevision,
   isPathWithinDir,
+  type JsonObject,
+  type JsonValue,
 } from "./security.ts";
 import type { SnapshotComponent } from "./types.ts";
 
@@ -39,20 +41,20 @@ function readBoundedFile(filePath: string): string {
   return fs.readFileSync(filePath, "utf8");
 }
 
-function optionalFieldString(obj: Record<string, unknown>, key: string, label: string): string | null {
+function optionalFieldString(obj: JsonObject, key: string, label: string): string | null {
   const val = obj[key];
   if (val === undefined || val === null) return null;
   if (typeof val !== "string") throw new Error(`Expected string or null for ${label}.${key}`);
   return val;
 }
 
-function requireSafeField(obj: Record<string, unknown>, key: string, label: string): string {
+function requireSafeField(obj: JsonObject, key: string, label: string): string {
   const val = optionalFieldString(obj, key, label);
   if (!val || val.trim().length === 0) throw new Error(`Expected non-empty string for ${label}.${key}`);
   return assertNoControlChars(val, `${label}.${key}`);
 }
 
-function optionalSafePath(obj: Record<string, unknown>, label: string): string | null {
+function optionalSafePath(obj: JsonObject, label: string): string | null {
   const raw =
     optionalFieldString(obj, "sourcePath", label) ??
     optionalFieldString(obj, "path", label) ??
@@ -60,14 +62,14 @@ function optionalSafePath(obj: Record<string, unknown>, label: string): string |
   return raw === null ? null : assertSafeRelativePath(raw, `${label}.sourcePath`);
 }
 
-function pickRevision(obj: Record<string, unknown>, label: string): string | number | null | undefined {
+function pickRevision(obj: JsonObject, label: string): string | number | null | undefined {
   if (obj.revision !== undefined) return assertSafeRevision(obj.revision, `${label}.revision`);
   if (obj.rev !== undefined) return assertSafeRevision(obj.rev, `${label}.rev`);
   if (obj.version !== undefined) return assertSafeRevision(obj.version, `${label}.version`);
   return undefined;
 }
 
-function parsePullEntry(raw: unknown, index: number): SnapshotComponent {
+function parsePullEntry(raw: JsonValue | undefined, index: number): SnapshotComponent {
   const label = `pull.components[${String(index)}]`;
   const obj = assertSafeJsonObject(raw, label);
   const description = optionalFieldString(obj, "description", label);
@@ -90,14 +92,14 @@ function finalizePull(
   return { canvasId: safeCanvas, revision, components, revisionWarnings: detectRevisionWarnings(components, revision) };
 }
 
-function parseCliEnvelope(obj: Record<string, unknown>): ParsedPullResult {
+function parseCliEnvelope(obj: JsonObject): ParsedPullResult {
   if (obj.ok !== true) throw new Error("Doop CLI pull output reports failure or conflict (ok !== true)");
   const data = assertSafeJsonObject(obj.data, "pull.data");
   if (!Array.isArray(data.components)) throw new Error("Expected pull.data.components array");
   return finalizePull(null, null, data.components.map(parsePullEntry));
 }
 
-function parsePullObject(obj: Record<string, unknown>, fallbackCanvasId: string | null): ParsedPullResult {
+function parsePullObject(obj: JsonObject, fallbackCanvasId: string | null): ParsedPullResult {
   if (isDoopCliEnvelope(obj)) return parseCliEnvelope(obj);
   if (isDoopStateObject(obj)) {
     const state = parseDoopStateObject(obj, fallbackCanvasId);
@@ -111,7 +113,7 @@ function parsePullObject(obj: Record<string, unknown>, fallbackCanvasId: string 
 }
 
 export function parsePullJson(rawText: string, fallbackCanvasId: string | null = null): ParsedPullResult {
-  const parsed: unknown = JSON.parse(rawText);
+  const parsed = JSON.parse(rawText) as JsonValue;
   if (Array.isArray(parsed)) return finalizePull(fallbackCanvasId, null, parsed.map(parsePullEntry));
   return parsePullObject(assertSafeJsonObject(parsed, "pull"), fallbackCanvasId);
 }

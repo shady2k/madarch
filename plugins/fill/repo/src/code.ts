@@ -16,6 +16,7 @@ export interface RepoKinds {
 export interface RepoRelations {
   readonly moduleFolder: string;
   readonly contains: string;
+  readonly codeContains?: string;
   readonly imports: string;
   readonly authoredBy: string;
   readonly commit: string;
@@ -40,7 +41,7 @@ export function addEntity(
   ctx: BuildCtx,
   entityKind: string,
   ref: string,
-  fields: Record<string, unknown>,
+  fields: Readonly<Record<string, string | number | boolean | null>>,
   ev: FillEvidence,
   owner?: { readonly ref: string; readonly kind: string },
 ): void {
@@ -120,7 +121,6 @@ export function addCodeContents(ctx: BuildCtx, rel: string, fileRef: string, tex
       line_end: sym.lineEnd,
     };
     addEntity(ctx, ctx.kinds.symbol, symRef, vals, ev, { ref: fileRef, kind: ctx.kinds.file });
-    addRelation(ctx, ctx.relations.contains, fileRef, ctx.kinds.file, symRef, ctx.kinds.symbol, ev);
   }
   for (const imp of extractImports(text)) {
     const target = ctx.resolveImport(rel, imp.specifier);
@@ -185,10 +185,10 @@ export function addAuthors(ctx: BuildCtx): void {
           author_date: commit.authorDate || null,
         },
         repoEv,
+        { ref: ctx.repoRef, kind: ctx.kinds.repository },
       );
     }
     addRelation(ctx, ctx.relations.authoredBy, commitRef, ctx.kinds.commit, accountRef, ctx.kinds.account, repoEv);
-    addRelation(ctx, ctx.relations.commit, commitRef, ctx.kinds.commit, ctx.repoRef, ctx.kinds.repository, repoEv);
     for (const file of commit.files) {
       let fileRef = ctx.fileRefs.get(file);
       const ev = makeEvidence(

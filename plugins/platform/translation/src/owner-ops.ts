@@ -1,3 +1,4 @@
+import { graphRow, type GraphRow } from "@madarch/contract-graph";
 import { type FieldInput, parseRead, parseWrite, validateWrite, type WriteInput } from "./owner-parse.ts";
 import { translationReadSchema, translationWriteSchema } from "./translation.operation-schemas.ts";
 import {
@@ -13,9 +14,12 @@ import {
   scopeOf,
   sourceRecord,
 } from "./owner-record.ts";
-import { isObj, type Stored } from "./owner-codec.ts";
+import { isObj } from "./owner-codec.ts";
+import type { FieldTranslation } from "./record-types.ts";
 const ORIGIN_KEYS = ["value", "sourceVersion", "sourceDigest", "sourceLang"] as const;
-function keptOrigin(prior: unknown, entry: FieldInput): "ai" | "manual" | undefined {
+function keptOrigin(previous: GraphRow, field: string, entry: FieldInput): "ai" | "manual" | undefined {
+  if (!isObj(previous)) return undefined;
+  const prior = previous[field];
   if (!isObj(prior)) return undefined;
   const origin = prior["origin"];
   if (origin !== "ai" && origin !== "manual") return undefined;
@@ -25,10 +29,10 @@ function writeFields(
   input: WriteInput,
   origin: "ai" | "manual",
   now: string,
-  previous: Readonly<Record<string, unknown>>,
-): Record<string, Stored> {
+  previous: GraphRow,
+): Record<string, FieldTranslation> {
   return Object.fromEntries(
-    Object.entries(input.fields).map(([field, entry]: [string, FieldInput]) => [
+    Object.entries(input.fields).map(([field, entry]): [string, FieldTranslation] => [
       field,
       {
         lang: input.locale,
@@ -36,7 +40,7 @@ function writeFields(
         sourceVersion: entry.sourceVersion,
         sourceDigest: entry.sourceDigest,
         status: entry.status,
-        origin: keptOrigin(previous[field], entry) ?? origin,
+        origin: keptOrigin(previous, field, entry) ?? origin,
         updatedAt: now,
         ...(entry.sourceLang ? { sourceLang: entry.sourceLang } : {}),
       },
@@ -44,7 +48,7 @@ function writeFields(
   );
 }
 async function write(raw: unknown, context: Ctx, prefix: string, backend: OwnerBackend) {
-  const input = parseWrite(raw);
+  const input = parseWrite(graphRow.parse(raw));
   const schema = await schemaFields(prefix, context);
   checkedFields(schema, input);
   const scope = scopeOf(context);
@@ -77,13 +81,13 @@ function readSpec(prefix: string, backend: OwnerBackend): OwnerOpSpec {
     ...baseSpec(prefix, "read", `Read ${prefix} source fields or overlay for a locale`),
     inputSchema: translationReadSchema,
     validate: (raw) => {
-      parseRead(raw);
+      parseRead(graphRow.parse(raw));
       return true;
     },
     inputDescription: "Object with id and optional locale (BCP 47); source record is returned without locale",
     inputExample: { id: "entity-id", locale: "ru" },
     handler: async (raw, context) => {
-      const { id, locale } = parseRead(raw);
+      const { id, locale } = parseRead(graphRow.parse(raw));
       const schema = await schemaFields(prefix, context);
       const ids = locale ? [`node:${id}`, `overlay:${id}:${locale}`] : [`node:${id}`];
       const values = await readValues(backend, context, ids);
@@ -99,7 +103,7 @@ function writeSpec(prefix: string, backend: OwnerBackend): OwnerOpSpec {
   return {
     ...baseSpec(prefix, "write", `Write ${prefix} translation fields through the graph owner`),
     inputSchema: translationWriteSchema,
-    validate: validateWrite,
+    validate: (raw) => validateWrite(graphRow.parse(raw)),
     inputDescription: "Object with id, locale, requestId, expectedSourceVersion, expectedOverlayRevision, fields",
     inputExample: {
       id: "e",

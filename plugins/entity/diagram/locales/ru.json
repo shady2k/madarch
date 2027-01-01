@@ -23,5 +23,12 @@
   "value-archify": "Archify",
   "value-likec4": "LikeC4",
   "value-mermaid": "Mermaid",
-  "value-text": "Текст"
+  "value-text": "Текст",
+  "field-body-purpose": "Основной текст описания диаграммы.",
+  "field-content-purpose": "Содержимое или исходный код диаграммы.",
+  "field-description-purpose": "Пояснение, что отображает диаграмма.",
+  "field-format-purpose": "Формат нотации или синтаксиса диаграммы.",
+  "field-summary-purpose": "Краткое описание темы диаграммы.",
+  "field-tags-purpose": "Теги для группировки и поиска диаграмм.",
+  "field-title-purpose": "Заголовок диаграммы."
 }
