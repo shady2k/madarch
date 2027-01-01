@@ -1,3 +1,4 @@
+import type { Audit } from "@madarch/contract-audit";
 import {
   eventsCatalogOperation,
   eventsListOperation,
@@ -708,10 +709,7 @@ function receiptFilterEntries(workspaceId: string) {
   ];
 }
 
-function graphWriteReceipts(
-  workspaceId: string,
-  audit: NonNullable<Parameters<NonNullable<Storage["eventLog"]>["append"]>[1]>[number]["audit"],
-) {
+function graphWriteReceipts(workspaceId: string, audit: Audit) {
   const common = { workspaceId, topic: "operation.receipt", audit };
   return [
     {
