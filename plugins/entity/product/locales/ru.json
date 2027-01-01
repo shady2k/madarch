@@ -32,7 +32,7 @@
   "rel-milestone-product:forward": "Продукт",
   "rel-milestone-product:inverse": "Вехи",
   "rel-appliesTo:forward": "Применимо к",
-  "rel-appliesTo:inverse": "Входящая: Применимо к",
+  "rel-appliesTo:inverse": "Применимо к",
   "rel-affects:forward": "Затрагивает",
   "rel-affects:inverse": "Затронут",
   "rel-known-issue-scope:forward": "Относится к",
@@ -42,5 +42,7 @@
   "field-name-purpose": "Название продукта.",
   "field-status-purpose": "Текущий статус продукта.",
   "field-summary-purpose": "Краткое описание продукта.",
-  "field-vision-purpose": "Долгосрочное видение продукта."
+  "field-vision-purpose": "Долгосрочное видение продукта.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

@@ -1,3 +1,4 @@
+import { compileEntityModel } from "../apps/madarch/src/entities.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { z } from "zod";
@@ -109,9 +110,9 @@ function withAtomicGraph(plugin: ReturnType<typeof createMemoryGraph>["plugin"])
   };
 }
 
-async function bootWithTaskAndComponent() {
+async function bootWithTaskAndComponent(permissions: readonly string[] = PERMISSIONS) {
   const graphHarness = createMemoryGraph();
-  const host = createTestHost("alice", "ws-entity-schema", PERMISSIONS);
+  const host = createTestHost("alice", "ws-entity-schema", permissions);
   const plugins = [
     withAtomicGraph(graphHarness.plugin),
     createEntityTask({ resolveScope }),
@@ -178,6 +179,37 @@ void test("registers task and component in graph.types and exposes task in graph
     await verifyCreatedTask(kernel);
   } finally {
     await kernel.stop();
+  }
+});
+
+void test("compiled task definition reaches schema and discovery; ACL filters the projection", async () => {
+  const model = compileEntityModel();
+  const definition = model.definitions.find(({ prefix }) => prefix === "task");
+  assert.equal(definition, TASK_TYPE_RULE);
+  assert.ok(model.prefixes.includes("task"));
+  assert.ok(model.entityReferencePolicy({ entityType: "task" }).registeredTarget("task"));
+  for (const allowed of [true, false]) {
+    const kernel = await bootWithTaskAndComponent(allowed ? ["graph.read", "task.read"] : ["graph.read"]);
+    try {
+      await kernel.use(operations, async (ops) => {
+        const { types } = await graphTypesOp.call(ops, {});
+        assert.equal(
+          types.some(({ type }) => type === "task"),
+          allowed,
+        );
+        if (allowed) {
+          const schema = await ops.invoke("task.schema", {});
+          assert.deepEqual(z.object({ grounding: z.unknown(), relations: z.unknown() }).parse(schema), {
+            grounding: definition.grounding,
+            relations: definition.relations,
+          });
+        } else {
+          await assert.rejects(() => ops.invoke("task.schema", {}));
+        }
+      });
+    } finally {
+      await kernel.stop();
+    }
   }
 });
 

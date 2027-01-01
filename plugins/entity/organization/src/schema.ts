@@ -54,7 +54,7 @@ export const schema = {
           labels: { en: ["Owns", "Owned by"], ru: ["Владеет", "В собственности"] },
         }) as const,
     ),
-    out: ["hasPart", "partOf", "owns", "relatesTo"],
+    out: ["has-statement", "hasPart", "partOf", "owns", "relatesTo"],
     in: ["memberOf", "partOf", "ownedBy", "documents", "relatesTo"],
   },
   presentation: {

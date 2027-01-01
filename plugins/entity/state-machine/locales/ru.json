@@ -20,5 +20,7 @@
   "title": "Конечный автомат",
   "field-description-purpose": "Правила переходов, описываемые конечным автоматом.",
   "field-lifecycle_of-purpose": "Сущность, чей жизненный цикл описывается.",
-  "field-name-purpose": "Название конечного автомата."
+  "field-name-purpose": "Название конечного автомата.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { record, type UiComponentContext } from "@madarch/contract-ui";
 import type { EventItem } from "./event-row.tsx";
-import { asRows, type EventFilters, type FeedState } from "./feed-types.ts";
+import { asRows, type EventFilters, type RefreshPage, type FeedState } from "./feed-types.ts";
 import { matchIds, searchGraphIds } from "./names.ts";
 import { useLiveFeed } from "./live-feed.ts";
 
@@ -19,10 +19,6 @@ type FeedCfg = { enabled: boolean; op: string; limit: number };
 export type Names = ReadonlyMap<string, string>;
 const sortDesc = (items: Iterable<EventItem>) => [...items].sort((a, b) => (BigInt(a.seq) > BigInt(b.seq) ? -1 : 1));
 const SNAPSHOT_RE = /^\d+:\d+:(?:\d+(?:,\d+)*)?$/;
-const snapshotOf = (raw: unknown): string | undefined => {
-  const value = record(raw)?.snapshot;
-  return typeof value === "string" && SNAPSHOT_RE.test(value) ? value : undefined;
-};
 type SnapshotParts = { readonly xmin: bigint; readonly xmax: bigint; readonly xips: readonly bigint[] };
 const compareBig = (a: bigint, b: bigint) => (a < b ? -1 : a > b ? 1 : 0);
 const parseSnapshot = (value: string): SnapshotParts | undefined => {
@@ -43,21 +39,35 @@ const earlierSnapshot = (a: string | undefined, b: string | undefined): string |
   const xips = [...new Set([...pa.xips, ...pb.xips])].sort(compareBig);
   return formatSnapshot({ xmin: pa.xmin, xmax: pa.xmax, xips });
 };
-function pageTotal(prev: FeedState, raw: unknown, cursor?: string): number | undefined {
-  const rawTotal = record(raw)?.total;
-  if (typeof rawTotal === "number" && Number.isFinite(rawTotal)) return rawTotal;
-  return cursor ? prev.total : undefined;
+function decodePage(raw: unknown) {
+  const fields = record(raw);
+  const { cursor, total, snapshot } = fields ?? {};
+  return {
+    items: asRows(fields),
+    cursor: typeof cursor === "string" ? cursor : undefined,
+    total: typeof total === "number" && Number.isFinite(total) ? total : undefined,
+    snapshot: typeof snapshot === "string" && SNAPSHOT_RE.test(snapshot) ? snapshot : undefined,
+    isRecord: fields !== undefined,
+    hasResponse: Boolean(raw),
+  };
 }
-function mergePage(prev: FeedState, raw: unknown, cursor?: string): FeedState {
-  const [next, nextCursor, total] = [asRows(raw), record(raw)?.cursor, pageTotal(prev, raw, cursor)];
+
+function pageTotal(prev: FeedState, page: ReturnType<typeof decodePage>, cursor?: string) {
+  return page.total ?? (cursor ? prev.total : undefined);
+}
+
+function mergePage(prev: FeedState, page: ReturnType<typeof decodePage>, cursor?: string): FeedState {
+  const { items: next, cursor: nextCursor } = page;
+  const total = pageTotal(prev, page, cursor);
   const bySeq = new Map((cursor ? prev.items : []).map((i) => [BigInt(i.seq), i]));
   for (const item of next) if (!bySeq.has(BigInt(item.seq))) bySeq.set(BigInt(item.seq), item);
   const items = sortDesc(bySeq.values());
   return {
     items,
-    ...(typeof nextCursor === "string" && nextCursor !== cursor ? { cursor: nextCursor } : {}),
+    ...(nextCursor !== undefined && nextCursor !== cursor ? { cursor: nextCursor } : {}),
     ...(total !== undefined ? { total } : {}),
     status: "ready",
+    loaded: true,
   };
 }
 function mergePrepend(prev: readonly EventItem[], items: readonly EventItem[]) {
@@ -65,16 +75,13 @@ function mergePrepend(prev: readonly EventItem[], items: readonly EventItem[]) {
   for (const item of items) bySeq.set(BigInt(item.seq), item);
   return sortDesc(bySeq.values());
 }
-function mergeRefresh(prev: FeedState, raw: unknown): FeedState {
-  const nextCursor = record(raw)?.cursor;
-  const adopt = !prev.items.length && typeof nextCursor === "string";
-  const items = mergePrepend(prev.items, asRows(raw));
+function mergeRefresh(prev: FeedState, page: RefreshPage): FeedState {
+  const items = mergePrepend(prev.items, page.items);
   const added = items.length - prev.items.length;
   const total = prev.total !== undefined ? prev.total + Math.max(0, added) : undefined;
   return {
     ...prev,
     items,
-    ...(adopt ? { cursor: nextCursor } : {}),
     ...(total !== undefined ? { total } : {}),
     status: "ready",
   };
@@ -97,11 +104,10 @@ function feedInput(limit: number, filters: EventFilters, search: string, cursor?
     ...(after ? { afterSnapshot: after } : {}),
   };
 }
-function cursorOf(raw: unknown): bigint {
-  const cursor = record(raw)?.cursor;
-  return typeof cursor === "string" && /^\d+$/.test(cursor) ? BigInt(cursor) : -1n;
+function cursorOf(cursor: string | undefined): bigint {
+  return cursor !== undefined && /^\d+$/.test(cursor) ? BigInt(cursor) : -1n;
 }
-type PageResult = { raw: unknown };
+type PageResult = ReturnType<typeof decodePage>;
 type PageFetch = (cursor?: string, after?: string) => Promise<PageResult | null>;
 function newestSeq(items: readonly EventItem[]): bigint | undefined {
   let newest: bigint | undefined;
@@ -118,30 +124,30 @@ async function collectRefreshPages(
   fetchPage: PageFetch,
   after: string | undefined,
   boundary: bigint | undefined,
-): Promise<PageResult | null> {
+): Promise<RefreshPage | null> {
   const bySeq = new Map<bigint, EventItem>();
   let snapshot: string | undefined;
   for (let cursor: string | undefined; ; ) {
     const page = await fetchPage(cursor, after);
-    if (!page || !record(page.raw)) return null;
-    snapshot = earlierSnapshot(snapshot, snapshotOf(page.raw));
-    const items = asRows(page.raw);
+    if (!page?.isRecord) return null;
+    const { items, cursor: nextCursor, snapshot: pageSnapshot } = page;
+    snapshot = earlierSnapshot(snapshot, pageSnapshot);
     items.forEach((item) => void bySeq.set(BigInt(item.seq), item));
     if (after === undefined && reachedBoundary(items, boundary)) break;
-    const next = cursorOf(page.raw);
+    const next = cursorOf(nextCursor);
     if (next < 0n) break;
     cursor = String(next);
   }
-  return { raw: { items: sortDesc(bySeq.values()), ...(snapshot ? { snapshot } : {}) } };
+  return { items: sortDesc(bySeq.values()), ...(snapshot ? { snapshot } : {}) };
 }
-function mergeFeeds(pages: readonly unknown[], limit: number) {
+function mergeFeeds(pages: readonly ReturnType<typeof decodePage>[], limit: number) {
   const bySeq = new Map<bigint, EventItem>();
   let frontier = -1n;
   let snapshot: string | undefined;
   for (const page of pages) {
-    asRows(page).forEach((item) => void bySeq.set(BigInt(item.seq), item));
-    snapshot = earlierSnapshot(snapshot, snapshotOf(page));
-    const next = cursorOf(page);
+    page.items.forEach((item) => void bySeq.set(BigInt(item.seq), item));
+    snapshot = earlierSnapshot(snapshot, page.snapshot);
+    const next = cursorOf(page.cursor);
     if (next > frontier) frontier = next;
   }
   // Each branch is complete only down to its own cursor. Do not emit older rows before the next fetch.
@@ -163,12 +169,12 @@ async function fetchFeed(
   const call = (s: string) => ctx.invoke(op, feedInput(limit, filters, s, cur, after), ctx.signal).catch(() => null);
   if (!aliases.length) return call(search);
   const pages = await Promise.all([search, ...aliases].map(call));
-  return pages.every(Boolean) ? mergeFeeds(pages, limit) : null;
+  return pages.every(Boolean) ? mergeFeeds(pages.map(decodePage), limit) : null;
 }
-function updateState(prev: FeedState, raw: unknown, cursor?: string): FeedState {
-  if (raw) return mergePage(prev, raw, cursor);
-  if (cursor) return { ...prev, status: "moreError" };
-  return { items: [], status: "error" };
+function updateState(prev: FeedState, page: ReturnType<typeof decodePage> | null, cursor?: string): FeedState {
+  if (page) return mergePage(prev, page, cursor);
+  if (cursor) return { ...prev, status: "moreError", loaded: true };
+  return { items: [], status: "error", loaded: true };
 }
 
 async function findAliases(ctx: FeedContext, names: Names, q: string) {
@@ -229,28 +235,30 @@ async function executeFeed(
   cursor: string | undefined,
   signal: AbortSignal,
   after?: string,
-): Promise<{ raw: unknown; searches: readonly string[] } | null> {
+): Promise<{ page: PageResult; searches: readonly string[] } | null> {
   const scoped = { ...ctx, signal };
   const searches = cursor ? aliases : await findAliases(scoped, namesRef.current, q.query);
   if (signal.aborted) return null;
   return {
-    raw: await fetchFeed(
-      scoped,
-      { op: q.op, limit: q.limit, filters: q.filters, q: q.query, cur: cursor, after },
-      searches,
+    page: decodePage(
+      await fetchFeed(
+        scoped,
+        { op: q.op, limit: q.limit, filters: q.filters, q: q.query, cur: cursor, after },
+        searches,
+      ),
     ),
     searches,
   };
 }
 
-async function runFeedPages(
+async function runFeedPages<Result>(
   ctx: FeedContext,
   q: FeedQuery,
   namesRef: { current: Names },
   refs: FeedRefs,
   initialCursor: string | undefined,
-  work: (fetchPage: PageFetch) => Promise<PageResult | null>,
-): Promise<PageResult | null> {
+  work: (fetchPage: PageFetch) => Promise<Result>,
+): Promise<Result> {
   const id = ++refs.reqId;
   const nextCtrl = new AbortController();
   if (!initialCursor) refs.ctrl?.abort();
@@ -262,7 +270,7 @@ async function runFeedPages(
     if (!result) return null;
     refs.aliases = result.searches;
     if (!isCurrent(refs.reqId, id, signal)) return null;
-    return { raw: result.raw };
+    return result.page;
   };
   try {
     return await work(fetchPage);
@@ -290,7 +298,7 @@ function useInitialFeed(load: (cursor?: string) => Promise<void>, refs: { curren
 
 type FeedCommit = (update: (prev: FeedState) => FeedState) => void;
 function useFeedCommit() {
-  const [state, setState] = useState<FeedState>({ items: [], status: "loading" });
+  const [state, setState] = useState<FeedState>({ items: [], status: "loading", loaded: false });
   const stateRef = useRef(state);
   const commit = useCallback<FeedCommit>((update) => {
     const next = update(stateRef.current);
@@ -312,15 +320,14 @@ function useFeedLoad(
   return useCallback(
     async (cursor?: string) => {
       if (!enabled || !canLoadMore(cursor, refs.current.busy)) return;
-      commit((p) => ({ ...p, status: cursor ? "loadingMore" : "loading" }));
+      commit((p) => ({ ...p, status: cursor ? "loadingMore" : p.loaded ? "reloading" : "loading" }));
       await runFeedPages(ctx, q, namesRef, refs.current, cursor, async (fetchPage) => {
         const page = await fetchPage(cursor);
         if (page) {
-          commit((p) => updateState(p, page.raw, cursor));
+          commit((p) => updateState(p, page.hasResponse ? page : null, cursor));
           if (!cursor) {
             readBoundary(boundaryRef, q);
-            const snapshot = snapshotOf(page.raw);
-            assignBoundary(boundaryRef, q, snapshot, newestSeq(asRows(page.raw)));
+            assignBoundary(boundaryRef, q, page.snapshot, newestSeq(page.items));
           }
         }
         return page;
@@ -349,19 +356,19 @@ function useFeedRefresh(
       collectRefreshPages(fetchPage, boundary.after, boundary.newest),
     );
     if (!result) return null;
-    const snapshot = snapshotOf(result.raw);
+    const { snapshot } = result;
     if (snapshot) assignBoundary(boundaryRef, q, snapshot, undefined);
     else if (boundary.after === undefined) {
-      assignBoundary(boundaryRef, q, undefined, newestSeq(asRows(result.raw)));
+      assignBoundary(boundaryRef, q, undefined, newestSeq(result.items));
     }
-    return result.raw;
+    return result;
   }, [boundaryRef, ctx, enabled, namesRef, q, refs]);
 }
 
 function useFeedMutations(commit: FeedCommit) {
   const apply = useCallback(
-    (raw: unknown) => {
-      if (raw) commit((p) => mergeRefresh(p, raw));
+    (page: RefreshPage) => {
+      commit((p) => mergeRefresh(p, page));
     },
     [commit],
   );
@@ -392,16 +399,35 @@ function useFeedRequest(
   return { state, load, refresh, apply, prepend };
 }
 
+const SEARCH_DEBOUNCE_MS = 200;
+function useDebouncedSearch(query: string): string {
+  const [debounced, setDebounced] = useState(query);
+  useEffect(() => {
+    if (!query) {
+      setDebounced("");
+      return;
+    }
+    const timer = setTimeout(() => {
+      setDebounced(query);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [query]);
+  return query ? debounced : "";
+}
+
 export function useEventFeed(ctx: UiComponentContext, cfg: FeedCfg, namesRef: { current: Names }, runId?: string) {
   const [query, setQuery] = useState("");
+  const debouncedQuery = useDebouncedSearch(query);
   const [filters, setFilters] = useState<EventFilters>(runId ? { ...DEFAULT_FILTERS, runId } : DEFAULT_FILTERS);
   const filtered =
     Boolean(query.trim()) ||
     Object.entries(filters).some(([key, value]) => (key === "category" ? value !== "changes" : Boolean(value.trim())));
   const { invoke, operations, signal } = ctx;
   const transport = useMemo(() => ({ invoke, operations, signal }), [invoke, operations, signal]);
-  const request = useFeedRequest(transport, cfg, namesRef, { query, filters });
-  const live = useLiveFeed(ctx, cfg.enabled, request, query, filters);
+  const request = useFeedRequest(transport, cfg, namesRef, { query: debouncedQuery, filters });
+  const live = useLiveFeed(ctx, cfg.enabled, request, debouncedQuery, filters);
   const { state } = request;
   const reset = () => {
     setQuery("");

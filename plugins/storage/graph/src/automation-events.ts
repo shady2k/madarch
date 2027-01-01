@@ -48,7 +48,7 @@ export const stageAutomationEvents = (
     notBefore: entry.occurredAt,
     event: {
       ...toQueue(entry),
-      payload: { target: entry.payload as JsonValue, fields: [...(entry.changedTextFields ?? [])] },
+      payload: { target: entry.payload as JsonValue, fields: [...(entry.translationFields ?? [])] },
     },
   }));
   return broker.stage(handle, [...automation, ...translation]);

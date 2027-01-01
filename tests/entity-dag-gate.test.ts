@@ -1,3 +1,5 @@
+import { assertEntityModel, type RegisteredEntityDefinition } from "../packages/entity-runtime/src/index.ts";
+import { compileEntityModel, presets } from "../apps/madarch/src/entities.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { checkEntityDag, loadEntityDagDeclarations, validateEntityDag } from "../gates/entity-dag.ts";
@@ -13,11 +15,10 @@ const child = {
   parents: [{ relation: "parent", targets: ["a"] }],
 };
 void test("entity dependency gate checks all plugins", () => {
-  assert.deepEqual(checkEntityDag(process.cwd()), []);
+  assert.deepEqual(checkEntityDag(), []);
 });
-void test("entity dependency gate rejects cycles, missing declarations and broken references", () => {
+void test("entity dependency gate rejects missing DAG declarations", () => {
   assert.deepEqual(validateEntityDag([root, child]), []);
-  assert.match(validateEntityDag([{ ...child, kind: "a" }])[0]?.message ?? "", /Dependency cycle/);
   assert.match(validateEntityDag([{ ...root, mode: undefined }])[0]?.message ?? "", /Declare root/);
 });
 
@@ -33,19 +34,7 @@ void test("grounding blocks are dependencies and cannot ground statements recurs
   const dependent = { ...owner, mode: "dependencies" };
   assert.deepEqual(validateEntityDag([dependent, statement]), []);
   assert.match(messages([dependent]), /Unknown target: statement/);
-  assert.match(messages([{ ...statement, hasGroundingBlocks: true }]), /Dependency cycle: statement -> statement/);
-  assert.match(
-    messages([
-      dependent,
-      {
-        ...statement,
-        mode: "dependencies",
-        relations: ["parent"],
-        parents: [{ relation: "parent", targets: ["owner"] }],
-      },
-    ]),
-    /Dependency cycle: owner -> statement -> owner/,
-  );
+  assert.match(messages([{ ...statement, hasGroundingBlocks: true }]), /statement cannot declare/);
 });
 
 void test("runtime rejects nonempty grounding blocks on statements and roots", () => {
@@ -100,7 +89,7 @@ void test("entity dependency gate rejects incompatible keyEdge inverses", () => 
 });
 
 void test("entity dependency gate rejects breaking feature -> requirement / use-case bridge declarations", () => {
-  const real = loadEntityDagDeclarations(process.cwd());
+  const real = loadEntityDagDeclarations();
   assert.deepEqual(validateEntityDag(real), []);
 
   const withoutFeatureOut = real.map((d) =>
@@ -135,7 +124,7 @@ void test("entity dependency gate rejects breaking feature -> requirement / use-
 });
 
 void test("entity dependency gate rejects incompatible feature bridge endpoints", () => {
-  const real = loadEntityDagDeclarations(process.cwd());
+  const real = loadEntityDagDeclarations();
   const withoutFeatureEndpoint = real.map((d) =>
     d.kind === "requirement"
       ? { ...d, endpoints: { ...d.endpoints, implements: { from: ["task"], to: ["requirement"] } } }
@@ -150,7 +139,7 @@ void test("entity dependency gate rejects incompatible feature bridge endpoints"
 });
 
 void test("entity dependency gate requires both sides of the ADR bridge", () => {
-  const real = loadEntityDagDeclarations(process.cwd());
+  const real = loadEntityDagDeclarations();
   const withoutSysAdrIn = real.map((d) =>
     d.kind === "software-system" ? { ...d, in: (d.in ?? []).filter((r) => r !== "doc.adr-system") } : d,
   );
@@ -204,7 +193,7 @@ for (const [from, relation, to] of [
   });
 }
 
-void test("fill-only edges do not complete ownership cycles but their targets must exist", () => {
+void test("gate checks that fill-only targets exist", () => {
   const fill = {
     ...child,
     kind: "a",
@@ -225,7 +214,7 @@ void test("normalizes direction and derives inverse from the same relation", () 
 });
 
 void test("entity dependency gate rejects missing dag or sources on user-journey and real schemas", () => {
-  const real = loadEntityDagDeclarations(process.cwd());
+  const real = loadEntityDagDeclarations();
   assert.deepEqual(validateEntityDag(real, { requireAllSources: true }), []);
 
   const noDag = real.map((d) => (d.kind === "user-journey" ? { ...d, mode: undefined } : d));
@@ -250,4 +239,107 @@ void test("entity dependency gate rejects missing dag or sources on user-journey
       .join("\n"),
     /Declare at least one catalog source/,
   );
+});
+
+void test("compiled presets are closed over their active entity dependencies", () => {
+  const model = compileEntityModel();
+  for (const preset of presets.values()) model.validateSelection(new Set(preset.pluginIds));
+  assert.throws(() => {
+    model.validateSelection(new Set(["requirement"]));
+  }, /Unknown target/);
+});
+
+const definition = (prefix: string): RegisteredEntityDefinition => ({
+  prefix,
+  kind: prefix,
+  fields: {},
+  relations: { out: [], in: [] },
+});
+const keyEdge = (target: string) => ({ target, role: "owner", side: "from" as const, relationType: "belongs-to" });
+
+void test("runtime compiler rejects cycles and missing key or grounding targets", () => {
+  const a = { ...definition("a"), keyEdge: keyEdge("b") };
+  assert.throws(() => {
+    assertEntityModel([a, { ...definition("b"), keyEdge: keyEdge("a") }]);
+  }, /Dependency cycle/);
+  assert.throws(() => {
+    assertEntityModel([a]);
+  }, /Unknown target: b/);
+  const relation = { relation: "ref", targets: ["b"], count: 1, requiredFor: ["active"] as const };
+  assert.throws(() => {
+    assertEntityModel([
+      {
+        ...definition("a"),
+        relations: { out: ["has-statement"], in: [] },
+        grounding: { blocks: [], requiredRelations: [relation] },
+      },
+    ]);
+  }, /Unknown target: b/);
+});
+
+void test("runtime compiler rejects missing grounding links and unreachable publication", () => {
+  const a = definition("a");
+  assert.throws(() => {
+    assertEntityModel([{ ...a, grounding: { blocks: [] } }]);
+  }, /missing has-statement/);
+  assert.throws(() => {
+    assertEntityModel([
+      {
+        ...a,
+        fields: ["status"],
+        statuses: ["draft"],
+        relations: { out: ["has-statement"], in: [] },
+        grounding: { blocks: [], publication: { values: ["published"] } },
+      },
+    ]);
+  }, /Published state is unreachable/);
+});
+
+const lifecycleRule = (target: string, requirePublished = false) => ({
+  relation: "ref",
+  targets: [target],
+  count: 1,
+  requiredFor: ["active"] as const,
+  ...(requirePublished ? { requirePublished: true as const } : {}),
+});
+const lifecycleEntity = (
+  prefix: string,
+  rules: NonNullable<RegisteredEntityDefinition["grounding"]>["requiredRelations"],
+) => ({
+  ...definition(prefix),
+  fields: { status: { type: "value-set-value", values: ["draft", "active"] } } as const,
+  relations: { out: ["has-statement", "ref"], in: ["ref"] },
+  grounding: { blocks: [], ...(rules && { requiredRelations: rules }) },
+});
+
+void test("publication and fill prerequisites may refer to records that depend on each other at different phases", () => {
+  const parent = lifecycleEntity("parent", [lifecycleRule("child", true)]);
+  const child = { ...lifecycleEntity("child", []), keyEdge: keyEdge("parent") };
+  const fillOnly = { ...keyEdge("child"), optional: true as const, requiredForFill: true as const };
+  assert.doesNotThrow(() => {
+    assertEntityModel([child, { ...parent, keyEdge: fillOnly }]);
+  });
+});
+
+void test("mutual plain references are publishable, unlike mutually required published references", () => {
+  assert.doesNotThrow(() => {
+    assertEntityModel([lifecycleEntity("a", [lifecycleRule("b")]), lifecycleEntity("b", [lifecycleRule("a")])]);
+  });
+  assert.throws(() => {
+    assertEntityModel([
+      lifecycleEntity("a", [lifecycleRule("b", true)]),
+      lifecycleEntity("b", [lifecycleRule("a", true)]),
+    ]);
+  }, /a: Published state is unreachable[\s\S]*b: Published state is unreachable/);
+});
+
+void test("fill prerequisites reject an unpublished target only when publication is required", () => {
+  const target = {
+    ...lifecycleEntity("draft-only", []),
+    fields: { status: { type: "value-set-value", values: ["draft"] } } as const,
+  };
+  const filler = lifecycleEntity("filler", [{ ...lifecycleRule("draft-only", true), requiredFor: ["fill"] }]);
+  assert.throws(() => {
+    assertEntityModel([filler, target]);
+  }, /filler: Fill prerequisites are unreachable/);
 });

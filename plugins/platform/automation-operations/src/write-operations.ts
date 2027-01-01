@@ -90,7 +90,7 @@ function ensureDefaults(store: A.AutomationStore, resolvePermissions: ResolvePer
       }
       return { outcome: "committed" };
     },
-    { optionalInput: true },
+    { optionalInput: true, eventPurpose: "system-initialization" },
   );
 }
 export const deleteAutomationRule = O.defineOperation<ReturnType<typeof parseRevision>, Committed<{ id: string }>>(

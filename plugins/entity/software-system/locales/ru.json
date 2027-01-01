@@ -32,5 +32,7 @@
   "rel-known-issue-scope:forward": "Относится к",
   "rel-known-issue-scope:inverse": "Известные проблемы",
   "field-description-purpose": "Назначение и границы программной системы.",
-  "field-name-purpose": "Название программной системы."
+  "field-name-purpose": "Название программной системы.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { UiComponentContext } from "@madarch/contract-ui";
-import { asRows, type EventFilters, type FeedRequest } from "./feed-types.ts";
+import { type EventFilters, type FeedRequest, type RefreshPage } from "./feed-types.ts";
 import type { EventItem } from "./event-row.tsx";
 
 export type LiveMode = "live" | "paused";
@@ -27,8 +27,6 @@ export function liveCollectionProps(live: LiveState) {
   } as const;
 }
 
-const hasRaw = (raw: unknown): raw is Record<string, unknown> => typeof raw === "object" && raw !== null;
-
 type ApplyTarget = Readonly<{
   request: { current: FeedRequest };
   mode: { current: LiveMode };
@@ -37,14 +35,13 @@ type ApplyTarget = Readonly<{
   setPending: (count: number) => void;
 }>;
 
-function freshRows(request: FeedRequest, raw: unknown): EventItem[] {
+function freshRows(request: FeedRequest, raw: RefreshPage): EventItem[] {
   const known = new Set(request.state.items.map((item) => BigInt(item.seq)));
-  return asRows(raw).filter((item) => !known.has(BigInt(item.seq)));
+  return raw.items.filter((item) => !known.has(BigInt(item.seq)));
 }
 
-function applyRefresh(raw: unknown, target: ApplyTarget): void {
+function applyRefresh(raw: RefreshPage, target: ApplyTarget): void {
   const { request, mode, scrolled, buffered, setPending } = target;
-  if (!hasRaw(raw)) return;
   if (mode.current === "live" && !scrolled.current) {
     request.current.apply(raw);
     buffered.current.clear();
@@ -79,7 +76,7 @@ function useReconcile(
       do {
         queuedRef.current = false;
         const raw = await requestRef.current.refresh();
-        if (hasRaw(raw)) {
+        if (raw) {
           const target = {
             request: requestRef,
             mode: modeRef,
@@ -124,7 +121,7 @@ function useLiveActions(ctx: UiComponentContext, core: LiveCore, requestRef: { c
       requestRef.current.prepend(buffered);
     } else {
       const raw = await requestRef.current.refresh();
-      if (!hasRaw(raw)) return;
+      if (!raw) return;
       requestRef.current.apply(raw);
     }
     bufferedRef.current.clear();

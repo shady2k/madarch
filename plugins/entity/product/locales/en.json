@@ -32,7 +32,7 @@
   "rel-milestone-product:forward": "Product",
   "rel-milestone-product:inverse": "Milestones",
   "rel-appliesTo:forward": "Applies to",
-  "rel-appliesTo:inverse": "Incoming: Applies to",
+  "rel-appliesTo:inverse": "Applies to",
   "rel-affects:forward": "Affects",
   "rel-affects:inverse": "Affected by",
   "rel-known-issue-scope:forward": "Applies to",
@@ -42,5 +42,7 @@
   "field-name-purpose": "Display name of the product.",
   "field-status-purpose": "Lifecycle status of the product.",
   "field-summary-purpose": "Brief overview of what the product offers.",
-  "field-vision-purpose": "Long-term direction and desired future state."
+  "field-vision-purpose": "Long-term direction and desired future state.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

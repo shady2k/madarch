@@ -31,11 +31,13 @@
   "value-missed": "Missed",
   "value-planned": "Planned",
   "rel-appliesTo:forward": "Applies to",
-  "rel-appliesTo:inverse": "Incoming: Applies to",
+  "rel-appliesTo:inverse": "Applies to",
   "field-identifier-purpose": "Unique code of the goal.",
   "field-metric-purpose": "Indicator used to measure progress toward the goal.",
   "field-name-purpose": "Short name of the goal.",
   "field-status-purpose": "Current progress status of the goal.",
   "field-summary-purpose": "Brief explanation of the intended outcome.",
-  "field-target-purpose": "Target numeric or qualitative threshold to achieve."
+  "field-target-purpose": "Target numeric or qualitative threshold to achieve.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

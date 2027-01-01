@@ -1,8 +1,9 @@
+import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { createRoot } from "react-dom/client";
-import { createElement, type ReactNode } from "react";
+import { act, createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { extractFieldRules } from "../packages/contracts/object/src/index.ts";
 import {
@@ -416,7 +417,7 @@ test("Around derives targets from real edge endpoint IDs without per-record look
       owner: "file",
       entityKind: "code.file",
       description: "List",
-      collection: { space: "Code", label: "Files", columns: [], detail },
+      collection: { space: "Code", label: "Files", columns: [], schemaOperation: "file.schema", detail },
     },
     { name: "file.get", owner: "file", entityKind: "code.file", description: "Get" },
     { name: "file.schema", owner: "file", entityKind: "code.file", description: "Schema" },
@@ -460,9 +461,12 @@ function relationTestContext(requests: string[]): UiComponentContext {
           space: "Code",
           label: "Files",
           columns: ["title"],
+          schemaOperation: "file.schema",
           detail: { operation: "file.get", inputField: "id", idField: "id" },
         },
       },
+      { name: "file.schema", owner: "file", description: "Schema", entityKind: "code.file" },
+      { name: "file.get", owner: "file", description: "Get", entityKind: "code.file" },
     ],
     hasReactComponent: (id) => id === "ui.choice-menu" || base.hasReactComponent?.(id) === true,
     invoke: (_op, input) => {
@@ -483,21 +487,23 @@ function mountLargeEditor(context: UiComponentContext) {
   document.body.append(host);
   const root = createRoot(host);
   function render() {
-    root.render(
-      createElement(Relations, {
-        context,
-        props: {
-          outgoingEdges: [...edges],
-          canUnlink: true,
-          hideEmpty: true,
-          onUnlink: (edge: (typeof edges)[number]) => {
-            const index = edges.findIndex(({ id }) => id === edge.id);
-            edges.splice(index, 1);
-            render();
+    act(() => {
+      root.render(
+        createElement(Relations, {
+          context,
+          props: {
+            outgoingEdges: [...edges],
+            canUnlink: true,
+            hideEmpty: true,
+            onUnlink: (edge: (typeof edges)[number]) => {
+              const index = edges.findIndex(({ id }) => id === edge.id);
+              edges.splice(index, 1);
+              render();
+            },
           },
-        },
-      }),
-    );
+        }),
+      );
+    });
   }
   return { edges, host, root, render };
 }
@@ -592,7 +598,7 @@ test("base object card renders the relation diagram at the end of the document o
   const empty = emptyRepository();
   const render = (model: UiObjectModel) =>
     renderToStaticMarkup(createElement(BaseLayoutView, { context, model, binding, role: undefined }));
-  assert.doesNotMatch(render(empty), /data-around-diagram|Relation graph/);
+  assert.doesNotMatch(render(empty), /data-around-diagram|\bGraph\b/);
   const html = render({
     ...empty,
     relations: [
@@ -603,5 +609,5 @@ test("base object card renders the relation diagram at the end of the document o
     html,
     /<main>.*data-diagram-frame="mermaid"[^>]*data-source="[^"]*src\/entry\.ts[^>]*><\/div><\/div><\/main>/,
   );
-  assert.match(html, /<aside>(?:(?!data-around-diagram)[\s\S])*Relation graph/);
+  assert.match(html, /<aside>(?:(?!data-around-diagram)[\s\S])*\bGraph\b/);
 });

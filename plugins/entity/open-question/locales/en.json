@@ -9,7 +9,7 @@
   "field-title": "Title",
   "menu": "Open Questions",
   "rel-affects:forward": "Affects",
-  "rel-affects:inverse": "Incoming: Affects",
+  "rel-affects:inverse": "Affects",
   "rel-blocks:forward": "Blocks",
   "rel-blocks:inverse": "Blocked by",
   "rel-decides:forward": "Decides",
@@ -23,11 +23,11 @@
   "rel-leads-to:forward": "Leads to",
   "rel-leads-to:inverse": "Originated from",
   "rel-owned-by:forward": "Owned by",
-  "rel-owned-by:inverse": "Incoming: Owned by",
+  "rel-owned-by:inverse": "Owned by",
   "rel-partOf:forward": "Part of",
   "rel-partOf:inverse": "Contains part",
   "rel-resolved-by:forward": "Resolved by",
-  "rel-resolved-by:inverse": "Incoming: Resolved by",
+  "rel-resolved-by:inverse": "Resolved by",
   "space": "Entities",
   "title": "Open Question",
   "value-deferred": "Deferred",
@@ -39,5 +39,7 @@
   "field-owner-purpose": "Person responsible for driving the decision.",
   "field-recommendation-purpose": "Suggested option and brief rationale.",
   "field-status-purpose": "Resolution status of the question.",
-  "field-title-purpose": "Short question heading."
+  "field-title-purpose": "Short question heading.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

@@ -1,3 +1,4 @@
+import type { Audit, Via } from "@madarch/contract-audit";
 import type { Auth, TokenRejection } from "@madarch/contract-auth";
 import type { EventLogEntry } from "@madarch/contract-event-log";
 
@@ -6,6 +7,8 @@ export interface AuthAudit {
   readonly log?: { append(entries: readonly EventLogEntry[], signal?: AbortSignal): Promise<void> };
   /** Current workspace used for anonymous rejection aggregates. */
   readonly workspace?: () => string | undefined;
+  /** Trust proxy forwarding headers (x-forwarded-for / x-real-ip) when running behind a trusted reverse proxy. */
+  readonly trustedProxy?: boolean;
   /** Test seam for the anonymous-request aggregation window. */
   readonly now?: () => number;
 }
@@ -39,13 +42,56 @@ async function appendEntry(audit: AuthAudit, request: Request, entry: EventLogEn
   }
 }
 
-function baseEntry(request: Request, workspaceId: string, payload: Record<string, unknown>) {
+function rejectedAudit(path: string, reason: "anonymous" | "invalid"): Audit {
+  const actorId = reason === "anonymous" ? "anonymous-http" : "unknown-token";
+  const actorName = reason === "anonymous" ? "Анонимный HTTP-запрос" : "Неизвестный токен";
+  const via: Via = path === "/mcp" ? "mcp" : "web";
+  return {
+    actor: { kind: "system", id: actorId, name: actorName },
+    via,
+    effectivePrincipal: { id: actorId, revision: "0", scope: { permissions: [] } },
+  };
+}
+
+function sanitizeText(value: string | null | undefined): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const cleaned = value.replaceAll("\0", "\\u0000").trim();
+  return cleaned || undefined;
+}
+
+function resolveClientIp(request: Request, audit: AuthAudit, remoteAddress?: string): string | undefined {
+  if (audit.trustedProxy) {
+    const forwarded = sanitizeText(request.headers.get("x-forwarded-for")?.split(",")[0]);
+    if (forwarded) return forwarded;
+    const realIp = sanitizeText(request.headers.get("x-real-ip"));
+    if (realIp) return realIp;
+  }
+  return sanitizeText(remoteAddress);
+}
+
+function requestDetails(request: Request, url: URL, audit: AuthAudit, remoteAddress?: string): Record<string, unknown> {
+  const path = sanitizeText(url.pathname) ?? "/";
+  const operation = sanitizeText(url.searchParams.get("name"));
+  const ip = resolveClientIp(request, audit, remoteAddress);
+  const userAgent = sanitizeText(request.headers.get("user-agent"));
+  return {
+    method: request.method,
+    path,
+    ...(operation ? { operation } : {}),
+    ...(ip ? { ip } : {}),
+    ...(userAgent ? { userAgent } : {}),
+  };
+}
+
+function baseEntry(url: URL, workspaceId: string, reason: "anonymous" | "invalid", payload: Record<string, unknown>) {
+  const path = sanitizeText(url.pathname) ?? "/";
   return {
     id: crypto.randomUUID(),
     workspaceId,
     topic: "auth.request.rejected",
     entityType: "auth.request",
-    entityId: new URL(request.url).pathname,
+    entityId: path,
+    audit: rejectedAudit(path, reason),
     payload,
     occurredAt: new Date().toISOString(),
   } satisfies EventLogEntry;
@@ -53,16 +99,23 @@ function baseEntry(request: Request, workspaceId: string, payload: Record<string
 
 async function auditAnonymous(
   request: Request,
-  path: string,
+  url: URL,
   audit: AuthAudit,
   reason: "anonymous" | "invalid",
+  remoteAddress?: string,
 ): Promise<void> {
   const workspaceId = audit.workspace?.();
   if (!workspaceId) return;
+  const path = sanitizeText(url.pathname) ?? "/";
   const now = audit.now?.() ?? Date.now();
   const { allowed, count } = rateLimit(audit, `${workspaceId}:${reason}:${path}`, now);
   if (!allowed) return;
-  const entry = baseEntry(request, workspaceId, { reason, source: path, count });
+  const details = requestDetails(request, url, audit, remoteAddress);
+  const source =
+    typeof details.operation === "string"
+      ? `${request.method} ${path}?name=${details.operation}`
+      : `${request.method} ${path}`;
+  const entry = baseEntry(url, workspaceId, reason, { reason, source, ...details, count });
   await appendEntry(audit, request, entry);
 }
 
@@ -107,12 +160,13 @@ export async function auditUnauthorized(
   request: Request,
   credential: string | undefined,
   audit: AuthAudit | undefined,
+  remoteAddress?: string,
 ): Promise<void> {
   if (!audit?.log) return;
-  const path = new URL(request.url).pathname;
-  if (!credential) return auditAnonymous(request, path, audit, "anonymous");
+  const url = new URL(request.url);
+  if (!credential) return auditAnonymous(request, url, audit, "anonymous", remoteAddress);
   const found = await lookupRejection(audit, credential, request.signal);
   if (!found.ok) return;
-  if (!found.rejection) return auditAnonymous(request, path, audit, "invalid");
-  await auditKnownRejection(request, path, audit, found.rejection);
+  if (!found.rejection) return auditAnonymous(request, url, audit, "invalid", remoteAddress);
+  await auditKnownRejection(request, sanitizeText(url.pathname) ?? "/", audit, found.rejection);
 }

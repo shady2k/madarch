@@ -102,6 +102,7 @@ function workspaceActivation(host: Host, initializeWorkspace?: () => Promise<voi
 type StartOptions = {
   builtinCatalog?: BuiltinCatalog | undefined;
   initializeWorkspace?: (() => Promise<void>) | undefined;
+  validateEntitySelection?: ((ids: ReadonlySet<string>) => void) | undefined;
   onBeforeDeleteWorkspace?: PostgresWorkspaceStorageOptions["onBeforeDelete"] | undefined;
   onDeleteWorkspace?: ((workspaceId: string, signal: AbortSignal) => void | Promise<void>) | undefined;
   policy?: Parameters<typeof createWorkspace>[0]["policy"];
@@ -117,17 +118,20 @@ const createWorkspaceBackend = (
 
 function buildWorkspace(host: Host, stateDir: string, available: ReadonlySet<string>, options: StartOptions) {
   const { initializeWorkspace, onDeleteWorkspace, policy } = options;
+  const activate = workspaceActivation(host, async () => {
+    pluginCache.invalidate();
+    await initializeWorkspace?.();
+  });
   const workspace = createWorkspace({
     stateFile: path.join(stateDir, "workspaces.json"),
     migrate: migrateWorkspace,
     available,
     ...(policy ? { policy } : {}),
-    onActiveChange: workspaceActivation(host, async () => {
-      // Same-workspace activation broadcasts the access change after seeding.
-      // Refresh plugin discovery now without revoking the in-flight update.
-      pluginCache.invalidate();
-      await initializeWorkspace?.();
-    }),
+    onActiveChange: (record) => {
+      const selected = workspace.enabledPlugins(record.id);
+      if (selected) options.validateEntitySelection?.(selected);
+      return activate(record);
+    },
     onActiveClear: () => {
       pluginCache.invalidate();
       host.setWorkspace("");

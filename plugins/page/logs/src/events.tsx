@@ -152,25 +152,14 @@ function relationSubtitle(ctx: UiComponentContext, endpoints: NonNullable<FeedIt
     </span>
   );
 }
-function eventSubtitle(ctx: UiComponentContext, item: FeedItem, detail: string) {
+function eventSubtitle(ctx: UiComponentContext, item: FeedItem) {
   if (item.endpoints) return relationSubtitle(ctx, item.endpoints);
-  const Button = ctx.component<UiButtonProps>("ui.button");
   const subtitle = eventCaption(item);
-  const showDetails = item.href && !item.runHref;
-  if (!subtitle && !showDetails) return undefined;
+  if (!subtitle) return undefined;
   return (
-    <>
-      {subtitle ? (
-        <span className="line-clamp-2" title={subtitle}>
-          {subtitle}
-        </span>
-      ) : null}
-      {showDetails ? (
-        <Button href={detail} variant="ghost" size="content" aria-label={t("open-event-details")} className="underline">
-          {t("details")}
-        </Button>
-      ) : null}
-    </>
+    <span className="line-clamp-2" title={subtitle}>
+      {subtitle}
+    </span>
   );
 }
 
@@ -179,8 +168,9 @@ function eventControls(ctx: UiComponentContext, item?: FeedItem): UiCollectionRo
   const detail = hashHref("events", item.eventId);
   return {
     testId: "event-row",
-    href: item.href ?? detail,
-    subtitle: eventSubtitle(ctx, item, detail),
+    href: detail,
+    activateOnRowClick: true,
+    subtitle: eventSubtitle(ctx, item),
   };
 }
 const sortValue = (row: Record<string, string>, field: string): string => {
@@ -277,7 +267,7 @@ function eventTableRows(entries: readonly FeedItem[], settings: ViewSpec) {
       author: item.author,
       causedBy: item.causedBy,
       via: item.via,
-      duration: item.duration ?? t("not-measured"),
+      duration: item.duration ?? "—",
     })),
     settings,
   );
@@ -310,7 +300,7 @@ function eventCollection({
     data: { ...collection.data, total, view: eventDataView(settings) },
     hideChrome: embedded,
     ...eventChromeProps(embedded, ctx, catalog, filters, { query, setQuery, setFilters }),
-    state: { ...collection.state, search: query, busy: state.status === "loadingMore" },
+    state: { ...collection.state, search: query, busy: state.status === "loadingMore" || state.status === "reloading" },
     pagination: { kind: "cursor", ...(state.cursor ? { nextCursor: state.cursor } : {}) },
     ...eventPresentation(),
     empty: eventsEmpty(filtered, reset),
@@ -355,6 +345,8 @@ function EventsAbout({
 
 const feedCount = (state: { readonly items: readonly unknown[]; readonly total?: number }) =>
   state.total ?? state.items.length;
+const isInitialLoading = (state: { readonly loaded?: boolean; readonly status: string }) =>
+  !state.loaded && state.status === "loading";
 
 function EventFeedBody(p: FeedProps & { embedded: boolean }) {
   const { ctx, enabled, feed, embedded } = p;
@@ -378,7 +370,7 @@ function EventFeedBody(p: FeedProps & { embedded: boolean }) {
     <>
       {!embedded && <EventsHeader ctx={ctx} count={count} />}
       {feed.state.status === "moreError" && <Alert>{t("events-more-error")}</Alert>}
-      {feed.state.status === "loading" ? (
+      {isInitialLoading(feed.state) ? (
         <PageLoading label={t("loading")} variant="strip" />
       ) : (
         <Collection

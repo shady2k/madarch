@@ -135,9 +135,14 @@ function runCli(args: string[], env: NodeJS.ProcessEnv) {
   return r.stdout.trim();
 }
 type Run = (args: string[]) => string;
+function parseJson(raw: string): unknown {
+  const env = JSON.parse(raw) as { ok: true; data: unknown };
+  assert.equal(env.ok, true, raw);
+  return env.data;
+}
 function cliRoute(run: Run) {
   for (const id of ["adr-0009", "ADR-0009"]) {
-    const page = JSON.parse(run(["cat", id, "--json"])) as { text?: string; evidence?: { supportId: string } };
+    const page = parseJson(run(["cat", id, "--json"])) as { text?: string; evidence?: { supportId: string } };
     assert.equal(page.text, "Storage decision", JSON.stringify({ id, page }));
     assert.equal(page.evidence?.supportId, "sup-adr-9");
   }
@@ -148,17 +153,17 @@ function cliRoute(run: Run) {
     run(["grep", "Создание задачи", "--type", "doc.use-case", "--json"]),
     run(["search", "Создание задачи", "--type", "doc.use-case", "--json"]),
   );
-  const found = JSON.parse(run(["grep", "Создание задачи", "--type", "doc.use-case", "--json"])) as {
+  const found = parseJson(run(["grep", "Создание задачи", "--type", "doc.use-case", "--json"])) as {
     items: { id: string }[];
   };
   const scenario = found.items[0]?.id;
   assert.equal(scenario, "scenario");
-  const decision = JSON.parse(run(["show", scenario, "--depth", "3", "--json"])) as {
+  const decision = parseJson(run(["show", scenario, "--depth", "3", "--json"])) as {
     traversal: { nodes: { id: string }[] };
   };
   assert.ok(decision.traversal.nodes.some((node) => node.id === "owner"));
   assert.ok(decision.traversal.nodes.some((node) => node.id === "component"));
-  const code = JSON.parse(run(["show", "component", "--depth", "2", "--json"])) as {
+  const code = parseJson(run(["show", "component", "--depth", "2", "--json"])) as {
     traversal: { nodes: { title: string }[] };
   };
   assert.ok(code.traversal.nodes.some((node) => node.title === PATH));
@@ -167,11 +172,9 @@ function cliRoute(run: Run) {
     run(["cat", "task.create symbol", "--lines", `${String(createLine)}-${String(createLine)}`]),
     /task\.create/,
   );
-  const source = JSON.parse(
+  const source = parseJson(
     run(["cat", "task.create symbol", "--lines", `${String(createLine)}-${String(createLine)}`, "--json"]),
-  ) as {
-    evidence: GraphValue;
-  };
+  ) as { evidence: GraphValue };
   assert.deepEqual(source.evidence, { ...evidence, supportId: "node:symbol", validFrom: AT, revokedAt: null });
 }
 
@@ -205,7 +208,7 @@ async function compactCliRoute(post: (name: string, input: object) => Promise<Re
   assert.equal((await post("graph.apply", { requestId: "fanout", changes })).status, 200);
   const raw = run(["show", "file", "--json"]);
   assert.ok(Buffer.byteLength(raw) < 12_000, `graph.show returned ${String(Buffer.byteLength(raw))} bytes`);
-  const result = JSON.parse(raw) as { edges: GraphValue[]; edgesTotal: number; edgesHasMore: boolean };
+  const result = parseJson(raw) as { edges: GraphValue[]; edgesTotal: number; edgesHasMore: boolean };
   assert.equal(result.edges.length, 25);
   assert.equal(result.edgesTotal, FANOUT + 1);
   assert.equal(result.edgesHasMore, true);
@@ -225,7 +228,7 @@ type NeighborPage = {
 
 function navigationCliRoute(run: Run) {
   const grep = (path: string) =>
-    JSON.parse(run(["grep", "task.create", "--path", path, "--json"])) as { items: { id: string }[] };
+    parseJson(run(["grep", "task.create", "--path", path, "--json"])) as { items: { id: string }[] };
   assert.deepEqual(
     grep("plugins/entity/task/").items.map(({ id }) => id),
     ["symbol"],
@@ -241,15 +244,15 @@ function navigationCliRoute(run: Run) {
     "--node-types",
     "code.symbol",
   ];
-  const first = JSON.parse(run([...walk, "--limit", "1", "--json"])) as NeighborPage;
+  const first = parseJson(run([...walk, "--limit", "1", "--json"])) as NeighborPage;
   assert.equal(first.total, FANOUT + 1);
   assert.equal(first.hasMore, true);
   assert.equal(first.items[0]?.evidence, undefined);
   assert.ok(first.cursor);
-  const second = JSON.parse(run([...walk, "--cursor", first.cursor, "--limit", "1", "--json"])) as NeighborPage;
+  const second = parseJson(run([...walk, "--cursor", first.cursor, "--limit", "1", "--json"])) as NeighborPage;
   assert.ok(second.items[0]);
   assert.notEqual(second.items[0].neighbor.id, first.items[0]?.neighbor.id);
-  const batch = JSON.parse(run(["batch-get", "symbol", "absent", "file", "--fields", "title", "--json"])) as {
+  const batch = parseJson(run(["batch-get", "symbol", "absent", "file", "--fields", "title", "--json"])) as {
     items: { id: string; status: string; node: GraphValue }[];
   };
   assert.deepEqual(

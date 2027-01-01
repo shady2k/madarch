@@ -33,6 +33,10 @@
       }
     ],
     "plugins": [
+      "feature",
+      "goal",
+      "product",
+      "software-system",
       "graph",
       "source.git",
       "source.worktree",

@@ -18,5 +18,7 @@
   "field-name-purpose": "Название или версия релиза.",
   "field-notes-purpose": "Описание изменений и заметки к релизу.",
   "field-released_at-purpose": "Дата и время выпуска релиза.",
-  "field-status-purpose": "Текущий статус релиза."
+  "field-status-purpose": "Текущий статус релиза.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

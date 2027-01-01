@@ -2,6 +2,7 @@ import {
   createEventLog,
   eventAuditMigration,
   eventLogSchema,
+  eventPurposeMigration,
   eventSnapshotMigration,
   fillProgressIndexes,
   fillReceiptIndex,
@@ -183,6 +184,7 @@ export function createStorage(pool: Pool, connectionString: string, hooks?: Stor
         await mig("storage.events.3", fillProgressIndexes)();
         await mig("storage.events.4", eventSnapshotMigration)();
         await mig("storage.events.5", fillReceiptIndex)();
+        await mig("storage.events.6", eventPurposeMigration)();
       },
       hooks?.onEventAppend,
     ),

@@ -43,14 +43,18 @@ const isRead = (e: EventRecord) => isReceipt(e) && eventPayload(e)?.mode === "re
 const isSystemReceipt = (e: Parameters<typeof isRead>[0]) =>
   e.topic === "operation.receipt" && e.audit?.via === "system";
 const isRunEvent = (e: EventRecord) => Boolean(e.audit?.runId ?? eventPayload(e)?.runId);
-const isGraphWriteReceipt = (e: EventRecord) =>
-  isReceipt(e) &&
-  (eventPayload(e)?.operation || e.summary?.match(/^([a-z][a-z0-9_.-]*)\s*\([a-z_]+\)$/i)?.[1]) === "graph.write";
-const isTechnical = (e: EventRecord) => isRead(e) || isGraphWriteReceipt(e) || isSystemReceipt(e);
+const receiptOperation = (e: EventRecord) =>
+  isReceipt(e)
+    ? eventPayload(e)?.operation || e.summary?.match(/^([a-z][a-z0-9_.-]*)\s*\([a-z_]+\)$/i)?.[1]
+    : undefined;
+const isGraphWriteReceipt = (e: EventRecord) => receiptOperation(e) === "graph.write";
+const isInitialization = (e: EventRecord) => e.purpose === "system-initialization";
+const isTechnical = (e: EventRecord) =>
+  isRead(e) || isGraphWriteReceipt(e) || isSystemReceipt(e) || isInitialization(e);
 const matchesChanges = (e: EventRecord, latest: ReadonlySet<number>) =>
   !isRead(e) &&
   !isGraphWriteReceipt(e) &&
-  (!isSystemReceipt(e) || outcome(e) === "error") &&
+  ((!isSystemReceipt(e) && !isInitialization(e)) || outcome(e) === "error") &&
   latestOrRegular(e, latest);
 function matchesCategory(e: EventRecord, category: EventQuery["category"], latest: ReadonlySet<number>) {
   if (category === "errors") return outcome(e) === "error";
@@ -71,9 +75,43 @@ function okMeta(e: EventRecord, q: EventQuery) {
 const okRunAndOutcome = (e: EventRecord, q: EventQuery) =>
   (!q.runId || [e.entityId, e.audit?.runId, eventPayload(e)?.runId, e.progress?.runId].includes(q.runId)) &&
   (!q.outcome || outcome(e) === q.outcome);
+function collectPayloadText(value: unknown, out: string[]): void {
+  if (value === undefined || value === null) return;
+  if (typeof value === "string") {
+    if (value) out.push(value);
+    return;
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    out.push(String(value));
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectPayloadText(item, out);
+    return;
+  }
+  if (typeof value === "object") {
+    for (const item of Object.values(value)) collectPayloadText(item, out);
+  }
+}
+function payloadText(payload: unknown): string {
+  const out: string[] = [];
+  collectPayloadText(payload, out);
+  return out.join(" ");
+}
 const okText = (e: EventRecord, needle?: string) =>
   !needle ||
-  [e.topic, e.summary, e.entityType, e.entityId, e.id, e.actor, e.audit?.actor.id, e.audit?.actor.name, e.audit?.via]
+  [
+    e.topic,
+    e.summary,
+    e.entityType,
+    e.entityId,
+    e.id,
+    e.actor,
+    e.audit?.actor.id,
+    e.audit?.actor.name,
+    e.audit?.via,
+    payloadText(e.payload),
+  ]
     .filter(Boolean)
     .join(" ")
     .toLowerCase()
@@ -267,8 +305,7 @@ function makeTx(
 function createMemoryStorage(seed?: MemoryGraphSeed): GraphStorage {
   const rows = new Map<string, Map<string, Justification>>();
   const receipts = new Map<string, Map<string, string>>();
-  const events = new Map<string, EventRecord[]>(),
-    acquire = createGraphLock();
+  const [events, acquire] = [new Map<string, EventRecord[]>(), createGraphLock()];
   let seq = 0;
   if (seed?.items.length) rows.set(seed.graphId, new Map(seed.items.map((item) => [item.id, item])));
   return {
@@ -293,14 +330,13 @@ function createMemoryStorage(seed?: MemoryGraphSeed): GraphStorage {
     getByIds: ({ graphId }, ids) => Promise.resolve(ids.flatMap((id) => rows.get(graphId)?.get(id) ?? [])),
     getByIdPrefix: ({ graphId }, prefix, _signal, page) => {
       if (!prefix.length) return Promise.resolve([]);
-      const at = page?.at;
+      const { at, afterId, limit } = page ?? {};
       const items = [...(rows.get(graphId)?.values() ?? [])]
         .filter((r) => r.id.startsWith(prefix) && (at === undefined || live(r, at)))
         .sort((a, b) => Buffer.compare(Buffer.from(a.id), Buffer.from(b.id)));
-      const afterId = page?.afterId;
       const after = afterId === undefined ? undefined : Buffer.from(afterId);
       const filtered = after ? items.filter((r) => Buffer.compare(Buffer.from(r.id), after) > 0) : items;
-      return Promise.resolve(page?.limit !== undefined ? filtered.slice(0, page.limit) : filtered);
+      return Promise.resolve(limit !== undefined ? filtered.slice(0, limit) : filtered);
     },
     listEvents: (scope, q) => Promise.resolve(queryEvents(events.get(scope.graphId), q)),
   };

@@ -53,7 +53,7 @@ export const schema = {
         labels: { en: ["Part of", "Contains part"], ru: ["Является частью", "Содержит часть"] },
       },
     ] as const,
-    out: ["partOf", "relatesTo"],
+    out: ["has-statement", "partOf", "relatesTo"],
     in: ["primaryActor", "forPersona", "documents", "relatesTo"],
   },
   presentation: {

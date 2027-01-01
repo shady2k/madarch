@@ -18,5 +18,7 @@
   "title": "Заметка",
   "field-body-purpose": "Основной текст заметки.",
   "field-tags-purpose": "Теги для организации заметок.",
-  "field-title-purpose": "Заголовок заметки."
+  "field-title-purpose": "Заголовок заметки.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

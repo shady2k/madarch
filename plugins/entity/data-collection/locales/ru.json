@@ -18,5 +18,7 @@
   "field-name-purpose": "Название коллекции данных.",
   "field-slug-purpose": "Уникальный символьный код коллекции для URL.",
   "field-sourceKind-purpose": "Тип источника данных коллекции.",
-  "field-sourceOperation-purpose": "Операция загрузки записей коллекции."
+  "field-sourceOperation-purpose": "Операция загрузки записей коллекции.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

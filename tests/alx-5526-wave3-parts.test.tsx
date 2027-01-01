@@ -80,7 +80,7 @@ void test("progress summary and breakdown render sections, charts and links", ()
     links,
   });
   assert.match(breakdown.html, /data-title="Counters" data-description="Total 4"/);
-  assert.match(breakdown.html, /data-title="Open" data-description="3 · items"/);
+  assert.match(breakdown.html, /data-card="tile"[^>]*>.*>3<.*Open · items/);
   assert.match(breakdown.html, /href="#runs"/);
   assert.equal(breakdown.calls["ui.button"]?.length, 2);
 });

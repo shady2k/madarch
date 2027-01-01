@@ -190,9 +190,33 @@ interface RelationRowsProps {
   readonly list?: GroupListLink | undefined;
 }
 
-function RelationRows({ context, items, badge, list }: RelationRowsProps) {
+function RelationBadge({ context, idx, badge, list }: {
+  readonly context: UiComponentContext;
+  readonly idx: number;
+  readonly badge: string | undefined;
+  readonly list?: GroupListLink | undefined;
+}) {
   const Badge = context.component<UiBadgeProps>("ui.badge");
   const Button = context.component<UiButtonProps>("ui.button");
+  if (idx === 0 && list) {
+    return (
+      <Button
+        variant="outline"
+        size="content"
+        className="px-1.5 py-0.5 text-meta"
+        href={list.href}
+        aria-label={`${t("open-list")}: ${list.label}`}
+        title={list.label}
+        data-testid="around-list-link"
+      >
+        {badge ?? t("open-list")}
+      </Button>
+    );
+  }
+  return badge ? <Badge variant="outline">{badge}</Badge> : null;
+}
+
+function RelationRows({ context, items, badge, list }: RelationRowsProps) {
   return (
     <ul className="m-0 grid list-none grid-cols-[max-content_minmax(0,1fr)] gap-x-2 gap-y-1 p-0">
       {items.map((rel, idx) => (
@@ -201,20 +225,7 @@ function RelationRows({ context, items, badge, list }: RelationRowsProps) {
           className="col-span-2 grid min-w-0 grid-cols-subgrid items-baseline text-small"
         >
           <div className="justify-self-start">
-            {idx === 0 && list ? (
-              <Button
-                variant="outline"
-                size="content"
-                href={list.href}
-                aria-label={`${t("open-list")}: ${list.label}`}
-                title={list.label}
-                data-testid="around-list-link"
-              >
-                {badge ?? t("open-list")}
-              </Button>
-            ) : badge ? (
-              <Badge variant="outline">{badge}</Badge>
-            ) : null}
+            <RelationBadge context={context} idx={idx} badge={badge} list={list} />
           </div>
           <div className="min-w-0 [overflow-wrap:anywhere]">
             <a
@@ -291,6 +302,27 @@ function activateAroundNode(root: HTMLElement | null, groups: readonly RelationG
   if (group) focusAroundGroup(root, group.id);
 }
 
+function useCompactViewport(): boolean {
+  const [compact, setCompact] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(max-width: 740px)").matches
+      : false,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return undefined;
+    const mq = window.matchMedia("(max-width: 740px)");
+    const onChange = (e: MediaQueryListEvent) => {
+      setCompact(e.matches);
+    };
+    setCompact(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => {
+      mq.removeEventListener("change", onChange);
+    };
+  }, []);
+  return compact;
+}
+
 function AroundDiagram({
   context,
   title,
@@ -303,8 +335,13 @@ function AroundDiagram({
   const DiagramFrame = context.component<UiDiagramFrameProps>("ui.diagram-frame");
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const diagramTitle = t("around-diagram");
+  const compact = useCompactViewport();
+  const mermaidDirection = compact ? "TD" : "LR";
   const input = useMemo(() => groups.map(toAroundDiagramGroup), [groups]);
-  const engines = useMemo(() => buildAroundDiagramEngines(title, diagramTitle, input), [title, diagramTitle, input]);
+  const engines = useMemo(
+    () => buildAroundDiagramEngines(title, diagramTitle, input, mermaidDirection),
+    [title, diagramTitle, input, mermaidDirection],
+  );
   const nodeKeys = useMemo(() => aroundDiagramTargets(input), [input]);
   const root = useRef<HTMLDivElement>(null);
   const mermaidSource = engines.find((engine) => engine.id === "mermaid")?.source ?? "";
@@ -497,21 +534,24 @@ function AroundPanel({ context, model, groups, queryHrefs, linkAction, showDiagr
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const Button = context.component<UiButtonProps>("ui.button");
   const canJump = showDiagramJump && groups.length > 0 && context.hasReactComponent?.("ui.diagram-frame") === true;
+  const actions = (
+    <>
+      {canJump ? (
+        <Button type="button" variant="ghost" size="sm" onClick={jumpToAroundDiagram}>
+          {t("jump-to-around-diagram")}
+        </Button>
+      ) : null}
+      {linkAction}
+    </>
+  );
   return (
     <section data-region="relations" data-around="1" className="flex flex-col gap-3">
       <Header
         variant="section"
         title={t("around")}
-        actions={
-          <>
-            {canJump ? (
-              <Button type="button" variant="ghost" size="content" onClick={jumpToAroundDiagram}>
-                {t("jump-to-around-diagram")}
-              </Button>
-            ) : null}
-            {linkAction}
-          </>
-        }
+        titleControl={<span className="text-small font-normal tabular-nums text-muted">{model.relations.length}</span>}
+        className="border-b border-line pb-2 min-[741px]:pe-9"
+        actions={actions}
       />
       {!groups.length ? <p className="m-0 text-small text-muted">{t("no-relations")}</p> : null}
       <AroundGroupRows

@@ -3,6 +3,9 @@ import type { Via } from "@madarch/contract-audit";
 import { messages, missingLabel } from "@madarch/contract-i18n";
 import en from "../locales/en.json";
 import ru from "../locales/ru.json";
+import type { EventItem } from "./event-row.tsx";
+
+type ReceiptEvent = Pick<EventItem, "topic" | "payload">;
 
 export const t = messages("page.logs", { en, ru });
 export const pageLocales = (key: "title" | "events-title") => ({ en: { title: en[key] }, ru: { title: ru[key] } });
@@ -64,13 +67,10 @@ export type ReceiptResponseDetail = {
   readonly message?: string;
 };
 
-const trimmedField = (value: unknown): string | undefined =>
-  typeof value === "string" && value.trim() ? value.trim() : undefined;
+const trimmedField = (value: string): string | undefined => value.trim() || undefined;
 
-const responseKindLabel = (kind: unknown): string | undefined =>
-  typeof kind === "string" && Object.hasOwn(responseLabels, kind)
-    ? responseLabels[kind as keyof typeof responseLabels]()
-    : undefined;
+const responseKindLabel = (kind: string): string | undefined =>
+  Object.hasOwn(responseLabels, kind) ? responseLabels[kind as keyof typeof responseLabels]() : undefined;
 
 const DIAGNOSTIC_MESSAGE_KEYS: Readonly<Record<string, keyof typeof en>> = {
   "Component label does not fit inside its box": "diag-archify-label-overflow",
@@ -95,10 +95,18 @@ const localizedDiagnosticMessage = (message: string | undefined): string | undef
   return key ? t(key) : message;
 };
 
-function buildResponseDetail(response: Record<string, unknown>): ReceiptResponseDetail | undefined {
-  const label = responseKindLabel(response.kind);
-  const code = trimmedField(response.code);
-  const message = localizedDiagnosticMessage(trimmedField(response.message));
+export function receiptResponseDetail(event: ReceiptEvent): ReceiptResponseDetail | undefined {
+  if (event.topic !== "operation.receipt") return undefined;
+  const response = record(record(event.payload)?.response);
+  if (!response) return undefined;
+  const { kind, code: rawCode, message: rawMessage } = response;
+  const label = typeof kind === "string" ? responseKindLabel(kind) : undefined;
+  const code = typeof rawCode === "string" ? trimmedField(rawCode) : undefined;
+  const message = localizedDiagnosticMessage(typeof rawMessage === "string" ? trimmedField(rawMessage) : undefined);
+  return responseDetail(label, code, message);
+}
+
+function responseDetail(label: string | undefined, code: string | undefined, message: string | undefined) {
   const detail: ReceiptResponseDetail = {
     ...(label ? { label } : {}),
     ...(code ? { code } : {}),
@@ -107,13 +115,7 @@ function buildResponseDetail(response: Record<string, unknown>): ReceiptResponse
   return Object.keys(detail).length ? detail : undefined;
 }
 
-export function receiptResponseDetail(event: { topic: string; payload?: unknown }): ReceiptResponseDetail | undefined {
-  if (event.topic !== "operation.receipt") return undefined;
-  const response = record(record(event.payload)?.response);
-  return response ? buildResponseDetail(response) : undefined;
-}
-
-export function receiptResponseLabel(event: { topic: string; payload?: unknown }): string | undefined {
+export function receiptResponseLabel(event: ReceiptEvent): string | undefined {
   return receiptResponseDetail(event)?.label;
 }
 
@@ -127,17 +129,18 @@ export type ReceiptValidationIssue = {
 };
 const MAX_RECEIPT_ISSUES = 20;
 const MAX_RECEIPT_TEXT = 240;
-const receiptText = (value: unknown, max = MAX_RECEIPT_TEXT): string | undefined =>
-  typeof value === "string" && value.trim() ? value.trim().slice(0, max) : undefined;
 function receiptIssue(raw: unknown): ReceiptValidationIssue | undefined {
   const issue = record(raw);
   if (!issue) return undefined;
   const fields = new Map(Object.entries(issue));
-  const required = ["path", "code", "message", "fix"].map((key) => receiptText(fields.get(key)));
-  if (required.some((value) => !value)) return undefined;
-  const [path, code, message, fix] = required as [string, string, string, string];
-  const expected = receiptText(fields.get("expected"), 80);
-  const received = receiptText(fields.get("received"), 80);
+  const text = (key: string, max = MAX_RECEIPT_TEXT) => {
+    const value = fields.get(key);
+    return typeof value === "string" ? value.trim().slice(0, max) || undefined : undefined;
+  };
+  const [path, code, message, fix] = [text("path"), text("code"), text("message"), text("fix")];
+  if (!path || !code || !message || !fix) return undefined;
+  const expected = text("expected", 80);
+  const received = text("received", 80);
   return {
     path,
     code,
@@ -147,10 +150,7 @@ function receiptIssue(raw: unknown): ReceiptValidationIssue | undefined {
     fix,
   };
 }
-export function receiptValidationIssues(event: {
-  topic: string;
-  payload?: unknown;
-}): readonly ReceiptValidationIssue[] {
+export function receiptValidationIssues(event: ReceiptEvent): readonly ReceiptValidationIssue[] {
   if (event.topic !== "operation.receipt") return [];
   const response = record(record(event.payload)?.response);
   if (response?.kind !== "validation" || !Array.isArray(response.issues)) return [];

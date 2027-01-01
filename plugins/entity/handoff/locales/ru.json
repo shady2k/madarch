@@ -22,5 +22,7 @@
   "field-status-purpose": "Текущий статус передачи работы.",
   "field-summary-purpose": "Краткое резюме сделанного и оставшегося.",
   "field-title-purpose": "Заголовок передачи контекста.",
-  "field-toSession-purpose": "Целевая сессия, принимающая контекст."
+  "field-toSession-purpose": "Целевая сессия, принимающая контекст.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

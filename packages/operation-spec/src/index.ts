@@ -18,6 +18,7 @@ export type CompiledOperation = Pick<OperationSpec, "permission" | "handler"> & 
   universalWrite: OperationSpec["universalWrite"];
   entitySchema: OperationSpec["entitySchema"];
   internalToWorkspace: OperationSpec["internalToWorkspace"];
+  eventPurpose: OperationSpec["eventPurpose"];
   scope: OperationScope;
   mode: "read" | "write";
   parse: (i: unknown) => unknown;
@@ -219,6 +220,7 @@ export function compileSpec(b: OperationBase, s: OperationSpec, compile?: Compil
     universalWrite: s.universalWrite,
     entitySchema: s.entitySchema,
     internalToWorkspace: s.internalToWorkspace,
+    eventPurpose: s.eventPurpose,
     scope,
     mode,
     parse,

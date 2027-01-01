@@ -22,5 +22,7 @@
   "title": "Сценарий выполнения",
   "field-description-purpose": "Описание сценария взаимодействия во время выполнения.",
   "field-name-purpose": "Название сценария выполнения.",
-  "field-trigger-purpose": "Событие, запускающее сценарий."
+  "field-trigger-purpose": "Событие, запускающее сценарий.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

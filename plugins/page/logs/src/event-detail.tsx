@@ -1,4 +1,5 @@
-import { localization, lookupRecordTitle } from "@madarch/contract-i18n";
+import { eventsTraceOperation, type EventTraceSpan } from "@madarch/contract-graph/operations";
+import { localization, lookupLabel, lookupRecordTitle } from "@madarch/contract-i18n";
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import {
   hashHref,
@@ -6,6 +7,7 @@ import {
   route as currentRoute,
   type UiAlertProps,
   type UiBadgeProps,
+  type UiBadgeVariant,
   type UiButtonProps,
   type UiCodeFrameProps,
   type UiComponentContext,
@@ -20,7 +22,9 @@ import {
 } from "@madarch/contract-ui";
 import {
   eventHeading,
+  eventRecordLabel,
   recordHref,
+  resultTone,
   toFeedItem,
   type AutomationTitles,
   type EventItem,
@@ -31,6 +35,7 @@ import { formatEventJson } from "./json-format.ts";
 import { asRows } from "./feed-types.ts";
 import { parseReceipt } from "./receipt.ts";
 import {
+  actorKindLabel,
   outcomeLabel,
   receiptResponseDetail,
   receiptResponseLabel,
@@ -160,17 +165,24 @@ function tabKeyOf(context: UiComponentContext): string | undefined {
   return context.activeTab?.key ?? hashHref(...context.route);
 }
 
+function hasMeasuredDuration(item: FeedItem): boolean {
+  return Boolean(item.duration && item.duration !== t("not-measured"));
+}
+
 function KpiCards({ context, item, event }: { context: UiComponentContext; item: FeedItem; event: EventItem }) {
   const Card = context.component("ui.card");
   const causedBy = item.causedBy !== "—" ? t("kpi-caused-by", { name: item.causedBy }) : undefined;
+  const duration = hasMeasuredDuration(item) ? item.duration : undefined;
   const cards = [
-    { label: t("column-duration"), value: item.duration ?? t("not-measured") },
-    { label: t("kpi-author"), value: item.author || t("not-measured"), note: causedBy },
+    ...(duration ? [{ label: t("column-duration"), value: duration }] : []),
+    { label: t("kpi-author"), value: item.author || t("via-unknown"), note: causedBy },
     { label: t("kpi-via"), value: item.via || t("via-unknown") },
     { label: t("kpi-time"), value: preciseTime(event.occurredAt) ?? item.time },
   ];
+  const gridClass =
+    cards.length === 4 ? "grid grid-cols-2 gap-2 lg:grid-cols-4" : "grid grid-cols-1 gap-2 sm:grid-cols-3";
   return (
-    <div className="grid grid-cols-2 gap-2 lg:grid-cols-4" data-testid="event-kpi">
+    <div className={gridClass} data-testid="event-kpi">
       {cards.map(({ label, value, note }) => (
         <Card
           key={label}
@@ -198,7 +210,7 @@ function EventLinks({ context, event, item, names }: EventLinksProps) {
   const endpoints = edgeEndpoints(event);
   return (
     <div className="flex flex-wrap gap-2">
-      {item.href ? (
+      {item.href && !item.domain ? (
         <Button variant="outline" href={item.href}>
           {t("open-record")}
         </Button>
@@ -226,16 +238,19 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-const truncatedNotice = (originalBytes: unknown) =>
-  t("response-truncated", { size: typeof originalBytes === "number" ? formatBytes(originalBytes) : "—" });
+const truncatedNotice = (originalBytes: number | undefined) =>
+  t("response-truncated", { size: originalBytes === undefined ? "—" : formatBytes(originalBytes) });
 
 function receiptResponseMeta(event: EventItem): { code: string; notice?: string } | null {
   if (event.topic !== "operation.receipt") return null;
   const response = record(record(event.payload)?.response);
   if (!response || !Object.hasOwn(response, "body")) return null;
-  const truncated = response.truncated === true;
-  const code = truncated && typeof response.body === "string" ? response.body : JSON.stringify(response.body, null, 2);
-  return truncated ? { code, notice: truncatedNotice(response.originalBytes) } : { code };
+  const { body, originalBytes } = response;
+  if (response.truncated !== true) return { code: JSON.stringify(body, null, 2) };
+  return {
+    code: typeof body === "string" ? body : JSON.stringify(body, null, 2),
+    notice: truncatedNotice(typeof originalBytes === "number" ? originalBytes : undefined),
+  };
 }
 
 export function ResponseCard({
@@ -285,16 +300,25 @@ function principalRow(event: EventItem, context: UiComponentContext): Definition
   if (!principal) return undefined;
   const permissions = principal.scope.permissions;
   const principalId = principal.id === "local" ? t("actor-local-owner") : principal.id;
+  const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
   return {
     id: "principal",
     label: t("principal"),
     value: (
-      <span className="flex flex-wrap gap-1">
-        <PrincipalPill context={context} value={principalId} />
-        {permissions.map((permission) => (
-          <PrincipalPill key={permission} context={context} value={permission} />
-        ))}
-      </span>
+      <div className="flex min-w-0 flex-col gap-2">
+        <span className="flex flex-wrap gap-1">
+          <PrincipalPill context={context} value={principalId} />
+        </span>
+        {permissions.length > 0 ? (
+          <Disclosure appearance="plain" label={t("principal-permissions", { count: permissions.length })}>
+            <span className="flex flex-wrap gap-1 pt-1" data-testid="event-permissions-list">
+              {permissions.map((permission) => (
+                <PrincipalPill key={permission} context={context} value={permission} />
+              ))}
+            </span>
+          </Disclosure>
+        ) : null}
+      </div>
     ),
   };
 }
@@ -302,11 +326,11 @@ function principalRow(event: EventItem, context: UiComponentContext): Definition
 function actorRowValue(event: EventItem, context: UiComponentContext, item: FeedItem): ReactNode {
   const actor = event.audit?.actor;
   if (!actor) return item.author;
+  const kindLabel = actorKindLabel(actor.kind);
   return (
     <span className="flex flex-wrap items-center gap-1">
       <span>{item.author}</span>
-      <PrincipalPill context={context} value={actor.kind} />
-      <PrincipalPill context={context} value={actor.kind + ":" + actor.id} />
+      {kindLabel && kindLabel !== item.author ? <PrincipalPill context={context} value={kindLabel} /> : null}
     </span>
   );
 }
@@ -331,17 +355,27 @@ function identityRows(event: EventItem, context: UiComponentContext, item: FeedI
   return rows;
 }
 
-function stringField(values: Record<string, unknown>, key: string): string | undefined {
-  const value = values[key];
+function stringField(values: object, key: string): string | undefined {
+  const value = record(values)?.[key];
   return typeof value === "string" ? value : undefined;
 }
 
-function payloadRows(event: EventItem, payload: Record<string, unknown>): DefinitionRow[] {
+function receiptContextFields(payload: Parameters<typeof stringField>[0]) {
+  return {
+    runId: stringField(payload, "runId"),
+    traceId: stringField(payload, "traceId"),
+    spanId: stringField(payload, "spanId"),
+    parentSpanId: stringField(payload, "parentSpanId"),
+  };
+}
+type ReceiptContextFields = ReturnType<typeof receiptContextFields>;
+
+function payloadRows(event: EventItem, payload: ReceiptContextFields): DefinitionRow[] {
   const entries: Array<[string, string, string | undefined]> = [
-    ["run-id", t("run-id"), event.audit?.runId ?? stringField(payload, "runId")],
-    ["trace", t("trace"), stringField(payload, "traceId")],
-    ["span", t("span"), stringField(payload, "spanId")],
-    ["parent-span", t("parent-span"), stringField(payload, "parentSpanId")],
+    ["run-id", t("run-id"), event.audit?.runId ?? payload.runId],
+    ["trace", t("trace"), payload.traceId],
+    ["span", t("span"), payload.spanId],
+    ["parent-span", t("parent-span"), payload.parentSpanId],
   ];
   return entries.flatMap(([id, label, value]) => (value ? [{ id, label, value }] : []));
 }
@@ -355,12 +389,12 @@ function ReceiptContext({
   context: UiComponentContext;
   event: EventItem;
   item: FeedItem;
-  payload: Record<string, unknown>;
+  payload: ReceiptContextFields;
 }) {
   const List = context.component<UiDefinitionListProps>("ui.definition-list");
   const Button = context.component<UiButtonProps>("ui.button");
   const rows = [...identityRows(event, context, item), ...payloadRows(event, payload)];
-  const showSpan = typeof payload.spanId === "string" && context.operations.some(({ name }) => name === "events.trace");
+  const showSpan = typeof payload.spanId === "string" && traceAvailable(context);
   return (
     <>
       <List variant="rows" items={rows} />
@@ -410,13 +444,12 @@ function ContextCard({
   context: UiComponentContext;
   event: EventItem;
   item: FeedItem;
-  payload: Record<string, unknown>;
+  payload: ReceiptContextFields;
 }) {
   const Card = context.component("ui.card");
   return (
     <Card
       title={t("context")}
-      badges={[{ label: "audit", variant: "neutral" }]}
       content={
         <div className="flex min-w-0 flex-col gap-3">
           <ReceiptContext context={context} event={event} item={item} payload={payload} />
@@ -429,12 +462,190 @@ function ContextCard({
 function AuditContextCard({ context, event, item }: { context: UiComponentContext; event: EventItem; item: FeedItem }) {
   const Card = context.component("ui.card");
   const List = context.component<UiDefinitionListProps>("ui.definition-list");
+  return <Card title={t("context")} content={<List variant="rows" items={identityRows(event, context, item)} />} />;
+}
+
+const SKIP_PAYLOAD_KEYS = new Set([
+  "id",
+  "entityType",
+  "kind",
+  "version",
+  "revokedAt",
+  "relationType",
+  "fromId",
+  "toId",
+  "ownerApproval",
+  "coverageGap",
+  "changedFields",
+  "changedTextFields",
+  "translationChanged",
+]);
+
+function formatPayloadArray(items: readonly (string | number)[]): string | undefined {
+  return items.length > 0 ? items.map(String).join(", ") : undefined;
+}
+
+function formatPayloadScalar(value: unknown): string | undefined {
+  if (Array.isArray(value)) {
+    return formatPayloadArray(value.filter((entry) => typeof entry === "string" || typeof entry === "number"));
+  }
+  if (typeof value === "string") return value.trim() ? value : undefined;
+  if (typeof value === "number" || typeof value === "bigint") return String(value);
+  if (typeof value === "boolean") return value ? t("change-yes") : t("change-no");
+  return undefined;
+}
+
+function changedFieldsOf(payload: Record<string, unknown> | undefined): readonly string[] {
+  const raw = payload?.changedFields ?? payload?.changedTextFields;
+  return Array.isArray(raw)
+    ? raw.filter((field): field is string => typeof field === "string" && field.trim().length > 0)
+    : [];
+}
+
+function relatedPayloadRow(
+  context: UiComponentContext,
+  id: string,
+  rowId: string,
+  labelKey: "change-from" | "change-to",
+  names: ReadonlyMap<string, string>,
+): DefinitionRow {
+  return {
+    id: rowId,
+    label: t(labelKey),
+    value: <RelatedRecord context={context} id={id} label={endpointTitle(names, id)} />,
+  };
+}
+
+function knownPayloadRows(
+  context: UiComponentContext,
+  payload: Record<string, unknown>,
+  names: ReadonlyMap<string, string>,
+): DefinitionRow[] {
+  const rows: DefinitionRow[] = [];
+  const version = payload.version !== undefined ? formatPayloadScalar(payload.version) : undefined;
+  if (version) rows.push({ id: "version", label: t("change-version"), value: version });
+  const revokedAt = stringField(payload, "revokedAt");
+  if (revokedAt)
+    rows.push({ id: "revoked-at", label: t("change-revoked-at"), value: preciseTime(revokedAt) ?? revokedAt });
+  const relationType = stringField(payload, "relationType");
+  if (relationType) rows.push({ id: "relation-type", label: t("change-relation-type"), value: relationType });
+  const fromId = stringField(payload, "fromId");
+  if (fromId) rows.push(relatedPayloadRow(context, fromId, "from-id", "change-from", names));
+  const toId = stringField(payload, "toId");
+  if (toId) rows.push(relatedPayloadRow(context, toId, "to-id", "change-to", names));
+  return rows;
+}
+
+function boolFlagRows(payload: Record<string, unknown>): DefinitionRow[] {
+  const rows: DefinitionRow[] = [];
+  if (typeof payload.ownerApproval === "boolean") {
+    rows.push({
+      id: "owner-approval",
+      label: t("change-owner-approval"),
+      value: formatPayloadScalar(payload.ownerApproval) ?? "",
+    });
+  }
+  if (typeof payload.coverageGap === "boolean") {
+    rows.push({
+      id: "coverage-gap",
+      label: t("change-coverage-gap"),
+      value: formatPayloadScalar(payload.coverageGap) ?? "",
+    });
+  }
+  return rows;
+}
+
+function extraPayloadRows(payload: object): DefinitionRow[] {
+  const extras: DefinitionRow[] = [];
+  for (const [key, value] of Object.entries(payload)) {
+    if (SKIP_PAYLOAD_KEYS.has(key)) continue;
+    const formatted = formatPayloadScalar(value);
+    if (formatted) extras.push({ id: `payload-${key}`, label: key, value: formatted });
+    if (extras.length >= 8) break;
+  }
+  return extras;
+}
+
+function domainRecordRow(context: UiComponentContext, item: FeedItem, event: EventItem): DefinitionRow | undefined {
+  const recordLabel = eventRecordLabel(item) || event.summary || event.entityId;
+  if (!recordLabel) return undefined;
+  const Button = context.component<UiButtonProps>("ui.button");
+  return {
+    id: "record",
+    label: t("change-record"),
+    value: item.href ? (
+      <Button variant="outline" size="sm" href={item.href}>
+        {recordLabel}
+      </Button>
+    ) : (
+      <span className="break-words">{recordLabel}</span>
+    ),
+  };
+}
+
+function changedFieldsRow(
+  context: UiComponentContext,
+  fields: readonly string[],
+  type: string | undefined,
+): DefinitionRow | undefined {
+  if (fields.length === 0) return undefined;
+  const op = context.operations.find((entry) => entry.entityType === type && entry.collection);
+  const fieldLabel = (field: string) =>
+    (op && lookupLabel(op.owner, op.collection?.locales, `field-${encodeURIComponent(field)}`)) ?? field;
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  return {
+    id: "changed-fields",
+    label: t("change-fields"),
+    value: (
+      <span className="flex flex-wrap gap-1">
+        {fields.map((field) => (
+          <Badge key={field} variant="neutral">
+            {fieldLabel(field)}
+          </Badge>
+        ))}
+      </span>
+    ),
+  };
+}
+
+function domainChangeRows(
+  context: UiComponentContext,
+  event: EventItem,
+  item: FeedItem,
+  names: ReadonlyMap<string, string>,
+): DefinitionRow[] {
+  const payload = record(event.payload);
+  const rows: DefinitionRow[] = [];
+  const rec = domainRecordRow(context, item, event);
+  if (rec) rows.push(rec);
+  const entityType = item.tag ?? event.entityType;
+  if (entityType) rows.push({ id: "entity-type", label: t("change-entity-type"), value: entityType });
+  const changed = changedFieldsRow(context, changedFieldsOf(payload), event.entityType);
+  if (changed) rows.push(changed);
+  if (payload)
+    rows.push(...knownPayloadRows(context, payload, names), ...boolFlagRows(payload), ...extraPayloadRows(payload));
+  return rows;
+}
+
+function DomainChangeCard({
+  context,
+  event,
+  item,
+  names,
+}: {
+  context: UiComponentContext;
+  event: EventItem;
+  item: FeedItem;
+  names: ReadonlyMap<string, string>;
+}) {
+  const Card = context.component("ui.card");
+  const List = context.component<UiDefinitionListProps>("ui.definition-list");
+  const rows = domainChangeRows(context, event, item, names);
+  if (rows.length === 0) return null;
   return (
-    <Card
-      title={t("context")}
-      badges={[{ label: "audit", variant: "neutral" }]}
-      content={<List variant="rows" items={identityRows(event, context, item)} />}
-    />
+    <section data-testid="event-domain-change">
+      <Card title={t("change-summary")} content={<List variant="rows" items={rows} />} />
+    </section>
   );
 }
 
@@ -611,7 +822,7 @@ function ReceiptResponseCard({ context, event, outcome, kind, resultDigest, resp
 
 function responseJson(
   payload: Record<string, unknown>,
-  kind: unknown,
+  kind: string | undefined,
   outcome: string | undefined,
   issues: readonly ReceiptValidationIssue[],
   detail?: ReceiptResponseDetail,
@@ -619,7 +830,7 @@ function responseJson(
   return JSON.stringify(
     {
       ...(outcome !== undefined && { outcome }),
-      ...(typeof kind === "string" && {
+      ...(kind !== undefined && {
         response: {
           kind,
           ...(detail?.code ? { code: detail.code } : {}),
@@ -634,14 +845,10 @@ function responseJson(
   );
 }
 
-function receiptOperation(event: EventItem, payload: Record<string, unknown>): string | undefined {
+function receiptOperation(event: EventItem, fallback: string | undefined): string | undefined {
   const receipt = parseReceipt(event);
   if (receipt?.operation) return receipt.operation;
-  return typeof payload.operation === "string" ? payload.operation : undefined;
-}
-
-function nonEmptyString(value: unknown): string | undefined {
-  return typeof value === "string" && value ? value : undefined;
+  return fallback;
 }
 
 function ReceiptSections({ context, event, item }: { context: UiComponentContext; event: EventItem; item: FeedItem }) {
@@ -650,8 +857,8 @@ function ReceiptSections({ context, event, item }: { context: UiComponentContext
   if (!payload) return null;
   const args = formatEventJson(payload.args ?? null);
   const outcome = parseReceipt(event)?.outcome;
-  const kind = nonEmptyString(record(payload.response)?.kind);
-  const resultDigest = nonEmptyString(payload.resultDigest);
+  const kind = stringField(record(payload.response) ?? {}, "kind") || undefined;
+  const resultDigest = stringField(payload, "resultDigest") || undefined;
   const issues = receiptValidationIssues(event);
   const detail = receiptResponseDetail(event);
   const response = responseJson(payload, kind, outcome, issues, detail);
@@ -659,11 +866,11 @@ function ReceiptSections({ context, event, item }: { context: UiComponentContext
     <div className="flex min-w-0 flex-col gap-4">
       <RequestCard
         context={context}
-        operation={receiptOperation(event, payload)}
+        operation={receiptOperation(event, stringField(payload, "operation"))}
         args={args.formatted}
         argsCopy={args.raw}
       />
-      <ContextCard context={context} event={event} item={item} payload={payload} />
+      <ContextCard context={context} event={event} item={item} payload={receiptContextFields(payload)} />
       <ReceiptResponseCard
         context={context}
         event={event}
@@ -677,25 +884,36 @@ function ReceiptSections({ context, event, item }: { context: UiComponentContext
   );
 }
 
+function toTraceTreeSpan({ parentSpanId, errorType, errorCode, plugin, ...span }: EventTraceSpan) {
+  return {
+    ...span,
+    ...(parentSpanId !== undefined ? { parentSpanId } : {}),
+    ...(errorType !== undefined ? { errorType } : {}),
+    ...(errorCode !== undefined ? { errorCode } : {}),
+    ...(plugin !== undefined ? { plugin } : {}),
+  };
+}
+
 function useTrace(context: UiComponentContext, id: string) {
   const [trace, setTrace] = useState<Pick<TraceTreeProps, "spans" | "complete">>();
   useEffect(() => {
     const abort = new AbortController();
     const signal = AbortSignal.any([context.signal, abort.signal]);
     const empty = { spans: [], complete: false };
-    if (!context.operations.some(({ name }) => name === "events.trace")) {
+    if (!traceAvailable(context)) {
       setTrace(empty);
       return;
     }
-    void context.invoke("events.trace", { eventId: id }, signal).then(
-      (result) => {
-        if (!signal.aborted)
-          setTrace(record(result) && Array.isArray(record(result)?.spans) ? (result as typeof trace) : empty);
-      },
-      () => {
-        if (!signal.aborted) setTrace(empty);
-      },
-    );
+    void eventsTraceOperation
+      .call({ invoke: (name, input) => context.invoke(name, input, signal) }, { eventId: id })
+      .then(
+        (result) => {
+          if (!signal.aborted) setTrace({ ...result, spans: result.spans.map(toTraceTreeSpan) });
+        },
+        () => {
+          if (!signal.aborted) setTrace(empty);
+        },
+      );
     return () => {
       abort.abort();
     };
@@ -975,7 +1193,7 @@ function traceSpans(trace: Pick<TraceTreeProps, "spans" | "complete"> | undefine
   return trace?.spans ?? [];
 }
 function traceAvailable(context: UiComponentContext): boolean {
-  return context.operations.some(({ name }) => name === "events.trace");
+  return context.operations.some(({ name }) => name === eventsTraceOperation.name);
 }
 function traceOperationId(event: EventItem | undefined): string | undefined {
   return event ? operationIdOf(event) : undefined;
@@ -1057,6 +1275,34 @@ export function EventTrace({ context, id, operation = "events.list", catalog }: 
   );
 }
 
+const BADGE_VARIANTS = new Set<string>(["attention", "code", "arch", "proc", "neutral"]);
+function resultBadgeVariant(label: string): UiBadgeVariant {
+  const tone = resultTone()[label];
+  return tone && BADGE_VARIANTS.has(tone) ? (tone as UiBadgeVariant) : "code";
+}
+
+function EventHeaderBadges({
+  context,
+  item,
+  operationId,
+}: {
+  context: UiComponentContext;
+  item: FeedItem;
+  operationId: string | undefined;
+}) {
+  const Badge = context.component<UiBadgeProps>("ui.badge");
+  const duration = hasMeasuredDuration(item) ? item.duration : undefined;
+  const showResult = Boolean(item.result && item.result !== item.badge.label);
+  return (
+    <>
+      <Badge variant={item.badge.variant}>{item.badge.label}</Badge>
+      {showResult ? <Badge variant={resultBadgeVariant(item.result)}>{item.result}</Badge> : null}
+      {operationId ? <Badge variant="neutral">{operationId}</Badge> : null}
+      {duration ? <Badge variant="neutral">{duration}</Badge> : null}
+    </>
+  );
+}
+
 function EventCardHeader({
   context,
   event,
@@ -1071,25 +1317,19 @@ function EventCardHeader({
   back: ReactElement;
 }) {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
-  const Badge = context.component<UiBadgeProps>("ui.badge");
   const CopyKey = context.component<UiCopyKeyProps>("ui.copy-key");
+  const idLabel = event.topic === "operation.receipt" ? t("receipt-id") : t("event-id");
+  const description = !item.domain && item.code && item.title !== item.code ? { description: item.title } : {};
   return (
     <PageHeader
       title={eventHeading(item)}
-      {...(item.code && item.title !== item.code ? { description: item.title } : {})}
+      {...description}
       badgePosition="above"
-      badge={
-        <>
-          <Badge variant={item.badge.variant}>{item.badge.label}</Badge>
-          <Badge variant={item.result === t("result-error") ? "attention" : "code"}>{item.result}</Badge>
-          {operationId ? <Badge variant="neutral">{operationId}</Badge> : null}
-          <Badge variant="neutral">{item.duration ?? t("not-measured")}</Badge>
-        </>
-      }
+      {...(!item.domain && { badge: <EventHeaderBadges context={context} item={item} operationId={operationId} /> })}
       metadata={
         <>
           <span>{preciseTime(event.occurredAt) ?? item.time}</span>
-          <CopyKey value={event.id} label={t("receipt-id")} />
+          {item.domain ? <span>{item.author}</span> : <CopyKey value={event.id} label={idLabel} />}
         </>
       }
       actions={back}
@@ -1101,13 +1341,20 @@ function EventContextSections({
   context,
   event,
   item,
+  names,
 }: {
   context: UiComponentContext;
   event: EventItem;
   item: FeedItem;
+  names: ReadonlyMap<string, string>;
 }) {
   if (event.topic === "operation.receipt") return <ReceiptSections context={context} event={event} item={item} />;
-  return event.audit ? <AuditContextCard context={context} event={event} item={item} /> : null;
+  return (
+    <>
+      <DomainChangeCard context={context} event={event} item={item} names={names} />
+      {event.audit ? <AuditContextCard context={context} event={event} item={item} /> : null}
+    </>
+  );
 }
 
 function EventCard({
@@ -1131,8 +1378,8 @@ function EventCard({
   return (
     <section className="flex min-w-0 flex-col gap-4">
       <EventCardHeader context={context} event={event} item={item} operationId={operationId} back={back} />
-      <KpiCards context={context} item={item} event={event} />
-      <EventContextSections context={context} event={event} item={item} />
+      {!item.domain ? <KpiCards context={context} item={item} event={event} /> : null}
+      <EventContextSections context={context} event={event} item={item} names={names} />
       <EventLinks context={context} event={event} item={item} names={names} />
       <Disclosure label={t("technical-json")}>
         <EventPayload context={context} event={event} />

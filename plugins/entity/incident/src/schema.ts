@@ -103,7 +103,7 @@ export const schema = {
           }) as const,
       ),
     ],
-    out: ["affects", "hasPart"],
+    out: ["has-statement", "affects", "hasPart"],
     in: ["affects"],
   },
   presentation: {

@@ -3,11 +3,11 @@ import type { Storage, StorageTransaction } from "@madarch/contract-storage";
 type EventSqlRow = Awaited<ReturnType<StorageTransaction["query"]>>["rows"][number];
 type EventLog = NonNullable<Storage["eventLog"]>;
 const INS =
-  "INSERT INTO madarch_events (id,workspace_id,topic,entity_type,entity_id,actor,summary,payload,occurred_at,audit) SELECT t.id,t.ws,t.topic,t.et,t.eid,t.actor,t.summary,t.payload::jsonb,t.at::timestamptz,t.audit::jsonb FROM unnest($1::text[],$2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[],$9::text[],$10::text[]) AS t(id,ws,topic,et,eid,actor,summary,payload,at,audit) ON CONFLICT (workspace_id,id) DO NOTHING";
+  "INSERT INTO madarch_events (id,workspace_id,topic,entity_type,entity_id,actor,summary,payload,occurred_at,audit,purpose) SELECT t.id,t.ws,t.topic,t.et,t.eid,t.actor,t.summary,t.payload::jsonb,t.at::timestamptz,t.audit::jsonb,t.purpose FROM unnest($1::text[],$2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[],$9::text[],$10::text[],$11::text[]) AS t(id,ws,topic,et,eid,actor,summary,payload,at,audit,purpose) ON CONFLICT (workspace_id,id) DO NOTHING";
 const SEL_HEAD = `
   SELECT e.seq::text AS seq, e.id, e.workspace_id AS "workspaceId", e.topic,
          e.entity_type AS "entityType", e.entity_id AS "entityId", e.actor, e.summary,
-         e.payload, e.audit, progress.value AS progress, e.occurred_at AS "occurredAt"`;
+         e.payload, e.audit, e.purpose, progress.value AS progress, e.occurred_at AS "occurredAt"`;
 const STATE_STATUS_LATERAL = `
   CROSS JOIN LATERAL (
     SELECT COALESCE(NULLIF(e.payload->>'outcome', ''),
@@ -17,7 +17,8 @@ const STATE_STATUS_LATERAL = `
       (e.topic = 'operation.receipt' AND COALESCE(e.payload->>'mode', '') = 'read') AS reading,
       (e.topic = 'operation.receipt' AND COALESCE(NULLIF(e.payload->>'operation', ''),
         substring(e.summary FROM '^([a-zA-Z][a-zA-Z0-9_.-]*)[[:space:]]*[(][a-zA-Z_]+[)]$'), '') = 'graph.write')
-        AS graph_write
+        AS graph_write,
+      COALESCE(e.purpose = 'system-initialization', FALSE) AS initialization
   ) state
   CROSS JOIN LATERAL (
     SELECT CASE
@@ -56,32 +57,19 @@ const PROGRESS_LATERAL = `
     ) latest
     HAVING count(*) > 0
   ) progress ON TRUE`;
-const selWhere = (withProgress: boolean) => `
-  WHERE e.workspace_id = $1
-    AND ($2::text IS NULL OR e.topic = $2)
-    AND ($3::text IS NULL OR e.entity_type = $3)
-    AND ($4::text IS NULL OR e.entity_id = $4)
-    AND ($5::text IS NULL OR concat_ws(' ', e.topic, e.summary, e.entity_type, e.entity_id,
-          e.id, e.actor, e.audit#>>'{actor,name}', e.audit#>>'{actor,id}', e.audit->>'via') ILIKE $5 ESCAPE '\\')
-    AND ($6::timestamptz IS NULL OR e.occurred_at >= $6)
-    AND ($7::bigint IS NULL OR e.seq < $7)
-    AND ($8::text IS NULL OR e.id = $8)
-    AND ($10::timestamptz IS NULL OR e.occurred_at <= $10)
-    AND ($11::text IS NULL OR $11 IN (e.actor, e.audit#>>'{actor,id}', e.audit#>>'{actor,name}'))
-    AND ($12::text IS NULL OR e.audit->>'via' = $12)
-    AND ($13::text IS NULL OR status.result = $13)
-    AND ($15::text IS NULL OR $15 IN (e.entity_id, e.audit->>'runId', e.payload->>'runId'${withProgress ? ", progress.value->>'runId'" : ""}))
-    AND ($16::text IS NULL OR (e.created_xid IS NOT NULL
-      AND e.created_xid >= pg_snapshot_xmin($16::text::pg_snapshot)
-      AND NOT pg_visible_in_snapshot(e.created_xid, $16::text::pg_snapshot)))
+const categoryFilter = (withProgress: boolean) => `
     AND CASE $14::text
       WHEN 'runs' THEN COALESCE(e.audit->>'runId', e.payload->>'runId'${withProgress ? ", progress.value->>'runId'" : ""}) IS NOT NULL
       WHEN 'errors' THEN status.result = 'error'
       WHEN 'technical' THEN state.reading OR state.graph_write OR e.topic = 'fill.chunk.completed'
         OR (e.topic = 'operation.receipt' AND e.audit->>'via' = 'system')
+        OR state.initialization
       WHEN 'changes' THEN
         NOT state.reading AND NOT state.graph_write
-        AND (e.topic <> 'operation.receipt' OR e.audit->>'via' IS DISTINCT FROM 'system' OR status.result = 'error')
+        AND (NOT state.initialization OR status.result = 'error')
+        AND ((e.topic <> 'operation.receipt'
+          OR e.audit->>'via' IS DISTINCT FROM 'system')
+          OR status.result = 'error')
         AND (e.topic <> 'fill.chunk.completed' OR (NOT EXISTS (
           SELECT 1 FROM madarch_events receipt
           WHERE receipt.workspace_id = e.workspace_id AND receipt.id = e.audit#>>'{causedBy,eventId}'
@@ -95,6 +83,26 @@ const selWhere = (withProgress: boolean) => `
         )))
       ELSE TRUE
     END`;
+const selWhere = (withProgress: boolean) => `
+  WHERE e.workspace_id = $1
+    AND ($2::text IS NULL OR e.topic = $2)
+    AND ($3::text IS NULL OR e.entity_type = $3)
+    AND ($4::text IS NULL OR e.entity_id = $4)
+    AND ($5::text IS NULL OR concat_ws(' ', e.topic, e.summary, e.entity_type, e.entity_id,
+          e.id, e.actor, e.audit#>>'{actor,name}', e.audit#>>'{actor,id}', e.audit->>'via',
+          (SELECT string_agg(v #>> '{}', ' ') FROM jsonb_path_query(e.payload,
+            '$.** ? (@.type() == "string" || @.type() == "number" || @.type() == "boolean")') AS v)) ILIKE $5 ESCAPE '\\')
+    AND ($6::timestamptz IS NULL OR e.occurred_at >= $6)
+    AND ($7::bigint IS NULL OR e.seq < $7)
+    AND ($8::text IS NULL OR e.id = $8)
+    AND ($10::timestamptz IS NULL OR e.occurred_at <= $10)
+    AND ($11::text IS NULL OR $11 IN (e.actor, e.audit#>>'{actor,id}', e.audit#>>'{actor,name}'))
+    AND ($12::text IS NULL OR e.audit->>'via' = $12)
+    AND ($13::text IS NULL OR status.result = $13)
+    AND ($15::text IS NULL OR $15 IN (e.entity_id, e.audit->>'runId', e.payload->>'runId'${withProgress ? ", progress.value->>'runId'" : ""}))
+    AND ($16::text IS NULL OR (e.created_xid IS NOT NULL
+      AND e.created_xid >= pg_snapshot_xmin($16::text::pg_snapshot)
+      AND NOT pg_visible_in_snapshot(e.created_xid, $16::text::pg_snapshot)))${categoryFilter(withProgress)}`;
 const SEL = `${SEL_HEAD}
   FROM madarch_events e${STATE_STATUS_LATERAL}${PROGRESS_LATERAL}${selWhere(true)}
   ORDER BY e.seq DESC LIMIT $9`;
@@ -122,9 +130,30 @@ export const fillReceiptIndex = `
   CREATE INDEX IF NOT EXISTS madarch_events_fill_receipt
     ON madarch_events (workspace_id, id) WHERE topic = 'operation.receipt' AND payload->>'operation' = 'fill.run'
 `;
+// Historical receipts identify the initializer. Its nested writes carry that receipt as their cause.
+// The old direct query writer used qdef-<uuid>:<owner>[:default]:<index> at startup.
+export const eventPurposeMigration = `
+  ALTER TABLE madarch_events ADD COLUMN purpose text;
+  UPDATE madarch_events SET purpose = 'system-initialization'
+  WHERE topic = 'operation.receipt'
+    AND COALESCE(payload->>'operation', split_part(summary, ' (', 1))
+      IN ('data-query.ensure-defaults', 'automation.rule.ensure-defaults');
+  UPDATE madarch_events e SET purpose = 'system-initialization'
+  WHERE purpose IS NULL AND (
+    (e.topic IN ('entity.created', 'entity.updated') AND e.entity_type = 'data-query' AND e.audit->>'via' = 'system'
+      AND e.id ~ '^qdef-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}:[^:]+(:default)?:[0-9]+$')
+    OR (e.topic IN ('entity.created', 'entity.updated', 'operation.receipt')
+      AND COALESCE(e.payload->>'mode', '') <> 'read'
+      AND EXISTS (
+        SELECT 1 FROM madarch_events parent
+        WHERE parent.workspace_id = e.workspace_id AND parent.id = e.audit#>>'{causedBy,eventId}'
+          AND parent.purpose = 'system-initialization'
+      ))
+  )
+`;
 type EvIn = Parameters<EventLog["append"]>[1][number];
 type EvOut = Awaited<ReturnType<EventLog["list"]>>["items"][number];
-const COLS = "id,workspaceId,topic,entityType,entityId,actor,summary,payload,occurredAt,audit".split(
+const COLS = "id,workspaceId,topic,entityType,entityId,actor,summary,payload,occurredAt,audit,purpose".split(
   ",",
 ) as (keyof EvIn)[];
 const batch = (es: readonly EvIn[]) =>
@@ -140,6 +169,8 @@ const batch = (es: readonly EvIn[]) =>
     ),
   );
 const asTimestamp = (value: EventSqlRow[string]) => (value instanceof Date ? value.toISOString() : String(value));
+const readPurpose = (value: unknown): Pick<EvOut, "purpose"> =>
+  value === "system-initialization" ? { purpose: value } : {};
 const toRow = (r: EventSqlRow): EvOut => {
   const { id, workspaceId, topic, payload, occurredAt, audit } = r;
   if (typeof id !== "string" || typeof workspaceId !== "string" || typeof topic !== "string")
@@ -157,6 +188,7 @@ const toRow = (r: EventSqlRow): EvOut => {
     payload,
     ...(r.progress && typeof r.progress === "object" ? { progress: r.progress } : {}),
     ...(audit && typeof audit === "object" ? { audit: audit as Audit } : {}),
+    ...readPurpose(r.purpose),
     seq: Number(r.seq),
     occurredAt: asTimestamp(occurredAt),
   };

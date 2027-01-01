@@ -19,7 +19,11 @@ import type {
 import { PropertiesRegion } from "../plugins/page/object/src/regions.tsx";
 import { CatalogTypePage } from "../plugins/page/catalog/src/type-page.tsx";
 import { FieldsView } from "../plugins/ui/collection-view/src/fields.tsx";
+import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
+import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InlineContent from "../plugins/ui/inline-content/src/browser.tsx";
+import ReadingLayout from "../plugins/ui/reading-layout/src/browser.tsx";
+import RelationRail from "../plugins/ui/relation-rail/src/browser.tsx";
 import Typography from "../plugins/ui/typography/src/browser.tsx";
 import SchemaViewPlugin from "../plugins/ui/schema-view/src/browser.tsx";
 import TypeDefinitionPlugin from "../plugins/ui/type-definition/src/browser.tsx";
@@ -72,10 +76,17 @@ function catalogContext(): UiComponentContext {
       ),
       "ui.page-header": fixtureProps<UiPageHeaderProps>((p) => createElement("h2", { "data-section": p.title })),
       "ui.badge": fixtureProps<UiBadgeProps>((p) => createElement("span", { "data-badge": "outline" }, p.children)),
+      "ui.button": fixtureComponent(ButtonPlugin),
+      "ui.definition-list": () => createElement("dl"),
+      "ui.icon": fixtureComponent(IconPlugin),
+      "ui.tabs": () => createElement("nav", { "data-tabs": "1" }),
+      "ui.type-authoring-guide": () => createElement("section", { "data-authoring-guide": "1" }),
       "ui.breadcrumb": fixtureProps<UiBreadcrumbProps>((p) =>
         createElement("nav", { "data-breadcrumb": JSON.stringify(p.items) }),
       ),
       "ui.inline-content": fixtureComponent(InlineContent),
+      "ui.reading-layout": fixtureComponent(ReadingLayout),
+      "ui.relation-rail": fixtureComponent(RelationRail),
       "ui.typography": fixtureComponent(Typography),
       "ui.schema-view": fixtureComponent(SchemaViewPlugin),
       "ui.type-definition": fixtureComponent(TypeDefinitionPlugin),
@@ -88,12 +99,11 @@ test("catalog type page assembles header, fields and action through record plugi
   const context = catalogContext();
   const html = renderToStaticMarkup(createElement(CatalogTypePage, { context, entry: catalogEntry }));
   expect(html).toContain('data-record-header="Task"');
-  expect(html).toContain("Entity catalog");
-  expect(html).toContain("#catalog");
-  expect(html).toContain('data-action-binding="#object/task/list"');
+  expect(html).toContain('data-testid="type-passport"');
+  expect(html).toContain('data-testid="catalog-relation-rail"');
   expect(html).toContain('data-collection="catalog-fields"');
   expect(html).toContain('data-presentation="fields"');
-  expect(html).toContain('data-row="Title:text:title"');
+  expect(html).toContain('data-row="Title:text:"');
 });
 
 const propertiesModel: UiObjectModel = {

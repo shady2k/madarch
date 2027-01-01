@@ -44,5 +44,7 @@
   "field-status-purpose": "Текущий статус функции.",
   "field-summary-purpose": "Краткое описание ценности функции для пользователя.",
   "rel-leads-to:forward": "Ведёт к",
-  "rel-leads-to:inverse": "Выросло из"
+  "rel-leads-to:inverse": "Выросло из",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

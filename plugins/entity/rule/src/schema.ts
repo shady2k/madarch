@@ -76,7 +76,7 @@ export const schema = {
       {
         relation: "based-on",
         to: "adr",
-        labels: { en: ["Based on", "Incoming: Based on"], ru: ["Основано на", "Входящая: Основано на"] },
+        labels: { en: ["Based on", "Based on"], ru: ["Основано на", "Основано на"] },
       },
       {
         relation: "enforced-by",

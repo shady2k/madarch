@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@madarch/contract-audit": "workspace:*",
+    "@madarch/contract-event-log": "workspace:*",
     "@madarch/contract-operations": "workspace:*",
     "@madarch/plugin-api": "workspace:*",
     "zod": "4.6.7"

@@ -218,6 +218,7 @@ type RouteOptions = {
   };
   ops: Operations;
   audit?: AuthAudit;
+  remoteAddress?: string;
   invoke: (request: Request, url: URL, ops: Operations) => Promise<Response>;
 };
 export async function clientRoute(request: Request, url: URL, options: RouteOptions) {
@@ -229,7 +230,12 @@ export async function clientRoute(request: Request, url: URL, options: RouteOpti
   if (!operationPath(path)) return undefined;
   const selected = await clientOperations(request, ops, pairing, session);
   if (!selected) {
-    await auditUnauthorized(request, bearer(request.headers.get("authorization")) ?? undefined, options.audit);
+    await auditUnauthorized(
+      request,
+      bearer(request.headers.get("authorization")) ?? undefined,
+      options.audit,
+      options.remoteAddress,
+    );
     return json({ error: "Authorization required" }, 401);
   }
   if (!isInvocation(request, path)) return selected;
