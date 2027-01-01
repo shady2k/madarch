@@ -739,8 +739,6 @@ plugins/page/sources/src/connections.tsx	strict-typing/unknown	6e22299ee28c9f5f0
 plugins/page/sources/src/connections.tsx	strict-typing/unknown	cd00951a68efc91dbbb2dd4e
 plugins/page/sources/src/connections.tsx	strict-typing/unknown	fa5679ced0e6b9a01e9ab535
 plugins/page/sources/src/connections.tsx	strict-typing/unknown	fea4479e83fb24ef492093df
-plugins/platform/ai/src/grant.ts	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753
-plugins/platform/ai/src/grant.ts	strict-typing/unknown	7ba668c182b0e97298dd0cf3
 plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
