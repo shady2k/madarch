@@ -1,3 +1,4 @@
+import { connectionsListOperation } from "@madarch/contract-fill";
 import { useEffect, useState, type ReactElement } from "react";
 import {
   objectHrefForOperation,
@@ -174,6 +175,7 @@ function CatalogSources({ context, props }: UiReactComponentProps): ReactElement
 
 export default function Sources(props: UiReactComponentProps): ReactElement {
   const { context } = props;
-  if (!context.operations.some(({ name }) => name === "connections.list")) return <CatalogSources {...props} />;
+  if (!context.operations.some(({ name }) => name === connectionsListOperation.name))
+    return <CatalogSources {...props} />;
   return <Connections context={context} />;
 }

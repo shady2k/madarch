@@ -1314,6 +1314,7 @@
       "name": "@madarch/plugin-page-sources",
       "version": "0.1.0",
       "dependencies": {
+        "@madarch/contract-fill": "workspace:*",
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-ui": "workspace:*",

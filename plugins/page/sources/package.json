@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@madarch/contract-operations": "workspace:*",
+    "@madarch/contract-fill": "workspace:*",
     "@madarch/contract-i18n": "workspace:*",
     "@madarch/contract-ui": "workspace:*",
     "react": "19.3.0"

@@ -16,11 +16,8 @@ function checkedObject(raw: object | undefined): JsonObject | undefined {
   return raw;
 }
 
-export const connectionsListOperation = defineOperation<
-  Record<string, never>,
-  { readonly items: readonly JsonObject[] }
->("connections.list", (raw) => {
-  const items = raw && typeof raw === "object" && "items" in raw ? raw.items : undefined;
+function connectionRows(raw: object | undefined): { readonly items: readonly JsonObject[] } {
+  const items = raw && "items" in raw ? raw.items : undefined;
   return {
     items:
       items && typeof items === "object" && objectArray(items)
@@ -30,7 +27,17 @@ export const connectionsListOperation = defineOperation<
           })
         : [],
   };
-});
+}
+
+export const connectionsListOperation = defineOperation<Record<string, never>, ReturnType<typeof connectionRows>>(
+  "connections.list",
+  (raw) => connectionRows(raw && typeof raw === "object" ? raw : undefined),
+);
+
+export const connectionsTypesOperation = defineOperation<Record<string, never>, ReturnType<typeof connectionRows>>(
+  "connections.types",
+  (raw) => connectionRows(raw && typeof raw === "object" ? raw : undefined),
+);
 
 export const connectionsConnectOperation = defineOperation<
   { readonly type: string; readonly location: string; readonly name?: string; readonly branch?: string },
