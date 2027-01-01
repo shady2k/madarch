@@ -1,6 +1,7 @@
 import {
   connectionsConnectOperation,
   connectionsListOperation,
+  connectionsRemoveOperation,
   connectionsTypesOperation,
 } from "@madarch/contract-fill";
 import {
@@ -241,7 +242,7 @@ function connectOperation(connect: Connect): OperationSpec {
 }
 function removeOperation(remove: (workspace: string, id: string) => Promise<void>) {
   return op(
-    "connections.remove",
+    connectionsRemoveOperation.name,
     "Disconnect source",
     "Отключить источник",
     disconnectSchema,

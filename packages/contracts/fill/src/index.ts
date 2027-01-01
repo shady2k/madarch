@@ -48,6 +48,11 @@ export const connectionsConnectOperation = defineOperation<
   return value && typeof value === "object" ? checkedObject(value) : undefined;
 });
 
+export const connectionsRemoveOperation = defineOperation<{ readonly id: string }, boolean>(
+  "connections.remove",
+  (raw) => Boolean(raw && typeof raw === "object" && "outcome" in raw && raw.outcome === "committed"),
+);
+
 export const fillProducersOperation = defineOperation<Record<string, never>, { readonly items: readonly JsonValue[] }>(
   "fill.producers",
   (raw) => {
