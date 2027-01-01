@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { fillRun } from "../test-support/fill-test-operations.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { resolveFixtureSource } from "./fill-source-fixture.ts";
@@ -9,8 +11,15 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
-import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
+import {
+  decodeGraphReadRow,
+  graph,
+  graphRow,
+  graphStorage,
+  GRAPH_EVENTS,
+  type GraphRow,
+} from "../packages/contracts/graph/src/index.ts";
+import { defineOperation, operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { adrKind, createEntityAdr, entityAdr } from "../plugins/entity/adr/src/index.ts";
@@ -32,7 +41,21 @@ import { createFillRepo, fillRepo } from "../plugins/fill/repo/src/index.ts";
 import { createFill } from "../plugins/platform/fill/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
-type Env = { outcome: string; value: { status: string; skippedKinds: string[] } };
+const producerReply = z.object({ items: z.array(z.object({ id: z.string(), produces: z.array(z.string()) })) });
+const planReply = z.object({
+  nodes: z.array(z.object({ pluginId: z.string(), dependsOn: z.array(z.string()) })),
+  skipped: z.array(z.string()),
+  blockedByAi: z.object({ nodeIds: z.array(z.string()), message: z.string() }).optional(),
+});
+const schemaReply = z.object({ kind: z.string() });
+const fillProducers = defineOperation<GraphRow, z.infer<typeof producerReply>>("fill.producers", (raw) =>
+  producerReply.parse(raw),
+);
+const fillPlan = defineOperation<GraphRow | undefined, z.infer<typeof planReply>>("fill.plan", (raw) =>
+  planReply.parse(raw),
+);
+const upsertRepository = defineOperation<GraphRow, GraphRow>("repository.upsert", (raw) => graphRow.parse(raw));
+
 const RK = {
   repository: repositoryKind,
   directory: directoryKind,
@@ -160,13 +183,14 @@ void test("fill.producers exposes canonical kinds matching active schemas and ow
   const k = makeK();
   await k.start();
   try {
-    const res = (await k.use(operations, (o) => o.invoke("fill.producers", {}))) as {
-      items: Array<{ produces: string[] }>;
-    };
+    const res = await k.use(operations, (o) => fillProducers.call(o, {}));
     const kinds = new Set<string>();
     for (const [p] of ENT) {
       if (p === "glossary-term" || p === "person") continue;
-      kinds.add(((await k.use(operations, (o) => o.invoke(`${p}.schema`, {}))) as { kind: string }).kind);
+      const schema = defineOperation<GraphRow, z.infer<typeof schemaReply>>(`${p}.schema`, (raw) =>
+        schemaReply.parse(raw),
+      );
+      kinds.add((await k.use(operations, (o) => schema.call(o, {}))).kind);
     }
     assert.deepEqual(new Set(res.items.flatMap((p) => p.produces)), kinds);
   } finally {
@@ -175,9 +199,7 @@ void test("fill.producers exposes canonical kinds matching active schemas and ow
   const k2 = makeK({ document: "knowledge.document" });
   await k2.start();
   try {
-    const res = (await k2.use(operations, (o) => o.invoke("fill.producers", {}))) as {
-      items: Array<{ id: string; produces: string[] }>;
-    };
+    const res = await k2.use(operations, (o) => fillProducers.call(o, {}));
     assert.ok(res.items.find((p) => p.id === "markdown")?.produces.includes("knowledge.document"));
   } finally {
     await k2.stop();
@@ -196,21 +218,10 @@ void test("fill.plan builds unified DAG plan with AI requirement and skips missi
   const k = makeK({ extra: [agent] });
   await k.start();
   try {
-    const defaultPlan = (await k.use(operations, (o) => o.invoke("fill.plan", undefined))) as {
-      nodes: Array<{ id: string; pluginId: string }>;
-      producers: Array<{ id: string }>;
-      blockedByAi?: { nodeIds: string[]; message: string };
-    };
+    const defaultPlan = await k.use(operations, (o) => fillPlan.call(o, undefined));
     assert.ok(defaultPlan.nodes.length > 0);
     assert.equal(defaultPlan.blockedByAi, undefined);
-    const p = (await k.use(operations, (o) =>
-      o.invoke("fill.plan", { producers: ["agent", "repo", "markdown", "missing"] }),
-    )) as {
-      nodes: Array<{ id: string; pluginId: string; dependsOn: string[]; requiresAi?: boolean }>;
-      producers: Array<{ id: string }>;
-      skipped: string[];
-      blockedByAi?: { nodeIds: string[]; message: string };
-    };
+    const p = await k.use(operations, (o) => fillPlan.call(o, { producers: ["agent", "repo", "markdown", "missing"] }));
     assert.deepEqual(p.skipped, ["missing"]);
     assert.ok(p.nodes.some((n) => n.pluginId === "markdown" && n.dependsOn.some((d) => d.startsWith("repo:"))));
     assert.ok(p.blockedByAi && p.blockedByAi.nodeIds.length > 0);
@@ -224,9 +235,9 @@ void test("fill.run accepts source.kind null as default git-repo", async () => {
   const k = makeK();
   await k.start();
   try {
-    const resNull = (await k.use(operations, (o) =>
-      o.invoke("fill.run", { source: { kind: null, path: fx.dir }, producers: ["markdown"], requestId: "null-kind" }),
-    )) as Env;
+    const resNull = await k.use(operations, (o) =>
+      fillRun.call(o, { source: { kind: null, path: fx.dir }, producers: ["markdown"], requestId: "null-kind" }),
+    );
     assert.equal(resNull.outcome, "committed");
   } finally {
     await k.stop();
@@ -238,20 +249,15 @@ void test("fill.run skips disabled entity plugins fail-closed without orphan nod
   const k = makeK({ skip: ["adr"] });
   await k.start();
   try {
-    const res = (await k.use(operations, (o) =>
-      o.invoke("fill.run", {
+    const res = await k.use(operations, (o) =>
+      fillRun.call(o, {
         source: { kind: "git-repo", path: fx.dir },
         producers: ["markdown"],
         requestId: "no-adr",
       }),
-    )) as Env;
-    assert.deepEqual([res.outcome, res.value.status, res.value.skippedKinds], ["committed", "partial", [adrKind]]);
-    const items = await k.use(
-      graph,
-      async (s) =>
-        (await s.read({ graphId: "g-fill", subject: "alice", revision: "1" }, {}, new AbortController().signal))
-          .items as Array<{ kind: string; value: Record<string, unknown> }>,
     );
+    assert.deepEqual([res.outcome, res.value.status, res.value.skippedKinds], ["committed", "partial", [adrKind]]);
+    const items = await graphItems(k);
     assert.ok(
       !items.some(
         (i) =>
@@ -287,23 +293,21 @@ function makeSchemaFixture(name: string, ddl = "CREATE TABLE widgets (id INT PRI
     },
   };
 }
-type GItem = { kind: string; value: Record<string, unknown> };
+type GItem = NonNullable<ReturnType<typeof decodeGraphReadRow>>["fact"];
 async function graphItems(k: ReturnType<typeof makeK>): Promise<GItem[]> {
-  return k.use(
-    graph,
-    async (s) =>
-      (await s.read({ graphId: "g-fill", subject: "alice", revision: "1" }, {}, new AbortController().signal))
-        .items as GItem[],
-  );
+  return k.use(graph, async (s) => {
+    const page = await s.read({ graphId: "g-fill", subject: "alice", revision: "1" }, {}, new AbortController().signal);
+    return page.items.map((item) => {
+      const row = decodeGraphReadRow(item);
+      assert.ok(row, "Expected a graph fact");
+      return row.fact;
+    });
+  });
 }
 const nodeOf = (items: readonly GItem[], type: string) =>
-  items.find((i) => i.kind === "node" && i.value.entityType === type)?.value as
-    | { id: string; name?: string }
-    | undefined;
+  items.find((i) => i.kind === "node" && i.value.entityType === type)?.value;
 const nodesOf = (items: readonly GItem[], type: string) =>
-  items
-    .filter((i) => i.kind === "node" && i.value.entityType === type)
-    .map((i) => ({ id: String(i.value.id), name: i.value.name as string | undefined }));
+  items.filter((i) => i.kind === "node" && i.value.entityType === type).map((i) => i.value);
 const hasEdge = (items: readonly GItem[], rel: string, fromId: string, toId: string) =>
   items.some(
     (i) => i.kind === "edge" && i.value.relationType === rel && i.value.fromId === fromId && i.value.toId === toId,
@@ -313,13 +317,13 @@ void test("fill kinds=[table] expands repository -> database -> table chain with
   const k = makeK();
   await k.start();
   try {
-    const res = (await k.use(operations, (o) =>
-      o.invoke("fill.run", {
+    const res = await k.use(operations, (o) =>
+      fillRun.call(o, {
         source: { kind: "git-repo", path: fx.dir },
         kinds: [tableKind],
         requestId: "db-chain",
       }),
-    )) as { outcome: string; value: { status: string; problems: unknown[]; skippedKinds: string[] } };
+    );
     assert.deepEqual(
       [res.outcome, res.value.status, res.value.problems, res.value.skippedKinds],
       ["committed", "completed", [], []],
@@ -343,17 +347,14 @@ void test("fill kinds=[table] with db-schema only and no repository reports miss
   const k = makeK();
   await k.start();
   try {
-    const res = (await k.use(operations, (o) =>
-      o.invoke("fill.run", {
+    const res = await k.use(operations, (o) =>
+      fillRun.call(o, {
         source: { kind: "git-repo", path: fx.dir },
         producers: ["db-schema"],
         kinds: [tableKind],
         requestId: "db-no-repo",
       }),
-    )) as {
-      outcome: string;
-      value: { status: string; problems: Array<{ message: string }>; diagnostics?: unknown[] };
-    };
+    );
     const items = await graphItems(k);
     assert.ok(
       !items.some((i) => i.kind === "node" && (i.value.entityType === "database" || i.value.entityType === "table")),
@@ -375,16 +376,16 @@ void test("fill kinds=[table] with db-schema only and an existing repository att
   await k.start();
   try {
     await k.use(operations, (o) =>
-      o.invoke("repository.upsert", { requestId: "ready-repo-1", name: fx.name, url: null, default_branch: null }),
+      upsertRepository.call(o, { requestId: "ready-repo-1", name: fx.name, url: null, default_branch: null }),
     );
-    const res = (await k.use(operations, (o) =>
-      o.invoke("fill.run", {
+    const res = await k.use(operations, (o) =>
+      fillRun.call(o, {
         source: { kind: "git-repo", path: fx.dir },
         producers: ["db-schema"],
         kinds: [tableKind],
         requestId: "db-ready-repo",
       }),
-    )) as { outcome: string; value: { status: string; problems: unknown[]; skippedKinds: string[] } };
+    );
     assert.deepEqual(
       [res.outcome, res.value.status, res.value.problems, res.value.skippedKinds],
       ["committed", "completed", [], []],
@@ -418,7 +419,7 @@ void test("fill persists same-name tables in distinct SQL schemas with their own
   await k.start();
   try {
     await k.use(operations, (o) =>
-      o.invoke("fill.run", {
+      fillRun.call(o, {
         source: { kind: "git-repo", path: fx.dir },
         kinds: [tableKind],
         requestId: "qualified-schema",
@@ -430,7 +431,10 @@ void test("fill persists same-name tables in distinct SQL schemas with their own
     for (const { value } of tables) {
       const expected = value.name === "app.users" ? "email" : "event_id";
       assert.deepEqual(
-        (value.columns as { name: string }[]).map((column) => column.name),
+        z
+          .array(z.object({ name: z.string() }))
+          .parse(value.columns)
+          .map((column) => column.name),
         [expected],
       );
     }

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { mermaidRenderer, type RenderInput } from "../packages/contracts/renderer/src/index.ts";
 import {
   authoringGuideBytes,
+  defineOperation,
   MAX_AUTHORING_GUIDE_BYTES,
   localizeAuthoringGuide,
   readAuthoringGuide,
@@ -37,7 +38,16 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createEntitySoftwareSystem, entitySoftwareSystem } from "../plugins/entity/software-system/src/index.ts";
 import { createEntityUseCase, entityUseCase } from "../plugins/entity/use-case/src/index.ts";
 import { createMermaid } from "../plugins/renderer/mermaid/src/index.ts";
-import { resolveScope, withOperations } from "./wiki-data-operations.ts";
+import { resolveScope, withOperationsApi } from "./wiki-data-operations.ts";
+
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { z } from "zod";
+import {
+  entityCalls,
+  entityDetailReply,
+  entityWriteReply,
+  type EntityCall,
+} from "../test-support/entity-test-operations.ts";
 
 const unsafeLabel = 'Read "#lt;" <value> |\nend; %% comment :';
 const participants = [
@@ -52,34 +62,43 @@ const renamed = [
   ...steps.map((step) => ({ ...step, label: `Renamed ${step.label}` })),
   { id: "plain", order: 30, label: "Open the saved scenario" },
 ];
-type Write = {
-  value: { entity: { id: string; participants?: string; steps?: string; status?: string | null; version: number } };
-};
+const useCaseDetail = entityDetailReply.and(z.object({ entity: z.object({ version: z.number() }) }));
+const useCaseCreate = defineOperation<GraphRow, z.infer<typeof entityWriteReply>>("use-case.create", (raw) =>
+  entityWriteReply.parse(raw),
+);
+const useCaseGet = defineOperation<GraphRow, z.infer<typeof useCaseDetail>>("use-case.get", (raw) =>
+  useCaseDetail.parse(raw),
+);
+const useCaseUpdate = defineOperation<GraphRow, GraphRow>("use-case.update", (raw) => graphRow.parse(raw));
+const useCaseUpsert = defineOperation<GraphRow, GraphRow>("use-case.upsert", (raw) => graphRow.parse(raw));
+const useCaseSchema = defineOperation<GraphRow, GraphRow>("use-case.schema", (raw) => graphRow.parse(raw));
+const systemCreate = defineOperation<GraphRow, z.infer<typeof entityWriteReply>>("software-system.create", (raw) =>
+  entityWriteReply.parse(raw),
+);
+const systemSchema = defineOperation<GraphRow, GraphRow>("software-system.schema", (raw) => graphRow.parse(raw));
 
-async function verifyLegacyStatus(
-  invoke: <T = unknown>(name: string, input: unknown) => Promise<T>,
-  entity: Write["value"]["entity"],
-) {
+async function verifyLegacyStatus(invoke: EntityCall, entity: z.infer<typeof useCaseDetail>["entity"]) {
   assert.equal(entity.status, undefined);
-  await invoke("use-case.update", {
+  await invoke(useCaseUpdate, {
     requestId: "set-status",
     id: entity.id,
     expectedVersion: entity.version,
     patch: { status: "active" },
   });
-  const updated = await invoke<Write["value"]>("use-case.get", { id: entity.id });
+  const updated = await invoke(useCaseGet, { id: entity.id });
   assert.equal(updated.entity.status, "active");
   assert.equal(updated.entity.steps, entity.steps);
 }
 
 void test("use-case writes accept scenarios without steps and preserve validated diagram IDs across renames", async () => {
-  await withOperations(
+  await withOperationsApi(
     [
       ["use-case", entityUseCase, createEntityUseCase({ resolveScope })],
       ["software-system", entitySoftwareSystem, createEntitySoftwareSystem({ resolveScope })],
     ],
-    async (invoke) => {
-      const system = await invoke<Write>("software-system.create", { requestId: "system", name: "Example" });
+    async (api) => {
+      const invoke = entityCalls(api);
+      const system = await invoke(systemCreate, { requestId: "system", name: "Example" });
       const common = {
         ownerId: system.value.entity.id,
         goal: "Read a value",
@@ -93,24 +112,24 @@ void test("use-case writes accept scenarios without steps and preserve validated
         identifier: "NEW",
         steps: JSON.stringify(steps),
       };
-      await assert.rejects(invoke("use-case.create", { ...data, unexpected: true }), /Invalid input/);
-      const fresh = await invoke<Write>("use-case.create", data);
+      await assert.rejects(invoke(useCaseCreate, { ...data, unexpected: true }), /Invalid input/);
+      const fresh = await invoke(useCaseCreate, data);
       const { id } = fresh.value.entity;
-      await invoke("use-case.update", { requestId: "rename", id, patch: { steps: JSON.stringify(renamed) } });
-      const result = await invoke<Write["value"]>("use-case.get", { id });
+      await invoke(useCaseUpdate, { requestId: "rename", id, patch: { steps: JSON.stringify(renamed) } });
+      const result = await invoke(useCaseGet, { id });
       assert.equal(result.entity.steps, JSON.stringify(renamed));
       assert.equal(result.entity.participants, data.participants);
       await verifyLegacyStatus(invoke, result.entity);
       await assert.rejects(
-        invoke("use-case.update", { requestId: "bad", id, patch: { steps: JSON.stringify([steps[0], steps[0]]) } }),
+        invoke(useCaseUpdate, { requestId: "bad", id, patch: { steps: JSON.stringify([steps[0], steps[0]]) } }),
         /Invalid input/,
       );
       await assert.rejects(
-        invoke("use-case.upsert", { ...data, requestId: "bad-upsert", participants: "{" }),
+        invoke(useCaseUpsert, { ...data, requestId: "bad-upsert", participants: "{" }),
         /Invalid input/,
       );
       await assert.rejects(
-        invoke("use-case.create", {
+        invoke(useCaseCreate, {
           ...data,
           requestId: "missing-target-ref",
           identifier: "NO-REF",
@@ -119,7 +138,7 @@ void test("use-case writes accept scenarios without steps and preserve validated
         /Invalid input/,
       );
       await assert.rejects(
-        invoke("use-case.update", {
+        invoke(useCaseUpdate, {
           requestId: "blank-target-ref",
           id,
           patch: { participants: JSON.stringify([{ id: "actor", label: "Actor", targetRef: "   " }]) },
@@ -179,18 +198,19 @@ void test("Mermaid renders safe, stable flowchart and sequence bindings", { time
 });
 
 void test("use-case.schema and software-system.schema publish their own guides", async () => {
-  await withOperations(
+  await withOperationsApi(
     [
       ["use-case", entityUseCase, createEntityUseCase({ resolveScope })],
       ["software-system", entitySoftwareSystem, createEntitySoftwareSystem({ resolveScope })],
     ],
-    async (invoke) => {
-      const result = await runCli(["invoke", "use-case.schema", "{}"], {
-        operations: { list: () => ["use-case.schema"], describe: () => undefined, invoke },
+    async (api) => {
+      const invoke = entityCalls(api);
+      const result = await runCli(["invoke", useCaseSchema.name, "{}"], {
+        operations: { list: () => [useCaseSchema.name], describe: () => undefined, invoke: api.invoke },
       });
       assert.equal(result.exitCode, 0);
-      const pilot = result.output as { authoringGuide?: unknown };
-      const system = await invoke<{ authoringGuide?: unknown }>("software-system.schema", {});
+      const pilot = graphRow.parse(result.output);
+      const system = await invoke(systemSchema, {});
       assert.ok(pilot.authoringGuide);
       const guide = readAuthoringGuide(pilot.authoringGuide);
       assert.ok(guide?.locales.en.hints["steps[].label"]);
@@ -272,7 +292,7 @@ void test("all eleven wave-two schemas publish bounded, bilingual guidance for d
     crosscuttingSchema,
     ruleSchema,
   ]) {
-    const raw: unknown = Reflect.get(descriptor, "authoringGuide");
+    const raw = "authoringGuide" in descriptor ? descriptor.authoringGuide : undefined;
     const guide = readAuthoringGuide(raw);
     assert.ok(guide, descriptor.kind);
     assert.ok(authoringGuideBytes(raw) <= MAX_AUTHORING_GUIDE_BYTES, descriptor.kind);
@@ -311,7 +331,7 @@ void test("all ten wave-3B schemas publish bounded, bilingual guidance for decla
     incidentSchema,
     taskSchema,
   ]) {
-    const raw: unknown = Reflect.get(descriptor, "authoringGuide");
+    const raw = "authoringGuide" in descriptor ? descriptor.authoringGuide : undefined;
     const guide = readAuthoringGuide(raw);
     assert.ok(guide, descriptor.kind);
     assert.ok(authoringGuideBytes(raw) <= MAX_AUTHORING_GUIDE_BYTES, descriptor.kind);
