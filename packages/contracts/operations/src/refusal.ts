@@ -147,7 +147,7 @@ export function operationLocale(preferences: string | null): Locale {
   return supported[0]?.language === "ru" ? "ru" : "en";
 }
 
-type RefusalValue = object | string | number | boolean | bigint | symbol | null | undefined;
+type RefusalValue = string | number | boolean | null | undefined | readonly RefusalValue[] | { readonly [key: string]: RefusalValue };
 type RefusalRecord = Record<string, RefusalValue>;
 
 function translate(messages: Record<string, readonly [string, string]>, code: RefusalValue, locale: Locale) {

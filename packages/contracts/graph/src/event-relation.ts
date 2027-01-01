@@ -1,6 +1,6 @@
 const EDGE_RE = /^([a-z][a-z0-9_.-]*):([a-z0-9][a-z0-9._-]*):([a-z0-9][a-z0-9._-]*)$/i;
 export const isRelation = (topic: string) => topic.startsWith("relation.");
-type EdgeValue = object | string | number | boolean | bigint | symbol | null | undefined;
+type EdgeValue = string | number | boolean | null | undefined | readonly EdgeValue[] | { readonly [key: string]: EdgeValue };
 
 const str = (v: EdgeValue) => (typeof v === "string" && v.trim() ? v : undefined);
 function parseEdge(raw?: string) {

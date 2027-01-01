@@ -2,7 +2,14 @@ import type { SafeJson } from "@madarch/contract-audit";
 import type { OperationDispatch, OperationSchema } from "@madarch/contract-operations";
 import { redactAuditValue } from "./redact.ts";
 
-type ScopeValue = string | number | boolean | null | undefined | object | symbol | bigint;
+type ScopeValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly ScopeValue[]
+  | { readonly [key: string]: ScopeValue };
 type ScopeRecord = Readonly<Record<string, ScopeValue>>;
 
 const object = (v: ScopeValue): ScopeRecord | undefined =>
@@ -141,6 +148,9 @@ export function safeArgsFrom(
 ): SafeJson {
   if ("parse" in schema) return fromDispatch(dispatch, value as ScopeValue);
   return (
-    project(schema, value as ScopeValue, 0, { definitions: get(schema, "definitions"), visiting: new Set() }) ?? null
+    project(schema as ScopeValue, value as ScopeValue, 0, {
+      definitions: get(schema as ScopeValue, "definitions"),
+      visiting: new Set(),
+    }) ?? null
   );
 }

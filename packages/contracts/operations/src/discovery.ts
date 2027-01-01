@@ -23,7 +23,7 @@ type Discovery = {
   describe(name: string): MaybePromise<OperationDescriptor | undefined>;
 };
 
-type DiscoveryValue = object | string | number | boolean | bigint | symbol | null | undefined;
+type DiscoveryValue = string | number | boolean | null | undefined | readonly DiscoveryValue[] | { readonly [key: string]: DiscoveryValue };
 type Filters = { query?: string; prefix?: string; type?: string; mode?: string; cursor?: string };
 function assertField(name: string, value: DiscoveryValue) {
   if (!Object.hasOwn(operationListSchema.properties, name)) throw new Error("Invalid input");

@@ -4,9 +4,7 @@ apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	9a93e22c9261fa24b
 apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 apps/madarch/src/client.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 apps/madarch/src/host.ts	strict-typing/unknown	0d71ca60e5174379b05e2069
-apps/madarch/src/main.ts	strict-typing/string-invoke	cbc5529193e0b532ffda911e
 apps/madarch/src/main.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-apps/madarch/src/main.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
 apps/madarch/src/workspace-cleanup.ts	strict-typing/unknown	17e3b3a0b648af716900edc5
 apps/madarch/src/workspace-cleanup.ts	strict-typing/unknown	643ae024ef7d88d40b1a753e
 apps/madarch/src/workspace-cleanup.ts	strict-typing/unknown	8a812fc0b04cd1b39355315c
@@ -49,7 +47,6 @@ packages/contracts/i18n/src/index.ts	strict-typing/unknown	6b18c0cc40cf0db990af1
 packages/contracts/i18n/src/index.ts	strict-typing/unknown	6b18c0cc40cf0db990af109c
 packages/contracts/i18n/src/index.ts	strict-typing/unknown	6c28f20c40a4630475c395a4
 packages/contracts/i18n/src/index.ts	strict-typing/unknown	6c28f20c40a4630475c395a4
-packages/contracts/i18n/src/index.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 packages/contracts/i18n/src/index.ts	strict-typing/unknown	d03230c51641e8c46e69ff34
 packages/contracts/i18n/src/index.ts	strict-typing/unknown	d84340ea5b96ad7dec5712f2
 packages/contracts/localization/src/index.ts	strict-typing/unknown	a354dfe5ff3d2868f3e138bf
@@ -67,8 +64,6 @@ packages/contracts/object/src/validate.ts	strict-typing/unknown	06ab534c79d5d54a
 packages/contracts/object/src/validate.ts	strict-typing/unknown	144651654ae89ac5abf938b7
 packages/contracts/object/src/validate.ts	strict-typing/unknown	1c7915a00453140d54cf45eb
 packages/contracts/object/src/validate.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-packages/contracts/object/src/validate.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-packages/contracts/object/src/validate.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 packages/contracts/object/src/view-parse.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 packages/contracts/object/src/view-parse.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 packages/contracts/object/src/view-parse.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
@@ -84,17 +79,10 @@ packages/contracts/operations/src/index.ts	strict-typing/unknown	781b894e35cd3d3
 packages/contracts/operations/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 packages/contracts/operations/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 packages/contracts/operations/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
-packages/contracts/operations/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
-packages/contracts/operations/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
-packages/contracts/operations/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
-packages/contracts/operations/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 packages/contracts/operations/src/index.ts	strict-typing/unknown	a3205be4224534b16b6758f4
-packages/contracts/operations/src/index.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-packages/contracts/operations/src/index.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 packages/contracts/operations/src/index.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
 packages/contracts/operations/src/index.ts	strict-typing/unknown	d7342e3fa13ab4ba8eaebb09
 packages/contracts/operations/src/index.ts	strict-typing/unknown	d76050fe3d9438fa7b9ba377
-packages/contracts/operations/src/index.ts	strict-typing/unknown	d9d371909d5bf5063d9580eb
 packages/contracts/operations/src/index.ts	strict-typing/unknown	f93e14f6c46132fadb97779a
 packages/contracts/operations/src/index.ts	strict-typing/unknown	feb24b8ebce5977b8dbca0a8
 packages/contracts/operations/src/refusal.ts	strict-typing/unknown	18fd69fcc7e1757d608c75b1
@@ -104,7 +92,6 @@ packages/contracts/operations/src/refusal.ts	strict-typing/unknown	2925a2ee14616
 packages/contracts/operations/src/refusal.ts	strict-typing/unknown	595bacae150940de3e81d3f4
 packages/contracts/operations/src/refusal.ts	strict-typing/unknown	98d3cf70e28a0c84e9b9b43a
 packages/contracts/operations/src/refusal.ts	strict-typing/unknown	a9168972526280ccbd6593e9
-packages/contracts/operations/src/refusal.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 packages/contracts/operations/src/refusal.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 packages/contracts/operations/src/refusal.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
 packages/contracts/operations/src/refusal.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
@@ -162,7 +149,6 @@ packages/contracts/ui/src/roles.ts	strict-typing/unknown	62b317012ff95faf7baee57
 packages/contracts/ui/src/roles.ts	strict-typing/unknown	acaff689ffcc5debcff273e7
 packages/contracts/ui/src/runtime.ts	strict-typing/unknown	511c7c1cbe00d1a54e52afe8
 packages/contracts/ui/src/runtime.ts	strict-typing/unknown	93ff5d00c355e97838eb93c4
-packages/contracts/ui/src/runtime.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 packages/contracts/ui/src/runtime.ts	strict-typing/unknown	ae5475aa6d59fbc8baccbd3f
 packages/contracts/ui/src/runtime.ts	strict-typing/unknown	c589acd674e0aa0f0db12de9
 packages/contracts/ui/src/runtime.ts	strict-typing/unknown	d9ea1a16710c9743e72c9066
@@ -171,7 +157,6 @@ packages/contracts/ui/src/runtime.ts	strict-typing/unknown	f01eeafceb103ce13beb7
 packages/contracts/ui/src/runtime.ts	strict-typing/unknown	f0f19c3c96f41b1e630db0ee
 packages/contracts/ui/src/runtime.ts	strict-typing/unknown	f87979d2df34e7d894c18d4c
 packages/contracts/ui/src/server-folder-picker.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-packages/contracts/ui/src/server-folder-picker.ts	strict-typing/unknown	cd00951a68efc91dbbb2dd4e
 packages/contracts/ui/src/shell-components.ts	strict-typing/unknown	f78e65f99caf8d1ce94d1e08
 packages/contracts/ui/src/table-layout.ts	strict-typing/unknown	9b55600b229ce2aabedd63ba
 packages/contracts/ui/src/target.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
@@ -181,35 +166,20 @@ packages/contracts/ui/src/workspace-navigation.ts	strict-typing/unknown	1fadac51
 packages/contracts/workspace-state/src/index.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 packages/contracts/workspace-state/src/index.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 packages/contracts/workspace-state/src/index.ts	strict-typing/unknown	18530be1c7b8fd460416d367
-packages/entity-runtime/src/domain-pack.ts	strict-typing/double-cast	37aeb97f87d787346b9e0666
-packages/entity-runtime/src/graph.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 packages/entity-runtime/src/graph.ts	strict-typing/unknown	f445e21646f224ef4db080b0
 packages/kernel/src/bootstrap.ts	strict-typing/unknown	6abd8935734428fb10a8660c
 packages/kernel/src/bootstrap.ts	strict-typing/unknown	f6a8685a56590b834bc94f2d
-packages/kernel/src/composition.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
-packages/kernel/src/lifecycle.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
-packages/kernel/src/observability.ts	strict-typing/unknown	c80de2a6d8abcb8f5dacd00b
 packages/kernel/src/supervisor.ts	strict-typing/unknown	0e9d2b89efca965d83a84f38
-packages/kernel/src/supervisor.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
-packages/kernel/src/tracing.ts	strict-typing/double-cast	4b8386c71b6af4b90f36a4f7
-packages/kernel/src/tracing.ts	strict-typing/double-cast	f22a4db5d58f2bccabf8f3a8
 packages/kernel/src/tracing.ts	strict-typing/unknown	034458e9f3ec909ba143ecd1
 packages/kernel/src/tracing.ts	strict-typing/unknown	0b01a1924c4b9ec3d743567b
 packages/kernel/src/tracing.ts	strict-typing/unknown	0fac63e0f3c46a1b59abd392
-packages/kernel/src/tracing.ts	strict-typing/unknown	0fac63e0f3c46a1b59abd392
-packages/kernel/src/tracing.ts	strict-typing/unknown	0fcc791b4fa623417fe6dd3d
-packages/kernel/src/tracing.ts	strict-typing/unknown	78e39a468c8d48f787dc8b7c
 packages/kernel/src/tracing.ts	strict-typing/unknown	89a751a8c66359b36714798e
 packages/kernel/src/tracing.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-packages/kernel/src/tracing.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-packages/kernel/src/tracing.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
-packages/kernel/src/tracing.ts	strict-typing/unknown	d195b29ac50dd8ef18f4fbef
 packages/operation-scope/src/abort.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 packages/operation-scope/src/abort.ts	strict-typing/unknown	a7bf715502dc50e644ed8fff
 packages/operation-scope/src/abort.ts	strict-typing/unknown	c9abe751e81909884d47734c
 packages/operation-scope/src/index.ts	strict-typing/unknown	4bcd58dbda3e5dd118082112
 packages/operation-scope/src/index.ts	strict-typing/unknown	a9168972526280ccbd6593e9
-packages/operation-scope/src/index.ts	strict-typing/unknown	d9d371909d5bf5063d9580eb
 packages/operation-scope/src/redact.ts	strict-typing/string-operation-filter	35bdfc47af9cc7cd0c1868b5
 packages/operation-scope/src/redact.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 packages/operation-scope/src/redact.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
@@ -235,19 +205,14 @@ packages/plugin-api/src/index.ts	strict-typing/unknown	1dcfc4f287def6d4eba730ba
 packages/plugin-api/src/index.ts	strict-typing/unknown	423ec2fd41f676692c407b34
 packages/plugin-api/src/index.ts	strict-typing/unknown	434a6c331e515ba62b45a21d
 packages/plugin-api/src/index.ts	strict-typing/unknown	868311b29f5f9ce73fa6a786
-packages/plugin-api/src/index.ts	strict-typing/unknown	90de0822ff69aa1230204db2
 packages/plugin-api/src/index.ts	strict-typing/unknown	a12a42e4eba5db6334046d09
 plugins/ai/acp/src/client.ts	strict-typing/unknown	52e9976dff1c75833e73e98b
 plugins/ai/acp/src/client.ts	strict-typing/unknown	9f782072b3dc7ede478ef602
 plugins/ai/acp/src/client.ts	strict-typing/unknown	fea4479e83fb24ef492093df
 plugins/ai/acp/src/events.ts	strict-typing/unknown	2da9b6d076a14b9e2ddbfa8e
 plugins/ai/acp/src/events.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/ai/acp/src/events.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/ai/acp/src/events.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/ai/acp/src/events.ts	strict-typing/unknown	dede4675f334c130f4dfacb8
 plugins/ai/acp/src/events.ts	strict-typing/unknown	e6a5af378d01cfb1ab4fd9ac
-plugins/ai/acp/src/events.ts	strict-typing/unknown	e6dfb22da5dcaba96cc0d4fe
-plugins/ai/acp/src/mcp.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/ai/acp/src/mcp.ts	strict-typing/unknown	c1b3a10fbf56111916d41c9d
 plugins/ai/acp/src/mcp.ts	strict-typing/unknown	ce2993721ebb6c3fe5c1f093
 plugins/ai/acp/src/mcp.ts	strict-typing/unknown	daddfab0d625a201d85f7fc0
@@ -262,9 +227,6 @@ plugins/ai/acp/src/session.ts	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753
 plugins/ai/acp/src/session.ts	strict-typing/unknown	c1b3a10fbf56111916d41c9d
 plugins/auth/local/src/credentials.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/auth/local/src/credentials.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/auth/local/src/credentials.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/auth/local/src/credentials.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/auth/local/src/credentials.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/auth/local/src/credentials.ts	strict-typing/unknown	cb1084adda7a3a10ac693ed1
 plugins/auth/local/src/index.ts	strict-typing/unknown	21d6bc10d11fc2b3c08ea8a5
 plugins/auth/local/src/index.ts	strict-typing/unknown	748be3ab1759f0eda7077a4d
@@ -273,9 +235,6 @@ plugins/auth/local/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 plugins/auth/local/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 plugins/auth/local/src/index.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/auth/local/src/index.ts	strict-typing/unknown	e2ac9d2bdaf22f04fd034ffa
-plugins/auth/local/src/oauth.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/auth/local/src/oauth.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/auth/local/src/oauth.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/entity/adr/src/ops.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/entity/adr/src/ops.ts	strict-typing/unknown	5539a914938ca656b303f859
 plugins/entity/adr/src/ops.ts	strict-typing/unknown	e64a6192c82dce66de890442
@@ -285,7 +244,6 @@ plugins/entity/adr/src/store.ts	strict-typing/unknown	60cc844c0dc339965413adf9
 plugins/entity/adr/src/store.ts	strict-typing/unknown	812861450a0407e69571bf8a
 plugins/entity/adr/src/store.ts	strict-typing/unknown	812861450a0407e69571bf8a
 plugins/entity/adr/src/store.ts	strict-typing/unknown	984ec420adfae8f955acbcc0
-plugins/entity/adr/src/store.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/entity/adr/src/store.ts	strict-typing/unknown	f2f0704a451b0bd9a4e8d3d9
 plugins/entity/adr/src/validators.ts	strict-typing/unknown	3edfac3a4230677e10c74c2b
 plugins/entity/component/src/ops.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
@@ -300,7 +258,6 @@ plugins/entity/component/src/store.ts	strict-typing/unknown	812861450a0407e69571
 plugins/entity/component/src/store.ts	strict-typing/unknown	8d67874bc4edd464b9e12d26
 plugins/entity/component/src/store.ts	strict-typing/unknown	8f25c94074efe1e54261ef18
 plugins/entity/component/src/store.ts	strict-typing/unknown	984ec420adfae8f955acbcc0
-plugins/entity/component/src/store.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/entity/component/src/store.ts	strict-typing/unknown	f2f0704a451b0bd9a4e8d3d9
 plugins/entity/component/src/validators.ts	strict-typing/unknown	3edfac3a4230677e10c74c2b
 plugins/entity/diagram/src/meta.ts	strict-typing/unknown	22895e136da7351ed3fec690
@@ -318,7 +275,6 @@ plugins/entity/diagram/src/store.ts	strict-typing/unknown	812861450a0407e69571bf
 plugins/entity/diagram/src/store.ts	strict-typing/unknown	812861450a0407e69571bf8a
 plugins/entity/diagram/src/store.ts	strict-typing/unknown	812861450a0407e69571bf8a
 plugins/entity/diagram/src/store.ts	strict-typing/unknown	984ec420adfae8f955acbcc0
-plugins/entity/diagram/src/store.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/entity/diagram/src/store.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/entity/diagram/src/store.ts	strict-typing/unknown	d273a1d91ad65a71c8bf9649
 plugins/entity/diagram/src/store.ts	strict-typing/unknown	f2f0704a451b0bd9a4e8d3d9
@@ -352,7 +308,6 @@ plugins/entity/task/src/query.ts	strict-typing/unknown	6163c8b945afd773e614bada
 plugins/entity/task/src/spec.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/entity/task/src/store.ts	strict-typing/unknown	3312bdd00cc2a1bdcc4e98d0
 plugins/entity/task/src/store.ts	strict-typing/unknown	5120883eb56b28ca4399bece
-plugins/entity/task/src/store.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/entity/task/src/store.ts	strict-typing/unknown	812861450a0407e69571bf8a
 plugins/entity/task/src/store.ts	strict-typing/unknown	812861450a0407e69571bf8a
 plugins/entity/task/src/store.ts	strict-typing/unknown	984ec420adfae8f955acbcc0
@@ -395,7 +350,6 @@ plugins/interface/cli/src/graph.ts	strict-typing/unknown	9a93e22c9261fa24b1be40c
 plugins/interface/cli/src/graph.ts	strict-typing/unknown	9f9b4c361ef4b287d2e2b9b1
 plugins/interface/cli/src/graph.ts	strict-typing/unknown	9f9b4c361ef4b287d2e2b9b1
 plugins/interface/cli/src/graph.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/interface/cli/src/graph.ts	strict-typing/unknown	c6ba9786553ab82cdc4a55ed
 plugins/interface/cli/src/index.ts	strict-typing/string-operation-filter	2f90ca6341e2f275c256537b
 plugins/interface/cli/src/index.ts	strict-typing/unknown	19ebc302ed300389921ce7a1
 plugins/interface/cli/src/index.ts	strict-typing/unknown	1dcfc4f287def6d4eba730ba
@@ -421,8 +375,6 @@ plugins/interface/web/src/binding.ts	strict-typing/unknown	991c9f0ac425e5692dc21
 plugins/interface/web/src/binding.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/interface/web/src/binding.ts	strict-typing/unknown	e1d5433c6babe447493c2b8c
 plugins/interface/web/src/binding.ts	strict-typing/unknown	f01eeafceb103ce13beb7b86
-plugins/interface/web/src/browser.ts	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753
-plugins/interface/web/src/bundle-store.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
 plugins/interface/web/src/compose.ts	strict-typing/unknown	b02cef331cb145295c8b13e2
 plugins/interface/web/src/compose.ts	strict-typing/unknown	f01eeafceb103ce13beb7b86
 plugins/interface/web/src/compose.ts	strict-typing/unknown	f01eeafceb103ce13beb7b86
@@ -434,7 +386,6 @@ plugins/interface/web/src/domain-events.ts	strict-typing/unknown	f87979d2df34e7d
 plugins/interface/web/src/domain-events.ts	strict-typing/unknown	f87979d2df34e7d894c18d4c
 plugins/interface/web/src/domain-events.ts	strict-typing/unknown	f87979d2df34e7d894c18d4c
 plugins/interface/web/src/event-client.ts	strict-typing/unknown	f87979d2df34e7d894c18d4c
-plugins/interface/web/src/http.ts	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753
 plugins/interface/web/src/http.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 plugins/interface/web/src/http.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/interface/web/src/http.ts	strict-typing/unknown	b624a89a5a105c3eadabe20a
@@ -443,7 +394,6 @@ plugins/interface/web/src/http.ts	strict-typing/unknown	efc3f0d27b01a3af9f9c8a4e
 plugins/interface/web/src/http.ts	strict-typing/unknown	fea575c40194cc89eed34ca7
 plugins/interface/web/src/inspection-props.ts	strict-typing/unknown	6a1d1e18ce0998bb08fc7aa5
 plugins/interface/web/src/locale-overlay.ts	strict-typing/unknown	385295917f92318ea6fc5653
-plugins/interface/web/src/mcp-route.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/interface/web/src/oauth-authorize-params.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/interface/web/src/oauth-authorize-params.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/interface/web/src/oauth-authorize-params.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
@@ -458,12 +408,9 @@ plugins/interface/web/src/oauth-consent-client.ts	strict-typing/unknown	587e1998
 plugins/interface/web/src/oauth-consent-client.ts	strict-typing/unknown	ab527f6c9ab43540becb438f
 plugins/interface/web/src/oauth-consent-client.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/interface/web/src/oauth-consent-client.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/interface/web/src/oauth-consent.tsx	strict-typing/unknown	cd00951a68efc91dbbb2dd4e
 plugins/interface/web/src/oauth-params.ts	strict-typing/unknown	0ce34c4ba3483fdacbc6cffb
 plugins/interface/web/src/oauth-params.ts	strict-typing/unknown	5bece1cefb2d68035632a210
 plugins/interface/web/src/oauth-params.ts	strict-typing/unknown	80325bb25d33d7d74129b9a0
-plugins/interface/web/src/oauth-params.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/interface/web/src/oauth-params.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/interface/web/src/oauth-params.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/interface/web/src/oauth-params.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/interface/web/src/oauth-params.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
@@ -478,7 +425,6 @@ plugins/interface/web/src/oauth-token.ts	strict-typing/unknown	b4cf14681df70b29f
 plugins/interface/web/src/object-extension-node.tsx	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753
 plugins/interface/web/src/object-extension-node.tsx	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 plugins/interface/web/src/operations-client.ts	strict-typing/unknown	3e0d20f9c383b65afc8352f7
-plugins/interface/web/src/operations-client.ts	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753
 plugins/interface/web/src/operations-client.ts	strict-typing/unknown	64bd9c0a818cd60744916b35
 plugins/interface/web/src/operations-client.ts	strict-typing/unknown	74ce4dc0f791498544d88ce9
 plugins/interface/web/src/operations-client.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
@@ -492,7 +438,6 @@ plugins/interface/web/src/platform-assets.ts	strict-typing/unknown	1726ea5ec7314
 plugins/interface/web/src/platform-assets.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/interface/web/src/platform-assets.ts	strict-typing/unknown	d24c1d116ffda22e64f9bbc9
 plugins/interface/web/src/platform-runtime.ts	strict-typing/unknown	9ae1246a4302637c5f5c1a7e
-plugins/interface/web/src/prebuilt-assets.ts	strict-typing/unknown	984ec420adfae8f955acbcc0
 plugins/interface/web/src/prebuilt-assets.ts	strict-typing/unknown	a59df1c9ac3ef5d6ead90c4e
 plugins/interface/web/src/react-mount.tsx	strict-typing/unknown	c703f7f57275e80bd0d542de
 plugins/interface/web/src/react-registry.tsx	strict-typing/unknown	1475f2fbfec04c55a89678c7
@@ -503,7 +448,6 @@ plugins/interface/web/src/react-registry.tsx	strict-typing/unknown	bc911296ffbb0
 plugins/interface/web/src/react-registry.tsx	strict-typing/unknown	beb4ddedc9c78102b53eb3a8
 plugins/interface/web/src/react-registry.tsx	strict-typing/unknown	c0820cb0d1c386ebcbe19f79
 plugins/interface/web/src/react-registry.tsx	strict-typing/unknown	c9c5a451b8ef492d28908d64
-plugins/interface/web/src/renderer-metadata.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/interface/web/src/screen-inspection.tsx	strict-typing/unknown	0a69bff0c06aa90ef799f362
 plugins/interface/web/src/screen-inspection.tsx	strict-typing/unknown	5b2d6c2125c01e4cdb98ab4e
 plugins/interface/web/src/screen-inspection.tsx	strict-typing/unknown	5b2d6c2125c01e4cdb98ab4e
@@ -511,10 +455,8 @@ plugins/interface/web/src/screen-inspection.tsx	strict-typing/unknown	600d0115b2
 plugins/interface/web/src/screen-inspection.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/interface/web/src/screen-inspection.tsx	strict-typing/unknown	c7864ae5b477a938743b1cea
 plugins/interface/web/src/screen-inspection.tsx	strict-typing/unknown	e643fa05ed29a975fc3228aa
-plugins/interface/web/src/shell.ts	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753
 plugins/interface/web/src/slot-update.ts	strict-typing/unknown	37e2e5c96529d65b00adf93b
 plugins/interface/web/src/slot-update.ts	strict-typing/unknown	600dba89c224edbb1eafbdae
-plugins/interface/web/src/slot-update.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/interface/web/src/slot-update.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/interface/web/src/slot-update.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/interface/web/src/slot-update.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
@@ -526,10 +468,8 @@ plugins/interface/web/src/workspace-node-hooks.ts	strict-typing/unknown	b02cef33
 plugins/interface/web/src/workspace-node-hooks.ts	strict-typing/unknown	b2ecbc665a244135f97d6c20
 plugins/interface/web/src/workspace-node-hooks.ts	strict-typing/unknown	f01eeafceb103ce13beb7b86
 plugins/interface/web/src/workspace-node-hooks.ts	strict-typing/unknown	f01eeafceb103ce13beb7b86
-plugins/interface/web/src/workspace-operations.ts	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753
 plugins/interface/web/src/workspace-page.tsx	strict-typing/unknown	247e79d0ffaf25bf924897b2
 plugins/interface/web/src/workspace-page.tsx	strict-typing/unknown	f01eeafceb103ce13beb7b86
-plugins/interface/web/src/workspace-route.ts	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753
 plugins/interface/web/src/workspace-route.ts	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753
 plugins/interface/web/src/workspace-state.ts	strict-typing/string-invoke	a7e8153d02ca8af5f2f5e1d4
 plugins/interface/web/src/workspace-state.ts	strict-typing/string-operation-filter	dfe3a5e9b9728d486c44a2bc
@@ -644,7 +584,6 @@ plugins/page/automations/src/workflow-form.tsx	strict-typing/unknown	f2d67c29f7f
 plugins/page/catalog/src/dependency-diagram.ts	strict-typing/unknown	32fbc7f25d568668970a3c79
 plugins/page/catalog/src/dependency-diagram.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/page/catalog/src/dependency-section.tsx	strict-typing/string-invoke	b215d65adefdfe855c0e2fe4
-plugins/page/catalog/src/dependency-section.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/page/catalog/src/dependency-section.tsx	strict-typing/unknown	c2212d71df27515076a6fae1
 plugins/page/catalog/src/model.ts	strict-typing/string-operation-filter	dcfc7e0550ee085856db2c21
 plugins/page/catalog/src/model.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
@@ -658,7 +597,6 @@ plugins/page/catalog/src/model.ts	strict-typing/unknown	32fbc7f25d568668970a3c79
 plugins/page/catalog/src/model.ts	strict-typing/unknown	466d03f34908b70be2b2ec58
 plugins/page/catalog/src/model.ts	strict-typing/unknown	77cbebf473009766ad373b01
 plugins/page/catalog/src/model.ts	strict-typing/unknown	8ba87c8d130a145116b1b604
-plugins/page/catalog/src/model.ts	strict-typing/unknown	8ea6b4db464e49d36495c0a8
 plugins/page/catalog/src/model.ts	strict-typing/unknown	f3e04f00065f0433927c9c77
 plugins/page/catalog/src/model.ts	strict-typing/unknown	f3e04f00065f0433927c9c77
 plugins/page/catalog/src/model.ts	strict-typing/unknown	f3e04f00065f0433927c9c77
@@ -761,7 +699,6 @@ plugins/page/logs/src/feed-types.ts	strict-typing/unknown	587b5b4ee541c805f7f676
 plugins/page/logs/src/json-format.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/page/logs/src/live-feed.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/logs/src/live-feed.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/page/logs/src/live-feed.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/logs/src/live-feed.ts	strict-typing/unknown	31e19e4278503ff8b47bc89d
 plugins/page/logs/src/messages.ts	strict-typing/string-operation-filter	394b105d6cfdb36a0d989f49
 plugins/page/logs/src/messages.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
@@ -783,7 +720,6 @@ plugins/page/object/src/browser.tsx	strict-typing/string-operation-filter	6887ae
 plugins/page/object/src/browser.tsx	strict-typing/string-operation-filter	e603df6d7873047b2a7983e9
 plugins/page/object/src/confirmation.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/object/src/embed-view-data.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/page/object/src/embed-view-data.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/object/src/embed-view-data.ts	strict-typing/unknown	561ced5e851a51674f49081d
 plugins/page/object/src/embed-view-data.ts	strict-typing/unknown	8fe9a69982ce48b0a0a28dfb
 plugins/page/object/src/embed-view-data.ts	strict-typing/unknown	9a1010e1497acfabe2dfe53f
@@ -804,7 +740,6 @@ plugins/page/object/src/format-value.tsx	strict-typing/unknown	5cc0881a0662e5c27
 plugins/page/object/src/format-value.tsx	strict-typing/unknown	98ecdddb936ae79572d1866c
 plugins/page/object/src/format-value.tsx	strict-typing/unknown	98ecdddb936ae79572d1866c
 plugins/page/object/src/format-value.tsx	strict-typing/unknown	b2a3bf3e9f239efdff4d4054
-plugins/page/object/src/format-value.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/page/object/src/format-value.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/page/object/src/format-value.tsx	strict-typing/unknown	ca5563e812244013207fbced
 plugins/page/object/src/format-value.tsx	strict-typing/unknown	ca5563e812244013207fbced
@@ -850,7 +785,6 @@ plugins/page/object/src/fragment-inspector.tsx	strict-typing/unknown	6488f143e2d
 plugins/page/object/src/fragment-inspector.tsx	strict-typing/unknown	6cae32b91b1aee573b298764
 plugins/page/object/src/fragment-inspector.tsx	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/page/object/src/fragment-inspector.tsx	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/page/object/src/fragment-inspector.tsx	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/page/object/src/fragment-inspector.tsx	strict-typing/unknown	7df7b2f7ad15ac4144a4494e
 plugins/page/object/src/fragment-inspector.tsx	strict-typing/unknown	7df7b2f7ad15ac4144a4494e
 plugins/page/object/src/fragment-inspector.tsx	strict-typing/unknown	7ef1579d5b31c438a879c7bb
@@ -863,8 +797,6 @@ plugins/page/object/src/fragment-inspector.tsx	strict-typing/unknown	a8fcfd3aeca
 plugins/page/object/src/fragment-inspector.tsx	strict-typing/unknown	a8fcfd3aecad6f30229912e8
 plugins/page/object/src/fragment-inspector.tsx	strict-typing/unknown	a8fcfd3aecad6f30229912e8
 plugins/page/object/src/fragment-inspector.tsx	strict-typing/unknown	a8fcfd3aecad6f30229912e8
-plugins/page/object/src/fragment-inspector.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/page/object/src/fragment-inspector.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/page/object/src/fragment-inspector.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/page/object/src/fragment-inspector.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/page/object/src/fragment-inspector.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
@@ -882,7 +814,6 @@ plugins/page/object/src/model.ts	strict-typing/unknown	09dc8cd1354283eb2432e100
 plugins/page/object/src/model.ts	strict-typing/unknown	3729d09e14d86d3ad45560ec
 plugins/page/object/src/model.ts	strict-typing/unknown	3a9f1d4b97d853a08e16a982
 plugins/page/object/src/model.ts	strict-typing/unknown	3b5183662f7fc481f2edd21e
-plugins/page/object/src/model.ts	strict-typing/unknown	4883f339656cb4f424422bf5
 plugins/page/object/src/model.ts	strict-typing/unknown	4cd7a32a2dde97cf7feb2973
 plugins/page/object/src/model.ts	strict-typing/unknown	55ba0d25d19b0794a3ea2fb6
 plugins/page/object/src/model.ts	strict-typing/unknown	62899ba3fc506e3ed02eb7e5
@@ -946,8 +877,6 @@ plugins/page/object/src/translation-codec.ts	strict-typing/unknown	06ab534c79d5d
 plugins/page/object/src/translation-codec.ts	strict-typing/unknown	6db363a6063d7da09cb3c79a
 plugins/page/object/src/translation-codec.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/page/object/src/translation-codec.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/page/object/src/translation-codec.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/page/object/src/translation-codec.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/page/object/src/translation-codec.ts	strict-typing/unknown	d9c9a47d17551bb611a82c20
 plugins/page/object/src/translation-codec.ts	strict-typing/unknown	e43a98a637424a2cecc76264
 plugins/page/object/src/translation-write.ts	strict-typing/string-invoke	22ff3c7c2d33686d78ab54ab
@@ -961,7 +890,6 @@ plugins/page/object/src/translation.ts	strict-typing/unknown	992536e56efe4c1aa5a
 plugins/page/object/src/translation.ts	strict-typing/unknown	bbd24708ad0833db785ce7cc
 plugins/page/object/src/translation.ts	strict-typing/unknown	d9c82ebbfe46c0c5c423437c
 plugins/page/object/src/translation.ts	strict-typing/unknown	feadbfa9c187e514072dc8de
-plugins/page/onboarding/src/browser.tsx	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753
 plugins/page/onboarding/src/browser.tsx	strict-typing/unknown	dcdf6b37c85051a224c3241f
 plugins/page/onboarding/src/browser.tsx	strict-typing/unknown	dcdf6b37c85051a224c3241f
 plugins/page/onboarding/src/cards.tsx	strict-typing/string-invoke	0f3f9612d6472a923769c862
@@ -993,7 +921,6 @@ plugins/page/onboarding/src/source-step.tsx	strict-typing/string-operation-filte
 plugins/page/onboarding/src/source-step.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/onboarding/src/source-step.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/onboarding/src/source-step.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/page/onboarding/src/source-step.tsx	strict-typing/unknown	cd00951a68efc91dbbb2dd4e
 plugins/page/onboarding/src/source-step.tsx	strict-typing/unknown	fcd63d871da0b007f0161e84
 plugins/page/onboarding/src/source-types.ts	strict-typing/string-invoke	6e58e547113fa07cf81710b0
 plugins/page/onboarding/src/source-types.ts	strict-typing/unknown	1a1f147c45de16f723f0dfaf
@@ -1011,7 +938,6 @@ plugins/page/settings/src/model.ts	strict-typing/string-invoke	aada6f62077ded253
 plugins/page/settings/src/navigation-options.ts	strict-typing/string-operation-filter	00c1b27f8e2b93f63d5e631b
 plugins/page/settings/src/pairing-clients.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
 plugins/page/settings/src/pairing-clients.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
-plugins/page/settings/src/pairing-clients.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
 plugins/page/settings/src/pairing-live.tsx	strict-typing/unknown	f87979d2df34e7d894c18d4c
 plugins/page/settings/src/pairing-live.tsx	strict-typing/unknown	f87979d2df34e7d894c18d4c
 plugins/page/settings/src/pairing-live.tsx	strict-typing/unknown	f87979d2df34e7d894c18d4c
@@ -1021,7 +947,6 @@ plugins/page/settings/src/pairing-model.ts	strict-typing/unknown	c703f7f57275e80
 plugins/page/settings/src/pairing-ui.tsx	strict-typing/string-invoke	76189e1cbcf197a266759394
 plugins/page/settings/src/pairing-ui.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/page/settings/src/pairing-ui.tsx	strict-typing/unknown	fea575c40194cc89eed34ca7
-plugins/page/settings/src/pairing.tsx	strict-typing/unknown	c703f7f57275e80bd0d542de
 plugins/page/settings/src/template-editor.tsx	strict-typing/string-invoke	fcd34ece3b16e77315069899
 plugins/page/settings/src/workspace-list.tsx	strict-typing/string-invoke	8539041d624b4c10d50f61d0
 plugins/page/sources/src/browser.tsx	strict-typing/string-operation-filter	5aafcc63bfd64c7ebd0e9dd3
@@ -1041,10 +966,7 @@ plugins/page/sources/src/connections.tsx	strict-typing/unknown	cd00951a68efc91db
 plugins/page/sources/src/connections.tsx	strict-typing/unknown	fa5679ced0e6b9a01e9ab535
 plugins/page/sources/src/connections.tsx	strict-typing/unknown	fea4479e83fb24ef492093df
 plugins/platform/ai/src/grant.ts	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753
-plugins/platform/ai/src/grant.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/platform/ai/src/grant.ts	strict-typing/unknown	7ba668c182b0e97298dd0cf3
-plugins/platform/ai/src/grant.ts	strict-typing/unknown	c1b3a10fbf56111916d41c9d
-plugins/platform/ai/src/open.ts	strict-typing/unknown	c1b3a10fbf56111916d41c9d
 plugins/platform/ai/src/session.ts	strict-typing/unknown	04d6c2d8ca94932399ce26e5
 plugins/platform/ai/src/session.ts	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753
 plugins/platform/ai/src/settings-operations.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
@@ -1057,7 +979,6 @@ plugins/platform/ai/src/settings-operations.ts	strict-typing/unknown	b4cf14681df
 plugins/platform/ai/src/settings-operations.ts	strict-typing/unknown	f289c879fb2ccfa979ada74b
 plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
-plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
@@ -1065,20 +986,16 @@ plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	b4cf14681
 plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	d2fa6679552f6d12307299ea
 plugins/platform/contract-validator/src/json-data.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/platform/contract-validator/src/json-data.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/platform/contract-validator/src/json-data.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/platform/contract-validator/src/json-data.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/platform/contract-validator/src/json-data.ts	strict-typing/unknown	d4253d7607a1b77859f18ac8
 plugins/platform/events/src/index.ts	strict-typing/unknown	d2fa6679552f6d12307299ea
 plugins/platform/events/src/index.ts	strict-typing/unknown	f87979d2df34e7d894c18d4c
 plugins/platform/fill/src/agent.ts	strict-typing/unknown	0078536c8cc59f82227ec1cb
 plugins/platform/fill/src/agent.ts	strict-typing/unknown	217e97e940dfe6e2e9fbb3f1
-plugins/platform/fill/src/agent.ts	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753
 plugins/platform/fill/src/connections.ts	strict-typing/unknown	1c44421906200895161096a6
 plugins/platform/fill/src/connections.ts	strict-typing/unknown	54d5b6ddd1072eefe3d3977b
 plugins/platform/fill/src/connections.ts	strict-typing/unknown	e9315cee58a0f5f537f3d589
 plugins/platform/fill/src/executor.ts	strict-typing/string-invoke	876adcedaaff3bef11f3609b
 plugins/platform/fill/src/executor.ts	strict-typing/unknown	336ebe878e0a20f51b447811
-plugins/platform/fill/src/executor.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/platform/fill/src/orchestrator.ts	strict-typing/unknown	0b85ffe6921fad8165564234
 plugins/platform/fill/src/orchestrator.ts	strict-typing/unknown	ba7da897d3a40cb27850fc11
 plugins/platform/fill/src/orchestrator.ts	strict-typing/unknown	c1b3a10fbf56111916d41c9d
@@ -1086,24 +1003,16 @@ plugins/platform/fill/src/orchestrator.ts	strict-typing/unknown	c1b3a10fbf561119
 plugins/platform/fill/src/orchestrator.ts	strict-typing/unknown	cd00951a68efc91dbbb2dd4e
 plugins/platform/fill/src/plan.ts	strict-typing/string-operation-filter	a438f4c29f6ec5fbc5825b28
 plugins/platform/network/src/dns.ts	strict-typing/unknown	2b9482ebec4ad46d71f973d6
-plugins/platform/network/src/dns.ts	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753
 plugins/platform/network/src/gateway.ts	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753
 plugins/platform/operations/src/audit.ts	strict-typing/string-operation-filter	da393d46b70cfb778ec68b81
-plugins/platform/translation/src/ai-port.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/platform/translation/src/call.ts	strict-typing/unknown	79362255cb6694dbec9b6cbf
 plugins/platform/translation/src/call.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
-plugins/platform/translation/src/field-guard.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/platform/translation/src/graph-resolve.ts	strict-typing/unknown	7fec623af3e4775130d9ea18
 plugins/platform/translation/src/graph-state.ts	strict-typing/unknown	2ac96436424c093d7c33a6a8
 plugins/platform/translation/src/graph-translate.ts	strict-typing/unknown	2b9482ebec4ad46d71f973d6
 plugins/platform/translation/src/owner-codec.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/platform/translation/src/owner-codec.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/platform/translation/src/owner-codec.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/platform/translation/src/owner-codec.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/platform/translation/src/owner-codec.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/platform/translation/src/owner-codec.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/platform/translation/src/owner-codec.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/platform/translation/src/owner-codec.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/platform/translation/src/owner-codec.ts	strict-typing/unknown	8790e8fe238dd8206dbb8235
 plugins/platform/translation/src/owner-codec.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/platform/translation/src/owner-codec.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
@@ -1150,7 +1059,6 @@ plugins/preset/dev-workspace/src/seed-op.ts	strict-typing/unknown	c2212d71df2751
 plugins/preset/dev-workspace/src/seed-op.ts	strict-typing/unknown	e3bd350ef8a0809a534efab1
 plugins/preset/product-management/src/schema.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/preset/product-management/src/schema.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/preset/product-management/src/schema.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/preset/product-management/src/schema.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 plugins/preset/product-management/src/schema.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 plugins/preset/product-management/src/schema.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
@@ -1165,9 +1073,7 @@ plugins/queue/pg-boss/src/delivery.ts	strict-typing/unknown	b4cf14681df70b29fdc2
 plugins/renderer/archify/src/browser.ts	strict-typing/string-invoke	a0656f99f6f4429f34586056
 plugins/renderer/archify/src/browser.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/renderer/archify/src/browser.ts	strict-typing/unknown	0705d5db2381577b09fbfd42
-plugins/renderer/archify/src/browser.ts	strict-typing/unknown	654236fe38176c5653fcbcf8
 plugins/renderer/archify/src/browser.ts	strict-typing/unknown	8944d3254009b5d8f1b02846
-plugins/renderer/archify/src/browser.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/renderer/archify/src/browser.ts	strict-typing/unknown	bc9985f1c260740381dcdc90
 plugins/renderer/archify/src/browser.ts	strict-typing/unknown	bc9985f1c260740381dcdc90
 plugins/renderer/archify/src/browser.ts	strict-typing/unknown	bc9985f1c260740381dcdc90
@@ -1207,7 +1113,6 @@ plugins/renderer/charts/src/spec.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22
 plugins/renderer/charts/src/spec.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/renderer/charts/src/spec.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/renderer/likec4/src/browser.ts	strict-typing/string-invoke	7ddb33aa3ea44fb802736225
-plugins/renderer/likec4/src/browser.ts	strict-typing/unknown	112a6a4815aff3fd79acfbb1
 plugins/renderer/likec4/src/browser.ts	strict-typing/unknown	7b8cf4d8fb179461ac603656
 plugins/renderer/likec4/src/browser.ts	strict-typing/unknown	a9168972526280ccbd6593e9
 plugins/renderer/likec4/src/browser.ts	strict-typing/unknown	c5e26e54e04b8951643a0e2f
@@ -1243,7 +1148,6 @@ plugins/storage/graph/src/index.ts	strict-typing/unknown	ca715c7ba94dddf86e64f87
 plugins/storage/graph/src/statements.ts	strict-typing/unknown	39bc974a32ec44960b6796d4
 plugins/storage/postgres/src/client.ts	strict-typing/unknown	4d3f082a552d0dd04c8c0df4
 plugins/storage/postgres/src/client.ts	strict-typing/unknown	7f8630469955b3b15223ab94
-plugins/storage/postgres/src/client.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
 plugins/storage/postgres/src/event-log.ts	strict-typing/unknown	4a284a294689aca95f27190c
 plugins/storage/postgres/src/event-log.ts	strict-typing/unknown	4a284a294689aca95f27190c
 plugins/storage/postgres/src/event-log.ts	strict-typing/unknown	62d1dcf9d4be3962d974a81e
@@ -1262,7 +1166,6 @@ plugins/storage/workspace/src/postgres-store.ts	strict-typing/unknown	192c014341
 plugins/storage/workspace/src/postgres-store.ts	strict-typing/unknown	283e88839ab5b109632b4c1f
 plugins/storage/workspace/src/postgres-store.ts	strict-typing/unknown	283e88839ab5b109632b4c1f
 plugins/storage/workspace/src/postgres-store.ts	strict-typing/unknown	643ae024ef7d88d40b1a753e
-plugins/storage/workspace/src/postgres-store.ts	strict-typing/unknown	a8fcfd3aecad6f30229912e8
 plugins/storage/workspace/src/postgres-store.ts	strict-typing/unknown	c275fc9b3d6dd9af92c04a29
 plugins/storage/workspace/src/postgres-store.ts	strict-typing/unknown	d03dcf75f5da50bd9d1c6e7b
 plugins/storage/workspace/src/postgres-store.ts	strict-typing/unknown	d779c00036e275f66ad6df59
@@ -1287,7 +1190,6 @@ plugins/ui/card/src/card-props.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/ui/card/src/card-props.ts	strict-typing/unknown	8417a143cd3b27787e5092c0
 plugins/ui/card/src/card-props.ts	strict-typing/unknown	984ec420adfae8f955acbcc0
 plugins/ui/card/src/card-props.ts	strict-typing/unknown	b02cef331cb145295c8b13e2
-plugins/ui/card/src/card-props.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/card/src/card-props.ts	strict-typing/unknown	bf0b144ae154a11816c58f95
 plugins/ui/card/src/card-props.ts	strict-typing/unknown	bf0b144ae154a11816c58f95
 plugins/ui/card/src/card-props.ts	strict-typing/unknown	ca715c7ba94dddf86e64f87e
@@ -1305,7 +1207,6 @@ plugins/ui/code-frame/src/browser.tsx	strict-typing/unknown	850793f67bdb71130e78
 plugins/ui/code-frame/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/collection-page/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/collection-projection/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/collection-view/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/collection-view/src/browser.tsx	strict-typing/unknown	fb06bf51bd17a7566936deda
 plugins/ui/collection-view/src/fields.tsx	strict-typing/unknown	33ceafcd78e1e45faa1776ef
 plugins/ui/collection-view/src/fields.tsx	strict-typing/unknown	3ee877a0938dd154fe7939aa
@@ -1461,7 +1362,6 @@ plugins/ui/table/src/table-views.tsx	strict-typing/unknown	c1b3a10fbf56111916d41
 plugins/ui/tabs/src/browser.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/ui/tabs/src/browser.tsx	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/ui/tabs/src/browser.tsx	strict-typing/unknown	ce48e1336eaedc6a7d03673c
-plugins/ui/theme-default/src/browser.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/type-catalog/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/type-definition/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/type-definition/src/header.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
@@ -1474,7 +1374,6 @@ test-support/app-server.ts	strict-typing/unknown	bf9c55efd9400fa4f26ee47c
 tests/adr-list-layout-browser.test.ts	strict-typing/string-invoke	068a31f6bcf500cc6f6a1b81
 tests/adr-list-layout-browser.test.ts	strict-typing/string-invoke	1b295861ba2405866c08e3c8
 tests/adr-list-layout-browser.test.ts	strict-typing/string-invoke	b07fefd7f0c1520ac90c8805
-tests/adr-list-layout-browser.test.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
 tests/ai-acp-accept-fx.ts	strict-typing/string-invoke	05852be220a73949717d3d4c
 tests/ai-acp-accept-fx.ts	strict-typing/string-invoke	3041801d8b948a181a745258
 tests/ai-acp-accept-fx.ts	strict-typing/unknown	49b6f393a27f654a33113222
@@ -1485,9 +1384,6 @@ tests/ai-acp-acceptance.test.ts	strict-typing/unknown	3322cb56887302f1e6a8a6ee
 tests/ai-acp-acceptance.test.ts	strict-typing/unknown	48d4e4dd8b6a29e6c5fac82f
 tests/ai-acp-acceptance.test.ts	strict-typing/unknown	59989b2ee75c36017a71c2dc
 tests/ai-acp-acceptance.test.ts	strict-typing/unknown	f87979d2df34e7d894c18d4c
-tests/ai-acp-auth.test.ts	strict-typing/unknown	c1b3a10fbf56111916d41c9d
-tests/ai-acp-auth.test.ts	strict-typing/unknown	c1b3a10fbf56111916d41c9d
-tests/ai-acp-auth.test.ts	strict-typing/unknown	c1b3a10fbf56111916d41c9d
 tests/ai-acp-fixture.ts	strict-typing/double-cast	cc0c1c866ed3878669d12ccf
 tests/ai-acp-fixture.ts	strict-typing/unknown	1d03422f7af666c580117923
 tests/ai-acp-fixture.ts	strict-typing/unknown	4716fa7e6f0fcb07ed9bea58
@@ -1819,7 +1715,6 @@ tests/g5-g6.fixtures.ts	strict-typing/unknown	dc74623558216ba7e124d01c
 tests/g6-size.fixtures.ts	strict-typing/unknown	14547fbdd8772ec6920f3b62
 tests/g6-size.fixtures.ts	strict-typing/unknown	617976fb303f8026266b0352
 tests/g6-size.fixtures.ts	strict-typing/unknown	62475b815eeb7c179e526899
-tests/g6-size.fixtures.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 tests/g6-size.fixtures.ts	strict-typing/unknown	b40bc5e85691fcaeb194978d
 tests/g6-size.fixtures.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 tests/glossary-toolbar-browser.test.ts	strict-typing/string-invoke	3eb9ee3a960c8106c6df7254
@@ -1876,7 +1771,6 @@ tests/hot-reload-operations.test.ts	strict-typing/string-invoke	1962cd30827389f4
 tests/hot-reload-operations.test.ts	strict-typing/string-invoke	f09ccfb571f093511551a678
 tests/hot-reload-operations.test.ts	strict-typing/string-invoke	ffd9e2c1e1f5b6b3397a6c7f
 tests/hot-reload-operations.test.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
-tests/hot-reload-operations.test.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
 tests/id-prefix.test.ts	strict-typing/unknown	1dcfc4f287def6d4eba730ba
 tests/id-prefix.test.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 tests/marketplace-network.test.ts	strict-typing/string-operation-filter	e47953193839cb687d71d45b
@@ -2130,7 +2024,6 @@ tests/pg/operation-receipts.test.ts	strict-typing/unknown	322d851c6260da35e61b50
 tests/pg/operation-receipts.test.ts	strict-typing/unknown	6587ee14af4e328dde0519be
 tests/pg/operation-receipts.test.ts	strict-typing/unknown	6587ee14af4e328dde0519be
 tests/pg/ordered-relations.test.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-tests/pg/ordered-relations.test.ts	strict-typing/unknown	c1b3a10fbf56111916d41c9d
 tests/pg/pg-helpers.ts	strict-typing/unknown	643ae024ef7d88d40b1a753e
 tests/pg/plugin-isolated-boot-pg.test.ts	strict-typing/unknown	93bbab3e8c43a889615d3cf9
 tests/pg/postgres.test.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38

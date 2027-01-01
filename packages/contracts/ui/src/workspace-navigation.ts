@@ -77,7 +77,7 @@ export function readNavigationPins(storage: UiNavigationStorage | undefined, sco
   }
 }
 
-type PinValue = object | string | number | boolean | bigint | symbol | null | undefined;
+type PinValue = string | number | boolean | null | undefined | readonly PinValue[] | { readonly [key: string]: PinValue };
 function parsePinItem(item: PinValue): WorkspaceNavigationView | undefined {
   if (typeof item === "string") return item ? { operation: item, view: DEFAULT_COLLECTION_VIEW } : undefined;
   const row = record(item);

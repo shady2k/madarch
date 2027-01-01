@@ -5,7 +5,14 @@ type BodyItem =
   | { readonly kind: "value"; readonly id: string; readonly format: string; readonly value: JsonValue }
   | { readonly kind: "embed"; readonly id: string; readonly ref: BlockRef };
 
-type NormalizeValue = object | string | number | boolean | bigint | symbol | null | undefined;
+type NormalizeValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly NormalizeValue[]
+  | { readonly [key: string]: NormalizeValue };
 type NormalizeRecord = Readonly<Record<string, NormalizeValue>>;
 
 const technicalRule = (value: NormalizeValue) => (typeof value === "boolean" ? { technical: value } : {});
@@ -23,9 +30,9 @@ function parseFieldRule(raw: NormalizeValue): FieldRule | undefined {
   if (!isPlainRecord(raw) || typeof raw.type !== "string") return undefined;
   const values = Array.isArray(raw.values) && raw.values.every((v) => typeof v === "string") ? raw.values : undefined;
   return {
-    ...technicalRule(raw.technical as NormalizeValue),
-    ...sourceFileRule(raw.sourceFile as NormalizeValue),
-    ...recordReferenceRule(raw.recordReferences as NormalizeValue),
+    ...technicalRule(raw.technical),
+    ...sourceFileRule(raw.sourceFile),
+    ...recordReferenceRule(raw.recordReferences),
     type: raw.type,
     ...(typeof raw.nullable === "boolean" ? { nullable: raw.nullable } : {}),
     ...(values ? { values } : {}),

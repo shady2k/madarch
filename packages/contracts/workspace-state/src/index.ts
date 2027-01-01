@@ -11,7 +11,14 @@ export type IdPrefixMap = Readonly<Record<string, string>>;
 const entityTypeKey = /^[a-z][a-z0-9-]*$/;
 const idPrefixValue = /^[A-Z][A-Z0-9]*$/;
 
-type StateValue = string | number | boolean | null | undefined | object;
+type StateValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly StateValue[]
+  | { readonly [key: string]: StateValue };
 type StateRecord = Readonly<Record<string, StateValue>>;
 export function parseIdPrefixes(raw: unknown): IdPrefixMap {
   const config = record(raw as StateValue);
