@@ -30,21 +30,21 @@ const isEdge = (r: RecordData): r is Edge =>
   ["id", "relationType", "fromId", "toId"].every((k) => typeof r[k] === "string") && typeof r["active"] === "boolean";
 const setLatest = <T extends Node | Edge>(m: Map<string, T>, v: T) =>
   Number(v["version"] ?? 0) >= Number(m.get(v.id)?.["version"] ?? 0) && m.set(v.id, v);
-export function fold(sn: Snapshot, row: unknown): void {
-  if (!isRecord(row) || !isRecord(row["value"])) return;
+export function fold(sn: Snapshot, row: Change | RecordData): void {
+  if (!isRecord(row["value"])) return;
   const v = row["value"];
   if (row["kind"] === "node" && isNode(v)) void (sn.nodeIds.add(v.id), setLatest(sn.nodes, v));
   if (row["kind"] === "edge" && isEdge(v)) setLatest(sn.edges, v);
 }
 export function batchSnapshot(rows: readonly import("@madarch/contract-graph").Justification[]): Snapshot {
   const sn = emptySnap();
-  for (const row of rows) fold(sn, row.fact);
+  for (const { fact } of rows) if (isRecord(fact)) fold(sn, fact);
   return sn;
 }
 const emptySnap = (): Snapshot => ({ nodeIds: new Set(), nodes: new Map(), edges: new Map() });
 async function readInto(sn: Snapshot, g: Graph, sc: Scope, query: Query, sig: AbortSignal) {
   const { items, cursor } = await g.read(sc, query, (sig.throwIfAborted(), sig));
-  for (const row of (sig.throwIfAborted(), items)) fold(sn, row);
+  for (const row of (sig.throwIfAborted(), items)) if (isRecord(row)) fold(sn, row);
   return cursor;
 }
 const filterSnap = async (
