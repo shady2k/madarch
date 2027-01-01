@@ -55,28 +55,26 @@ function orderOpsForId(ops: readonly DetailOp[], id: string): readonly DetailOp[
   return [...preferred, ...ops.filter((op) => !preferredSet.has(op))];
 }
 
-function extractEntity(raw: unknown, op: DetailOp, id: string): Record<string, unknown> | undefined {
-  const body = record(raw);
-  if (!body) return undefined;
+function detailTitleField(op: DetailOp): string | undefined {
+  return op.collection.detail.titleField ?? op.collection.titleField ?? op.collection.columns[0];
+}
+
+function extractTitle(body: object | undefined, op: DetailOp, id: string): string | undefined {
+  const data = record(body);
+  if (!data) return undefined;
   const { detail } = op.collection;
-  const entity = detail.entityField ? record(body[detail.entityField]) : body;
-  if (!entity) return undefined;
-  const idField = detail.idField || "id";
-  return entity[idField] === id ? entity : undefined;
+  const entity = detail.entityField ? record(data[detail.entityField]) : data;
+  if (entity?.[detail.idField || "id"] !== id) return undefined;
+  const titleField = detailTitleField(op);
+  return recordTitle(op.owner, titleField ? entity[titleField] : undefined, id);
 }
 
-function entityTitle(entity: Readonly<Record<string, unknown>>, op: DetailOp, id: string): string {
-  const titleField = op.collection.detail.titleField ?? op.collection.titleField ?? op.collection.columns[0];
-  const value = titleField ? entity[titleField] : undefined;
-  return recordTitle(op.owner, value, id);
-}
-
-function isNotFoundError(err: unknown): boolean {
-  if (typeof err !== "object" || err === null) return false;
-  return (err as { status?: unknown }).status === 404;
-}
-
-function batchLink(context: UiComponentContext, byPrefix: ReadonlyMap<string, DetailOp>, id: string, raw: unknown) {
+function batchLink(
+  context: UiComponentContext,
+  byPrefix: ReadonlyMap<string, DetailOp>,
+  id: string,
+  raw: object | undefined,
+) {
   const node = record(raw);
   const entityType = node?.["entityType"];
   if (typeof entityType !== "string") return undefined;
@@ -99,17 +97,17 @@ async function resolveWithBatch(
   for (let i = 0; i < ids.length; i += BATCH_SIZE) {
     if (signal.aborted) break;
     const chunk = ids.slice(i, i + BATCH_SIZE);
-    let raw: unknown;
+    let body: object | undefined;
     try {
-      raw = await context.invoke(operation, { ids: chunk }, signal);
+      body = record(await context.invoke(operation, { ids: chunk }, signal));
     } catch {
       break;
     }
-    const body = record(raw);
-    if (!body) continue;
+    const rows = record(body);
+    if (!rows) continue;
     for (const id of chunk) {
       settled.add(id);
-      const link = batchLink(context, byPrefix, id, body[id]);
+      const link = batchLink(context, byPrefix, id, record(rows[id]));
       if (link) links.set(id, link);
     }
   }
@@ -144,17 +142,17 @@ async function resolveOne(
   for (const op of orderOpsForId(ops, id).filter((entry) => !entry.entityType)) {
     if (signal.aborted) return { settled: false };
     const { detail } = op.collection;
-    let raw: unknown;
+    let body: object | undefined;
     try {
-      raw = await context.invoke(detail.operation, { [detail.inputField]: id }, signal);
+      body = record(await context.invoke(detail.operation, { [detail.inputField]: id }, signal));
     } catch (err) {
-      if (isNotFoundError(err)) continue;
+      if (record(err)?.status === 404) continue;
       return { settled: false };
     }
-    const entity = extractEntity(raw, op, id);
-    if (entity) {
+    const title = extractTitle(body, op, id);
+    if (title !== undefined) {
       const href = objectHrefForOperation(context.operations, op.name, id);
-      if (href) return { link: { href, owner: op.owner, title: entityTitle(entity, op, id) }, settled: true };
+      if (href) return { link: { href, owner: op.owner, title }, settled: true };
     }
   }
   return { settled: !signal.aborted };
