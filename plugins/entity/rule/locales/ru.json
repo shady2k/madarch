@@ -4,6 +4,7 @@
   "field-rationale": "Обоснование",
   "field-statement": "Формулировка",
   "field-status": "Статус",
+  "field-title": "Название",
   "menu": "Правила",
   "rel-appliesTo:forward": "Применяется к",
   "rel-appliesTo:inverse": "Входящая: Применяется к",

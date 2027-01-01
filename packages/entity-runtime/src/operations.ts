@@ -87,7 +87,7 @@ async function update(rt: G.Runtime, s: S.EntitySchema, i: G.RecordData, a: G.Ac
   const patched = s.legacyKey ? await preparePatch(rt, a, s, cur, fields) : S.validateFields(s, fields, true);
   const next: G.RecordData = { ...cur, ...patched, ...prov };
   const meta = { updatedAt: rt.now(), updatedBy: c.principal.id, version: Number(cur["version"]) + 1 };
-  const entity = { ...next, ...meta, title: S.string(next[s.titleField]) };
+  const entity = { ...next, ...meta, title: S.resolveEntityTitle(s, next) };
   const changes = [{ kind: "node", value: entity }];
   if (condition) return G.safeApply(rt.graph, a.scope, requestId, changes, a.signal, condition);
   return G.apply(rt.graph, a, requestId, changes, { entity });

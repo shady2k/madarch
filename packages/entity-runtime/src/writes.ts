@@ -56,7 +56,7 @@ const mkNode = (s: S.EntitySchema, p: PW, id: string, cand: RecordData, meta: Me
   ...meta,
   id,
   entityType: s.prefix,
-  title: S.string(p.fields[s.titleField]),
+  title: S.resolveEntityTitle(s, p.fields),
   createdAt: cur?.["createdAt"] ?? meta.updatedAt,
   version: cur ? Number(cur["version"] ?? 0) + 1 : 1,
 });

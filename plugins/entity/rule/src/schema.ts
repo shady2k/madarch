@@ -8,10 +8,15 @@ export const schema = {
   menu: t("menu"),
   idPrefix: "rule-",
   summaryField: "rationale",
-  titleField: "statement",
+  titleField: "title",
+  authoringGuide: "Provide a short title separately from the full rule statement.",
   fields: {
     identifier: {
       type: "text",
+    },
+    title: {
+      type: "text",
+      nullable: true,
     },
     statement: {
       type: "text",
@@ -36,5 +41,9 @@ export const schema = {
       "rule-check-rule": [["rule-check"], ["rule"]],
     },
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [{ field: "statement", format: "text" }],
+  },
 } as const;

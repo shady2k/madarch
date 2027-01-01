@@ -4,6 +4,7 @@
   "field-rationale": "Rationale",
   "field-statement": "Statement",
   "field-status": "Status",
+  "field-title": "Title",
   "menu": "Architectural Rules",
   "rel-appliesTo:forward": "Applies to",
   "rel-appliesTo:inverse": "Incoming: Applies to",

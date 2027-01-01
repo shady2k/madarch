@@ -53,9 +53,25 @@ function buildSchema(
   };
 }
 
-function extractTitle(entity: Readonly<Record<string, unknown>>, titleField: string, fallback: string): string {
-  const hit = [titleField, "title", "name"].map((k) => entity[k]).find((v) => typeof v === "string" && v.trim());
-  return recordTitle("page.object", hit, fallback);
+const MAX_FALLBACK_TITLE = 80;
+const normalizeText = (value: string): string => value.replace(/\s+/g, " ").trim();
+function shortenTitle(text: string, max = MAX_FALLBACK_TITLE): string {
+  const clean = normalizeText(text);
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max * 0.5 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+function extractTitle(
+  entity: Readonly<Record<string, unknown>>,
+  titleField: string,
+  bodyFields: readonly { readonly field: string }[],
+  fallback: string,
+): string {
+  const direct = [titleField, "title", "name"].map((k) => entity[k]).find((v) => typeof v === "string" && v.trim());
+  if (typeof direct === "string") return recordTitle("page.object", direct, fallback);
+  const bodyHit = bodyFields.map((b) => entity[b.field]).find((v) => typeof v === "string" && v.trim());
+  return recordTitle("page.object", typeof bodyHit === "string" ? shortenTitle(bodyHit) : undefined, fallback);
 }
 
 function extractProperties(
@@ -82,13 +98,18 @@ async function loadBlocks(
   return parseRawBodyItems(await context.invoke(blockOps[0].name, { owner: ref }, signal));
 }
 
-function fieldBodyItems(entity: Readonly<Record<string, unknown>>, schema: UiObjectSchema): UiBodyItem[] {
+function fieldBodyItems(
+  entity: Readonly<Record<string, unknown>>,
+  schema: UiObjectSchema,
+  displayTitle: string,
+): UiBodyItem[] {
   const out: UiBodyItem[] = [];
+  const normalizedTitle = normalizeText(displayTitle);
   for (const entry of schema.bodyFields) {
     const val = entity[entry.field];
-    if (val !== undefined && val !== null && isJsonValue(val)) {
-      out.push({ kind: "value", id: entry.field, format: entry.format, value: val });
-    }
+    if (val === undefined || val === null || !isJsonValue(val)) continue;
+    if (typeof val === "string" && normalizedTitle && normalizeText(val) === normalizedTitle) continue;
+    out.push({ kind: "value", id: entry.field, format: entry.format, value: val });
   }
   return out;
 }
@@ -133,11 +154,41 @@ function resolveDisplayTitle(
   context: UiComponentContext,
   sourceOperation: unknown,
   entity: Readonly<Record<string, unknown>>,
-  titleField: string,
+  schema: UiObjectSchema,
   fallback: string,
 ): string {
   const source = context.operations.find((op) => op.name === sourceOperation);
-  return source?.collection?.label ?? extractTitle(entity, titleField, fallback);
+  return source?.collection?.label ?? extractTitle(entity, schema.titleField, schema.bodyFields, fallback);
+}
+
+function buildObjectModel(
+  context: UiComponentContext,
+  binding: UiObjectBinding,
+  ref: ObjectRef,
+  schema: UiObjectSchema,
+  entity: Readonly<Record<string, unknown>>,
+  dObj: Readonly<Record<string, unknown>>,
+  blockItems: readonly UiBodyItem[],
+  displayEntity: Readonly<Record<string, unknown>>,
+): UiObjectModel {
+  const rawRev = entity["version"];
+  const revision = typeof rawRev === "number" && Number.isFinite(rawRev) ? rawRev : 0;
+  const title = resolveDisplayTitle(context, dObj["titleSourceOperation"], displayEntity, schema, ref.id);
+  const body = [
+    ...fieldBodyItems(displayEntity, schema, title),
+    ...blockItems,
+    ...selfEmbed(context, ref, schema, entity),
+  ];
+  return {
+    ref,
+    owner: binding.owner,
+    revision,
+    schema,
+    title,
+    properties: extractProperties(displayEntity, schema),
+    body,
+    relations: parseRelations(dObj, binding.detail, context.operations),
+  };
 }
 
 function assembleModel(
@@ -154,8 +205,6 @@ function assembleModel(
   tr: { displayEntity: Readonly<Record<string, unknown>>; translation: ObjectTranslationState },
 ): LoadedObjectModel {
   const { schema, entity, rawSchema, dObj } = parsed;
-  const rawRev = entity["version"];
-  const revision = typeof rawRev === "number" && Number.isFinite(rawRev) ? rawRev : 0;
   const source = schema.navigationSourceField ? entity[schema.navigationSourceField] : undefined;
   return {
     ...(typeof source === "string" ? { sourceOperation: source } : {}),
@@ -166,16 +215,7 @@ function assembleModel(
     outgoing: binding.detail.outgoingField ? dObj[binding.detail.outgoingField] : undefined,
     incoming: binding.detail.incomingField ? dObj[binding.detail.incomingField] : undefined,
     translation: tr.translation,
-    model: {
-      ref,
-      owner: binding.owner,
-      revision,
-      schema,
-      title: resolveDisplayTitle(context, dObj["titleSourceOperation"], tr.displayEntity, schema.titleField, ref.id),
-      properties: extractProperties(tr.displayEntity, schema),
-      body: [...fieldBodyItems(tr.displayEntity, schema), ...blockItems, ...selfEmbed(context, ref, schema, entity)],
-      relations: parseRelations(dObj, binding.detail, context.operations),
-    },
+    model: buildObjectModel(context, binding, ref, schema, entity, dObj, blockItems, tr.displayEntity),
   };
 }
 

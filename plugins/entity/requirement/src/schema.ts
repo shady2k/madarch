@@ -7,10 +7,15 @@ export const schema = {
   locales,
   menu: t("menu"),
   idPrefix: "req-",
-  titleField: "statement",
+  titleField: "title",
+  authoringGuide: "Provide a short title separately from the full requirement statement.",
   fields: {
     identifier: {
       type: "text",
+    },
+    title: {
+      type: "text",
+      nullable: true,
     },
     statement: {
       type: "text",
@@ -35,5 +40,9 @@ export const schema = {
     endpoints: { implements: [["task"], ["requirement"]] },
     legacyIds: ["implements"],
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [{ field: "statement", format: "text" }],
+  },
 } as const;

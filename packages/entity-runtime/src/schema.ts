@@ -45,6 +45,7 @@ export interface EntitySchema extends Pick<Collection, "locales" | "summaryField
   readonly menu: string;
   readonly titleField: string;
   readonly listColumns?: Collection["columns"];
+  readonly authoringGuide?: string;
   readonly fields: Readonly<Record<string, Field>>;
   readonly key: readonly string[];
   readonly legacyUnscopedId?: true;
@@ -203,6 +204,32 @@ export function validateSchema(s: EntitySchema): EntitySchema {
   checkRelations(s.relations);
   checkRequired(s);
   return s;
+}
+const MAX_FALLBACK_TITLE = 80;
+export function shortenTitle(text: string, max = MAX_FALLBACK_TITLE): string {
+  const clean = text.replace(/\s+/g, " ").trim();
+  if (clean.length <= max) return clean;
+  const cut = clean.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max * 0.5 ? cut.slice(0, space) : cut).trimEnd()}…`;
+}
+function bodyFieldNames(s: EntitySchema): readonly string[] {
+  const raw = s.presentation?.["bodyFields"];
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((entry: unknown) =>
+    isRecord(entry) && typeof entry["field"] === "string" ? [entry["field"]] : [],
+  );
+}
+function fallbackTitle(s: EntitySchema, fields: RecordData): string | undefined {
+  const keys = [...bodyFieldNames(s), ...(s.summaryField ? [s.summaryField] : []), ...s.key];
+  const hit = keys.map((key) => fields[key]).find((value) => typeof value === "string" && value.trim());
+  return typeof hit === "string" ? shortenTitle(hit) : undefined;
+}
+export function resolveEntityTitle(s: EntitySchema, fields: RecordData): string {
+  const direct = fields[s.titleField];
+  if (typeof direct === "string" && direct.trim()) return direct;
+  const fallback = s.fields[s.titleField]?.nullable ? fallbackTitle(s, fields) : undefined;
+  return fallback ?? string(direct);
 }
 export const schemaView = (s: EntitySchema) =>
   Object.freeze({

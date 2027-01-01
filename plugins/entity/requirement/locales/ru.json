@@ -4,6 +4,7 @@
   "field-priority": "Приоритет",
   "field-statement": "Формулировка",
   "field-status": "Статус",
+  "field-title": "Название",
   "field-type": "Тип",
   "menu": "Требования",
   "rel-documents:forward": "Документирует",
