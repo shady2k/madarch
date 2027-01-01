@@ -291,13 +291,6 @@ plugins/interface/web/src/binding.ts	strict-typing/unknown	f01eeafceb103ce13beb7
 plugins/interface/web/src/compose.ts	strict-typing/unknown	b02cef331cb145295c8b13e2
 plugins/interface/web/src/compose.ts	strict-typing/unknown	f01eeafceb103ce13beb7b86
 plugins/interface/web/src/compose.ts	strict-typing/unknown	f01eeafceb103ce13beb7b86
-plugins/interface/web/src/domain-events.ts	strict-typing/unknown	216569499f179f48c9de0f8f
-plugins/interface/web/src/domain-events.ts	strict-typing/unknown	7e60aa21d5464cd09aa2a5d6
-plugins/interface/web/src/domain-events.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/interface/web/src/domain-events.ts	strict-typing/unknown	d2fa6679552f6d12307299ea
-plugins/interface/web/src/domain-events.ts	strict-typing/unknown	f87979d2df34e7d894c18d4c
-plugins/interface/web/src/domain-events.ts	strict-typing/unknown	f87979d2df34e7d894c18d4c
-plugins/interface/web/src/domain-events.ts	strict-typing/unknown	f87979d2df34e7d894c18d4c
 plugins/interface/web/src/event-client.ts	strict-typing/unknown	f87979d2df34e7d894c18d4c
 plugins/interface/web/src/http.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 plugins/interface/web/src/http.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
