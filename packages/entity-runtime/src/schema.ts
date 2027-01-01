@@ -129,25 +129,29 @@ export const integer = (v: unknown, fb: number, min: number, max: number, label 
   if (typeof v !== "number" || !Number.isInteger(v) || v < min || v > max) throw new Error(`Invalid ${label}`);
   return v;
 };
-const EV_KEYS = ["source", "path", "commitSha", "digest", "verifiedAt"];
-const isEv = (v: RecordData) =>
+const EV_KEYS = ["source", "path", "commitSha", "digest", "verifiedAt"] as const;
+type EvidenceAnchor = RecordData &
+  Readonly<Record<(typeof EV_KEYS)[number], string>> & { readonly lineStart: number; readonly lineEnd: number };
+type Evidence = string | EvidenceAnchor;
+const isEv = (v: RecordData): v is EvidenceAnchor =>
   EV_KEYS.every((k) => typeof v[k] === "string" && v[k].trim()) &&
   Number.isSafeInteger(v["lineStart"]) &&
   Number.isSafeInteger(v["lineEnd"]);
-export const parseEvidence = (v: unknown): unknown => {
+export const parseEvidence = (v: unknown): Evidence => {
   if (typeof v === "string") return string(v);
   if (isRecord(v) && isEv(v)) return structuredClone(v);
   throw new Error("Invalid evidence");
 };
 const PROV = new Set(["evidence", "validFrom", "verifiedAt", "commitSha", "producerId", "fillMode"]);
-const parseProv = (k: string, v: unknown): unknown => {
+const parseProv = (k: string, v: unknown): Evidence => {
   if (k === "evidence") return parseEvidence(v);
   if ((k === "validFrom" || k === "verifiedAt") && !types.timestamp(v)) throw new Error(`Invalid ${k}`);
   if (k === "fillMode" && v !== "deterministic" && v !== "agent") throw new Error("Invalid fillMode");
   return string(v);
 };
 export function splitProvenance(input: RecordData, s?: EntitySchema): { fields: RecordData; prov: RecordData } {
-  const [fields, prov]: [Record<string, unknown>, Record<string, unknown>] = [{}, {}];
+  const fields: { -readonly [Key in keyof RecordData]: RecordData[Key] } = {};
+  const prov: Record<string, Evidence> = {};
   for (const [k, v] of Object.entries(input)) {
     if (PROV.has(k) && !(s && Object.hasOwn(s.fields, k))) prov[k] = parseProv(k, v);
     else fields[k] = v;
