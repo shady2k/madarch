@@ -18,9 +18,9 @@ import {
   type Operations,
 } from "../packages/contracts/operations/src/index.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
+import { sha256Hex } from "../plugins/data/graph/src/grounding.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
-import { fragmentTextDigest, sha256Hex } from "../plugins/data/graph/src/grounding.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
@@ -244,7 +244,23 @@ const entityWriteSchema = z.object({
 });
 
 const entityGetSchema = z.object({
-  entity: z.object({ id: z.string(), status: z.string().optional() }),
+  entity: z.object({
+    id: z.string(),
+    status: z.string().optional(),
+    version: z.number().optional(),
+    fragmentField: z.string().nullish(),
+    fragmentId: z.string().nullish(),
+    fragmentStepId: z.string().nullish(),
+  }),
+});
+
+const graphWriteReceiptSchema = z.object({
+  outcome: z.string(),
+  written: z.boolean().optional(),
+  results: z
+    .array(z.object({ ref: z.string().optional(), action: z.string(), id: z.string(), version: z.number() }))
+    .optional(),
+  problems: z.array(z.unknown()).optional(),
 });
 
 const outcomeSchema = z.object({ outcome: z.string() });
@@ -256,62 +272,88 @@ const scopeOf = (ctx: Pick<OperationContext, "workspaceId" | "principal" | "revi
   ...(ctx.audit ? { audit: ctx.audit } : {}),
 });
 
-const docItem = (id: string, text: string): Justification => ({
+const groundingEv = { source: "repo", path: "README.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 };
+
+const sourceFileItem = (id: string, text: string): Justification => ({
   id: `node:${id}`,
   validFrom: EPOCH,
   fact: {
     kind: "node",
     value: {
       id,
-      entityType: "document",
+      entityType: "file",
       fillMode: "deterministic",
+      path: "README.md",
       content: text,
-      evidence: { source: "repo", path: "README.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 },
+      evidence: groundingEv,
     },
   },
 });
 
-const groundingEv = { source: "repo", path: "README.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 };
-
-async function groundSeedChanges(ownerId: string, field: string, text: string) {
-  const docId = `doc-${field}`;
-  const stmtId = `stmt-${field}`;
-  const [digest, fragmentDigest] = await Promise.all([sha256Hex(text), fragmentTextDigest(text)]);
-  const stmt = { id: stmtId, entityType: "statement", authorKind: "agent", acceptance: "proposed", freshness: "fresh" };
-  return [
-    {
-      kind: "node" as const,
-      value: { ...stmt, fragmentField: field, fragmentStepId: field, fragmentId: field, fragmentDigest },
+function statementCreateWrite(type: string, field: string, text: string) {
+  return {
+    type: "statement",
+    action: "create" as const,
+    label: `stmt-${field}`,
+    binding: { target: `entity-${field}`, field, id: field },
+    input: {
+      name: `Statement for ${field}`,
+      page: type,
+      order: 0,
+      text,
+      language: "en",
+      author: "pm-owner",
+      authorKind: "agent",
+      availability: "available",
+      support: "unverified",
+      acceptance: "proposed",
+      freshness: "fresh",
     },
+  };
+}
+
+async function groundEntityWrites(
+  kernel: ReturnType<typeof createProductManagementKernel>,
+  api: Operations,
+  spec: { type: string; id: string; field: string; text: string },
+) {
+  const { type, id, field, text } = spec;
+  const expectedVersion = entityGetSchema.parse(await api.invoke(`${type}.get`, { id })).entity.version;
+  if (typeof expectedVersion !== "number") throw new Error(`Missing version for ${type} ${id}`);
+  const fragments = await kernel.use(graph, async (g) => {
+    const scope = { graphId: WORKSPACE_ID, subject: "pm-owner", revision: "1" };
+    return (await g.fragmentDigests?.(scope, { id, type }, [field], new AbortController().signal)) ?? [];
+  });
+  const [digest, entityLabel, stmtRef] = [await sha256Hex(text), `entity-${field}`, `@local:stmt-${field}:statement`];
+  const entityRef = `@local:${entityLabel}:${type}`;
+  return [
+    statementCreateWrite(type, field, text),
     {
-      kind: "edge" as const,
-      value: {
-        id: `${stmtId}:grounded-in:${docId}`,
-        fromId: stmtId,
-        toId: docId,
+      type: "statement",
+      action: "relation.link" as const,
+      input: {
         relationType: "grounded-in",
-        active: true,
+        fromId: stmtRef,
+        toId: `file-${field}`,
         evidence: { ...groundingEv, digest },
       },
     },
     {
-      kind: "edge" as const,
-      value: {
-        id: `${ownerId}:has-statement:${stmtId}`,
-        fromId: ownerId,
-        toId: stmtId,
-        relationType: "has-statement",
-        active: true,
-        evidence: stmtId,
-      },
+      type,
+      action: "update" as const,
+      label: entityLabel,
+      ...(fragments.length ? { fragments } : {}),
+      input: { id, expectedVersion, patch: { [field]: text, evidence: stmtRef } },
+    },
+    {
+      type,
+      action: "relation.link" as const,
+      input: { relationType: "has-statement", fromId: entityRef, toId: stmtRef, evidence: stmtRef },
     },
   ];
 }
 
 function pmSeedItems(seedDocs: readonly Justification[]): readonly Justification[] {
-  // software-system now has has-statement in relations.out on origin/main, but graph.write bindingInput still
-  // omits fragmentStepId (ALX-5846; plugins/data/graph-operations/src/write.ts:140 vs evidence.ts:264),
-  // so source docs and statement/grounded-in/has-statement rows are seeded for the active publish assertions.
   const sysValue = { id: SEED_SYSTEM_ID, entityType: "software-system", name: "Source manager" };
   return [{ id: `node:${SEED_SYSTEM_ID}`, validFrom: EPOCH, fact: { kind: "node", value: sysValue } }, ...seedDocs];
 }
@@ -472,22 +514,41 @@ const REQUIRED_OPS = [
 
 async function applyGroundingBatch(
   kernel: ReturnType<typeof createProductManagementKernel>,
+  api: Operations,
   ids: { useCaseId: string; milestoneId: string; journeyId: string },
   texts: { goal: string; criterion: string; outcome: string },
 ) {
-  const changes = [
-    ...(await groundSeedChanges(ids.useCaseId, "goal", texts.goal)),
-    ...(await groundSeedChanges(ids.milestoneId, "criterion", texts.criterion)),
-    ...(await groundSeedChanges(ids.journeyId, "outcome", texts.outcome)),
+  const targets = [
+    { type: "use-case", id: ids.useCaseId, field: "goal", text: texts.goal },
+    { type: "milestone", id: ids.milestoneId, field: "criterion", text: texts.criterion },
+    { type: "user-journey", id: ids.journeyId, field: "outcome", text: texts.outcome },
   ];
-  await kernel.use(graph, async (g) => {
-    const scope = { graphId: WORKSPACE_ID, subject: "pm-owner", revision: "1" };
-    const applied = await g.apply(scope, "apply-grounding", changes, new AbortController().signal);
-    if (applied.outcome !== "committed") {
-      throw new Error(`apply-grounding rolled back: ${JSON.stringify(applied)}`);
-    }
-    expect(applied.outcome).toBe("committed");
+  const writes = (await Promise.all(targets.map((spec) => groundEntityWrites(kernel, api, spec)))).flat();
+  const cli = api.forClient?.({
+    principalId: "pm-owner",
+    grantId: "pm-seed-cli",
+    workspaceId: WORKSPACE_ID,
+    revision: "1",
+    types: ["code.file", "doc.statement", "doc.use-case", "milestone", "doc.user-journey"],
+    actions: ["create", "update", "read"],
+    via: "cli",
+    live: () => true,
   });
+  if (!cli) throw new Error("operations.forClient is unavailable");
+  const raw = await cli.invoke("graph.write", { key: "apply-grounding", writes });
+  const receipt = graphWriteReceiptSchema.parse(raw);
+  if (receipt.outcome !== "committed") {
+    throw new Error(`graph.write rolled back: ${JSON.stringify(raw)}`);
+  }
+  expect(receipt.outcome).toBe("committed");
+  for (const spec of targets) {
+    const stmtId = receipt.results?.find((entry) => entry.ref === `stmt-${spec.field}`)?.id;
+    expect(stmtId).toBeDefined();
+    const stmt = entityGetSchema.parse(await api.invoke("statement.get", { id: stmtId }));
+    expect(stmt.entity.fragmentField).toBe(spec.field);
+    expect(stmt.entity.fragmentId).toBe(spec.field);
+    expect(stmt.entity.fragmentStepId).toBe(spec.field);
+  }
 }
 
 test("clean product-management workspace publishes milestone and user-journey to status=active via standard operations", async () => {
@@ -497,9 +558,9 @@ test("clean product-management workspace publishes milestone and user-journey to
     outcome: "Source connected and graph populated",
   };
   const kernel = createProductManagementKernel([
-    docItem("doc-goal", texts.goal),
-    docItem("doc-criterion", texts.criterion),
-    docItem("doc-outcome", texts.outcome),
+    sourceFileItem("file-goal", texts.goal),
+    sourceFileItem("file-criterion", texts.criterion),
+    sourceFileItem("file-outcome", texts.outcome),
   ]);
   await kernel.start();
   try {
@@ -515,7 +576,7 @@ test("clean product-management workspace publishes milestone and user-journey to
         }),
       );
       expect(ungrounded.outcome).toBe("rolled_back");
-      await applyGroundingBatch(kernel, ids, texts);
+      await applyGroundingBatch(kernel, api, ids, texts);
       expect(await publishAndReadStatus(api, "use-case", ids.useCaseId, "publish-uc")).toBe("active");
       expect(await publishAndReadStatus(api, "milestone", ids.milestoneId, "publish-ms")).toBe("active");
       expect(await publishAndReadStatus(api, "user-journey", ids.journeyId, "publish-uj")).toBe("active");
