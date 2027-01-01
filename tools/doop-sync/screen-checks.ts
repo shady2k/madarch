@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
+import { formatBoxDiff, verifyReferenceGeometry } from "./screen-geometry.ts";
 import type { Box, Instance, Reference, Violation } from "./screen-model.ts";
 import type { Page } from "playwright-core";
 
@@ -54,6 +55,7 @@ function readDiagnostics() {
   );
   return {
     width: document.documentElement.clientWidth,
+    scrollWidth: document.documentElement.scrollWidth,
     unowned: unmarked.map(
       (node) => `${node.tagName.toLowerCase()}${node.id ? `#${node.id}` : ""}: ${node.textContent.trim().slice(0, 80)}`,
     ),
@@ -84,7 +86,14 @@ const axes = ["x", "y", "w", "h"] as const;
 function compareBox(path: string, expected: Box | null, actual: Box | null): Violation[] {
   if (!expected) return [];
   if (actual && axes.every((axis) => Math.abs(expected[axis] - actual[axis]) <= tolerance)) return [];
-  return [{ check: "bbox", path, expected, actual }];
+  return [
+    {
+      check: "bbox",
+      path,
+      expected,
+      actual: actual ? { ...actual, diff: formatBoxDiff(expected, actual) } : null,
+    },
+  ];
 }
 
 function compareInstance(
@@ -169,6 +178,7 @@ function compareTree(
     const before = expected.filter((item) => item.slot === slot);
     const after = actual.filter((item) => item.slot === slot);
     violations.push(...checkSiblingOverlap(before, after, `${path}/${slot}`));
+    violations.push(...verifyReferenceGeometry(before, after, `${path}/${slot}`));
     for (let i = 0; i < Math.max(before.length, after.length); i++) {
       const next = `${path}/${slot}[${String(i)}]`;
       const a = before[i];
@@ -192,7 +202,23 @@ function horizontal(instances: Instance[], width: number, path: string): Violati
 }
 
 export function verifyRuntime(live: Capture): Violation[] {
+  const overflow =
+    live.scrollWidth > live.width + tolerance
+      ? [
+          {
+            check: "overflow",
+            path: "document",
+            expected: { maxScrollWidth: live.width },
+            actual: {
+              scrollWidth: live.scrollWidth,
+              clientWidth: live.width,
+              overflowPx: Math.round((live.scrollWidth - live.width) * 10) / 10,
+            },
+          },
+        ]
+      : [];
   return [
+    ...overflow,
     ...horizontal(live.instances, live.width, ""),
     ...live.unowned.map((actual) => ({
       check: "ownership",
