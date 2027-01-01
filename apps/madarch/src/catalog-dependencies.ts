@@ -781,6 +781,10 @@ function extractExactEndpoints(exact: unknown, owner: string, locale: "ru" | "en
   });
 }
 
+function isEntityCollection(op: OperationDescriptor): boolean {
+  return op.collection !== undefined && (op.entityType !== undefined || op.entityKind !== undefined);
+}
+
 export function descriptorsToDependencyTypes(
   descriptors: readonly OperationDescriptor[],
   config: CatalogPresetConfig,
@@ -789,22 +793,20 @@ export function descriptorsToDependencyTypes(
 ): CatalogDependencyTypeInput[] {
   const sources = relationSources(descriptors);
   const preset = readPresentation(config.presentation);
-  return descriptors
-    .filter((op) => op.name.endsWith(".list") && op.collection !== undefined)
-    .map((op) => {
-      const prefix = op.name.slice(0, -5);
-      const locales = op.collection?.locales;
-      const label =
-        pickLabel(locales, locale, "menu") ?? pickLabel(locales, locale, "label") ?? op.collection?.label ?? prefix;
-      const place = resolvePlacement(op, config, locale);
-      return {
-        prefix,
-        listOp: op.name,
-        label,
-        ...place,
-        endpoints: extractEndpoints(schemasByOp.get(op.name), sources, preset, op.owner, locale),
-      };
-    });
+  return descriptors.filter(isEntityCollection).map((op) => {
+    const prefix = op.entityType ?? op.owner;
+    const locales = op.collection?.locales;
+    const label =
+      pickLabel(locales, locale, "menu") ?? pickLabel(locales, locale, "label") ?? op.collection?.label ?? prefix;
+    const place = resolvePlacement(op, config, locale);
+    return {
+      prefix,
+      listOp: op.name,
+      label,
+      ...place,
+      endpoints: extractEndpoints(schemasByOp.get(op.name), sources, preset, op.owner, locale),
+    };
+  });
 }
 
 const MAX_SCHEMA_CACHE_SNAPSHOTS = 8;
@@ -871,7 +873,7 @@ export function buildCatalogDependenciesHandler(getTemplate: () => string | unde
     const locale = payload.locale === "en" ? "en" : "ru";
     const descriptors = context.describeWorkspaceReads?.() ?? [];
     const readableNames = new Set(descriptors.map((op) => op.name));
-    const listOps = descriptors.filter((op) => op.name.endsWith(".list") && op.collection !== undefined);
+    const listOps = descriptors.filter(isEntityCollection);
     const schemasByOp = await loadSchemasByOp(context, readableNames, listOps, cache);
     const catalogConfig = (presetViews(getTemplate())?.catalog ?? {}) as CatalogPresetConfig;
     return buildCatalogDependencyDiagram(
