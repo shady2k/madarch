@@ -359,13 +359,14 @@ function failureEnvelope(
 ) {
   const effectiveIssues = publicFailure?.issues ?? issues;
   const problems = effectiveIssues?.length ? toProblems(effectiveIssues) : undefined;
+  const withProblems = problems ? { problems } : {};
   if (publicFailure) {
-    return makeErrorBody(publicFailure.code, message, { problems, nextAction: "Correct the input and retry." });
+    return makeErrorBody(publicFailure.code, message, { ...withProblems, nextAction: "Correct the input and retry." });
   }
   const meta = errorCodeAndNext(message);
   return makeErrorBody(problems ? "validation" : meta.code, message, {
     ...problemFieldAndNext(problems, meta),
-    problems,
+    ...withProblems,
   });
 }
 function commandFailure(

@@ -187,8 +187,11 @@ void test("types supports multi-type query beyond 20 items and neutral unavailab
     assert.equal(mixedBody.error?.code, "type_unavailable");
     assert.doesNotMatch(JSON.stringify(mixedBody), /check_grant|madarch connect/);
     const rows = mixedBody.error.details?.results as Array<{ type: string; status?: string }>;
-    assert.equal(rows[0].type, "task");
-    assert.equal(rows[1].status, "unavailable");
+    const [firstRow, secondRow] = rows;
+    assert.ok(firstRow);
+    assert.ok(secondRow);
+    assert.equal(firstRow.type, "task");
+    assert.equal(secondRow.status, "unavailable");
 
     const missingText = await cli(["types", "nonexistent"]);
     assert.equal(missingText.exitCode, 1);
@@ -211,7 +214,9 @@ void test("write rolled_back and unknown exit non-zero with structured error env
     const env = rollbackJson.output as Envelope;
     assert.equal(env.ok, false);
     assert.equal(env.error?.code, "write_rolled_back");
-    assert.equal(env.error.problems?.[0].expected, "Human-readable title");
+    const firstProblem = env.error.problems?.[0];
+    assert.ok(firstProblem);
+    assert.equal(firstProblem.expected, "Human-readable title");
 
     const unknownWrite = await cli(["write", "--key", "unknown-key", "--writes", payload, "--json"]);
     assert.equal(unknownWrite.exitCode, 1);
