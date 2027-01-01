@@ -236,12 +236,6 @@ plugins/auth/local/src/index.ts	strict-typing/unknown	e2ac9d2bdaf22f04fd034ffa
 plugins/entity/file/src/source.tsx	strict-typing/string-invoke	341126aca9b26a8cfba55a54
 plugins/entity/file/src/source.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/entity/file/src/text-state.ts	strict-typing/unknown	17e42f6beea944d5b1ff46d1
-plugins/entity/milestone/src/work-data.ts	strict-typing/unknown	06125dc9a5a90316f037659b
-plugins/entity/milestone/src/work-data.ts	strict-typing/unknown	06125dc9a5a90316f037659b
-plugins/entity/milestone/src/work-data.ts	strict-typing/unknown	493c79aa9ea1056837a5e2be
-plugins/entity/milestone/src/work-data.ts	strict-typing/unknown	524e1182c3fcedcc545aab66
-plugins/entity/milestone/src/work-data.ts	strict-typing/unknown	dbba1a2d004414f96a08efd6
-plugins/entity/milestone/src/work-data.ts	strict-typing/unknown	e9315cee58a0f5f537f3d589
 plugins/entity/milestone/src/work-parts.tsx	strict-typing/unknown	6208dd8fbb309336639f2792
 plugins/entity/milestone/src/work-parts.tsx	strict-typing/unknown	bb6e9e940dc6641daee37303
 plugins/entity/milestone/src/work-parts.tsx	strict-typing/unknown	c0360c1c3feea190125406a2
