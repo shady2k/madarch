@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { graph, type Graph } from "../packages/contracts/graph/src/index.ts";
+import { graph, type Graph, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { results } from "../packages/contracts/graph/src/operation-results.ts";
+import type { WriteInput } from "../packages/contracts/graph/src/operations.ts";
 import { operations, type OperationContext, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { entityExtensions, safeApply } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -79,7 +81,7 @@ function makeClient(ops: Operations, revision: string, via: "cli" | "mcp") {
   return client;
 }
 
-async function writeVia(client: Operations, via: "cli" | "mcp", key: string, writes: readonly unknown[]) {
+async function writeVia(client: Operations, via: "cli" | "mcp", key: string, writes: WriteInput["writes"]) {
   const result =
     via === "cli"
       ? (
@@ -90,7 +92,7 @@ async function writeVia(client: Operations, via: "cli" | "mcp", key: string, wri
           )
         ).output
       : await invokeTool(client, "madarch_write", { key, writes }, signal());
-  return result as { outcome: string; results?: { ref?: string; id: string }[]; problems?: { code: string }[] };
+  return results.write.parse(result);
 }
 
 async function readCard(client: Operations, via: "cli" | "mcp", id: string) {
@@ -99,8 +101,9 @@ async function readCard(client: Operations, via: "cli" | "mcp", id: string) {
     via === "cli"
       ? (await runCli(["show", id, "--include", "fields", "--json"], { operations: client }, signal())).output
       : await invokeTool(client, "madarch_show", input, signal());
-  const shown = result as { status: string; fields: Record<string, unknown> };
+  const shown = results.show.parse(result);
   assert.equal(shown.status, "found");
+  assert.ok(shown.fields);
   return shown.fields;
 }
 
@@ -228,7 +231,7 @@ const quoteExamples = {
 } as const;
 type QuoteLanguage = keyof typeof quoteExamples;
 
-function quoteProofWrites(via: string, language: QuoteLanguage, statement: string) {
+function quoteProofWrites(via: string, language: QuoteLanguage, statement: string): WriteInput["writes"] {
   const { report, interpretation: text } = quoteExamples[language];
   return [
     {
@@ -268,7 +271,7 @@ function quoteProofWrites(via: string, language: QuoteLanguage, statement: strin
   ];
 }
 
-function quoteBatch(via: "cli" | "mcp", language: QuoteLanguage) {
+function quoteBatch(via: "cli" | "mcp", language: QuoteLanguage): WriteInput["writes"] {
   const statement = "@local:interpretation:statement";
   const requirement = "@local:requirement:requirement";
   return [
@@ -342,12 +345,7 @@ async function linkQuoteRequirement(g: Graph, ownerScope: Parameters<Graph["appl
   );
   assert.equal(linked.outcome, "committed");
 }
-async function assertImmutableQuote(
-  g: Graph,
-  ownerScope: Parameters<Graph["apply"]>[0],
-  via: string,
-  quote: Record<string, unknown>,
-) {
+async function assertImmutableQuote(g: Graph, ownerScope: Parameters<Graph["apply"]>[0], via: string, quote: GraphRow) {
   const immutable = await safeApply(
     g,
     ownerScope,
@@ -362,10 +360,10 @@ async function assertQuoteActivation(
   client: Operations,
   revision: string,
   via: "cli" | "mcp",
-  card: Record<string, unknown>,
+  card: GraphRow,
   cardId: string,
   proofId: string,
-  quote: Record<string, unknown>,
+  quote: GraphRow,
 ) {
   const ownerScope = {
     ...scope,
@@ -376,25 +374,27 @@ async function assertQuoteActivation(
     },
   };
   await linkQuoteRequirement(g, ownerScope, via, cardId);
-  const writes = [
+  const { version } = card;
+  assert.ok(typeof version === "number");
+  const writes: WriteInput["writes"] = [
     {
       type: "requirement",
       action: "update",
       input: {
         id: cardId,
-        expectedVersion: card.version,
+        expectedVersion: version,
         patch: { status: "active" },
       },
     },
   ];
   const activation = await writeVia(client, via, `${via}-active`, writes);
   assert.equal(activation.outcome, "committed", JSON.stringify(activation));
-  await assertStaleWrite(client, via, cardId, card.version);
+  await assertStaleWrite(client, via, cardId, version);
   await assertActiveWithProposedQuote(client, via, proofId, cardId);
   await assertImmutableQuote(g, ownerScope, via, quote);
 }
 
-async function assertStaleWrite(client: Operations, via: "cli" | "mcp", cardId: string, version: unknown) {
+async function assertStaleWrite(client: Operations, via: "cli" | "mcp", cardId: string, version: number) {
   const stale = await writeVia(client, via, `${via}-stale`, [
     {
       type: "requirement",

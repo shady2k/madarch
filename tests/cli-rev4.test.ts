@@ -1,13 +1,16 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Operations } from "../packages/contracts/operations/src/index.ts";
+import type { Logger } from "../packages/plugin-api/src/index.ts";
 import { runCli } from "../plugins/interface/cli/src/index.ts";
 
+type LogFields = NonNullable<Parameters<Logger["log"]>[1]>;
+
 function makeObs() {
-  const logs: Array<{ message: string; fields: Readonly<Record<string, unknown>> }> = [];
+  const logs: Array<{ message: string; fields: LogFields }> = [];
   const obs = {
     logger: () => ({
-      log(message: string, fields: Readonly<Record<string, unknown>> = {}) {
+      log(message: string, fields: LogFields = {}) {
         logs.push({ message, fields });
       },
     }),
@@ -19,11 +22,12 @@ function makeObs() {
 
 void test("CLI never returns or logs arbitrary provider error text and hides invisible ops", async () => {
   const { obs, logs } = makeObs();
+  const descriptor = { name: "echo.read", owner: "echo", description: "Echo" };
+  const catalog = new Map([[descriptor.name, descriptor]]);
   const ops: Operations = {
-    list: () => ["echo.read"],
-    describe: (name) => (name === "echo.read" ? { name, owner: "echo", description: "Echo" } : undefined),
-    invoke: (name) =>
-      Promise.reject(new Error(name === "echo.read" ? "TOP_SECRET_STACK_TRACE" : "Operation not found")),
+    list: () => [...catalog.keys()],
+    describe: (name) => catalog.get(name),
+    invoke: (name) => Promise.reject(new Error(catalog.has(name) ? "TOP_SECRET_STACK_TRACE" : "Operation not found")),
   };
   const runtime = { health: () => ({ live: true, ready: true }), observability: obs, operations: ops };
   const secretFail = await runCli(["invoke", "echo.read", "{}"], runtime);

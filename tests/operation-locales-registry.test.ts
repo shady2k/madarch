@@ -5,7 +5,9 @@ import { registryApi, type OperationTable } from "../plugins/platform/operations
 const binding = { owner: "fixture", prefix: "fixture" } as const;
 const compile = () => () => undefined;
 
-const INVALID_CASES: ReadonlyArray<{ label: string; name: string; locales: unknown; expected: string }> = [
+type LocaleFixture = "omit" | Readonly<Record<string, Readonly<Record<string, string | number>>>>;
+
+const INVALID_CASES: ReadonlyArray<{ label: string; name: string; locales: LocaleFixture; expected: string }> = [
   {
     label: "omitted locales",
     name: "fixture.missing",
@@ -68,7 +70,7 @@ const INVALID_CASES: ReadonlyArray<{ label: string; name: string; locales: unkno
   },
 ];
 
-function makeSpec(name: string, locales: unknown): OperationSpec {
+function makeSpec(name: string, locales: LocaleFixture): OperationSpec {
   const base: OperationSpec = {
     name,
     description: "Fixture operation",
