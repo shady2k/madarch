@@ -1128,8 +1128,6 @@ plugins/ui/search/src/search.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/ui/search/src/search.ts	strict-typing/unknown	20cc91d810e000e06f3fdd43
 plugins/ui/search/src/search.ts	strict-typing/unknown	453950b9bd92db71197c0677
 plugins/ui/search/src/search.ts	strict-typing/unknown	5940d9b377214ee9acb345cb
-plugins/ui/search/src/search.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/search/src/search.ts	strict-typing/unknown	fea575c40194cc89eed34ca7
 plugins/ui/sequence-view/src/data.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/ui/sequence-view/src/data.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/ui/sequence-view/src/data.ts	strict-typing/unknown	237d0dfdc1bccd76d8079437
