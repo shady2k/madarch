@@ -2,7 +2,7 @@ import PageLoading from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { AutomationRule, AutomationRun } from "../packages/contracts/automation/src/index.ts";
+import { fillWorkflow, type AutomationRule, type AutomationRun } from "../packages/contracts/automation/src/index.ts";
 import type { RuleAuthority, ScopedOperations } from "../packages/contracts/operations/src/index.ts";
 import { parseInput } from "../plugins/platform/operations/src/access.ts";
 import { buildFillProvider } from "../plugins/platform/fill/src/operations.ts";
@@ -352,6 +352,21 @@ void test("real fill.run validation failure with empty or revision-only input re
     }),
     { status: "failed", error: "Invalid input" },
   );
+});
+
+void test("only the declared fill workflow receives fill authority", () => {
+  const authority = buildRunAuthority({ ...WORKER_RULE, operation: fillWorkflow.operation }, WORKER_RUN, ["task"]);
+  assert.deepEqual(authority.runPrincipal.entityTypes, ["task"]);
+  assert.equal(authority.runPrincipal.writeOperations.length, 2);
+  const operation = `${fillWorkflow.operation}.preview`;
+  const preview = buildRunAuthority({ ...WORKER_RULE, operation }, WORKER_RUN, ["task"]);
+  assert.deepEqual(preview.runPrincipal.allowedOperations, [operation]);
+  assert.deepEqual(preview.runPrincipal.writeOperations, [operation]);
+  assert.equal(preview.runPrincipal.entityTypes, undefined);
+  assert.deepEqual(failureOutcome(new Error("Invalid input"), false, false, { operation }), {
+    status: "failed",
+    error: "Invalid input",
+  });
 });
 
 void test("invokeRule preserves completed outcome when usage progress write fails", async () => {
