@@ -24,6 +24,7 @@ export const schema = {
     filterJson: { type: "text", technical: true, nullable: true },
     sortJson: { type: "text", technical: true, nullable: true },
     defaultColumns: { type: "text-list", technical: true, nullable: true },
+    isDefault: { type: "boolean", technical: true, nullable: true },
   },
   key: ["slug"],
   relations: { out: [], in: [] },

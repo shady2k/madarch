@@ -269,22 +269,73 @@ function scanPluginCalls(root: string, files: readonly string[], plugins: Map<st
   }
 }
 
-function checkDefaultQueryTitleFallback(root: string, out: Violation[]): void {
-  const file = "plugins/page/object/src/model.ts";
-  const full = path.join(root, file);
-  if (!walkFiles(root, CODE_EXTS).includes(file)) return;
-  const source = parseTs(root, file);
-  const text = source.getText();
-  const hasSystemFlag = text.includes("titleSourceOperation") && text.includes("defaultQuerySourceOperation");
-  const hasSystemConfigCheck = text.includes(`"systemConfig"`) && text.includes("defaultEntityId");
-  if (!hasSystemFlag || !hasSystemConfigCheck) {
-    add(
-      out,
-      "i18n/default-query-title",
-      full,
-      1,
-      "Preserve system default-query title localization (systemConfig + deterministic id) in model.ts",
-    );
+const SYSTEM_QUERY_MARK = "isDefault";
+
+function hasPropertyNamed(node: ts.Node, name: string): boolean {
+  let found = false;
+  const visit = (child: ts.Node): void => {
+    if (ts.isPropertyAssignment(child) || ts.isShorthandPropertyAssignment(child)) {
+      if (ts.isIdentifier(child.name) && child.name.text === name) found = true;
+    }
+    if (!found) ts.forEachChild(child, visit);
+  };
+  visit(node);
+  return found;
+}
+
+function findFunction(source: ts.SourceFile, name: string): ts.FunctionDeclaration | undefined {
+  return source.statements.find(
+    (statement): statement is ts.FunctionDeclaration =>
+      ts.isFunctionDeclaration(statement) && statement.name?.text === name,
+  );
+}
+
+function readsMarkAsString(node: ts.Node, mark: string): boolean {
+  let found = false;
+  const visit = (child: ts.Node): void => {
+    if (ts.isStringLiteralLike(child) && child.text === mark) found = true;
+    if (!found) ts.forEachChild(child, visit);
+  };
+  visit(node);
+  return found;
+}
+
+function checkSystemQueryContract(root: string, files: readonly string[], out: Violation[]): void {
+  const report = (file: string, message: string): void => {
+    add(out, "i18n/default-query-title", path.join(root, file), 1, message);
+  };
+  const schemaFile = "plugins/entity/data-query/src/schema.ts";
+  const defaultsFile = "plugins/entity/data-query/src/defaults.ts";
+  const modelFile = "plugins/page/object/src/model.ts";
+  if (files.includes(schemaFile) && !hasPropertyNamed(parseTs(root, schemaFile), SYSTEM_QUERY_MARK))
+    report(schemaFile, `data-query schema must declare an explicit "${SYSTEM_QUERY_MARK}" field for system queries`);
+  if (files.includes(defaultsFile) && !functionHas(root, defaultsFile, "buildDefaultQueryNode", hasPropertyNamed))
+    report(defaultsFile, `buildDefaultQueryNode must set "${SYSTEM_QUERY_MARK}" on system queries`);
+  if (files.includes(modelFile) && !functionHas(root, modelFile, "defaultQuerySourceOperation", readsMarkAsString))
+    report(modelFile, `Object model must localize system query titles from the stored "${SYSTEM_QUERY_MARK}" flag`);
+}
+
+function functionHas(root: string, file: string, name: string, has: (node: ts.Node, mark: string) => boolean): boolean {
+  const fn = findFunction(parseTs(root, file), name);
+  return fn !== undefined && has(fn, SYSTEM_QUERY_MARK);
+}
+
+function checkNoBrowserSubtleCrypto(root: string, files: readonly string[], out: Violation[]): void {
+  for (const file of files) {
+    if (!/^plugins\/(page|ui|nav)\//.test(file)) continue;
+    const source = parseTs(root, file);
+    const visit = (node: ts.Node): void => {
+      if (ts.isPropertyAccessExpression(node) && node.name.text === "subtle")
+        add(
+          out,
+          "i18n/browser-subtle-crypto",
+          path.join(root, file),
+          lineOf(source, node.getStart()),
+          "crypto.subtle is unavailable on plain-HTTP stands; send the value from the server contract instead",
+        );
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
   }
 }
 
@@ -302,7 +353,8 @@ export function runI18n(root: string): Violation[] {
   out.push(...runOperationLocales(root));
   checkForeignRelationLabels(plugins, out);
   checkSchemaPresentationFieldPurposes(out);
-  checkDefaultQueryTitleFallback(root, out);
+  checkSystemQueryContract(root, walkFiles(root, CODE_EXTS), out);
+  checkNoBrowserSubtleCrypto(root, files, out);
   out.push(
     ...runEntityLocales(
       root,

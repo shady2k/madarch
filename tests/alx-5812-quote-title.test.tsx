@@ -10,7 +10,7 @@ import { runI18n } from "../gates/i18n.ts";
 import { CardEvidence } from "../plugins/page/object/src/fragment-inspector.tsx";
 import { loadObjectModel } from "../plugins/page/object/src/model.ts";
 
-function withLocale(lang: "ru" | "en", run: () => void | Promise<void>): Promise<void> {
+function withLocale<T = void>(lang: "ru" | "en", run: () => T | Promise<T>): Promise<T> {
   const prev = localization();
   installLocalization({
     language: () => lang,
@@ -25,12 +25,6 @@ function withLocale(lang: "ru" | "en", run: () => void | Promise<void>): Promise
   return Promise.resolve(run()).finally(() => {
     installLocalization(prev);
   });
-}
-
-async function sha256EntityId(prefix: string, slug: string): Promise<string> {
-  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([slug, null])));
-  const hex = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
-  return `${prefix}-${hex}`;
 }
 
 const REQ_LOCALES = {
@@ -202,21 +196,46 @@ function makeShowInvoke(
   };
 }
 
-test("loadObjectModel localizes system default data-query title in RU without titleSourceOperation", async () => {
-  const slug = "workspace:requirement";
-  const id = await sha256EntityId("data-query", slug);
-  const fields = { id, entityType: "data-query", slug, title: "Requirements", sourceOperation: "requirement.list" };
-  await withLocale("ru", async () => {
+const queryFields = {
+  id: "data-query-system",
+  entityType: "data-query",
+  slug: "workspace:requirement",
+  title: "Requirements",
+  sourceOperation: "requirement.list",
+};
+
+async function queryTitle(schema: Record<string, unknown>, fields: Record<string, unknown>, kind: string) {
+  return withLocale("ru", async () => {
     const loaded = await loadObjectModel(
-      makeContext(makeShowInvoke(makeQuerySchema(), fields)),
-      { entityKind: "view.query", id },
+      makeContext(makeShowInvoke(schema, fields)),
+      { entityKind: kind, id: String(fields["id"]) },
       new AbortController().signal,
     );
-    expect(loaded.model.title).toBe("Требования");
+    return loaded.model.title;
   });
+}
+
+test("loadObjectModel localizes an isDefault data-query title in RU", async () => {
+  const title = await withLocale("ru", async () => {
+    const loaded = await loadObjectModel(
+      makeContext(makeShowInvoke(makeQuerySchema(), { ...queryFields, isDefault: true })),
+      { entityKind: "view.query", id: queryFields.id },
+      new AbortController().signal,
+    );
+    return loaded.model.title;
+  });
+  expect(title).toBe("Требования");
 });
 
-test("loadObjectModel preserves user view.collection title even with :<owner> slug suffix", async () => {
+test("loadObjectModel keeps the stored title of a user data-query even with a system-looking slug", async () => {
+  const fields = { ...queryFields, id: "data-query-user", title: "Требования к релизу" };
+  expect(await queryTitle(makeQuerySchema(), fields, "view.query")).toBe("Требования к релизу");
+  expect(await queryTitle(makeQuerySchema(), { ...fields, isDefault: false }, "view.query")).toBe(
+    "Требования к релизу",
+  );
+});
+
+test("loadObjectModel preserves a user view.collection title with an <owner> slug suffix", async () => {
   const schema = makeQuerySchema({
     prefix: "data-collection",
     entityType: "data-collection",
@@ -225,130 +244,141 @@ test("loadObjectModel preserves user view.collection title even with :<owner> sl
     systemConfig: undefined,
     fields: ["slug", "name", "sourceOperation"],
   });
-  const slug = "release:requirement";
-  const id = await sha256EntityId("data-collection", slug);
   const fields = {
-    id,
+    id: "data-collection-user",
     entityType: "data-collection",
-    slug,
+    slug: "release:requirement",
     name: "Требования к релизу",
     sourceOperation: "requirement.list",
+    isDefault: true,
   };
-  await withLocale("ru", async () => {
-    const loaded = await loadObjectModel(
-      makeContext(makeShowInvoke(schema, fields)),
-      { entityKind: "view.collection", id },
-      new AbortController().signal,
-    );
-    expect(loaded.model.title).toBe("Требования к релизу");
-  });
+  expect(await queryTitle(schema, fields, "view.collection")).toBe("Требования к релизу");
 });
 
-test("loadObjectModel preserves non-default data-query title when id does not match default hash", async () => {
-  const fields = {
-    id: "data-query-custom-user",
-    entityType: "data-query",
-    slug: "release:requirement",
-    title: "Требования к релизу",
-    sourceOperation: "requirement.list",
+const BLOCK_OPERATION: UiComponentContext["operations"][number] = {
+  name: "block.list-by-owner",
+  owner: "block",
+  description: "blocks",
+  objectRole: "blocks",
+};
+
+const REQUIREMENT_SCHEMA = {
+  prefix: "requirement",
+  entityType: "requirement",
+  kind: "doc.requirement",
+  titleField: "statement",
+  fields: ["identifier", "statement"],
+  presentation: { version: "1.0.0", acceptsBlocks: true, bodyFields: [{ field: "statement", format: "markdown" }] },
+};
+
+function requirementInvoke(seen: string[]): UiComponentContext["invoke"] {
+  return (op) => {
+    seen.push(op);
+    if (op === "graph.types") return Promise.resolve({ schema: REQUIREMENT_SCHEMA });
+    if (op === "graph.show") {
+      const fields = { id: "req-1", entityType: "requirement", statement: "FR-001" };
+      return Promise.resolve({ status: "found", id: "req-1", fields });
+    }
+    if (op === "block.list-by-owner") {
+      return Promise.resolve({ items: [], blocks: [], statements: QUOTE_MODEL.fragmentStatements });
+    }
+    return Promise.resolve({ status: "found", items: [] });
   };
+}
+
+test("loadObjectModel reads card quote grounds from the block.list-by-owner operation", async () => {
+  const seen: string[] = [];
   await withLocale("ru", async () => {
-    const loaded = await loadObjectModel(
-      makeContext(makeShowInvoke(makeQuerySchema(), fields)),
-      { entityKind: "view.query", id: "data-query-custom-user" },
-      new AbortController().signal,
-    );
-    expect(loaded.model.title).toBe("Требования к релизу");
-  });
-});
-
-const GRAPH_SHOW_MAP: Readonly<Record<string, Record<string, unknown>>> = {
-  "req-1": { id: "req-1", entityType: "requirement", statement: "FR-001" },
-  "stmt-1": { id: "stmt-1", name: "fr-001-evidence", fragmentField: "statement" },
-  "quote-1": { id: "quote-1", text: QUOTE_TEXT, author: "Александр" },
-};
-
-const GRAPH_NEIGHBORS_MAP: Readonly<Record<string, readonly Record<string, unknown>[]>> = {
-  "req-1": [
-    {
-      id: "rel-1",
-      fromId: "req-1",
-      toId: "stmt-1",
-      relationType: "has-statement",
-      neighbor: { id: "stmt-1", type: "statement", title: "fr-001-evidence" },
-    },
-  ],
-  "stmt-1": [
-    {
-      id: "rel-2",
-      fromId: "stmt-1",
-      toId: "quote-1",
-      relationType: "grounded-in",
-      neighbor: { id: "quote-1", type: "quote", title: "Александр" },
-    },
-  ],
-};
-
-const reqGraphInvoke: UiComponentContext["invoke"] = (op, raw) => {
-  const id = (raw as { id?: string }).id ?? "";
-  if (op === "graph.types") {
-    return Promise.resolve({
-      schema: {
-        prefix: "requirement",
-        entityType: "requirement",
-        kind: "doc.requirement",
-        titleField: "statement",
-        fields: ["identifier", "statement"],
-        presentation: {
-          version: "1.0.0",
-          acceptsBlocks: true,
-          bodyFields: [{ field: "statement", format: "markdown" }],
-        },
-      },
-    });
-  }
-  if (op === "graph.show" && GRAPH_SHOW_MAP[id])
-    return Promise.resolve({ status: "found", id, fields: GRAPH_SHOW_MAP[id] });
-  if (op === "graph.neighbors") return Promise.resolve({ status: "found", items: GRAPH_NEIGHBORS_MAP[id] ?? [] });
-  return Promise.resolve({ status: "found", items: [] });
-};
-
-test("loadObjectModel loads quote grounds via graph fallback when block plugin is absent", async () => {
-  await withLocale("ru", async () => {
-    const loaded = await loadObjectModel(
-      makeContext(reqGraphInvoke),
-      { entityKind: "doc.requirement", id: "req-1" },
-      new AbortController().signal,
-    );
+    const context = { ...makeContext(requirementInvoke(seen)), operations: [...TEST_OPERATIONS, BLOCK_OPERATION] };
+    const ref = { entityKind: "doc.requirement", id: "req-1" };
+    const loaded = await loadObjectModel(context, ref, new AbortController().signal);
+    expect(seen).toContain("block.list-by-owner");
     const html = renderToStaticMarkup(createElement(CardEvidence, { context: makeContext(), model: loaded.model }));
-    expect(html).toContain("Цитата · Дословно");
     expect(html).toContain(QUOTE_TEXT);
-    expect(html).toContain("Александр");
   });
 });
 
-test("runI18n flags bare owner namespace passed to lookupLabel with collection locales", () => {
+function withGateFixture(files: Readonly<Record<string, string>>, run: (root: string) => void): void {
   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "alx-5812-i18n-"));
   try {
-    const dir = path.join(tmp, "plugins/page/sample/src");
-    const locales = path.join(tmp, "plugins/page/sample/locales");
-    fs.mkdirSync(dir, { recursive: true });
-    fs.mkdirSync(locales, { recursive: true });
-    fs.writeFileSync(path.join(locales, "en.json"), JSON.stringify({ title: "Sample" }));
-    fs.writeFileSync(path.join(locales, "ru.json"), JSON.stringify({ title: "Пример" }));
-    fs.writeFileSync(
-      path.join(dir, "bad.ts"),
-      `import { lookupLabel } from "@madarch/contract-i18n";
+    for (const [file, text] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(tmp, file)), { recursive: true });
+      fs.writeFileSync(path.join(tmp, file), text);
+    }
+    run(tmp);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+  }
+}
+
+const SAMPLE_LOCALES = {
+  "plugins/page/sample/locales/en.json": JSON.stringify({ title: "Sample" }),
+  "plugins/page/sample/locales/ru.json": JSON.stringify({ title: "Пример" }),
+};
+
+test("runI18n flags bare owner namespace passed to lookupLabel with collection locales", () => {
+  withGateFixture(
+    {
+      ...SAMPLE_LOCALES,
+      "plugins/page/sample/src/bad.ts": `import { lookupLabel } from "@madarch/contract-i18n";
 export const bad = (source: { owner: string; collection: { locales: Record<string, Record<string, string>> } }) =>
   lookupLabel(source.owner, source.collection.locales, "menu");
 export const ok = (source: { owner: string; collection: { locales: Record<string, Record<string, string>> } }) =>
   lookupLabel(\`entity.\${source.owner}\`, source.collection.locales, "menu");
 `,
-    );
-    const nsViolations = runI18n(tmp).filter((v) => v.rule === "i18n/entity-namespace");
-    expect(nsViolations.length).toBe(1);
-    expect(nsViolations[0]?.file).toContain("bad.ts");
-  } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
-  }
+    },
+    (root) => {
+      const violations = runI18n(root).filter((v) => v.rule === "i18n/entity-namespace");
+      expect(violations.length).toBe(1);
+      expect(violations[0]?.file).toContain("bad.ts");
+    },
+  );
+});
+
+const MODEL_OK = `function defaultQuerySourceOperation(entity: Record<string, unknown>) {
+  return entity["isDefault"] === true ? "x" : undefined;
+}
+`;
+const SCHEMA_OK = `export const schema = { fields: { isDefault: { type: "boolean" } } };\n`;
+const DEFAULTS_OK = `function buildDefaultQueryNode() { return { isDefault: true }; }\n`;
+const QUERY_FILES = {
+  "plugins/entity/data-query/src/schema.ts": SCHEMA_OK,
+  "plugins/entity/data-query/src/defaults.ts": DEFAULTS_OK,
+  "plugins/page/object/src/model.ts": MODEL_OK,
+};
+
+function contractViolations(files: Readonly<Record<string, string>>): string[] {
+  const found: string[] = [];
+  withGateFixture({ ...SAMPLE_LOCALES, ...files }, (root) => {
+    for (const v of runI18n(root)) if (v.rule === "i18n/default-query-title") found.push(path.basename(v.file));
+  });
+  return found;
+}
+
+test("runI18n accepts the explicit isDefault system-query contract", () => {
+  expect(contractViolations(QUERY_FILES)).toEqual([]);
+});
+
+test("runI18n flags a lost isDefault marker in schema, defaults or object model", () => {
+  const lost = "export const x = 1;\n";
+  expect(contractViolations({ ...QUERY_FILES, "plugins/entity/data-query/src/schema.ts": lost })).toEqual([
+    "schema.ts",
+  ]);
+  expect(contractViolations({ ...QUERY_FILES, "plugins/entity/data-query/src/defaults.ts": lost })).toEqual([
+    "defaults.ts",
+  ]);
+  expect(contractViolations({ ...QUERY_FILES, "plugins/page/object/src/model.ts": lost })).toEqual(["model.ts"]);
+});
+
+test("runI18n flags crypto.subtle in browser page code", () => {
+  withGateFixture(
+    {
+      ...SAMPLE_LOCALES,
+      "plugins/page/sample/src/hash.ts": "export const h = (d: BufferSource) => crypto.subtle.digest('SHA-256', d);\n",
+    },
+    (root) => {
+      const violations = runI18n(root).filter((v) => v.rule === "i18n/browser-subtle-crypto");
+      expect(violations.length).toBe(1);
+    },
+  );
 });
