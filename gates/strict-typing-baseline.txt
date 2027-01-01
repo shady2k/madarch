@@ -432,7 +432,6 @@ plugins/page/logs/src/event-detail.tsx	strict-typing/unknown	dbc24952d9cf2b8795f
 plugins/page/logs/src/event-row.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/logs/src/event-row.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/logs/src/event-row.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/page/logs/src/event-row.tsx	strict-typing/unknown	40781efba9ff96d14613a5f8
 plugins/page/logs/src/event-row.tsx	strict-typing/unknown	4651d92d9cdcdcdf4e05d7e1
 plugins/page/logs/src/event-row.tsx	strict-typing/unknown	507d610177a0bc17011fb2c4
 plugins/page/logs/src/event-row.tsx	strict-typing/unknown	5c16cdde58eab7ff38466215
