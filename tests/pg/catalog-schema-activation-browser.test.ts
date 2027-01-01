@@ -1,9 +1,13 @@
+import { graphRow } from "../../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation } from "../../test-support/entity-test-operations.ts";
+import { browserWorkspaceCalls, browserWorkspaceOps as ops } from "../../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chromium, type Page } from "playwright-core";
 import { findChromium, startBrowserServer } from "../ui-browser-cdp.test.ts";
 import { PG_URL } from "./pg-helpers.ts";
 
+const archifyPreview = defineEntityTestOperation("archify.preview", graphRow);
 const SCHEMA = '[data-testid="type-schema-diagram"]';
 const ENGINES = ["mermaid", "archify", "likec4"] as const;
 const VIEWPORTS = [
@@ -37,7 +41,7 @@ async function checkEngine(page: Page, url: string, engine: Engine, theme: strin
   await page.getByTestId("catalog-row-repository").locator('a[href*="type=repository.list"]').click();
   await page.locator(`html[data-theme="${theme}"] ${SCHEMA}`).waitFor();
   const preview =
-    engine === "archify" ? page.waitForResponse((response) => response.url().includes("archify.preview")) : undefined;
+    engine === "archify" ? page.waitForResponse((response) => response.url().includes(archifyPreview.name)) : undefined;
   await selectEngine(page, engine);
   if (preview) {
     const response = await preview;
@@ -62,13 +66,13 @@ async function checkTheme(page: Page, url: string, theme: "dark" | "light"): Pro
 void test("Russian catalog schema nodes open the related type in all engines", { timeout: 180_000 }, async () => {
   const server = await startBrowserServer(PG_URL);
   try {
-    await server.invoke("workspace.create", {
+    await browserWorkspaceCalls(server)(ops.create, {
       name: "Diagram navigation",
       plugins: ["repository", "file", "diagram"],
       contentLanguage: "ru",
     });
-    await server.invoke("repository.list", {});
-    await server.invoke("file.list", {});
+    await browserWorkspaceCalls(server)(ops.repository.list, {});
+    await browserWorkspaceCalls(server)(ops.file.list, {});
     const browser = await chromium.launch({ executablePath: findChromium(), args: ["--no-sandbox"] });
     try {
       const page = await browser.newPage();

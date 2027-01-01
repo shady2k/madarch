@@ -1,3 +1,5 @@
+import { browserAutomationOps } from "../../test-support/browser-workspace-operations.ts";
+import { browserWorkspaceCalls, browserWorkspaceOps as ops } from "../../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -46,7 +48,7 @@ void test("tracker catalog loads directly at desktop and mobile sizes", { timeou
   const server = await startBrowserServer(PG_URL);
   const page = await launchCdpPage();
   try {
-    await server.invoke("workspace.create", { name: "Tracker catalog", plugins: ["milestone", "task"] });
+    await browserWorkspaceCalls(server)(ops.create, { name: "Tracker catalog", plugins: ["milestone", "task"] });
     await page.navigate(`${server.url}/#catalog`);
     await page.waitFor(`location.origin === ${JSON.stringify(server.url)}`);
     assert.equal(
@@ -134,14 +136,14 @@ void test("developer workspace exposes its navigation and Fill workflow", { time
   const server = await startBrowserServer(PG_URL, { MADARCH_SOURCE_LOCAL_ROOTS: source });
   const page = await launchCdpPage();
   try {
-    await server.invoke("workspace.create", { name: "Developer workspace", template: "dev-workspace" });
-    const { navigation } = await server.invoke("workspace.navigation", {});
+    await browserWorkspaceCalls(server)(ops.create, { name: "Developer workspace", template: "dev-workspace" });
+    const { navigation } = await browserWorkspaceCalls(server)(ops.nullableNavigation, {});
     assert.match(JSON.stringify(navigation), /task\.list/);
-    const rules = await server.invoke("automation.rule.list", {});
+    const rules = await browserWorkspaceCalls(server)(browserAutomationOps.rules, {});
     assert.match(JSON.stringify(rules.items), /fill-from-sources/);
-    const queries = await server.invoke("data-query.list", {});
+    const queries = await browserWorkspaceCalls(server)(ops.dataQuery.list, {});
     assert.match(JSON.stringify(queries.items), /requirement\.list/);
-    const requirement = await server.invoke("requirement.create", {
+    const requirement = await browserWorkspaceCalls(server)(ops.requirement.create, {
       requestId: "developer-sidebar-requirement",
       identifier: "FR-DEV-SIDEBAR",
       statement: "Developer navigation fixture",
