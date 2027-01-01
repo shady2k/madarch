@@ -149,8 +149,8 @@ function captureConnector(gitPlugin: Plugin) {
   let connector: import("@madarch/contract-source").SourceConnector | undefined;
   void gitPlugin.setup({
     manifest: { id: "capture", version: "0.0.0", requires: [], provides: [] },
-    provide: (_tok: unknown, value: unknown) => {
-      connector = value as import("@madarch/contract-source").SourceConnector;
+    provide: (_tok: object, value: import("@madarch/contract-source").SourceConnector) => {
+      connector = value;
     },
     get: () => undefined,
     effect: () => undefined,
@@ -303,7 +303,7 @@ function fillWiringResult(
     progressSink,
     providers: [],
     grants: buildFillGrants(active, useAgent, fillPlugin, live),
-    opReads: [] as ServiceToken<unknown>[],
+    opReads: [] as ServiceToken<object>[],
   };
 }
 export function buildFillWiring(
