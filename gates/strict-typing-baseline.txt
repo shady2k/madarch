@@ -616,7 +616,6 @@ packages/entity-runtime/src/domain-pack.ts	strict-typing/unknown	1a1f147c45de16f
 packages/entity-runtime/src/domain-pack.ts	strict-typing/unknown	1a1f147c45de16f723f0dfaf
 packages/entity-runtime/src/domain-pack.ts	strict-typing/unknown	1a1f147c45de16f723f0dfaf
 packages/entity-runtime/src/domain-pack.ts	strict-typing/unknown	1a1f147c45de16f723f0dfaf
-packages/entity-runtime/src/domain-pack.ts	strict-typing/unknown	3af4146e915182e48de79e9b
 packages/entity-runtime/src/domain-pack.ts	strict-typing/unknown	3b0357429f8c2bc9f02db95d
 packages/entity-runtime/src/domain-pack.ts	strict-typing/unknown	5b5551616379bcee210a945f
 packages/entity-runtime/src/domain-pack.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
@@ -3513,9 +3512,6 @@ tests/diagram-frame-modes.test.ts	strict-typing/double-cast	03b256d86de0fa97201c
 tests/diagram-frame-modes.test.ts	strict-typing/unknown	3258f342ab5e848ff88b1cea
 tests/diagram-frame-modes.test.ts	strict-typing/unknown	b387bf51650ad4aeba466ff6
 tests/diagram-frame-modes.test.ts	strict-typing/unknown	dcfda8411e38636e70506824
-tests/domain-pack-runtime.test.ts	strict-typing/string-invoke	2fef5d2a8bfbd5a4f15b0ff0
-tests/domain-pack-runtime.test.ts	strict-typing/string-invoke	5e9ed3cc5455cbcc6c1e0600
-tests/domain-pack-runtime.test.ts	strict-typing/string-invoke	ac1d47a1166620676140642a
 tests/domain-pack-runtime.test.ts	strict-typing/unknown	32fbc7f25d568668970a3c79
 tests/domain-pack-runtime.test.ts	strict-typing/unknown	74c332662dae8fa771c7eb5c
 tests/domain-pack-runtime.test.ts	strict-typing/unknown	e028b4655abd4e6697a93f46
