@@ -35,12 +35,14 @@ void test(
   async (t) => {
     const config = await mkdtemp(join(tmpdir(), "madarch-cli-response-"));
     t.after(() => rm(config, { recursive: true, force: true }));
+    let submitted: { contentType: string | null; body: string } | undefined;
     using server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
-      fetch(request) {
-        const url = new URL(request.url);
-        const name = url.searchParams.get("name") ?? "";
+      async fetch(request) {
+        const name = new URL(request.url).searchParams.get("name") ?? "";
+        if (name === "example.null")
+          submitted = { contentType: request.headers.get("content-type"), body: await request.text() };
         return responses.get(name)?.clone() ?? new Response(null, { status: 404 });
       },
     });
@@ -53,7 +55,9 @@ void test(
     );
 
     const run = (name: string) => runCli(["invoke", name], origin, config);
-    assert.deepEqual(await run("example.null"), { status: 0, stdout: "null" });
+    const input = '{"nested": [null, false, {"text": "ёж"}]}';
+    assert.deepEqual(await runCli(["invoke", "example.null", input], origin, config), { status: 0, stdout: "null" });
+    assert.deepEqual(submitted, { contentType: "application/json", body: '{"nested":[null,false,{"text":"ёж"}]}' });
     const version = await run("example.conflict");
     assert.equal(version.status, 1);
     assert.match(version.stdout, /"conflict":"version"/);
