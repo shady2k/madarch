@@ -1,4 +1,3 @@
-import type { Audit } from "@madarch/contract-audit";
 import {
   eventsCatalogOperation,
   eventsListOperation,
@@ -12,7 +11,7 @@ import {
 import { createContractValidator } from "../../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { eventLog } from "../../packages/contracts/event-log/src/index.ts";
+import { eventLog, type EventLogEntry } from "../../packages/contracts/event-log/src/index.ts";
 import { operationReceipts } from "../../packages/contracts/operation-receipt/src/index.ts";
 import { createPostgresOperationReceipts } from "../../plugins/storage/operation-receipts/src/index.ts";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
@@ -709,7 +708,7 @@ function receiptFilterEntries(workspaceId: string) {
   ];
 }
 
-function graphWriteReceipts(workspaceId: string, audit: Audit) {
+function graphWriteReceipts(workspaceId: string, audit: NonNullable<EventLogEntry["audit"]>): EventLogEntry[] {
   const common = { workspaceId, topic: "operation.receipt", audit };
   return [
     {
@@ -723,6 +722,7 @@ function graphWriteReceipts(workspaceId: string, audit: Audit) {
       id: "graph-write-old",
       occurredAt: "2026-01-03T01:05:00Z",
       summary: "graph.write (failed)",
+      payload: null,
     },
   ];
 }
