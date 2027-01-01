@@ -527,7 +527,13 @@ export const schemaView = (s: EntitySchema) => {
     owner: s.prefix,
     category: "entity",
     translatableFields: Object.keys(s.fields).filter((k) => s.fields[k]?.translatable),
-    fieldRules: structuredClone(s.fields),
+    fieldRules: {
+      ...structuredClone(s.fields),
+      ...(s.idPrefix !== undefined &&
+        s.fields["identifier"] && {
+          identifier: { ...s.fields["identifier"], generatedOnCreate: true },
+        }),
+    },
     fields: Object.keys(s.fields),
     presentation: resolvePresentation(s),
     content: { field: s.titleField, format: "text" },

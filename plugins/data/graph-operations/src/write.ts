@@ -23,9 +23,10 @@ import {
   writtenEntity,
   type LocalEntities,
 } from "./evidence-references.ts";
+import { groundedEntries } from "./grounded-create.ts";
 import { writeSchema } from "./graph-operations.operation-schemas.ts";
 
-type Input = GraphWriteEnvelope;
+type Input = Extract<GraphWriteEnvelope, { writes: unknown }>;
 type Entry = Input["writes"][number];
 
 const exampleStatement = "After saving a change, show its receipt.";
@@ -497,13 +498,28 @@ function finish(outcome: ApplyOutcome, problems: Problem[]): GraphWriteReceipt {
   return refused(problems.length ? problems : refusalFor(outcome, "/writes"));
 }
 
+function writeIntent(input: GraphWriteEnvelope, actor: string) {
+  return createHash("sha256")
+    .update(
+      canonical([
+        actor,
+        "writes" in input
+          ? input.writes.map(({ fragments, ...entry }) =>
+              fragments === undefined ? entry : { ...entry, fragments: [...fragments] },
+            )
+          : input.create,
+      ]),
+    )
+    .digest("hex");
+}
+
 export function writeOperation(
   backend: Graph,
   access: (context: OperationContext) => { scope: Scope; signal: AbortSignal },
   referenceFields?: (type: string) => readonly string[],
 ): OperationSpec {
   return graphOperation.write.implement({
-    description: "Validate and atomically apply a batch of registered entity writes",
+    description: "Create one grounded entity or atomically apply a batch of registered entity writes",
     permission: "graph.write",
     mode: "write",
     locales: { en: { title: "Write graph entities" }, ru: { title: "Записать сущности графа" } },
@@ -511,22 +527,14 @@ export function writeOperation(
     parseInput: (raw) => graphWriteInput.parse(raw),
     async handler(input, context) {
       const problems: Problem[] = [];
-      const writes = (await plan(input, context, backend, problems)).map((write) =>
+      const entries = "writes" in input ? input.writes : groundedEntries(input, context, problems);
+      const writes = (await plan({ ...input, writes: entries }, context, backend, problems)).map((write) =>
         referenceFields ? { ...write, referenceFields: referenceFields(write.type) } : write,
       );
       if (problems.length) return refused(problems);
       if (!backend.atomic) throw new Error("Missing graph transaction");
       const { scope, signal } = access(context);
-      const intent = createHash("sha256")
-        .update(
-          canonical([
-            context.audit?.actor.id ?? context.principal.id,
-            [...input.writes].map(({ fragments, ...entry }) =>
-              fragments === undefined ? entry : { ...entry, fragments: [...fragments] },
-            ),
-          ]),
-        )
-        .digest("hex");
+      const intent = writeIntent(input, context.audit?.actor.id ?? context.principal.id);
       const outcome = await backend.atomic(
         scope,
         signal,

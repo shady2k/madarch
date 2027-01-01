@@ -22,7 +22,10 @@ import {
   safeErrorCode,
   sanitizeErrorMessage,
 } from "../packages/operation-scope/src/index.ts";
-import { evidenceBatchSchema } from "../plugins/data/graph-operations/src/graph-operations.operation-schemas.ts";
+import {
+  evidenceBatchSchema,
+  writeSchema,
+} from "../plugins/data/graph-operations/src/graph-operations.operation-schemas.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { emptySchema } from "../plugins/platform/workspace/src/workspace.operation-schemas.ts";
@@ -293,6 +296,24 @@ void test("audit retains safe inputs from graph.apply-evidence writes", () => {
       })),
     },
   );
+});
+
+void test("audit projects safe args for both graph.write envelopes", () => {
+  const input = { statement: "Show a receipt.", token: "hidden" };
+  const safe = { statement: input.statement };
+  const entry = { type: "requirement", action: "create", input };
+  const key = "write-audit";
+  assert.deepEqual(safeArgsFrom(writeSchema, undefined, { key, writes: [entry] }), {
+    key,
+    writes: [{ ...entry, input: safe }],
+  });
+  const grounding = { kind: "quote-ref", id: "quote-1" };
+  const create = { type: entry.type, input, grounding };
+  assert.deepEqual(safeArgsFrom(writeSchema, undefined, { key, create }), {
+    key,
+    create: { ...create, input: safe },
+  });
+  assert.equal(safeArgsFrom(writeSchema, undefined, { key, create, writes: [entry] }), null);
 });
 
 void test("audit omits unresolved, cyclic and overly deep reference branches", () => {

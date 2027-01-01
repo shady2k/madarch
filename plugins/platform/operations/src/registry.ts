@@ -1,6 +1,6 @@
 import type { ServiceToken } from "@madarch/plugin-api";
-import type { OperationRegistry, OperationProvider as Prov } from "@madarch/contract-operations";
-import { isLocaleOverlay } from "@madarch/contract-i18n";
+import type { OperationRegistry, OperationProvider as Prov, Operations } from "@madarch/contract-operations";
+import { isLocaleOverlay, type Dictionaries } from "@madarch/contract-i18n";
 import { assertBindingId, compileSpec, type CompiledOperation, type OperationBase } from "@madarch/operation-spec";
 export type { CompiledOperation };
 export type ProviderBinding = { token: ServiceToken<Prov>; owner: string; prefix: string };
@@ -20,26 +20,25 @@ export function validateBindings(bs: readonly ProviderBinding[]): readonly Provi
 const REQUIRED_LOCALES = ["en", "ru"] as const;
 const TITLE_KEY = "title";
 const FALLBACK_TITLES = new Set(["Label unavailable", "Название недоступно"]);
-const isRecord = (v: unknown): v is Record<string, unknown> => Boolean(v) && typeof v === "object" && !Array.isArray(v);
-const readLocaleTitle = (dicts: Record<string, unknown>, lang: string): string => {
+const readLocaleTitle = (dicts: Dictionaries, lang: string): string => {
   const dict = dicts[lang];
-  const title = isRecord(dict) && Object.hasOwn(dict, "title") ? dict["title"] : undefined;
-  return typeof title === "string" ? title.trim() : "";
+  return dict && Object.hasOwn(dict, "title") ? (dict["title"] ?? "").trim() : "";
 };
-function assertOperationLocales(name: string, locales: unknown): void {
-  if (!isRecord(locales)) throw new Error(`Invalid operation locales for ${name}: missing locales`);
+function record(value: Awaited<ReturnType<Operations["invoke"]>>): value is object {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+function assertLocaleTitle(name: string, lang: string, title: string): void {
+  const context = `Invalid operation locales for ${name}:`;
+  if (!title) throw new Error(`${context} missing ${lang}.title`);
+  if (title === TITLE_KEY) throw new Error(`${context} ${lang}.title must not equal message key`);
+  if (title === name) throw new Error(`${context} ${lang}.title must not equal operation name`);
+  if (FALLBACK_TITLES.has(title)) throw new Error(`${context} ${lang}.title must not use fallback placeholder`);
+}
+function assertOperationLocales(name: string, locales: CompiledOperation["descriptor"]["locales"]): void {
+  if (!record(locales)) throw new Error(`Invalid operation locales for ${name}: missing locales`);
   if (!isLocaleOverlay({ [`operation.${name}:${name}`]: locales }))
     throw new Error(`Invalid operation locales for ${name}: invalid locale dictionary shape`);
-  for (const lang of REQUIRED_LOCALES) {
-    const title = readLocaleTitle(locales, lang);
-    if (!title) throw new Error(`Invalid operation locales for ${name}: missing ${lang}.title`);
-    if (title === TITLE_KEY)
-      throw new Error(`Invalid operation locales for ${name}: ${lang}.title must not equal message key`);
-    if (title === name)
-      throw new Error(`Invalid operation locales for ${name}: ${lang}.title must not equal operation name`);
-    if (FALLBACK_TITLES.has(title))
-      throw new Error(`Invalid operation locales for ${name}: ${lang}.title must not use fallback placeholder`);
-  }
+  for (const lang of REQUIRED_LOCALES) assertLocaleTitle(name, lang, readLocaleTitle(locales, lang));
 }
 function addProvider(table: OperationTable, b: OperationBase, p: Prov, compile: Compile): CompiledOperation[] {
   if (p.owner !== b.owner || p.prefix !== b.prefix) throw new Error(`Provider binding mismatch: ${p.owner}`);
@@ -107,21 +106,31 @@ export function buildTable(
   }
   return { table, entities };
 }
-export const readOutcome = (r: unknown) => {
-  const o = r && typeof r === "object" && Object.hasOwn(r, "outcome") ? (r as { outcome: unknown }).outcome : undefined;
-  return o === "committed" || o === "rolled_back" || o === "unknown" ? o : undefined;
-};
-const committedCount = (out: string, n: unknown) =>
-  out === "committed" && typeof n === "number" && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
-const abortReceipt = (out: "committed" | "rolled_back", res: unknown) => {
-  const v = (res as { value?: unknown }).value as Record<string, unknown> | undefined;
-  const n = committedCount(out, v?.["changedCount"]);
-  if (n !== undefined) return Object.freeze({ outcome: out, changedCount: n });
-  const has = out === "committed" && Boolean(v && Object.hasOwn(v, "unchanged") && typeof v.unchanged === "boolean");
-  return Object.freeze(has ? { outcome: out, unchanged: v?.unchanged } : { outcome: out });
-};
-export function settleWrite(res: unknown, verify: () => void, sig?: AbortSignal): unknown {
-  const out = readOutcome(res);
+type ProviderResult = Awaited<ReturnType<Operations["invoke"]>>;
+const isObject = (value: ProviderResult): value is object => value !== null && typeof value === "object";
+export function readOutcome(result: ProviderResult) {
+  if (!isObject(result) || !("outcome" in result) || !Object.hasOwn(result, "outcome")) return undefined;
+  const { outcome } = result;
+  return outcome === "committed" || outcome === "rolled_back" || outcome === "unknown" ? outcome : undefined;
+}
+function changedCount(value: object): number | undefined {
+  const count = "changedCount" in value ? value.changedCount : undefined;
+  return typeof count === "number" && Number.isSafeInteger(count) && count >= 0 ? count : undefined;
+}
+function committedCounts(result: ProviderResult): { changedCount: number } | { unchanged: boolean } | undefined {
+  if (!isObject(result) || !("value" in result) || !isObject(result.value)) return undefined;
+  const { value } = result;
+  const count = changedCount(value);
+  if (count !== undefined) return { changedCount: count };
+  if ("unchanged" in value && Object.hasOwn(value, "unchanged") && typeof value.unchanged === "boolean")
+    return { unchanged: value.unchanged };
+  return undefined;
+}
+function abortReceipt(outcome: "committed" | "rolled_back", result: ProviderResult) {
+  return Object.freeze({ outcome, ...(outcome === "committed" ? committedCounts(result) : undefined) });
+}
+export function settleWrite(result: ProviderResult, verify: () => void, sig?: AbortSignal): ProviderResult {
+  const out = readOutcome(result);
   if (out === "unknown") return Object.freeze({ outcome: out });
   try {
     verify();
@@ -129,7 +138,7 @@ export function settleWrite(res: unknown, verify: () => void, sig?: AbortSignal)
     if (out === undefined) throw err;
     return Object.freeze({ outcome: out });
   }
-  if (!sig?.aborted) return res;
+  if (!sig?.aborted) return result;
   if (out === undefined) throw new Error("Aborted");
-  return abortReceipt(out, res);
+  return abortReceipt(out, result);
 }
