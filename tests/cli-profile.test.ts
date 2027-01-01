@@ -1,6 +1,39 @@
 import assert from "node:assert/strict";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { isLocalHostname, serverOrigin } from "../apps/madarch/src/cli-profile.ts";
+import { isLocalHostname, readProfile, saveProfile, serverOrigin } from "../apps/madarch/src/cli-profile.ts";
+
+void test("CLI and MCP profiles validate persisted JSON before returning the profile", async (t) => {
+  const home = await mkdtemp(join(tmpdir(), "madarch-profile-"));
+  const prev = process.env.XDG_CONFIG_HOME;
+  process.env.XDG_CONFIG_HOME = home;
+  t.after(async () => {
+    if (prev === undefined) delete process.env.XDG_CONFIG_HOME;
+    else process.env.XDG_CONFIG_HOME = prev;
+    await rm(home, { recursive: true, force: true });
+  });
+
+  assert.equal(await readProfile(), undefined);
+  const profile = { origin: "https://example.com/", token: "test-token", expiresAt: "2030-01-01T00:00:00Z" };
+  await saveProfile(profile, "mcp");
+  assert.deepEqual(await readProfile("mcp"), { ...profile, origin: "https://example.com" });
+  assert.equal(await readProfile(), undefined);
+
+  const dir = join(home, "madarch", "cli-profiles");
+  for (const json of [
+    "{",
+    "null",
+    "[]",
+    "{}",
+    JSON.stringify({ ...profile, token: 1 }),
+    JSON.stringify({ ...profile, origin: "bad" }),
+  ]) {
+    await writeFile(join(dir, "active.json"), json);
+    await assert.rejects(readProfile(), { message: "Invalid CLI profile. Run madarch connect again." });
+  }
+});
 
 const LOCAL_HOSTS = [
   "localhost",

@@ -1,3 +1,4 @@
+import { record } from "@madarch/contract-ui";
 import { promises as fs } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -6,18 +7,11 @@ const configDir = () => join(process.env.XDG_CONFIG_HOME || join(homedir(), ".co
 type Profile = { origin: string; token: string; expiresAt: string };
 
 const INVALID_PROFILE = "Invalid CLI profile. Run madarch connect again.";
-async function readJson(file: { json(): Promise<unknown> }): Promise<Partial<Profile> | null> {
+async function parseProfile(file: Blob): Promise<Profile> {
   try {
-    return (await file.json()) as Partial<Profile> | null;
-  } catch {
-    throw new Error(INVALID_PROFILE);
-  }
-}
-function parseProfile(value: Partial<Profile> | null): Profile {
-  const { origin, token, expiresAt } = value ?? {};
-  if (typeof origin !== "string" || typeof token !== "string" || typeof expiresAt !== "string")
-    throw new Error(INVALID_PROFILE);
-  try {
+    const { origin, token, expiresAt } = record(await file.json()) ?? {};
+    if (typeof origin !== "string" || typeof token !== "string" || typeof expiresAt !== "string")
+      throw new Error(INVALID_PROFILE);
     return { origin: serverOrigin(origin), token, expiresAt };
   } catch {
     throw new Error(INVALID_PROFILE);
@@ -26,7 +20,7 @@ function parseProfile(value: Partial<Profile> | null): Profile {
 export async function readProfile(adapter: "cli" | "mcp" = "cli"): Promise<Profile | undefined> {
   const file = Bun.file(join(configDir(), adapter === "cli" ? "active.json" : "mcp.json"));
   if (!(await file.exists())) return undefined;
-  return parseProfile(await readJson(file));
+  return parseProfile(file);
 }
 
 export async function saveProfile(profile: Profile, adapter: "cli" | "mcp" = "cli") {
