@@ -780,10 +780,6 @@ plugins/renderer/likec4/src/browser.ts	strict-typing/unknown	a9168972526280ccbd6
 plugins/renderer/likec4/src/browser.ts	strict-typing/unknown	c5e26e54e04b8951643a0e2f
 plugins/renderer/likec4/src/xyflow-react.d.ts	strict-typing/unknown	170fb1f57b4d90d92715b647
 plugins/renderer/likec4/src/xyflow-react.d.ts	strict-typing/unknown	1e178dbc37946bda1bb7a4dc
-plugins/storage/auth/src/index.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/storage/auth/src/index.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/storage/auth/src/index.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/storage/auth/src/index.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/storage/graph-memory/src/index.ts	strict-typing/string-operation-filter	e02509f4b28bcd33d2faf364
 plugins/storage/graph/src/index.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
 plugins/ui/action-binding/src/browser.tsx	strict-typing/unknown	ac11667fdac85d9e897e9989
