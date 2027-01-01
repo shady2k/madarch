@@ -25,7 +25,7 @@ function groundingSource(grounding: Grounding): {
   const { id, source, path, commitSha, lineStart, lineEnd, digest } = grounding;
   return {
     toId: id,
-    evidence: { sourceKind: "file", source, path, commitSha, lineStart, lineEnd, digest },
+    evidence: { source, path, commitSha, lineStart, lineEnd, digest },
     writes: [],
   };
 }

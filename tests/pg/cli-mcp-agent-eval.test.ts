@@ -360,7 +360,7 @@ async function seedGroundingSource(post: Post, type: "file" | "document") {
               entityType: type,
               title: "Source",
               content,
-              ...(type === "file" && { fillMode: "deterministic" }),
+              ...(type === "file" ? { fillMode: "deterministic" } : { status: "draft" }),
               evidence,
             },
           },
