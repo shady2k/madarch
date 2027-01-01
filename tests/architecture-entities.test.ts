@@ -7,7 +7,7 @@ import {
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { CODE_ENTITY_PERMISSIONS } from "../apps/madarch/src/code-entities.ts";
+import { presetPluginIds } from "../apps/madarch/src/entities.ts";
 import { readHost } from "../apps/madarch/src/host.ts";
 import { graph, graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
@@ -185,13 +185,13 @@ void it("wires all 6 architectural types, excludes document, and derives host pe
   );
   assert.ok(!catalogOps.includes(documentList.name));
 
-  const hostPerms = new Set(readHost({}, true).current().permissions);
-  for (const perm of [
-    ...PRODUCT_MANAGEMENT_PRESET.permissions,
-    ...TRACKER_PRESET.permissions,
-    ...CODE_ENTITY_PERMISSIONS,
-  ]) {
-    assert.ok(hostPerms.has(perm), `host missing derived permission: ${perm}`);
+  const host = readHost({}, true);
+  assert.ok(!host.current().permissions.includes("task.read"));
+  for (const preset of [PRODUCT_MANAGEMENT_PRESET, TRACKER_PRESET]) {
+    host.setComposition?.(() => new Set(presetPluginIds(preset.id)));
+    const hostPerms = new Set(host.current().permissions);
+    for (const perm of preset.permissions) assert.ok(hostPerms.has(perm), `host missing derived permission: ${perm}`);
+    assert.ok(!hostPerms.has(preset.id === TRACKER_PRESET.id ? "template.read" : "tracker.read"));
+    assert.ok(!hostPerms.has("document.read") && !hostPerms.has("document.write"));
   }
-  assert.ok(!hostPerms.has("document.read") && !hostPerms.has("document.write"));
 });

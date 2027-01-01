@@ -81,7 +81,6 @@ function makeTestResolver() {
   ]);
   const resolver = createCompositionResolver({
     policy,
-    serve: true,
     workspaceId: () => currentWs,
     enabledPlugins: (ws) => enabledByWs.get(ws),
   });
@@ -289,7 +288,6 @@ describe("unified composition resolver", () => {
         ["task", "task"],
         ["translation", "translation"],
       ]),
-      new Set(),
       "ws-a",
     );
     expect(visA("task", "task.list")).toBe(true);

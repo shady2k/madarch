@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { PLATFORM_PERMISSIONS } from "../apps/madarch/src/composition.ts";
-import { compositionPermissions } from "../apps/madarch/src/entities.ts";
+import { compositionPermissions, presetPluginIds } from "../apps/madarch/src/entities.ts";
 import { readHost } from "../apps/madarch/src/host.ts";
 import { compose } from "../apps/madarch/src/main.ts";
 import {
@@ -68,7 +68,7 @@ function findMissingOperationTitles(entries: readonly OperationEntry[]): string[
 
 function createFullAccessHost(workspaceId: string) {
   const permissions = [
-    ...new Set([...PLATFORM_PERMISSIONS, ...compositionPermissions(undefined), ...EXTRA_PERMISSIONS]),
+    ...new Set([...PLATFORM_PERMISSIONS, ...compositionPermissions(new Set(presetPluginIds())), ...EXTRA_PERMISSIONS]),
   ];
   const access = { principal: { id: "local" }, workspaceId, revision: "1", permissions };
   return readHost({ MADARCH_HOST_ACCESS: JSON.stringify(access) }, true, workspaceId);

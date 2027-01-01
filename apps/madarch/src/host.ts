@@ -87,7 +87,7 @@ export function readHost(env: NodeJS.ProcessEnv, interactive = false, initialWor
             permissions: [
               ...(permissionsResolver
                 ? permissionsResolver(current.workspaceId)
-                : resolveHostPermissions(composition?.(current.workspaceId))),
+                : resolveHostPermissions(composition?.(current.workspaceId) ?? new Set())),
               "workspace.owner",
             ],
           },
