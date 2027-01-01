@@ -64,8 +64,7 @@ function parseRuleTitles(raw: unknown): Readonly<Record<string, string>> | undef
 export function parseAutomationTitles(raw: unknown): AutomationTitles {
   const items = record(raw)?.items;
   if (!Array.isArray(items)) return {};
-  const entries = (items as unknown[]).flatMap((entry) => {
-    const row = record(entry);
+  const entries = items.map(record).flatMap((row) => {
     const id = nonEmpty(row?.ruleId);
     if (!id) return [];
     const name = nonEmpty(row?.name);
@@ -94,8 +93,7 @@ function ruleIdOf(item: EventItem): string | undefined {
 export function parseEventCatalog(raw: unknown): EventCatalog {
   const items = record(raw)?.items;
   if (!Array.isArray(items)) return {};
-  const entries = (items as unknown[]).flatMap((entry) => {
-    const row = record(entry);
+  const entries = items.map(record).flatMap((row) => {
     const topic = typeof row?.topic === "string" ? row.topic.trim() : "";
     if (!topic) return [];
     const label = lookupMetadataTitle(nonEmpty(row?.owner) ?? "page.logs", topic, row?.locales);
