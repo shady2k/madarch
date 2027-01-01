@@ -56,21 +56,6 @@ function validateLabels(def: EntitySchema): void {
   }
 }
 
-function entityOperation<T extends { name: string }>(
-  op: T,
-  prefix: string,
-  queries: Readonly<Record<string, EntityQuery>>,
-  actions: readonly EntityWriteAction[],
-) {
-  const name = op.name.slice(prefix.length + 1);
-  const action = actions.find((candidate) => candidate === name);
-  return Object.freeze({
-    ...op,
-    ...(action && { universalWrite: action }),
-    ...(!Object.hasOwn(queries, name) && { internalToWorkspace: true as const }),
-  });
-}
-
 const declaredSchemas = new WeakMap<object, EntitySchema>();
 export const declaredEntitySchema = (token: object) => declaredSchemas.get(token);
 
@@ -79,10 +64,9 @@ type EntityDefinition = EntitySchema & {
   readonly batching?: false;
   readonly universalWrites?: readonly EntityWriteAction[];
 };
-const defaultUniversalWrites = ["create", "update", "relation.link", "relation.unlink", "confirm"] as const;
 type ExtendOperations = (ctx: PluginContext, operations: readonly EntityOperationSpec[]) => readonly OperationSpec[];
 export function defineEntity(schema: EntityDefinition, queries: Readonly<Record<string, EntityQuery>> = {}) {
-  const { deletable, batching, universalWrites = defaultUniversalWrites, ...def } = structuredClone(schema);
+  const { deletable, batching, universalWrites, ...def } = structuredClone(schema);
   const { prefix } = validateSchema(def);
   validateLabels(def);
   const extensions = Object.freeze([Object.freeze({ slot: "entity", id: def.kind })]);
@@ -110,11 +94,7 @@ export function defineEntity(schema: EntityDefinition, queries: Readonly<Record<
         now: o.now ?? (() => new Date().toISOString()),
         ...(o.idPrefixes ? { idPrefixes: o.idPrefixes } : {}),
       };
-      const operations = Object.freeze(
-        operationsFor(rt, def, queries, deletable, batching).map((op) =>
-          entityOperation(op, prefix, queries, universalWrites),
-        ),
-      );
+      const operations = Object.freeze(operationsFor(rt, def, queries, deletable, batching, universalWrites));
       const finalOperations = extendOperations ? Object.freeze(extendOperations(ctx, operations)) : operations;
       ctx.provide(token, Object.freeze({ owner: prefix, prefix, operations: finalOperations }));
     },
