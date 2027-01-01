@@ -1,7 +1,14 @@
+import { z } from "zod";
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
+import { defineEntityTestOperation, entityTestOperations } from "../test-support/entity-test-operations.ts";
 import assert from "node:assert/strict";
 import { serveTest } from "./cli-timeout.ts";
 
 import { callApp, withAppServer, type AppCommand } from "../test-support/app-server.ts";
+
+const documentList = entityTestOperations("document").list;
+const devSeed = defineEntityTestOperation("dev.seed", graphRow);
 
 const GRAPH_READS = [
   "graph.schema",
@@ -144,12 +151,12 @@ serveTest(
       "template.configure",
     ];
     for (const name of expected) assert.ok(ops.includes(name), `expected ${name}`);
-    assert.ok(!ops.includes("document.list"), "document.list must not be active in product-management template");
-    assert.ok(!ops.includes("dev.seed"), "dev.seed must not be active in product-management template");
+    assert.ok(!ops.includes(documentList.name), "document.list must not be active in product-management template");
+    assert.ok(!ops.includes(devSeed.name), "dev.seed must not be active in product-management template");
     for (const op of ["task.list", "requirement.list", "component.list"]) {
       const res = await runApp(["invoke", op, "{}"], env);
       assert.equal(res.status, 0);
-      assert.deepEqual((res.output as { items: unknown[] }).items, []);
+      assert.deepEqual(z.object({ items: graphRow.array() }).parse(res.output).items, []);
     }
   },
 );
@@ -167,7 +174,7 @@ serveTest("app memory graph mode supports explicit dev-workspace template and MA
   for (const name of ["task.list", "adr.list", "diagram.list", "component.list", "dev.preset"]) {
     assert.ok(ops.includes(name), `expected ${name} in operations list`);
   }
-  assert.ok(!ops.includes("dev.seed"), "dev.seed must require dev.write");
+  assert.ok(!ops.includes(devSeed.name), "dev.seed must require dev.write");
   assert.equal((await runApp(["invoke", "dev.seed", '{"requestId":"denied"}'], env)).status, 1);
   const tasks = await runApp(["invoke", "task.list", "{}"], env);
   assert.equal(tasks.status, 0);
@@ -212,10 +219,12 @@ serveTest("graph.counts publishes an executable CLI example", async () => {
   };
   const listed = await runApp(["list", "--limit", "100"], env);
   assert.equal(listed.status, 0);
-  assert.ok((listed.output as string[]).includes("graph.counts"));
+  assert.ok((listed.output as string[]).includes(graphOperation.counts.name));
   const described = await runApp(["describe", "graph.counts"], env);
   assert.equal(described.status, 0);
-  const { inputDescription, inputExample } = described.output as { inputDescription: string; inputExample: unknown };
+  const { inputDescription, inputExample } = z
+    .object({ inputDescription: z.string(), inputExample: z.object({ collections: z.string().array() }) })
+    .parse(described.output);
   assert.match(inputDescription, /collections/);
   assert.deepEqual(inputExample, { collections: ["task.list"] });
   assert.deepEqual(await runApp(["invoke", "graph.counts", JSON.stringify(inputExample)], env), {

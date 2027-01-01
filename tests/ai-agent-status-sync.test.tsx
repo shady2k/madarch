@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { fixtureUiContext } from "../test-support/ui-fixture-component.ts";
 import "./dom.ts";
 import { expect, test } from "bun:test";
 import React, { act } from "react";
@@ -7,6 +9,7 @@ import {
   OPS,
   useAgentSettings,
   type Profile,
+  type Options,
   type SettingsState,
 } from "../plugins/page/settings/src/ai-agent-state.ts";
 
@@ -14,20 +17,22 @@ import {
 
 function makeContext(
   profiles: Profile[],
-  onOptions: (input: Record<string, unknown>) => Promise<unknown>,
+  onOptions: (input: { profileId: string }) => Promise<Options>,
 ): UiComponentContext {
-  const ops = [OPS.list, OPS.read, OPS.options].map((name) => ({ name }));
-  return {
-    operations: ops,
-    signal: AbortSignal.timeout(2000),
-    invoke: (name: string, input: Record<string, unknown>) => {
-      if (name === OPS.list) return Promise.resolve(profiles);
-      if (name === OPS.read)
-        return Promise.resolve({ profileId: profiles[0]?.id ?? "", enabled: true, timeoutMs: 900000 });
-      if (name === OPS.options) return onOptions(input);
-      return Promise.reject(new Error(`Unexpected op: ${name}`));
+  const ops = [OPS.list, OPS.read, OPS.options].map((name) => ({ name, owner: "ai", description: name }));
+  return fixtureUiContext(
+    {},
+    {
+      operations: ops,
+      invoke: (name, input) => {
+        if (name === OPS.list) return Promise.resolve(profiles);
+        if (name === OPS.read)
+          return Promise.resolve({ profileId: profiles[0]?.id ?? "", enabled: true, timeoutMs: 900000 });
+        if (name === OPS.options) return onOptions(z.object({ profileId: z.string() }).parse(input));
+        return Promise.reject(new Error(`Unexpected op: ${name}`));
+      },
     },
-  } as unknown as UiComponentContext;
+  );
 }
 
 async function mountSettings(context: UiComponentContext) {

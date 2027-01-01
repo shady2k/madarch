@@ -1,3 +1,6 @@
+import { graphOperationsClient } from "../packages/contracts/graph/src/operations.ts";
+import { fixtureFillRun } from "../test-support/fill-test-operations.ts";
+import type { EventLogEntry } from "../packages/contracts/event-log/src/index.ts";
 import assert from "node:assert/strict";
 import { McpOverAcpCaller } from "../plugins/ai/acp/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/acp.js";
 import { buildAiWiring } from "../apps/madarch/src/ai.ts";
@@ -18,7 +21,7 @@ import { createAcpProvider } from "../plugins/ai/acp/src/index.ts";
 import { createMockAcpSpawner } from "./ai-acp-fixture.ts";
 import { makeMdFixture } from "./fill-md-fixture.ts";
 
-type LogItem = { id: string; workspaceId: string; topic: string; payload: unknown; occurredAt: string; seq: number };
+type LogItem = EventLogEntry & { readonly seq: number };
 const WS = "ai-accept-ws";
 const PREFIXES = ["service", "symbol", "repository", "file", "statement", "software-system"] as const;
 const ALLOW = [
@@ -156,7 +159,8 @@ const proposalJson = (promptText: string, docId: string) => {
     ],
   });
 };
-type ChunkOpts = { onMcp?: (call: () => Promise<unknown>) => void; stopReason?: string; afterChunks?: () => void };
+export type LateMcpCall = () => ReturnType<McpOverAcpCaller["request"]>;
+type ChunkOpts = { onMcp?: (call: LateMcpCall) => void; stopReason?: string; afterChunks?: () => void };
 type MockCtx = Parameters<Parameters<typeof createMockAcpSpawner>[0]>[0];
 const sendChunks = async (notify: MockCtx["notify"], full: string) => {
   const [p1, p2] = [Math.floor(full.length / 3), Math.floor((full.length * 2) / 3)];
@@ -225,12 +229,10 @@ export async function setupAcceptKernel(
 }
 export const seedDoc = (k: ReturnType<typeof createKernel>) =>
   k.use(operations, async (ops: Operations) => {
-    await ops.invoke("fill.run", { source: { kind: "git-repo", revision: "HEAD" } });
-    const d = (
-      (await ops.invoke("graph.search", { type: "symbol", fields: { name: "search" } })) as {
-        items: { id: string }[];
-      }
-    ).items[0]?.id;
+    await fixtureFillRun.dispatch.call(ops, { source: { kind: "git-repo", revision: "HEAD" } });
+    const found = await graphOperationsClient(ops).search({ type: "symbol", fields: { name: "search" } });
+    const id = found.items[0]?.id;
+    const d = typeof id === "string" ? id : undefined;
     assert.ok(d);
     return d;
   });
