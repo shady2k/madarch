@@ -85,20 +85,24 @@ export interface ReadViewSpec {
   readonly summaryField?: string;
 }
 
-function readSummary(s: ReadViewSpec, rec: Readonly<Record<string, unknown>>): unknown {
+function readSummary(s: ReadViewSpec, rec: G.RecordData) {
   return s.summaryField ? (rec[s.summaryField] ?? null) : (rec["summary"] ?? null);
 }
 
-function readConfirmation(confirmation: unknown, version: unknown): Record<string, unknown> {
-  return G.isRecord(confirmation) && confirmation["version"] === version ? { confirmation } : {};
+function readConfirmation({ confirmation, version }: G.RecordData) {
+  return typeof version === "number" &&
+    Number.isSafeInteger(version) &&
+    G.isRecord(confirmation) &&
+    confirmation["version"] === version
+    ? { confirmation }
+    : {};
 }
 
-export function readView(s: ReadViewSpec, node: object) {
-  const rec = node as Readonly<Record<string, unknown>>;
+export function readView(s: ReadViewSpec, rec: G.RecordData) {
   const { confirmation, ...fields } = rec;
   return {
     ...fields,
-    ...readConfirmation(confirmation, rec["version"]),
+    ...readConfirmation({ confirmation, version: rec["version"] }),
     shortId: s.idPrefix ? (rec["identifier"] ?? null) : null,
     summary: readSummary(s, rec),
     createdBy: rec["createdBy"] ?? null,

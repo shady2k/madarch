@@ -101,9 +101,7 @@ export const COMPONENT_TYPE_RULE = Object.freeze({
     acceptsBlocks: true,
   }),
   grounding: Object.freeze({
-    blocks: Object.freeze([
-      Object.freeze({ field: "body", kind: "field" as const }),
-    ]),
+    blocks: Object.freeze([Object.freeze({ field: "body", kind: "field" as const })]),
   }),
   rules: Object.freeze({ noSelfRelations: true, requireExistingEndpoints: true, softRetractRelations: true }),
 });
@@ -153,7 +151,7 @@ export function matchesComponent(c: ComponentEntity, input: ComponentListInput):
 }
 const COMPONENT_VIEW = { summaryField: "summary" } as const;
 export function projectComponent(c: ComponentEntity) {
-  return readView(COMPONENT_VIEW, c);
+  return readView(COMPONENT_VIEW, { ...c });
 }
 export function filterComponents(snapshot: EntitySnapshot<ComponentEntity>, input: ComponentListInput) {
   const matched = [...snapshot.entities.values()]
