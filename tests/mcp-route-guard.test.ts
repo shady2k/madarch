@@ -1,3 +1,4 @@
+import type { EventLogEntry } from "../packages/contracts/event-log/src/index.ts";
 import { expect, test } from "bun:test";
 import type { Auth, AuthGrant } from "../packages/contracts/auth/src/index.ts";
 import type { Operations } from "../packages/contracts/operations/src/index.ts";
@@ -30,7 +31,7 @@ function setup() {
   const scoped: Operations = { ...baseOps };
   const state = {
     seen: undefined as Operations | undefined,
-    captured: undefined as Record<string, unknown> | undefined,
+    captured: undefined as Parameters<NonNullable<Operations["forClient"]>>[0] | undefined,
   };
   const ops: Operations = {
     ...baseOps,
@@ -142,8 +143,7 @@ test("expired grants and missing services fail closed before transport", async (
   expect(handled).toBe(0);
 });
 
-test("401 rejections audit known revoked tokens and rate-limit anonymous requests", async () => {
-  const entries: { topic: string; payload: unknown }[] = [];
+function rejectedTokenAuth(): Auth {
   const rejection = {
     reason: "revoked" as const,
     workspaceId: "ws-a",
@@ -151,10 +151,33 @@ test("401 rejections audit known revoked tokens and rate-limit anonymous request
     clientName: "Laptop CLI",
     channel: "mcp" as const,
   };
-  const auditAuth = {
+  const unsupported = () => Promise.reject(new Error("Unexpected auth call"));
+  return {
     authenticate: () => Promise.resolve(undefined as AuthGrant | undefined),
     inspectRejected: (credential: string) => Promise.resolve(credential === "client.revoked" ? rejection : undefined),
-  } as unknown as Auth;
+    createLoginCode: unsupported,
+    openLocalSession: unsupported,
+    login: unsupported,
+    logout: unsupported,
+    issueToken: unsupported,
+    listTokens: unsupported,
+    revokeToken: unsupported,
+    createPairing: unsupported,
+    approvePairing: unsupported,
+    rejectPairing: unsupported,
+    claimPairing: unsupported,
+    registerOAuthClient: unsupported,
+    getOAuthClient: unsupported,
+    issueOAuthCode: unsupported,
+    exchangeOAuthCode: unsupported,
+    rotateOAuthToken: unsupported,
+    revokeOAuthToken: unsupported,
+  };
+}
+
+test("401 rejections audit known revoked tokens and rate-limit anonymous requests", async () => {
+  const entries: EventLogEntry[] = [];
+  const auditAuth = rejectedTokenAuth();
   const route: McpRoute = {
     ops: baseOps,
     services: { auth: () => auth(undefined), mcp: () => undefined },
@@ -165,7 +188,7 @@ test("401 rejections audit known revoked tokens and rate-limit anonymous request
       workspace: () => "ws-a",
       log: {
         append: (items) => {
-          for (const item of items) entries.push({ topic: item.topic, payload: item.payload });
+          entries.push(...items);
           return Promise.resolve();
         },
       },

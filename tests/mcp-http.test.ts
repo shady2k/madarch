@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { graphValue } from "../packages/contracts/graph/src/index.ts";
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { PublicOperationError, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { mcp } from "../packages/contracts/mcp/src/index.ts";
@@ -68,7 +71,8 @@ test("list and call use the operations supplied for each request", async () => {
 test("operations.describe rejects extra properties on tools/call", async () => {
   const ops: Operations = {
     list: () => ["graph.schema"],
-    describe: (name) => (name === "graph.schema" ? { name, owner: "graph", description: "Graph schema" } : undefined),
+    describe: (name) =>
+      name === graphOperation.schema.name ? { name, owner: "graph", description: "Graph schema" } : undefined,
     invoke: () => Promise.resolve({}),
   };
   const ok = await handle(
@@ -91,11 +95,17 @@ test("rejects non-POST requests with 405", async () => {
 
 test("explicit operations.invoke validates a closed envelope and delivers arbitrary JSON input unchanged", async () => {
   const names = ["example.read"];
-  const ops = { ...operations(names), invoke: (_name: string, input: unknown) => Promise.resolve({ input }) };
-  const call = async (args: object): Promise<unknown> =>
-    (
-      await handle(request("tools/call", { name: "operations.invoke", arguments: args }), ops)
-    ).json() as Promise<unknown>;
+  const ops: Operations = {
+    ...operations(names),
+    invoke: (_name, input) => Promise.resolve({ input: graphValue.parse(input) }),
+  };
+  const reply = z.object({
+    result: z.object({ structuredContent: graphValue.optional(), isError: z.boolean().optional() }),
+  });
+  const call = async (args: object) => {
+    const response = await handle(request("tools/call", { name: "operations.invoke", arguments: args }), ops);
+    return reply.parse(await response.json());
+  };
   const input = [null, false, { "custom:key": [0, "x"] }];
   expect(await call({ name: "example.read", input })).toMatchObject({ result: { structuredContent: { input } } });
   expect(await call({ name: "example.read", input: null })).toMatchObject({
