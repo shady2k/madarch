@@ -32,7 +32,7 @@ function parseRequired(s: S.EntitySchema, raw: unknown) {
   if (raw !== undefined) throw new Error("Unexpected requiredRelations");
   return undefined;
 }
-async function legacyIdsFor(s: S.EntitySchema, keys: readonly unknown[], ro?: string) {
+async function legacyIdsFor(s: S.EntitySchema, keys: readonly string[], ro?: string) {
   const legacyId = s.legacyUnscopedId && ro ? await entityId(s.prefix, [...keys, null]) : undefined;
   const legacyOwnerEdgeId = legacyId && ro ? await keyEid(s, legacyId, ro) : undefined;
   return { legacyId, legacyOwnerEdgeId };
@@ -44,7 +44,7 @@ async function parseWrite(s: S.EntitySchema, input: RecordData) {
   const fields = S.validateFields(s, raw, false);
   const ro = S.parseOwner(s, ownerId);
   if (!ro && s.keyEdge?.requiredForFill && prov["fillMode"] !== undefined) throw new Error("Fill requires an owner");
-  const keys = s.key.map((k) => fields[k]);
+  const keys = s.key.map((k) => S.string(fields[k]));
   const id = await keyId(s, keys, ro);
   const { legacyId, legacyOwnerEdgeId } = await legacyIdsFor(s, keys, ro);
   return {
