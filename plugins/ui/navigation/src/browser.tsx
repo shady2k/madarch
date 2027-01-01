@@ -82,20 +82,14 @@ function componentProps<T>(context: UiComponentContext, props: T | undefined): T
   return (props ?? context.props ?? {}) as T;
 }
 
-function recordOf(value: object): Record<string, unknown> {
-  return value as Record<string, unknown>;
-}
-
-function omitKeys(raw: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(raw)) {
-    if (!keys.includes(key)) out[key] = value;
-  }
+function omitKeys<T extends object, K extends keyof T>(raw: T, keys: readonly K[]): Omit<T, K> {
+  const out = { ...raw };
+  for (const key of keys) Reflect.deleteProperty(out, key);
   return out;
 }
 
-function pickDefined(raw: Record<string, unknown>, keys: readonly string[]): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
+function pickDefined<T extends object, K extends keyof T>(raw: T, keys: readonly K[]): Partial<Pick<T, K>> {
+  const out: Partial<Pick<T, K>> = {};
   for (const key of keys) {
     const value = raw[key];
     if (value !== undefined) out[key] = value;
@@ -123,17 +117,17 @@ function depthClass(depth: UiNavigationDepth): string | undefined {
 
 function navigationText(raw: UiNavigationProps): ReactNode {
   const value = raw.text ?? raw.label ?? raw.children ?? "";
-  if (raw.pending === undefined) return value as ReactNode;
+  if (raw.pending === undefined) return value;
   return (
     <>
-      {value as ReactNode}
+      {value}
       <span className="ml-1">{raw.pending}</span>
     </>
   );
 }
 
 function navigationTrailing(context: UiComponentContext, raw: UiNavigationProps): ReactNode {
-  if (raw.trailing !== undefined) return raw.trailing as ReactNode;
+  if (raw.trailing !== undefined) return raw.trailing;
   return countBadge(context, raw);
 }
 
@@ -152,8 +146,8 @@ function countBadge(
   );
 }
 
-function navigationRest(raw: UiNavigationProps): Record<string, unknown> {
-  return omitKeys(recordOf(raw), NAVIGATION_OMIT);
+function navigationRest(raw: UiNavigationProps) {
+  return omitKeys(raw, NAVIGATION_OMIT);
 }
 
 function navigationClassName(
@@ -190,11 +184,10 @@ function navigationButtonProps(
   empty: boolean,
   trailing: ReactNode,
 ): UiButtonProps {
-  const record = recordOf(raw);
   const size = raw.size ?? (depth > 0 ? "sm" : "default");
   return {
     ...navigationRest(raw),
-    ...pickDefined(record, BUTTON_KEYS),
+    ...pickDefined(raw, BUTTON_KEYS),
     variant: raw.variant ?? "nav",
     size,
     className: navigationClassName(raw, active, depth, empty),
@@ -228,11 +221,11 @@ function NavigationPlugin({ context, props }: NavigationComponentProps<UiNavigat
 }
 
 function headingText(raw: UiNavigationHeadingProps): ReactNode {
-  return (raw.label ?? raw.children ?? "") as ReactNode;
+  return raw.label ?? raw.children ?? "";
 }
 
-function headingRest(raw: UiNavigationHeadingProps): Record<string, unknown> {
-  return omitKeys(recordOf(raw), HEADING_OMIT);
+function headingRest(raw: UiNavigationHeadingProps) {
+  return omitKeys(raw, HEADING_OMIT);
 }
 
 function NavigationHeadingPlugin({ context, props }: NavigationComponentProps<UiNavigationHeadingProps>): ReactElement {
@@ -252,7 +245,7 @@ function NavigationHeadingPlugin({ context, props }: NavigationComponentProps<Ui
   return (
     <div className="flex items-center justify-between gap-2">
       {heading}
-      {raw.action as ReactNode}
+      {raw.action}
     </div>
   );
 }
@@ -293,7 +286,7 @@ function itemLinkProps(
     text: item.label,
     id: item.id,
     active,
-    ...pickDefined(recordOf(item), ITEM_KEYS),
+    ...pickDefined(item, ITEM_KEYS),
     ...itemClickProps(item, onNavigate),
   } as UiNavigationProps;
 }
@@ -362,19 +355,19 @@ function projectBody(
   routeHash: string | undefined,
   homeRoute: boolean,
 ): ReactNode {
-  if (raw.children !== undefined) return raw.children as ReactNode;
+  if (raw.children !== undefined) return raw.children;
   return projectGroupBody(context, raw.groups ?? [], raw, routeHash, homeRoute);
 }
 
 function zoneOrList(
-  explicit: unknown,
+  explicit: ReactNode,
   items: readonly UiProjectNavigationItem[],
   context: UiComponentContext,
   raw: UiProjectNavigationProps,
   routeHash: string | undefined,
   homeRoute: boolean,
 ): ReactNode {
-  if (explicit !== undefined) return explicit as ReactNode;
+  if (explicit !== undefined) return explicit;
   if (!items.length) return undefined;
   return renderItemList(context, items, raw, routeHash, homeRoute);
 }
@@ -403,8 +396,8 @@ function isHomeRoute(route: readonly string[]): boolean {
   return route.length === 0 || route[0] === undefined || route[0] === "";
 }
 
-function projectRest(raw: UiProjectNavigationProps): Record<string, unknown> {
-  return omitKeys(recordOf(raw), PROJECT_OMIT);
+function projectRest(raw: UiProjectNavigationProps) {
+  return omitKeys(raw, PROJECT_OMIT);
 }
 
 function NavigationZone({
