@@ -6,19 +6,19 @@ import * as S from "./scan.ts";
 const WORKSPACE = "plugins/platform/workspace";
 const MARKETPLACE = "plugins/platform/marketplace";
 const PLUGIN_PACKAGE = /^plugins\/[^/]+\/[^/]+\/package\.json$/;
-const idOf = (raw: unknown): string => {
+const idOf = (raw: S.JsonValue | undefined): string => {
   if (typeof raw !== "object" || raw === null || !("id" in raw) || typeof raw.id !== "string") return "";
   return raw.id.trim();
 };
 
-function validMembers(meta: unknown): boolean {
+function validMembers(meta: S.JsonValue | undefined): boolean {
   if (typeof meta !== "object" || meta === null || !("plugins" in meta) || !Array.isArray(meta.plugins)) return false;
-  const members = meta.plugins as unknown[];
+  const members = meta.plugins as S.JsonArray;
   const ids = members.map((id) => (typeof id === "string" ? id.trim() : ""));
   return !ids.includes("") && new Set(ids).size === ids.length;
 }
 
-function checkTemplate(file: string, meta: unknown, out: S.Violation[]): void {
+function checkTemplate(file: string, meta: S.JsonValue | undefined, out: S.Violation[]): void {
   const template =
     /^plugins\/preset\//.test(file) ||
     (typeof meta === "object" && meta !== null && "kind" in meta && meta.kind === "template");

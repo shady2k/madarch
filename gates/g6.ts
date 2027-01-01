@@ -116,7 +116,7 @@ function isAllowedPkgDep(
   file: string,
   field: string,
   dep: string,
-  ver: unknown,
+  ver: S.JsonValue | undefined,
   allowed: Map<string, string>,
 ): boolean {
   if (file !== "package.json" && field === "dependencies" && dep.startsWith("@madarch/")) {
@@ -128,7 +128,7 @@ function checkPkgDeps(root: string, file: string, wl: Record<string, string[]>, 
   const pkg = S.readJson(path.join(root, file));
   for (const field of DEP_FIELDS) {
     const allowed = allowedFor(file, field, wl);
-    for (const [dep, ver] of Object.entries((pkg[field] ?? {}) as Record<string, unknown>)) {
+    for (const [dep, ver] of Object.entries((pkg[field] ?? {}) as S.JsonObject)) {
       if (!isAllowedPkgDep(file, field, dep, ver, allowed)) S.add(out, "G6/dep-whitelist", file, 1, `${field}:${dep}`);
     }
   }
@@ -158,7 +158,7 @@ function checkDiffBudget(root: string, baseRef: string, lim: Limits): Violation[
   return out;
 }
 export function runG6(root: string, baseRef?: string | null): Violation[] {
-  const lim = S.readJson(path.join(root, "gates/limits.json")) as unknown as Limits;
+  const lim = S.readJson(path.join(root, "gates/limits.json")) as Limits;
   const out: Violation[] = [];
   checkSizes(root, lim, out);
   checkProductFormats(root, out);
