@@ -28,9 +28,16 @@ export interface SearchHit {
 const ENTITY_GROUP: HitGroupMeta = { kind: "entity", groupKey: "entities", labelKey: "entities" };
 const GLOSSARY_GROUP: HitGroupMeta = { kind: "glossary", groupKey: "glossary", labelKey: "glossary" };
 
-function asArray(value: JsonValue | undefined): JsonValue[] {
-  const items: JsonValue | undefined = jsonObject(value)?.items ?? value;
-  return Array.isArray(items) ? items.filter((item): item is JsonValue => item === item) : [];
+function isJsonValue(value: unknown): value is JsonValue {
+  if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean")
+    return true;
+  if (Array.isArray(value)) return value.every(isJsonValue);
+  return typeof value === "object" && Object.values(value).every(isJsonValue);
+}
+
+function asArray(value: unknown): JsonValue[] {
+  const items = isJsonValue(value) ? (jsonObject(value)?.items ?? value) : undefined;
+  return Array.isArray(items) ? items.filter(isJsonValue) : [];
 }
 
 function pickStr(item: JsonObject, keys: readonly string[]): string {
@@ -117,7 +124,7 @@ function glossaryGroupFor(glossaryOp?: string, collections?: UiSearchProps["coll
 }
 
 export function hitsFromData(
-  data: JsonValue | undefined,
+  data: unknown,
   glossaryOp?: string,
   collections?: UiSearchProps["collections"],
   operations?: UiComponentContext["operations"],
