@@ -343,6 +343,8 @@
     "packages/contracts/fill": {
       "name": "@madarch/contract-fill",
       "dependencies": {
+        "@madarch/contract-object": "workspace:*",
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-source": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
@@ -1234,6 +1236,7 @@
       "name": "@madarch/plugin-page-automations",
       "version": "0.1.0",
       "dependencies": {
+        "@madarch/contract-fill": "workspace:*",
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "@madarch/plugin-api": "workspace:*",

@@ -1,5 +1,5 @@
 import { sourceInput } from "@madarch/contract-source";
-import type * as F from "@madarch/contract-fill";
+import * as F from "@madarch/contract-fill";
 import type * as O from "@madarch/contract-operations";
 import {
   emptySchema,
@@ -270,7 +270,7 @@ export function buildFillProvider(
 ): O.OperationProvider {
   const ops = [
     rd(
-      "fill.producers",
+      F.fillProducersOperation.name,
       "List installed fill producers",
       FILL_LOC.producers,
       emptySchema,

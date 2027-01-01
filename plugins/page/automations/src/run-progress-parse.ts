@@ -7,8 +7,8 @@ type Json = JsonValue | undefined;
 
 export const arrayOf = (value: Json): readonly JsonValue[] =>
   Array.isArray(value) ? (value as readonly JsonValue[]) : [];
-export const rowsOf = (value: unknown): readonly Row[] =>
-  arrayOf(value as Json)
+export const rowsOf = (value: Json): readonly Row[] =>
+  arrayOf(value)
     .map(jsonObject)
     .filter((item): item is Row => item !== undefined);
 export const text = (value: Json): string | undefined => (typeof value === "string" && value ? value : undefined);
