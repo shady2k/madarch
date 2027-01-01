@@ -425813,7 +425813,7 @@ function validate827(data, { instancePath = "", parentData, parentDataProperty, 
   return errors === 0;
 }
 var validator699 = validate828;
-var schema717 = { additionalProperties: false, properties: { actor: { minLength: 1, type: "string" }, afterSnapshot: { pattern: "^[0-9]+:[0-9]+:(?:[0-9]+(?:,[0-9]+)*)?$", type: "string" }, category: { enum: ["changes", "runs", "errors", "technical", "all"], type: "string" }, cursor: { pattern: "^[0-9]{1,19}$", type: "string" }, entityId: { minLength: 1, type: "string" }, entityType: { minLength: 1, type: "string" }, id: { minLength: 1, type: "string" }, limit: { maximum: 200, minimum: 1, type: "integer" }, outcome: { enum: ["success", "error", "in-progress"], type: "string" }, runId: { minLength: 1, type: "string" }, search: { maxLength: 200, type: "string" }, since: { minLength: 1, type: "string" }, technical: { type: "boolean" }, topic: { minLength: 1, type: "string" }, until: { minLength: 1, type: "string" }, via: { minLength: 1, type: "string" } }, type: "object" };
+var schema717 = { additionalProperties: false, properties: { actor: { minLength: 1, type: "string" }, afterSnapshot: { pattern: "^[0-9]+:[0-9]+:(?:[0-9]+(?:,[0-9]+)*)?$", type: "string" }, category: { enum: ["changes", "runs", "errors", "technical", "all"], type: "string" }, cursor: { pattern: "^[0-9]{1,19}$", type: "string" }, entityId: { minLength: 1, type: "string" }, entityType: { minLength: 1, type: "string" }, id: { minLength: 1, type: "string" }, limit: { maximum: 200, minimum: 1, type: "integer" }, operation: { enum: ["create", "update", "delete", "read", "write", "access", "run", "unknown"], type: "string" }, outcome: { enum: ["success", "rolled-back", "denied", "error", "aborted", "unknown", "queued", "running", "completed", "partial", "cancelled"], type: "string" }, runId: { minLength: 1, type: "string" }, search: { maxLength: 200, type: "string" }, since: { minLength: 1, type: "string" }, technical: { type: "boolean" }, topic: { minLength: 1, type: "string" }, until: { minLength: 1, type: "string" }, via: { minLength: 1, type: "string" } }, type: "object" };
 var pattern7501 = new RegExp("^[0-9]+:[0-9]+:(?:[0-9]+(?:,[0-9]+)*)?$", "u");
 var pattern7502 = new RegExp("^[0-9]{1,19}$", "u");
 function validate828(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
@@ -426016,10 +426016,10 @@ function validate828(data, { instancePath = "", parentData, parentDataProperty, 
         }
       }
     }
-    if (data.outcome !== undefined && func0.call(data, "outcome")) {
-      let data8 = data.outcome;
+    if (data.operation !== undefined && func0.call(data, "operation")) {
+      let data8 = data.operation;
       if (typeof data8 !== "string") {
-        const err18 = { instancePath: instancePath + "/outcome", schemaPath: "#/properties/outcome/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        const err18 = { instancePath: instancePath + "/operation", schemaPath: "#/properties/operation/type", keyword: "type", params: { type: "string" }, message: "must be string" };
         if (vErrors === null) {
           vErrors = [err18];
         } else {
@@ -426027,8 +426027,8 @@ function validate828(data, { instancePath = "", parentData, parentDataProperty, 
         }
         errors++;
       }
-      if (!(data8 === "success" || data8 === "error" || data8 === "in-progress")) {
-        const err19 = { instancePath: instancePath + "/outcome", schemaPath: "#/properties/outcome/enum", keyword: "enum", params: { allowedValues: schema717.properties.outcome.enum }, message: "must be equal to one of the allowed values" };
+      if (!(data8 === "create" || data8 === "update" || data8 === "delete" || data8 === "read" || data8 === "write" || data8 === "access" || data8 === "run" || data8 === "unknown")) {
+        const err19 = { instancePath: instancePath + "/operation", schemaPath: "#/properties/operation/enum", keyword: "enum", params: { allowedValues: schema717.properties.operation.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err19];
         } else {
@@ -426037,20 +426037,19 @@ function validate828(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
     }
-    if (data.runId !== undefined && func0.call(data, "runId")) {
-      let data9 = data.runId;
-      if (typeof data9 === "string") {
-        if (func140(data9) < 1) {
-          const err20 = { instancePath: instancePath + "/runId", schemaPath: "#/properties/runId/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
-          if (vErrors === null) {
-            vErrors = [err20];
-          } else {
-            vErrors.push(err20);
-          }
-          errors++;
+    if (data.outcome !== undefined && func0.call(data, "outcome")) {
+      let data9 = data.outcome;
+      if (typeof data9 !== "string") {
+        const err20 = { instancePath: instancePath + "/outcome", schemaPath: "#/properties/outcome/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (vErrors === null) {
+          vErrors = [err20];
+        } else {
+          vErrors.push(err20);
         }
-      } else {
-        const err21 = { instancePath: instancePath + "/runId", schemaPath: "#/properties/runId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        errors++;
+      }
+      if (!(data9 === "success" || data9 === "rolled-back" || data9 === "denied" || data9 === "error" || data9 === "aborted" || data9 === "unknown" || data9 === "queued" || data9 === "running" || data9 === "completed" || data9 === "partial" || data9 === "cancelled")) {
+        const err21 = { instancePath: instancePath + "/outcome", schemaPath: "#/properties/outcome/enum", keyword: "enum", params: { allowedValues: schema717.properties.outcome.enum }, message: "must be equal to one of the allowed values" };
         if (vErrors === null) {
           vErrors = [err21];
         } else {
@@ -426059,11 +426058,11 @@ function validate828(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
     }
-    if (data.search !== undefined && func0.call(data, "search")) {
-      let data10 = data.search;
+    if (data.runId !== undefined && func0.call(data, "runId")) {
+      let data10 = data.runId;
       if (typeof data10 === "string") {
-        if (func140(data10) > 200) {
-          const err22 = { instancePath: instancePath + "/search", schemaPath: "#/properties/search/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
+        if (func140(data10) < 1) {
+          const err22 = { instancePath: instancePath + "/runId", schemaPath: "#/properties/runId/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           if (vErrors === null) {
             vErrors = [err22];
           } else {
@@ -426072,7 +426071,7 @@ function validate828(data, { instancePath = "", parentData, parentDataProperty, 
           errors++;
         }
       } else {
-        const err23 = { instancePath: instancePath + "/search", schemaPath: "#/properties/search/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        const err23 = { instancePath: instancePath + "/runId", schemaPath: "#/properties/runId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
         if (vErrors === null) {
           vErrors = [err23];
         } else {
@@ -426081,11 +426080,11 @@ function validate828(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
     }
-    if (data.since !== undefined && func0.call(data, "since")) {
-      let data11 = data.since;
+    if (data.search !== undefined && func0.call(data, "search")) {
+      let data11 = data.search;
       if (typeof data11 === "string") {
-        if (func140(data11) < 1) {
-          const err24 = { instancePath: instancePath + "/since", schemaPath: "#/properties/since/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+        if (func140(data11) > 200) {
+          const err24 = { instancePath: instancePath + "/search", schemaPath: "#/properties/search/maxLength", keyword: "maxLength", params: { limit: 200 }, message: "must NOT have more than 200 characters" };
           if (vErrors === null) {
             vErrors = [err24];
           } else {
@@ -426094,7 +426093,7 @@ function validate828(data, { instancePath = "", parentData, parentDataProperty, 
           errors++;
         }
       } else {
-        const err25 = { instancePath: instancePath + "/since", schemaPath: "#/properties/since/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        const err25 = { instancePath: instancePath + "/search", schemaPath: "#/properties/search/type", keyword: "type", params: { type: "string" }, message: "must be string" };
         if (vErrors === null) {
           vErrors = [err25];
         } else {
@@ -426103,31 +426102,31 @@ function validate828(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
     }
-    if (data.technical !== undefined && func0.call(data, "technical")) {
-      if (typeof data.technical !== "boolean") {
-        const err26 = { instancePath: instancePath + "/technical", schemaPath: "#/properties/technical/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
-        if (vErrors === null) {
-          vErrors = [err26];
-        } else {
-          vErrors.push(err26);
-        }
-        errors++;
-      }
-    }
-    if (data.topic !== undefined && func0.call(data, "topic")) {
-      let data13 = data.topic;
-      if (typeof data13 === "string") {
-        if (func140(data13) < 1) {
-          const err27 = { instancePath: instancePath + "/topic", schemaPath: "#/properties/topic/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+    if (data.since !== undefined && func0.call(data, "since")) {
+      let data12 = data.since;
+      if (typeof data12 === "string") {
+        if (func140(data12) < 1) {
+          const err26 = { instancePath: instancePath + "/since", schemaPath: "#/properties/since/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           if (vErrors === null) {
-            vErrors = [err27];
+            vErrors = [err26];
           } else {
-            vErrors.push(err27);
+            vErrors.push(err26);
           }
           errors++;
         }
       } else {
-        const err28 = { instancePath: instancePath + "/topic", schemaPath: "#/properties/topic/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        const err27 = { instancePath: instancePath + "/since", schemaPath: "#/properties/since/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (vErrors === null) {
+          vErrors = [err27];
+        } else {
+          vErrors.push(err27);
+        }
+        errors++;
+      }
+    }
+    if (data.technical !== undefined && func0.call(data, "technical")) {
+      if (typeof data.technical !== "boolean") {
+        const err28 = { instancePath: instancePath + "/technical", schemaPath: "#/properties/technical/type", keyword: "type", params: { type: "boolean" }, message: "must be boolean" };
         if (vErrors === null) {
           vErrors = [err28];
         } else {
@@ -426136,11 +426135,11 @@ function validate828(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
     }
-    if (data.until !== undefined && func0.call(data, "until")) {
-      let data14 = data.until;
+    if (data.topic !== undefined && func0.call(data, "topic")) {
+      let data14 = data.topic;
       if (typeof data14 === "string") {
         if (func140(data14) < 1) {
-          const err29 = { instancePath: instancePath + "/until", schemaPath: "#/properties/until/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+          const err29 = { instancePath: instancePath + "/topic", schemaPath: "#/properties/topic/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           if (vErrors === null) {
             vErrors = [err29];
           } else {
@@ -426149,7 +426148,7 @@ function validate828(data, { instancePath = "", parentData, parentDataProperty, 
           errors++;
         }
       } else {
-        const err30 = { instancePath: instancePath + "/until", schemaPath: "#/properties/until/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        const err30 = { instancePath: instancePath + "/topic", schemaPath: "#/properties/topic/type", keyword: "type", params: { type: "string" }, message: "must be string" };
         if (vErrors === null) {
           vErrors = [err30];
         } else {
@@ -426158,11 +426157,11 @@ function validate828(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
     }
-    if (data.via !== undefined && func0.call(data, "via")) {
-      let data15 = data.via;
+    if (data.until !== undefined && func0.call(data, "until")) {
+      let data15 = data.until;
       if (typeof data15 === "string") {
         if (func140(data15) < 1) {
-          const err31 = { instancePath: instancePath + "/via", schemaPath: "#/properties/via/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+          const err31 = { instancePath: instancePath + "/until", schemaPath: "#/properties/until/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
           if (vErrors === null) {
             vErrors = [err31];
           } else {
@@ -426171,7 +426170,7 @@ function validate828(data, { instancePath = "", parentData, parentDataProperty, 
           errors++;
         }
       } else {
-        const err32 = { instancePath: instancePath + "/via", schemaPath: "#/properties/via/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        const err32 = { instancePath: instancePath + "/until", schemaPath: "#/properties/until/type", keyword: "type", params: { type: "string" }, message: "must be string" };
         if (vErrors === null) {
           vErrors = [err32];
         } else {
@@ -426180,12 +426179,34 @@ function validate828(data, { instancePath = "", parentData, parentDataProperty, 
         errors++;
       }
     }
+    if (data.via !== undefined && func0.call(data, "via")) {
+      let data16 = data.via;
+      if (typeof data16 === "string") {
+        if (func140(data16) < 1) {
+          const err33 = { instancePath: instancePath + "/via", schemaPath: "#/properties/via/minLength", keyword: "minLength", params: { limit: 1 }, message: "must NOT have fewer than 1 characters" };
+          if (vErrors === null) {
+            vErrors = [err33];
+          } else {
+            vErrors.push(err33);
+          }
+          errors++;
+        }
+      } else {
+        const err34 = { instancePath: instancePath + "/via", schemaPath: "#/properties/via/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (vErrors === null) {
+          vErrors = [err34];
+        } else {
+          vErrors.push(err34);
+        }
+        errors++;
+      }
+    }
   } else {
-    const err33 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+    const err35 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
     if (vErrors === null) {
-      vErrors = [err33];
+      vErrors = [err35];
     } else {
-      vErrors.push(err33);
+      vErrors.push(err35);
     }
     errors++;
   }
@@ -467848,67 +467869,8 @@ function validate1153(data, { instancePath = "", parentData, parentDataProperty,
   return errors === 0;
 }
 var validator791 = validate1154;
+var schema883 = { additionalProperties: false, properties: { requestId: { pattern: "\\S", type: "string" }, settings: { additionalProperties: false, properties: { description: { pattern: "\\S", type: "string" }, title: { pattern: "\\S", type: "string" }, visibleSections: { items: { enum: ["feature", "goal", "organization", "product", "team", "statement", "task", "requirement", "use-case", "user-journey", "persona", "role", "milestone", "idea", "research", "adr", "open-question", "rule", "rule-check", "diagram", "component", "glossary-term", "account", "person", "environment", "deployment", "host", "software-system", "crosscutting-concept", "domain", "bounded-context", "contract", "api-operation", "state-machine", "state", "transition", "state-event", "runtime-scenario", "scenario-step", "external-system", "technology", "acceptance-criterion", "commit", "test-case", "test-result", "defect", "release", "ci-workflow", "ci-job", "incident", "known-issue"], type: "string" }, type: "array" } }, type: "object" } }, required: ["requestId"], type: "object" };
 function validate1154(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
-  let vErrors = null;
-  let errors = 0;
-  if (data && typeof data == "object" && !Array.isArray(data)) {
-    if (data.requestId === undefined || !func0.call(data, "requestId")) {
-      const err0 = { instancePath, schemaPath: "#/required", keyword: "required", params: { missingProperty: "requestId" }, message: "must have required property '" + "requestId" + "'" };
-      if (vErrors === null) {
-        vErrors = [err0];
-      } else {
-        vErrors.push(err0);
-      }
-      errors++;
-    }
-    for (const key0 of Object.keys(data)) {
-      if (!(key0 === "requestId")) {
-        const err1 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
-        if (vErrors === null) {
-          vErrors = [err1];
-        } else {
-          vErrors.push(err1);
-        }
-        errors++;
-      }
-    }
-    if (data.requestId !== undefined && func0.call(data, "requestId")) {
-      let data0 = data.requestId;
-      if (typeof data0 === "string") {
-        if (!pattern0.test(data0)) {
-          const err2 = { instancePath: instancePath + "/requestId", schemaPath: "#/properties/requestId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
-          if (vErrors === null) {
-            vErrors = [err2];
-          } else {
-            vErrors.push(err2);
-          }
-          errors++;
-        }
-      } else {
-        const err3 = { instancePath: instancePath + "/requestId", schemaPath: "#/properties/requestId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
-        if (vErrors === null) {
-          vErrors = [err3];
-        } else {
-          vErrors.push(err3);
-        }
-        errors++;
-      }
-    }
-  } else {
-    const err4 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
-    if (vErrors === null) {
-      vErrors = [err4];
-    } else {
-      vErrors.push(err4);
-    }
-    errors++;
-  }
-  validate1154.errors = vErrors;
-  return errors === 0;
-}
-var validator792 = validate1155;
-var schema884 = { additionalProperties: false, properties: { requestId: { pattern: "\\S", type: "string" }, settings: { additionalProperties: false, properties: { description: { pattern: "\\S", type: "string" }, title: { pattern: "\\S", type: "string" }, visibleSections: { items: { enum: ["feature", "goal", "organization", "product", "team", "statement", "task", "requirement", "use-case", "user-journey", "persona", "role", "milestone", "idea", "research", "adr", "open-question", "rule", "rule-check", "diagram", "component", "glossary-term", "account", "person", "environment", "deployment", "host", "software-system", "crosscutting-concept", "domain", "bounded-context", "contract", "api-operation", "state-machine", "state", "transition", "state-event", "runtime-scenario", "scenario-step", "external-system", "technology", "acceptance-criterion", "commit", "test-case", "test-result", "defect", "release", "ci-workflow", "ci-job", "incident", "known-issue"], type: "string" }, type: "array" } }, type: "object" } }, required: ["requestId"], type: "object" };
-function validate1155(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -468028,7 +467990,7 @@ function validate1155(data, { instancePath = "", parentData, parentDataProperty,
                 errors++;
               }
               if (!(data5 === "feature" || data5 === "goal" || data5 === "organization" || data5 === "product" || data5 === "team" || data5 === "statement" || data5 === "task" || data5 === "requirement" || data5 === "use-case" || data5 === "user-journey" || data5 === "persona" || data5 === "role" || data5 === "milestone" || data5 === "idea" || data5 === "research" || data5 === "adr" || data5 === "open-question" || data5 === "rule" || data5 === "rule-check" || data5 === "diagram" || data5 === "component" || data5 === "glossary-term" || data5 === "account" || data5 === "person" || data5 === "environment" || data5 === "deployment" || data5 === "host" || data5 === "software-system" || data5 === "crosscutting-concept" || data5 === "domain" || data5 === "bounded-context" || data5 === "contract" || data5 === "api-operation" || data5 === "state-machine" || data5 === "state" || data5 === "transition" || data5 === "state-event" || data5 === "runtime-scenario" || data5 === "scenario-step" || data5 === "external-system" || data5 === "technology" || data5 === "acceptance-criterion" || data5 === "commit" || data5 === "test-case" || data5 === "test-result" || data5 === "defect" || data5 === "release" || data5 === "ci-workflow" || data5 === "ci-job" || data5 === "incident" || data5 === "known-issue")) {
-                const err10 = { instancePath: instancePath + "/settings/visibleSections/" + i0, schemaPath: "#/properties/settings/properties/visibleSections/items/enum", keyword: "enum", params: { allowedValues: schema884.properties.settings.properties.visibleSections.items.enum }, message: "must be equal to one of the allowed values" };
+                const err10 = { instancePath: instancePath + "/settings/visibleSections/" + i0, schemaPath: "#/properties/settings/properties/visibleSections/items/enum", keyword: "enum", params: { allowedValues: schema883.properties.settings.properties.visibleSections.items.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err10];
                 } else {
@@ -468066,12 +468028,12 @@ function validate1155(data, { instancePath = "", parentData, parentDataProperty,
     }
     errors++;
   }
-  validate1155.errors = vErrors;
+  validate1154.errors = vErrors;
   return errors === 0;
 }
-var validator793 = validate1156;
-var schema885 = { additionalProperties: false, properties: { requestId: { pattern: "\\S", type: "string" }, settings: { additionalProperties: false, properties: { description: { pattern: "\\S", type: "string" }, title: { pattern: "\\S", type: "string" }, visibleSections: { items: { enum: ["feature", "goal", "organization", "product", "team", "statement", "task", "requirement", "use-case", "user-journey", "persona", "role", "milestone", "idea", "research", "adr", "open-question", "rule", "rule-check", "diagram", "component", "glossary-term", "account", "person", "environment", "deployment", "host", "software-system", "crosscutting-concept", "domain", "bounded-context", "contract", "api-operation", "state-machine", "state", "transition", "state-event", "runtime-scenario", "scenario-step", "external-system", "technology", "acceptance-criterion", "commit", "test-case", "test-result", "defect", "release", "ci-workflow", "ci-job", "incident", "known-issue"], type: "string" }, type: "array" } }, type: "object" } }, required: ["requestId", "settings"], type: "object" };
-function validate1156(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+var validator792 = validate1155;
+var schema884 = { additionalProperties: false, properties: { requestId: { pattern: "\\S", type: "string" }, settings: { additionalProperties: false, properties: { description: { pattern: "\\S", type: "string" }, title: { pattern: "\\S", type: "string" }, visibleSections: { items: { enum: ["feature", "goal", "organization", "product", "team", "statement", "task", "requirement", "use-case", "user-journey", "persona", "role", "milestone", "idea", "research", "adr", "open-question", "rule", "rule-check", "diagram", "component", "glossary-term", "account", "person", "environment", "deployment", "host", "software-system", "crosscutting-concept", "domain", "bounded-context", "contract", "api-operation", "state-machine", "state", "transition", "state-event", "runtime-scenario", "scenario-step", "external-system", "technology", "acceptance-criterion", "commit", "test-case", "test-result", "defect", "release", "ci-workflow", "ci-job", "incident", "known-issue"], type: "string" }, type: "array" } }, type: "object" } }, required: ["requestId", "settings"], type: "object" };
+function validate1155(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
   let vErrors = null;
   let errors = 0;
   if (data && typeof data == "object" && !Array.isArray(data)) {
@@ -468200,7 +468162,7 @@ function validate1156(data, { instancePath = "", parentData, parentDataProperty,
                 errors++;
               }
               if (!(data5 === "feature" || data5 === "goal" || data5 === "organization" || data5 === "product" || data5 === "team" || data5 === "statement" || data5 === "task" || data5 === "requirement" || data5 === "use-case" || data5 === "user-journey" || data5 === "persona" || data5 === "role" || data5 === "milestone" || data5 === "idea" || data5 === "research" || data5 === "adr" || data5 === "open-question" || data5 === "rule" || data5 === "rule-check" || data5 === "diagram" || data5 === "component" || data5 === "glossary-term" || data5 === "account" || data5 === "person" || data5 === "environment" || data5 === "deployment" || data5 === "host" || data5 === "software-system" || data5 === "crosscutting-concept" || data5 === "domain" || data5 === "bounded-context" || data5 === "contract" || data5 === "api-operation" || data5 === "state-machine" || data5 === "state" || data5 === "transition" || data5 === "state-event" || data5 === "runtime-scenario" || data5 === "scenario-step" || data5 === "external-system" || data5 === "technology" || data5 === "acceptance-criterion" || data5 === "commit" || data5 === "test-case" || data5 === "test-result" || data5 === "defect" || data5 === "release" || data5 === "ci-workflow" || data5 === "ci-job" || data5 === "incident" || data5 === "known-issue")) {
-                const err11 = { instancePath: instancePath + "/settings/visibleSections/" + i0, schemaPath: "#/properties/settings/properties/visibleSections/items/enum", keyword: "enum", params: { allowedValues: schema885.properties.settings.properties.visibleSections.items.enum }, message: "must be equal to one of the allowed values" };
+                const err11 = { instancePath: instancePath + "/settings/visibleSections/" + i0, schemaPath: "#/properties/settings/properties/visibleSections/items/enum", keyword: "enum", params: { allowedValues: schema884.properties.settings.properties.visibleSections.items.enum }, message: "must be equal to one of the allowed values" };
                 if (vErrors === null) {
                   vErrors = [err11];
                 } else {
@@ -468235,6 +468197,65 @@ function validate1156(data, { instancePath = "", parentData, parentDataProperty,
       vErrors = [err14];
     } else {
       vErrors.push(err14);
+    }
+    errors++;
+  }
+  validate1155.errors = vErrors;
+  return errors === 0;
+}
+var validator793 = validate1156;
+function validate1156(data, { instancePath = "", parentData, parentDataProperty, rootData = data } = {}) {
+  let vErrors = null;
+  let errors = 0;
+  if (data && typeof data == "object" && !Array.isArray(data)) {
+    if (data.requestId === undefined || !func0.call(data, "requestId")) {
+      const err0 = { instancePath, schemaPath: "#/required", keyword: "required", params: { missingProperty: "requestId" }, message: "must have required property '" + "requestId" + "'" };
+      if (vErrors === null) {
+        vErrors = [err0];
+      } else {
+        vErrors.push(err0);
+      }
+      errors++;
+    }
+    for (const key0 of Object.keys(data)) {
+      if (!(key0 === "requestId")) {
+        const err1 = { instancePath, schemaPath: "#/additionalProperties", keyword: "additionalProperties", params: { additionalProperty: key0 }, message: "must NOT have additional properties" };
+        if (vErrors === null) {
+          vErrors = [err1];
+        } else {
+          vErrors.push(err1);
+        }
+        errors++;
+      }
+    }
+    if (data.requestId !== undefined && func0.call(data, "requestId")) {
+      let data0 = data.requestId;
+      if (typeof data0 === "string") {
+        if (!pattern0.test(data0)) {
+          const err2 = { instancePath: instancePath + "/requestId", schemaPath: "#/properties/requestId/pattern", keyword: "pattern", params: { pattern: "\\S" }, message: 'must match pattern "' + "\\S" + '"' };
+          if (vErrors === null) {
+            vErrors = [err2];
+          } else {
+            vErrors.push(err2);
+          }
+          errors++;
+        }
+      } else {
+        const err3 = { instancePath: instancePath + "/requestId", schemaPath: "#/properties/requestId/type", keyword: "type", params: { type: "string" }, message: "must be string" };
+        if (vErrors === null) {
+          vErrors = [err3];
+        } else {
+          vErrors.push(err3);
+        }
+        errors++;
+      }
+    }
+  } else {
+    const err4 = { instancePath, schemaPath: "#/type", keyword: "type", params: { type: "object" }, message: "must be object" };
+    if (vErrors === null) {
+      vErrors = [err4];
+    } else {
+      vErrors.push(err4);
     }
     errors++;
   }
@@ -469122,7 +469143,7 @@ var validators = new Map([
   ['{"additionalProperties":false,"properties":{"code":{"maxLength":256,"minLength":1,"pattern":"^[^\\\\0]*\\\\S[^\\\\0]*$","type":"string"}},"required":["code"],"type":"object"}', validator696],
   ['{"additionalProperties":false,"properties":{"query":{"minLength":1,"type":"string"},"type":{"minLength":1,"type":"string"},"types":{"items":{"minLength":1,"type":"string"},"minItems":1,"type":"array"}},"type":"object"}', validator697],
   ['{"additionalProperties":false,"properties":{"eventId":{"maxLength":128,"minLength":1,"type":"string"}},"required":["eventId"],"type":"object"}', validator698],
-  ['{"additionalProperties":false,"properties":{"actor":{"minLength":1,"type":"string"},"afterSnapshot":{"pattern":"^[0-9]+:[0-9]+:(?:[0-9]+(?:,[0-9]+)*)?$","type":"string"},"category":{"enum":["changes","runs","errors","technical","all"],"type":"string"},"cursor":{"pattern":"^[0-9]{1,19}$","type":"string"},"entityId":{"minLength":1,"type":"string"},"entityType":{"minLength":1,"type":"string"},"id":{"minLength":1,"type":"string"},"limit":{"maximum":200,"minimum":1,"type":"integer"},"outcome":{"enum":["success","error","in-progress"],"type":"string"},"runId":{"minLength":1,"type":"string"},"search":{"maxLength":200,"type":"string"},"since":{"minLength":1,"type":"string"},"technical":{"type":"boolean"},"topic":{"minLength":1,"type":"string"},"until":{"minLength":1,"type":"string"},"via":{"minLength":1,"type":"string"}},"type":"object"}', validator699],
+  ['{"additionalProperties":false,"properties":{"actor":{"minLength":1,"type":"string"},"afterSnapshot":{"pattern":"^[0-9]+:[0-9]+:(?:[0-9]+(?:,[0-9]+)*)?$","type":"string"},"category":{"enum":["changes","runs","errors","technical","all"],"type":"string"},"cursor":{"pattern":"^[0-9]{1,19}$","type":"string"},"entityId":{"minLength":1,"type":"string"},"entityType":{"minLength":1,"type":"string"},"id":{"minLength":1,"type":"string"},"limit":{"maximum":200,"minimum":1,"type":"integer"},"operation":{"enum":["create","update","delete","read","write","access","run","unknown"],"type":"string"},"outcome":{"enum":["success","rolled-back","denied","error","aborted","unknown","queued","running","completed","partial","cancelled"],"type":"string"},"runId":{"minLength":1,"type":"string"},"search":{"maxLength":200,"type":"string"},"since":{"minLength":1,"type":"string"},"technical":{"type":"boolean"},"topic":{"minLength":1,"type":"string"},"until":{"minLength":1,"type":"string"},"via":{"minLength":1,"type":"string"}},"type":"object"}', validator699],
   ['{"additionalProperties":false,"properties":{},"type":"object"}', validator700],
   ['{"additionalProperties":false,"properties":{"collections":{"items":{"minLength":1,"type":"string"},"maxItems":256,"type":"array"},"withRevision":{"type":"boolean"}},"required":["collections"],"type":"object"}', validator701],
   ['{"additionalProperties":false,"properties":{"ids":{"items":{"minLength":1,"type":"string"},"maxItems":200,"type":"array"}},"required":["ids"],"type":"object"}', validator702],
@@ -469214,9 +469235,9 @@ var validators = new Map([
   ['{"additionalProperties":false,"properties":{"disable":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"enable":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"},"template":{"type":"string"}},"type":"object"}', validator788],
   ['{"additionalProperties":false,"properties":{"contentLanguage":{"type":"string"},"idPrefixes":{"additionalProperties":false,"patternProperties":{"^(?!(?:__proto__|constructor|prototype)(?![\\\\s\\\\S]))[\\\\s\\\\S]*$":{"pattern":"^[A-Z][A-Z0-9]*$","type":"string"}},"type":"object"},"timeZone":{"type":"string"},"translationLanguages":{"items":{"pattern":"\\\\S","type":"string"},"type":"array"}},"type":"object"}', validator789],
   ['{"additionalProperties":false,"properties":{"pages":{"items":{"minLength":1,"pattern":"^\\\\S([\\\\s\\\\S]*\\\\S)?$","type":"string"},"type":"array"},"views":{"items":{"additionalProperties":false,"properties":{"operation":{"minLength":1,"pattern":"^\\\\S([\\\\s\\\\S]*\\\\S)?$","type":"string"},"view":{"minLength":1,"pattern":"^\\\\S([\\\\s\\\\S]*\\\\S)?$","type":"string"}},"required":["operation","view"],"type":"object"},"type":"array"}},"required":["pages","views"],"type":"object"}', validator790],
-  ['{"additionalProperties":false,"properties":{"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId"],"type":"object"}', validator791],
-  ['{"additionalProperties":false,"properties":{"requestId":{"pattern":"\\\\S","type":"string"},"settings":{"additionalProperties":false,"properties":{"description":{"pattern":"\\\\S","type":"string"},"title":{"pattern":"\\\\S","type":"string"},"visibleSections":{"items":{"enum":["feature","goal","organization","product","team","statement","task","requirement","use-case","user-journey","persona","role","milestone","idea","research","adr","open-question","rule","rule-check","diagram","component","glossary-term","account","person","environment","deployment","host","software-system","crosscutting-concept","domain","bounded-context","contract","api-operation","state-machine","state","transition","state-event","runtime-scenario","scenario-step","external-system","technology","acceptance-criterion","commit","test-case","test-result","defect","release","ci-workflow","ci-job","incident","known-issue"],"type":"string"},"type":"array"}},"type":"object"}},"required":["requestId"],"type":"object"}', validator792],
-  ['{"additionalProperties":false,"properties":{"requestId":{"pattern":"\\\\S","type":"string"},"settings":{"additionalProperties":false,"properties":{"description":{"pattern":"\\\\S","type":"string"},"title":{"pattern":"\\\\S","type":"string"},"visibleSections":{"items":{"enum":["feature","goal","organization","product","team","statement","task","requirement","use-case","user-journey","persona","role","milestone","idea","research","adr","open-question","rule","rule-check","diagram","component","glossary-term","account","person","environment","deployment","host","software-system","crosscutting-concept","domain","bounded-context","contract","api-operation","state-machine","state","transition","state-event","runtime-scenario","scenario-step","external-system","technology","acceptance-criterion","commit","test-case","test-result","defect","release","ci-workflow","ci-job","incident","known-issue"],"type":"string"},"type":"array"}},"type":"object"}},"required":["requestId","settings"],"type":"object"}', validator793],
+  ['{"additionalProperties":false,"properties":{"requestId":{"pattern":"\\\\S","type":"string"},"settings":{"additionalProperties":false,"properties":{"description":{"pattern":"\\\\S","type":"string"},"title":{"pattern":"\\\\S","type":"string"},"visibleSections":{"items":{"enum":["feature","goal","organization","product","team","statement","task","requirement","use-case","user-journey","persona","role","milestone","idea","research","adr","open-question","rule","rule-check","diagram","component","glossary-term","account","person","environment","deployment","host","software-system","crosscutting-concept","domain","bounded-context","contract","api-operation","state-machine","state","transition","state-event","runtime-scenario","scenario-step","external-system","technology","acceptance-criterion","commit","test-case","test-result","defect","release","ci-workflow","ci-job","incident","known-issue"],"type":"string"},"type":"array"}},"type":"object"}},"required":["requestId"],"type":"object"}', validator791],
+  ['{"additionalProperties":false,"properties":{"requestId":{"pattern":"\\\\S","type":"string"},"settings":{"additionalProperties":false,"properties":{"description":{"pattern":"\\\\S","type":"string"},"title":{"pattern":"\\\\S","type":"string"},"visibleSections":{"items":{"enum":["feature","goal","organization","product","team","statement","task","requirement","use-case","user-journey","persona","role","milestone","idea","research","adr","open-question","rule","rule-check","diagram","component","glossary-term","account","person","environment","deployment","host","software-system","crosscutting-concept","domain","bounded-context","contract","api-operation","state-machine","state","transition","state-event","runtime-scenario","scenario-step","external-system","technology","acceptance-criterion","commit","test-case","test-result","defect","release","ci-workflow","ci-job","incident","known-issue"],"type":"string"},"type":"array"}},"type":"object"}},"required":["requestId","settings"],"type":"object"}', validator792],
+  ['{"additionalProperties":false,"properties":{"requestId":{"pattern":"\\\\S","type":"string"}},"required":["requestId"],"type":"object"}', validator793],
   ['{"additionalProperties":false,"properties":{"runId":{"minLength":1,"type":"string"},"status":{"enum":["running","completed","partial","failed","cancelled","skipped","denied","revoked","unknown"],"type":"string"}},"required":["runId","status"],"type":"object"}', validator794],
   ['{"additionalProperties":false,"properties":{"runId":{"minLength":1,"type":"string"},"sequence":{"minimum":0,"type":"integer"}},"required":["runId","sequence"],"type":"object"}', validator795]
 ]);

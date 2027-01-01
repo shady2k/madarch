@@ -240,7 +240,7 @@ async function checkSearch(el: HTMLElement, calls: Array<[string, GraphRow]>) {
   assert.ok(calls.some(([n, i]) => n === eventsListOperation.name && field(i, "search") === "cmp-entity-task"));
 }
 
-void test("EventsView renders six-column rows, links to details and resolves names", async () => {
+void test("EventsView renders eight-column rows, links to details and resolves names", async () => {
   const [prior, pref, lang] = [localization(), localStorage.getItem("madarch.language"), document.documentElement.lang];
   const [calls, priorPointer] = [[] as Array<[string, GraphRow]>, document.body.style.pointerEvents];
   try {
@@ -419,7 +419,7 @@ const ORPHAN_RECEIPT = {
   payload: { operation: "removed.op", mode: "write", outcome: "committed" },
 };
 
-void test("EventsView reports missing translation and shows historical title for removed operation receipt", async () => {
+void test("EventsView shows a neutral title for a removed operation receipt", async () => {
   const [prior, pref, lang] = [localization(), localStorage.getItem("madarch.language"), document.documentElement.lang];
   const [errors, origError] = [[] as string[], console.error];
   console.error = (...args: (object | string | number | boolean | null | undefined)[]) =>
@@ -435,11 +435,11 @@ void test("EventsView reports missing translation and shows historical title for
     try {
       await flush();
       assert.ok(
-        errors.some((e) => e.includes("Missing presentation translation") && e.includes("removed.op")),
-        `expected missing translation diagnostic for removed.op, got: ${JSON.stringify(errors)}`,
+        !errors.some((e) => e.includes("removed.op")),
+        `unexpected operation name in diagnostics: ${JSON.stringify(errors)}`,
       );
       const rowText = el.querySelector('[data-testid="event-row"] td:nth-child(2)')?.textContent ?? "";
-      assert.equal(rowText, "Ошибка: неизвестная операция");
+      assert.equal(rowText, "Запись данных");
       assert.ok(!rowText.includes("removed.op"));
       assert.ok(!rowText.includes("Название недоступно"));
     } finally {
@@ -677,10 +677,10 @@ function assertAutomationRows(
   const [first, second] = rows;
   assert.ok(first && second);
   assert.equal(first.querySelector("td:nth-child(2) > div > div > :first-child")?.textContent, title);
-  assert.equal(first.querySelector("td:nth-child(4)")?.textContent, executor);
-  assert.equal(first.querySelector("td:nth-child(5)")?.textContent, manualCausedBy);
-  assert.equal(second.querySelector("td:nth-child(4)")?.textContent, executor);
-  assert.equal(second.querySelector("td:nth-child(5)")?.textContent, scheduleCausedBy);
+  assert.equal(first.querySelector("td:nth-child(5)")?.textContent, executor);
+  assert.equal(first.querySelector("td:nth-child(6)")?.textContent, manualCausedBy);
+  assert.equal(second.querySelector("td:nth-child(5)")?.textContent, executor);
+  assert.equal(second.querySelector("td:nth-child(6)")?.textContent, scheduleCausedBy);
 }
 
 void test("EventsView splits executor and causedBy columns with localized automation labels on RU and EN", async () => {

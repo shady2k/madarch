@@ -44,7 +44,7 @@ const storageSpecs = (API: string, CS: string, TO: { typeOnlyInternal: boolean }
     [
       "packages/contracts/event-log",
       "@madarch/contract-event-log",
-      "eventLog,EventLogEntry,EventLogListener,eventLogAppended,localizedEvent",
+      "eventLog,EventLogEntry,EventLogListener,eventLogAppended,localizedEvent,errorEventResults,eventDefinitions,eventOperationCodes,eventPayload,eventResultCodes,isEventError,legacyReceiptSummary,projectEventPresentation,EventOperationCode,EventPresentation,EventResultCode",
       `${API},${CA}`,
       {},
       TO,

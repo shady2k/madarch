@@ -1,5 +1,5 @@
 import type { EventPurpose } from "@madarch/contract-event-log";
-import type { Audit, SafeJson } from "@madarch/contract-audit";
+import type { Audit, AuditRunResult, AuditTarget, SafeJson } from "@madarch/contract-audit";
 import type { ServiceToken } from "@madarch/plugin-api";
 /** Closed vocabulary only: no handler text, keys or values belong in the journal. */
 type ReceiptValidationIssue = {
@@ -34,6 +34,9 @@ export interface OperationReceipt {
   readonly runId?: string;
   readonly automationId?: string;
   readonly operation: string;
+  readonly title?: Readonly<Record<string, Readonly<{ title: string }>>>;
+  readonly target?: AuditTarget;
+  readonly run?: AuditRunResult;
   readonly mode: "read" | "write";
   readonly outcome: "committed" | "rolled_back" | "unknown" | "denied" | "failed" | "aborted";
   readonly safeArgs: SafeJson;

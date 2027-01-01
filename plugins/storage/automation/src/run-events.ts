@@ -42,23 +42,44 @@ export const runEvents = [
   },
 ];
 
+async function journalTransition(
+  storage: Storage,
+  events: PlatformEvents | undefined,
+  handle: symbol,
+  run: AutomationRun,
+) {
+  const { workspaceId, runId, status } = run;
+  const topic = status === "running" ? topics.started : status === "cancelled" ? topics.cancelled : topics.finished;
+  const id = `${topic}:${runId}`;
+  if (run.audit)
+    await storage.eventLog?.append(handle, [
+      {
+        id,
+        workspaceId,
+        topic,
+        entityType: "automation.run",
+        entityId: runId,
+        summary: run.name,
+        audit: run.audit,
+        payload: { runId, ruleId: run.ruleId, status },
+        occurredAt: run.finishedAt ?? run.startedAt,
+      },
+    ]);
+  await events?.stage(handle, {
+    id,
+    workspaceId,
+    topic,
+    version,
+    coalesceKey: runId,
+    payload: { runId, status },
+  });
+}
+
 export function persistedTransition(storage: Storage, events?: PlatformEvents) {
   return async (signal: AbortSignal, sql: string, ...params: readonly AutomationSqlParameter[]) => {
     const result = await storage.transaction(signal, async (tx, handle) => {
       const run = (await tx.query(sql, params)).rows[0]?.record as AutomationRun | undefined;
-      if (run && events) {
-        const { workspaceId, runId, status } = run;
-        const topic =
-          status === "running" ? topics.started : status === "cancelled" ? topics.cancelled : topics.finished;
-        await events.stage(handle, {
-          id: `${topic}:${runId}`,
-          workspaceId,
-          topic,
-          version,
-          coalesceKey: runId,
-          payload: { runId, status },
-        });
-      }
+      if (run && run.status !== "queued") await journalTransition(storage, events, handle, run);
       return run;
     });
     if (result.outcome !== "committed")

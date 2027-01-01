@@ -37,3 +37,13 @@ const historicalReceiptIssueFamilies: ReadonlyMap<string, "evidence"> = new Map(
 export function historicalReceiptIssueFamily(operation: string): "evidence" | undefined {
   return historicalReceiptIssueFamilies.get(operation);
 }
+
+/** An operation owner reports the semantic target after planning the invocation. */
+export type AuditTarget =
+  | { readonly kind: "object"; readonly id: string; readonly entityType: string }
+  | { readonly kind: "batch"; readonly count: number };
+
+export type AuditRunResult = {
+  readonly id: string;
+  readonly status: "completed" | "partial" | "failed" | "cancelled";
+};

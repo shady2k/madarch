@@ -1278,10 +1278,8 @@ export function EventTrace({ context, id, operation = "events.list", catalog }: 
   );
 }
 
-const BADGE_VARIANTS = new Set<string>(["attention", "code", "arch", "proc", "neutral"]);
 function resultBadgeVariant(label: string): UiBadgeVariant {
-  const tone = resultTone()[label];
-  return tone && BADGE_VARIANTS.has(tone) ? (tone as UiBadgeVariant) : "code";
+  return resultTone()[label] ?? "neutral";
 }
 
 function EventHeaderBadges({
@@ -1377,7 +1375,7 @@ function EventCard({
 }) {
   const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
   const item = toFeedItem(context, event, names, catalog, automations);
-  const operationId = operationIdOf(event);
+  const operationId = item.operation;
   return (
     <section className="flex min-w-0 flex-col gap-4">
       <EventCardHeader context={context} event={event} item={item} operationId={operationId} back={back} />

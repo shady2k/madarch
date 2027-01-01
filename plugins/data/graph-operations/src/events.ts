@@ -1,3 +1,4 @@
+import { eventPayload, projectEventPresentation } from "@madarch/contract-event-log";
 import {
   eventsCatalogInput,
   eventsCatalogOperation,
@@ -42,10 +43,12 @@ async function projectEvent(
   visible: (id: string) => Promise<boolean>,
   detail: boolean,
 ) {
-  if (!audit) return row;
+  const presentation = row.presentation ?? projectEventPresentation(row);
+  if (!audit) return { ...row, presentation };
   const { actor, via, runId, causedBy, effectivePrincipal, issuedBy } = audit;
   return {
     ...row,
+    presentation,
     audit: {
       actor,
       via,
@@ -55,7 +58,15 @@ async function projectEvent(
     },
   };
 }
-const labelIds = (item: EventPage["items"][number]): readonly string[] => {
+type EventRow = EventPage["items"][number];
+function receiptTargetId(item: EventRow): string | undefined {
+  if (item.topic !== "operation.receipt") return undefined;
+  const target = eventPayload(eventPayload(item.payload)?.target);
+  return target?.kind === "object" && typeof target.id === "string" ? target.id : undefined;
+}
+const labelIds = (item: EventRow): readonly string[] => {
+  const targetId = receiptTargetId(item);
+  if (targetId) return [targetId];
   const edge = eventRelation(item);
   if (edge) return [edge.fromId, edge.toId];
   return item.entityId && (item.topic.startsWith("entity.") || !item.summary || item.summary === item.entityId)

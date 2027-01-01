@@ -1,3 +1,4 @@
+import { eventOperationCodes, eventResultCodes } from "@madarch/contract-event-log";
 import {
   GRAPH_WRITE_ACTIONS,
   GRAPH_WRITE_LIMITS,
@@ -236,7 +237,8 @@ const counts = z.record(z.string(), z.int().nonnegative());
 export const graphCountsResult = z.union([counts, z.object({ revision: z.string(), counts })]);
 
 export const EVENT_LIST_CATEGORIES = ["changes", "runs", "errors", "technical", "all"] as const;
-export const EVENT_LIST_OUTCOMES = ["success", "error", "in-progress"] as const;
+export const EVENT_LIST_OUTCOMES = eventResultCodes;
+export const EVENT_LIST_OPERATIONS = eventOperationCodes;
 export const EVENT_LIST_LIMIT = 200;
 export const EVENT_SEARCH_LIMIT = 200;
 export const EVENT_LIST_CURSOR = /^[0-9]{1,19}$/;
@@ -248,6 +250,7 @@ export const eventsListInput = z
     technical: z.boolean().optional(),
     category: z.enum(EVENT_LIST_CATEGORIES).optional(),
     outcome: z.enum(EVENT_LIST_OUTCOMES).optional(),
+    operation: z.enum(EVENT_LIST_OPERATIONS).optional(),
     actor: readId.optional(),
     runId: readId.optional(),
     via: readId.optional(),
@@ -275,6 +278,14 @@ export const eventsListResult = z
       .object({
         id: readId,
         topic: readId,
+        presentation: z
+          .object({
+            version: z.literal(1),
+            family: z.enum(["fact", "operation", "access", "run", "other"]),
+            operation: z.enum(EVENT_LIST_OPERATIONS),
+            result: z.enum(EVENT_LIST_OUTCOMES),
+          })
+          .optional(),
         progress: z
           .object({ runId: z.string(), processed: z.number(), total: z.number() })
           .catchall(graphValue.optional())

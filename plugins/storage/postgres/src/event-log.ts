@@ -1,3 +1,9 @@
+import {
+  errorEventResults,
+  eventDefinitions,
+  legacyReceiptSummary,
+  projectEventPresentation,
+} from "@madarch/contract-event-log";
 import type { Audit } from "@madarch/contract-audit";
 import type { Storage, StorageTransaction } from "@madarch/contract-storage";
 type EventSqlRow = Awaited<ReturnType<StorageTransaction["query"]>>["rows"][number];
@@ -8,25 +14,40 @@ const SEL_HEAD = `
   SELECT e.seq::text AS seq, e.id, e.workspace_id AS "workspaceId", e.topic,
          e.entity_type AS "entityType", e.entity_id AS "entityId", e.actor, e.summary,
          e.payload, e.audit, e.purpose, progress.value AS progress, e.occurred_at AS "occurredAt"`;
+// Only immutable contract vocabulary is interpolated. All query inputs are parameters.
+const sqlText = (s: string) => "'" + s.replaceAll("'", "''") + "'";
+const mapCases = (values: Readonly<Record<string, string | undefined>>) =>
+  Object.entries(values)
+    .map(([key, value]) => `WHEN ${sqlText(key)} THEN ${sqlText(value ?? "unknown")}`)
+    .join(" ");
+const casesByTopic = (field: "operation" | "result") =>
+  Object.entries(eventDefinitions)
+    .map(([topic, def]) => {
+      const fallback = sqlText(def[field]);
+      let value = fallback;
+      if (field === "operation" && def.family === "operation") {
+        value = `CASE WHEN e.payload->>'mode' IN ('read', 'write') THEN e.payload->>'mode' ELSE ${fallback} END`;
+      }
+      if (field === "result" && def.field && def.results) {
+        const raw = `NULLIF(e.payload->>${sqlText(def.field)}, '')`;
+        const key =
+          def.family === "operation"
+            ? `COALESCE(${raw}, lower((regexp_match(btrim(e.summary), ${sqlText(legacyReceiptSummary)}))[2]))`
+            : raw;
+        value = `CASE ${key} ${mapCases(def.results)} ELSE ${fallback} END`;
+      }
+      return `WHEN ${sqlText(topic)} THEN ${value}`;
+    })
+    .join("\n");
+const errors = errorEventResults.map(sqlText).join(", ");
 const STATE_STATUS_LATERAL = `
   CROSS JOIN LATERAL (
-    SELECT COALESCE(NULLIF(e.payload->>'outcome', ''),
-      CASE WHEN e.topic = 'operation.receipt' THEN substring(lower(e.summary) FROM '[(]([a-z_]+)[)]$') END,
-      CASE WHEN e.topic = 'fill.chunk.completed' OR e.topic ~ '[.](queued|started)$'
-        THEN 'running' ELSE 'committed' END) AS outcome,
-      (e.topic = 'operation.receipt' AND COALESCE(e.payload->>'mode', '') = 'read') AS reading,
-      (e.topic = 'operation.receipt' AND COALESCE(NULLIF(e.payload->>'operation', ''),
-        substring(e.summary FROM '^([a-zA-Z][a-zA-Z0-9_.-]*)[[:space:]]*[(][a-zA-Z_]+[)]$'), '') = 'graph.write')
-        AS graph_write,
-      COALESCE(e.purpose = 'system-initialization', FALSE) AS initialization
-  ) state
-  CROSS JOIN LATERAL (
-    SELECT CASE
-      WHEN state.outcome IN ('failed', 'denied', 'rolled_back', 'error') THEN 'error'
-      WHEN state.outcome IN ('committed', 'success', 'succeeded', 'completed') THEN 'success'
-      ELSE 'in-progress'
-    END AS result
-  ) status`;
+    SELECT CASE e.topic ${casesByTopic("operation")} ELSE 'unknown' END AS operation,
+           CASE e.topic ${casesByTopic("result")} ELSE 'unknown' END AS result,
+           (e.topic = 'operation.receipt' AND COALESCE(NULLIF(e.payload->>'operation', ''),
+              (regexp_match(btrim(e.summary), ${sqlText(legacyReceiptSummary)}))[1], '') = 'graph.write') AS graph_write,
+           COALESCE(e.purpose = 'system-initialization', FALSE) AS initialization
+  ) state`;
 const PROGRESS_LATERAL = `
   LEFT JOIN LATERAL (
     SELECT jsonb_build_object(
@@ -60,16 +81,16 @@ const PROGRESS_LATERAL = `
 const categoryFilter = (withProgress: boolean) => `
     AND CASE $14::text
       WHEN 'runs' THEN COALESCE(e.audit->>'runId', e.payload->>'runId'${withProgress ? ", progress.value->>'runId'" : ""}) IS NOT NULL
-      WHEN 'errors' THEN status.result = 'error'
-      WHEN 'technical' THEN state.reading OR state.graph_write OR e.topic = 'fill.chunk.completed'
+      WHEN 'errors' THEN state.result IN (${errors})
+      WHEN 'technical' THEN state.operation = 'read' OR state.graph_write OR e.topic = 'fill.chunk.completed'
         OR (e.topic = 'operation.receipt' AND e.audit->>'via' = 'system')
         OR state.initialization
       WHEN 'changes' THEN
-        NOT state.reading AND NOT state.graph_write
-        AND (NOT state.initialization OR status.result = 'error')
+        state.operation <> 'read' AND NOT state.graph_write
+        AND (NOT state.initialization OR state.result IN (${errors}))
         AND ((e.topic <> 'operation.receipt'
           OR e.audit->>'via' IS DISTINCT FROM 'system')
-          OR status.result = 'error')
+          OR state.result IN (${errors}))
         AND (e.topic <> 'fill.chunk.completed' OR (NOT EXISTS (
           SELECT 1 FROM madarch_events receipt
           WHERE receipt.workspace_id = e.workspace_id AND receipt.id = e.audit#>>'{causedBy,eventId}'
@@ -98,7 +119,8 @@ const selWhere = (withProgress: boolean) => `
     AND ($10::timestamptz IS NULL OR e.occurred_at <= $10)
     AND ($11::text IS NULL OR $11 IN (e.actor, e.audit#>>'{actor,id}', e.audit#>>'{actor,name}'))
     AND ($12::text IS NULL OR e.audit->>'via' = $12)
-    AND ($13::text IS NULL OR status.result = $13)
+    AND ($13::text IS NULL OR state.result = $13)
+    AND ($17::text IS NULL OR state.operation = $17)
     AND ($15::text IS NULL OR $15 IN (e.entity_id, e.audit->>'runId', e.payload->>'runId'${withProgress ? ", progress.value->>'runId'" : ""}))
     AND ($16::text IS NULL OR (e.created_xid IS NOT NULL
       AND e.created_xid >= pg_snapshot_xmin($16::text::pg_snapshot)
@@ -189,6 +211,7 @@ const toRow = (r: EventSqlRow): EvOut => {
     ...(r.progress && typeof r.progress === "object" ? { progress: r.progress } : {}),
     ...(audit && typeof audit === "object" ? { audit: audit as Audit } : {}),
     ...readPurpose(r.purpose),
+    presentation: projectEventPresentation({ topic, payload, ...optional }),
     seq: Number(r.seq),
     occurredAt: asTimestamp(occurredAt),
   };
@@ -218,6 +241,7 @@ function params(q: Parameters<EventLog["list"]>[0], lim: number) {
     s(q.category),
     s(q.runId),
     s(q.afterSnapshot),
+    s(q.operation),
   ];
 }
 function pageTotal(

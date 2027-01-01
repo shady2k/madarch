@@ -520,6 +520,43 @@ function writeIntent(input: GraphWriteEnvelope, actor: string) {
     .digest("hex");
 }
 
+/** The grounded envelope owns one objective even when it creates support facts and links. */
+function journalObjectives(input: GraphWriteEnvelope, writes: readonly Planned[]) {
+  if ("create" in input) return writes.filter((write) => write.label === "entity");
+  const nodes = writes.filter(({ action }) => action === "create" || action === "update" || action === "confirm");
+  const targets = nodes.length ? nodes : writes;
+  return [
+    ...new Map(
+      targets.map((write) => [
+        typeof write.payload.id === "string" ? JSON.stringify([write.type, write.payload.id]) : write.path,
+        write,
+      ]),
+    ).values(),
+  ];
+}
+
+function journalObject(context: OperationContext, write: Planned, id: string | undefined) {
+  if (id) context.journalTarget?.({ kind: "object", entityType: write.type, id });
+}
+
+function prepareJournalTarget(input: GraphWriteEnvelope, writes: readonly Planned[], context: OperationContext) {
+  const objectives = journalObjectives(input, writes);
+  if (objectives.length > 1) context.journalTarget?.({ kind: "batch", count: objectives.length });
+  const target = objectives.length === 1 ? objectives[0] : undefined;
+  if (target) journalObject(context, target, typeof target.payload.id === "string" ? target.payload.id : undefined);
+  return target;
+}
+
+function completeJournalTarget(
+  target: Planned | undefined,
+  writes: readonly Planned[],
+  outcome: ApplyOutcome,
+  context: OperationContext,
+) {
+  if (target && outcome.outcome === "committed")
+    journalObject(context, target, outcome.results?.[writes.indexOf(target)]?.id);
+}
+
 export function writeOperation(
   backend: Graph,
   access: (context: OperationContext) => { scope: Scope; signal: AbortSignal },
@@ -539,6 +576,7 @@ export function writeOperation(
         referenceFields ? { ...write, referenceFields: referenceFields(write.type) } : write,
       );
       if (problems.length) return refused(problems);
+      const target = prepareJournalTarget(input, writes, context);
       if (!backend.atomic) throw new Error("Missing graph transaction");
       const { scope, signal } = access(context);
       const intent = writeIntent(input, context.audit?.actor.id ?? context.principal.id);
@@ -548,6 +586,7 @@ export function writeOperation(
         () => executeBatch(writes, context, backend, scope, signal, problems),
         { key: input.key, intent, dryRun: input.dryRun === true },
       );
+      completeJournalTarget(target, writes, outcome, context);
       return finish(outcome, problems);
     },
   });
