@@ -8,7 +8,7 @@ import {
 async function json<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, init);
   if (!response.ok) {
-    const body: unknown = await response.json().catch(() => null);
+    const body = (await response.json().catch(() => null)) as JsonValue;
     const code = body && typeof body === "object" && "code" in body ? body.code : undefined;
     const issues = readOperationValidationIssues(body);
     const validationMessage = issues
@@ -101,14 +101,20 @@ async function loadDescriptors(): Promise<OperationDescriptor[]> {
 }
 
 export function createDescriptorsLoader(): (options?: DescribeOptions) => Promise<OperationDescriptor[]> {
+  let activeRequest: Promise<OperationDescriptor[]> | undefined;
   let cachedDescriptors: Promise<OperationDescriptor[]> | null = null;
   return (options) => {
     if (options?.force || !cachedDescriptors) {
-      const request = loadDescriptors().catch((err: unknown) => {
-        if (cachedDescriptors === request) cachedDescriptors = null;
-        throw err;
-      });
-      cachedDescriptors = request;
+      const request = loadDescriptors();
+      cachedDescriptors = (async () => {
+        try {
+          return await request;
+        } catch (err) {
+          if (activeRequest === request) cachedDescriptors = null;
+          throw err;
+        }
+      })();
+      activeRequest = request;
     }
     return cachedDescriptors;
   };
