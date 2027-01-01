@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import type { Writer } from "./cli-commands.ts";
-import type { Box, Instance, Reference, Route, ScreenContract, ScreenIndex } from "./screen-model.ts";
+import type { Action, Box, Fixture, Instance, Reference, Route, ScreenContract, ScreenIndex } from "./screen-model.ts";
 import type { JsonArray, JsonObject, JsonValue } from "./security.ts";
 
 const help = `Usage: bun tools/doop-sync/run.ts screen-spec --snapshot FILE [--snapshot FILE ...] [--routes FILE] [--out DIR] [--include-draft] [--write]
@@ -61,6 +61,11 @@ function reference(value: JsonValue | undefined): Reference {
     instances: array(raw.instances).map((item) => instance(item, "root")),
   };
 }
+function componentRevision(value: JsonValue | undefined, componentId: string): string {
+  if (typeof value === "string" && value.trim()) return value;
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  throw new Error(`Component ${componentId} needs a revision`);
+}
 function readExport(path: string) {
   const data = record(JSON.parse(readFileSync(path, "utf8")) as JsonValue);
   const components = array(data.components ?? []).map((value) => {
@@ -68,7 +73,7 @@ function readExport(path: string) {
     return {
       componentId: id(raw.componentId),
       frameId: id(raw.frameId),
-      revision: typeof raw.revision === "string" ? raw.revision : JSON.stringify(raw.revision),
+      revision: componentRevision(raw.revision, id(raw.componentId)),
     };
   });
   const frames = array(data.frames ?? [data]).map((value) => ({
@@ -132,10 +137,86 @@ function save(dir: string, contracts: ScreenContract[], index: ScreenIndex) {
   write("index", index);
 }
 
+const ACTION_ROLES = new Set<NonNullable<Action["role"]>>(["button", "radio", "menuitemradio", "tab", "link"]);
+
+function requiredString(value: JsonValue | undefined, label: string): string {
+  if (typeof value !== "string" || !value.trim()) throw new Error(`Expected non-empty string for ${label}`);
+  return value;
+}
+function optionalString(value: JsonValue | undefined, label: string): string | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string") throw new Error(`Expected string for ${label}`);
+  return value;
+}
+function optionalBoolean(value: JsonValue | undefined, label: string): boolean | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "boolean") throw new Error(`Expected boolean for ${label}`);
+  return value;
+}
+function parseRole(value: JsonValue | undefined, label: string): Action["role"] | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !ACTION_ROLES.has(value as NonNullable<Action["role"]>)) {
+    throw new Error(`Invalid action role for ${label}`);
+  }
+  return value as NonNullable<Action["role"]>;
+}
+function assignOptional<T extends object, K extends keyof T>(target: T, key: K, value: T[K] | undefined): void {
+  if (value !== undefined) target[key] = value;
+}
+function parseAction(value: JsonValue | undefined, label: string): Action {
+  const raw = record(value);
+  const action: Action = { name: requiredString(raw.name, `${label}.name`) };
+  assignOptional(action, "key", optionalString(raw.key, `${label}.key`));
+  assignOptional(action, "fill", optionalString(raw.fill, `${label}.fill`));
+  assignOptional(action, "selector", optionalString(raw.selector, `${label}.selector`));
+  assignOptional(action, "role", parseRole(raw.role, `${label}.role`));
+  assignOptional(action, "prefix", optionalBoolean(raw.prefix, `${label}.prefix`));
+  assignOptional(action, "optional", optionalBoolean(raw.optional, `${label}.optional`));
+  assignOptional(action, "waitFor", optionalString(raw.waitFor, `${label}.waitFor`));
+  assignOptional(action, "withinFrame", optionalString(raw.withinFrame, `${label}.withinFrame`));
+  return action;
+}
+function parsePrepare(value: JsonValue | undefined, label: string): { operation: string; input: object } {
+  const raw = record(value);
+  return {
+    operation: requiredString(raw.operation, `${label}.operation`),
+    input: record(raw.input),
+  };
+}
+function parseFixture(value: JsonValue | undefined, label: string): Fixture {
+  const raw = record(value);
+  const fixture: Fixture = {
+    id: requiredString(raw.id, `${label}.id`),
+    route: requiredString(raw.route, `${label}.route`),
+    frameIds: array(raw.frameIds).map((item) => id(item)),
+  };
+  if (raw.prepare !== undefined) {
+    fixture.prepare = array(raw.prepare).map((item, i) => parsePrepare(item, `${label}.prepare[${String(i)}]`));
+  }
+  const ready = optionalString(raw.ready, `${label}.ready`);
+  if (ready !== undefined) fixture.ready = ready;
+  if (raw.setup !== undefined) {
+    fixture.setup = array(raw.setup).map((item, i) => parseAction(item, `${label}.setup[${String(i)}]`));
+  }
+  if (raw.actions !== undefined) {
+    fixture.actions = array(raw.actions).map((item, i) => parseAction(item, `${label}.actions[${String(i)}]`));
+  }
+  const anonymous = optionalBoolean(raw.anonymous, `${label}.anonymous`);
+  if (anonymous !== undefined) fixture.anonymous = anonymous;
+  return fixture;
+}
 function readRoutes(path: string): readonly Route[] {
   const parsed = JSON.parse(readFileSync(path, "utf8")) as JsonValue;
-  if (!Array.isArray(parsed)) throw new Error("Expected a Doop array");
-  return parsed as readonly Route[];
+  return array(parsed).map((entry, index) => {
+    const raw = record(entry);
+    const screenId = id(raw.screenId);
+    return {
+      screenId,
+      fixtures: array(raw.fixtures).map((item, i) =>
+        parseFixture(item, `routes[${String(index)}].fixtures[${String(i)}]`),
+      ),
+    };
+  });
 }
 
 export function runScreenSpec(args: readonly string[], out: Writer): number {
