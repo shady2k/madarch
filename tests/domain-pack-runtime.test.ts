@@ -5,7 +5,8 @@ import { createCompositionResolver } from "../apps/madarch/src/composition.ts";
 import { resolveConfiguredDomainPacks } from "../apps/madarch/src/domain-packs.ts";
 import { buildRuntimeWiring } from "../apps/madarch/src/graph-wiring.ts";
 import { readHost } from "../apps/madarch/src/host.ts";
-import { operations } from "../packages/contracts/operations/src/index.ts";
+import { defineOperation, operations } from "../packages/contracts/operations/src/index.ts";
+import { isRecord } from "../packages/entity-runtime/src/graph.ts";
 import {
   compileDomainPack,
   DOMAIN_PACK_FORMAT,
@@ -19,6 +20,26 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 const ROOT = path.resolve(import.meta.dir, "..");
 const PILOT_YAML = path.join(ROOT, "catalog/packs/pilot-sandbox/pack.yaml");
 const PILOT_ARTIFACT = path.join(ROOT, "catalog/packs/pilot-sandbox/pack.artifact.json");
+
+const pilotCreate = defineOperation<{ requestId: string; title: string; summary: string }, { outcome: string }>(
+  "pilot-entry.create",
+  (raw) => {
+    const outcome = isRecord(raw) ? raw["outcome"] : undefined;
+    if (typeof outcome !== "string") throw new Error("Invalid pilot create outcome");
+    return { outcome };
+  },
+);
+const pilotList = defineOperation<Record<string, never>, { items: { title: string }[] }>("pilot-entry.list", (raw) => {
+  const items = isRecord(raw) ? raw["items"] : undefined;
+  if (!Array.isArray(items)) throw new Error("Invalid pilot list result");
+  return {
+    items: items.map((item) => {
+      const title = isRecord(item) ? item["title"] : undefined;
+      if (typeof title !== "string") throw new Error("Invalid pilot entry title");
+      return { title };
+    }),
+  };
+});
 
 function buildComposedPilotKernel(domainPacks: readonly CompiledDomainPackArtifact[]) {
   const host = readHost({}, true, "ws-pilot");
@@ -101,6 +122,20 @@ describe("declarative domain pack runtime", () => {
   });
 });
 
+it("validates domain pack schema flags without coercion", () => {
+  const yaml = fs.readFileSync(PILOT_YAML, "utf8");
+  const spec = parseDomainPackYaml(yaml);
+  const entity = spec.entities[0];
+  if (!entity) throw new Error("Missing pilot entity");
+  const parseFlags = (flags: object) =>
+    parseDomainPackYaml(yaml, () => ({ ...spec, entities: [{ ...entity, schema: { ...entity.schema, ...flags } }] }));
+  const flags = { dag: "root", deletable: true, batching: false };
+  expect(parseFlags(flags).entities[0]?.schema).toMatchObject(flags);
+  expect(() => parseFlags({ dag: true })).toThrow(/schema\.dag/);
+  expect(() => parseFlags({ deletable: "true" })).toThrow(/schema\.deletable/);
+  expect(() => parseFlags({ batching: 0 })).toThrow(/schema\.batching/);
+});
+
 describe("domain pack configuration", () => {
   it("resolves configured domain packs from MADARCH_DOMAIN_PACKS", () => {
     expect(resolveConfiguredDomainPacks({})).toEqual([]);
@@ -124,20 +159,20 @@ describe("pilot domain pack standard composition boot", () => {
       expect(host.current().permissions).toContain("pilot-entry.read");
       expect(host.current().permissions).toContain("pilot-entry.write");
       await kernel.use(operations, async (api) => {
-        const created = (await api.invoke("pilot-entry.create", {
+        const created = await pilotCreate.call(api, {
           requestId: "req-1",
           title: "First pilot record",
           summary: "Loaded via standard composition and contract validator",
-        })) as { outcome?: string };
+        });
         expect(created.outcome).toBe("committed");
 
-        const listed = (await api.invoke("pilot-entry.list", {})) as { items: { readonly title: string }[] };
+        const listed = await pilotList.call(api, {});
         expect(listed.items.length).toBe(1);
         expect(listed.items[0]?.title).toBe("First pilot record");
 
         let invalidRejected = false;
         try {
-          await api.invoke("pilot-entry.create", {
+          await api.invoke(pilotCreate.name, {
             requestId: "req-bad",
             summary: "Missing required title",
           });

@@ -154,25 +154,20 @@ function validateSchemaIdentity(raw: Record<string, unknown>, id: string): void 
   }
 }
 
-function assertOptionalLiteral(
-  raw: Record<string, unknown>,
-  key: string,
-  allowed: readonly unknown[],
-  id: string,
-  message: string,
-): void {
-  if (raw[key] !== undefined && !allowed.includes(raw[key])) {
-    throw new Error(`Invalid domain pack entity "${id}": schema.${key} ${message}`);
+function validateSchemaFlags(raw: Record<string, unknown>, label: string): void {
+  const { dag, deletable, batching } = raw;
+  if (dag !== undefined && dag !== "root" && dag !== "dependencies") {
+    throw new Error(`${label}.dag must be "root" or "dependencies"`);
   }
+  if (deletable !== undefined && deletable !== true) throw new Error(`${label}.deletable must be true`);
+  if (batching !== undefined && batching !== false) throw new Error(`${label}.batching must be false`);
 }
 
 function validateSchemaOptions(raw: Record<string, unknown>, id: string): void {
   for (const key of ["summaryField", "idPrefix"] as const) {
     if (raw[key] !== undefined) readNonEmptyString(raw[key], `entity "${id}" schema.${key}`);
   }
-  assertOptionalLiteral(raw, "dag", ["root", "dependencies"], id, 'must be "root" or "dependencies"');
-  assertOptionalLiteral(raw, "deletable", [true], id, "must be true");
-  assertOptionalLiteral(raw, "batching", [false], id, "must be false");
+  validateSchemaFlags(raw, `Invalid domain pack entity "${id}": schema`);
 }
 
 function validateRelationsObject(raw: unknown, id: string): void {
