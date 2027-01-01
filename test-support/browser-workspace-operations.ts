@@ -36,6 +36,7 @@ export const browserWorkspaceOps = {
   requirement: entityTestOperations("requirement"),
   milestone: entityTestOperations("milestone"),
   task: entityTestOperations("task"),
+  defect: entityTestOperations("defect"),
   milestoneDetail: defineEntityTestOperation("milestone.get", graphRow),
   dataQuery: entityTestOperations("data-query"),
   savedView: entityTestOperations("saved-view"),

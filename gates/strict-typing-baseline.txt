@@ -675,10 +675,6 @@ plugins/platform/fill/src/orchestrator.ts	strict-typing/unknown	c1b3a10fbf561119
 plugins/platform/fill/src/plan.ts	strict-typing/string-operation-filter	a438f4c29f6ec5fbc5825b28
 plugins/platform/operations/src/audit.ts	strict-typing/string-operation-filter	da393d46b70cfb778ec68b81
 plugins/platform/translation/src/owner-record.ts	strict-typing/string-invoke	f033934755d24acd0ab32b6c
-plugins/preset/dev-workspace/src/seed-data.ts	strict-typing/unknown	6eee1d82dc55282f0559358b
-plugins/preset/dev-workspace/src/seed-op.ts	strict-typing/string-invoke	60df2e7a45029b9158a479aa
-plugins/preset/dev-workspace/src/seed-op.ts	strict-typing/string-invoke	7dac4b2ac2a9d482c03b0300
-plugins/preset/dev-workspace/src/seed-op.ts	strict-typing/string-invoke	9d64894832ac3c5d6b0b87dc
 plugins/queue/pg-boss/src/delivery.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/renderer/archify/src/browser.ts	strict-typing/string-invoke	a0656f99f6f4429f34586056
 plugins/renderer/archify/src/browser.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf

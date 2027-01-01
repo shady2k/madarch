@@ -101,7 +101,7 @@ function frozenOptOuts(ids: readonly string[] | undefined) {
   if (ids === undefined) return {};
   if (!Array.isArray(ids) || !ids.every((id) => typeof id === "string"))
     throw new Error("Invalid workspace disabled plugins");
-  return { disabledPlugins: Object.freeze([...ids]) };
+  return { disabledPlugins: dedupe(ids) };
 }
 
 function frozenIdPrefixes(idPrefixes: RawWorkspaceRecord["idPrefixes"]) {
@@ -126,7 +126,7 @@ export function freezeRecord(r: RawWorkspaceRecord, strict: boolean): WorkspaceR
     contentLanguage,
     translationLanguages,
     timeZone,
-    plugins: Object.freeze([...r.plugins]),
+    plugins: dedupe(r.plugins),
     ...frozenOptOuts(r.disabledPlugins),
     ...(r.navigation !== undefined ? { navigation: parseNavigation(r.navigation) } : {}),
     ...frozenIdPrefixes(r.idPrefixes),
@@ -200,7 +200,11 @@ function applySourceRemoval(state: WorkspaceDiskState, workspaceId: string): voi
   if (nextSources && nextSources !== state.sources) state.sources = nextSources;
 }
 
-function removeRecord(state: WorkspaceDiskState, workspaceId: string): RemoveWorkspaceResult {
+function removeRecord(
+  state: WorkspaceDiskState,
+  workspaceId: string,
+  migrate?: WorkspaceMigration,
+): RemoveWorkspaceResult {
   const idx = state.workspaces.findIndex((w) => w.id === workspaceId);
   const current = state.workspaces[idx];
   if (!current) throw new Error("Workspace not found");
@@ -209,11 +213,12 @@ function removeRecord(state: WorkspaceDiskState, workspaceId: string): RemoveWor
   applySourceRemoval(state, workspaceId);
   const nextRaw = pickNextWorkspace(state.workspaces, previousLastId === workspaceId ? null : previousLastId);
   state.lastWorkspaceId = nextRaw?.id ?? null;
+  const read = (record: RawWorkspaceRecord) => freezeRecord(migrate?.(record) ?? record, false);
   return {
-    deleted: freezeRecord(current, false),
+    deleted: read(current),
     previousLastId,
-    next: nextRaw ? freezeRecord(nextRaw, false) : null,
-    workspaces: Object.freeze(state.workspaces.map((w) => freezeRecord(w, false))),
+    next: nextRaw ? read(nextRaw) : null,
+    workspaces: Object.freeze(state.workspaces.map(read)),
   };
 }
 
@@ -251,15 +256,26 @@ function updateSettings(
   return updated;
 }
 
+export type WorkspaceMigration = (record: RawWorkspaceRecord) => RawWorkspaceRecord;
+
 type StorageSource = WorkspaceStateStore | (() => WorkspaceStateStore);
 
-export function createWorkspaceStore(
-  source: StorageSource,
-  stateFile: string,
-  now: Now = () => new Date().toISOString(),
-): WorkspaceStore {
+function stateAccess(source: StorageSource, stateFile: string, migrate?: WorkspaceMigration) {
   const storage = () => (typeof source === "function" ? source() : source);
-  const read = () => storage().read(stateFile);
+  const read = () => {
+    const state = storage().read(stateFile);
+    return migrate ? { ...state, workspaces: state.workspaces.map(migrate) } : state;
+  };
+  const changeFor =
+    <T>(id: string, change: (state: WorkspaceDiskState) => T) =>
+    (state: WorkspaceDiskState) => {
+      if (migrate) {
+        const index = state.workspaces.findIndex((record) => record.id === id);
+        const record = state.workspaces[index];
+        if (record) state.workspaces[index] = migrate(record);
+      }
+      return change(state);
+    };
   const tx = <T>(change: (state: WorkspaceDiskState) => T) => storage().transact(stateFile, change);
   const txAsync = <T>(change: (state: WorkspaceDiskState) => T, signal?: AbortSignal): Promise<T> => {
     const store = storage();
@@ -267,9 +283,13 @@ export function createWorkspaceStore(
       ? store.transactAsync(stateFile, change, signal)
       : Promise.resolve().then(() => store.transact(stateFile, change));
   };
+  return { read, changeFor, tx, txAsync };
+}
+
+function workspaceReads(read: () => WorkspaceDiskState) {
   return {
     list: () => Object.freeze(read().workspaces.map((w) => freezeRecord(w, false))),
-    get: (id) => {
+    get: (id: string) => {
       const found = read().workspaces.find((w) => w.id === id);
       return found ? freezeRecord(found, false) : undefined;
     },
@@ -277,17 +297,34 @@ export function createWorkspaceStore(
       const s = read();
       return s.lastWorkspaceId && s.workspaces.some((w) => w.id === s.lastWorkspaceId) ? s.lastWorkspaceId : null;
     },
+  };
+}
+
+export function createWorkspaceStore(
+  source: StorageSource,
+  stateFile: string,
+  now: Now = () => new Date().toISOString(),
+  migrate?: WorkspaceMigration,
+): WorkspaceStore {
+  const { read, changeFor, tx, txAsync } = stateAccess(source, stateFile, migrate);
+  const open = (id: string) => changeFor(id, (state) => openRecord(state, id));
+  const rename = (id: string, name: string) => changeFor(id, (state) => renameRecord(state, id, name, now));
+  const plugins = (id: string, update: PluginUpdate) => changeFor(id, (state) => updateRecord(state, id, update, now));
+  const settings = (id: string, update: UpdateSettingsInput) =>
+    changeFor(id, (state) => updateSettings(state, id, update, now));
+  return {
+    ...workspaceReads(read),
     create: (input) => tx((state) => createRecord(state, input, now)),
     createAsync: (input, signal) => txAsync((state) => createRecord(state, input, now), signal),
-    open: (id) => tx((state) => openRecord(state, id)),
-    openAsync: (id, signal) => txAsync((state) => openRecord(state, id), signal),
-    rename: (id, name) => tx((state) => renameRecord(state, id, name, now)),
-    renameAsync: (id, name, signal) => txAsync((state) => renameRecord(state, id, name, now), signal),
-    remove: (id) => tx((state) => removeRecord(state, id)),
-    removeAsync: (id, signal) => txAsync((state) => removeRecord(state, id), signal),
-    updatePlugins: (id, update) => tx((state) => updateRecord(state, id, update, now)),
-    updatePluginsAsync: (id, update, signal) => txAsync((state) => updateRecord(state, id, update, now), signal),
-    updateSettings: (id, update) => tx((state) => updateSettings(state, id, update, now)),
-    updateSettingsAsync: (id, update, signal) => txAsync((state) => updateSettings(state, id, update, now), signal),
+    open: (id) => tx(open(id)),
+    openAsync: (id, signal) => txAsync(open(id), signal),
+    rename: (id, name) => tx(rename(id, name)),
+    renameAsync: (id, name, signal) => txAsync(rename(id, name), signal),
+    remove: (id) => tx((state) => removeRecord(state, id, migrate)),
+    removeAsync: (id, signal) => txAsync((state) => removeRecord(state, id, migrate), signal),
+    updatePlugins: (id, update) => tx(plugins(id, update)),
+    updatePluginsAsync: (id, update, signal) => txAsync(plugins(id, update), signal),
+    updateSettings: (id, update) => tx(settings(id, update)),
+    updateSettingsAsync: (id, update, signal) => txAsync(settings(id, update), signal),
   };
 }

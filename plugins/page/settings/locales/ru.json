@@ -67,7 +67,7 @@
   "tabs-label": "Разделы настроек",
   "template": "Шаблон",
   "template-description": "Описание",
-  "template-dev-workspace": "Рабочее пространство разработчика",
+  "template-tracker": "Трекер",
   "template-product-management": "Система управления продуктом",
   "template-save-failed": "Не удалось обновить настройки шаблона.",
   "template-saved": "Настройки шаблона обновлены.",

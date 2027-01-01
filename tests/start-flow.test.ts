@@ -1,3 +1,4 @@
+import { migrateWorkspace } from "../apps/madarch/src/workspace-migration.ts";
 import { startOperations as start } from "../test-support/start-flow-operations.ts";
 import { createWorkspaceStore } from "../plugins/platform/workspace/src/store.ts";
 import fs from "node:fs";
@@ -60,12 +61,21 @@ function makeHost(permissions: string[], workspaceId = "") {
 
 const START_AVAILABLE = new Set([
   "graph",
+  "source.git",
+  "source.worktree",
+  "statement",
+  "quote",
+  "block",
+  "product",
+  "milestone",
   "task",
+  "defect",
+  "person",
   "adr",
   "diagram",
   "component",
   "service",
-  "dev-workspace",
+  "tracker",
   "data-collection",
   "data-query",
   "saved-view",
@@ -124,7 +134,7 @@ void test("operations separates app-scope from workspace-scope and keeps workspa
       assert.ok(!before.includes(start.plugins.name) && !before.includes(start.enable.name));
       await assert.rejects(start.plugins.call(ops, { enable: ["task"] }), /Operation not found/);
       await assert.rejects(start.enable.call(ops, { id: "task" }), /Operation not found/);
-      const created = await start.create.call(ops, { name: "Alpha", template: "dev-workspace" });
+      const created = await start.create.call(ops, { name: "Alpha", template: "tracker" });
       assert.deepEqual({ o: created.outcome, id: created.value.id }, { o: "committed", id: "alpha" });
       assert.ok(ops.list().includes(start.plugins.name));
       assert.ok(Array.isArray((await start.list.call(ops, undefined)).workspaces));
@@ -145,7 +155,7 @@ void test("workspace plugin persists workspaces, switches, and remembers last wo
     const storage = createWorkspaceStorage();
     const store1 = createWorkspaceStore(storage.storage, file);
     const first = store1.create({ name: "First Space", plugins: ["task"] });
-    const second = store1.create({ name: "Second Space", template: "dev-workspace" });
+    const second = store1.create({ name: "Second Space", template: "tracker" });
     assert.equal(store1.lastWorkspaceId(), second.id);
     store1.open(first.id);
     assert.equal(store1.lastWorkspaceId(), first.id);
@@ -155,6 +165,38 @@ void test("workspace plugin persists workspaces, switches, and remembers last wo
       [store2.lastWorkspaceId(), store2.list().length, store2.get(first.id)?.plugins],
       [first.id, 2, ["adr", "diagram"]],
     );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+void test("workspace store preserves custom selections and persists Tracker migration", () => {
+  const dir = makeTempDir("madarch-tracker-migration-");
+  const file = path.join(dir, "workspaces.json");
+  try {
+    const storage = createWorkspaceStorage().storage;
+    const navigation = { pages: ["catalog"], views: [{ operation: "adr.list", view: "board" }] };
+    const raw = createWorkspaceStore(storage, file).create({
+      name: "Existing space",
+      template: "dev-workspace",
+      plugins: ["graph", "task", "dev-workspace", "adr"],
+      navigation,
+    });
+    storage.transact(file, (state) => {
+      state.workspaces = [{ ...raw, disabledPlugins: ["source.worktree", "diagram"] }];
+    });
+    const store = createWorkspaceStore(storage, file, undefined, migrateWorkspace);
+    const migrated = store.get(raw.id);
+    assert.ok(migrated);
+    assert.equal(migrated.template, "tracker");
+    assert.ok(migrated.plugins.includes("adr"));
+    assert.ok(migrated.plugins.includes("product"));
+    assert.ok(migrated.plugins.includes("defect"));
+    assert.ok(!migrated.plugins.includes("source.worktree"));
+    assert.deepEqual(migrated.disabledPlugins, ["source.worktree", "diagram"]);
+    assert.deepEqual(migrated.navigation, navigation);
+    store.open(raw.id);
+    assert.deepEqual(createWorkspaceStore(storage, file).get(raw.id), migrated);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }

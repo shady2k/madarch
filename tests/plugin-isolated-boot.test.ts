@@ -144,7 +144,7 @@ function buildProductPluginIndex(): Map<string, Plugin> {
   const plugins = [
     ...workspaceUiPlugins().plugins,
     ...buildEntityWiring(s, "product-management").plugins,
-    ...buildEntityWiring(s, "dev-workspace").plugins,
+    ...buildEntityWiring(s, "tracker").plugins,
   ];
   const byProvide = new Map<string, Plugin>();
   for (const plugin of plugins) {
