@@ -75,12 +75,14 @@ export function parseInlineRefs(raw: string): InlineRefEntry[] {
   if (!raw.trim()) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
-    return Array.isArray(parsed)
-      ? parsed.flatMap((item: unknown) => {
-          const ref = item && typeof item === "object" && !Array.isArray(item) ? toInlineRef(item) : undefined;
-          return ref ? [ref] : [];
-        })
-      : [];
+    if (!Array.isArray(parsed)) return [];
+    const entries = parsed.filter(
+      (item): item is object => typeof item === "object" && item !== null && !Array.isArray(item),
+    );
+    return entries.flatMap((item) => {
+      const ref = toInlineRef(item);
+      return ref ? [ref] : [];
+    });
   } catch {
     return [];
   }
@@ -276,7 +278,11 @@ const blockSummary = (block: Node) => ({
   name: typeof block["name"] === "string" ? block["name"] : "",
 });
 
-const redactStatementFragmentRefs = (entity: Data, inlineRefs: readonly InlineRefEntry[], references: ReadonlyMap<string, FragmentReference>): Data => {
+const redactStatementFragmentRefs = (
+  entity: Data,
+  inlineRefs: readonly InlineRefEntry[],
+  references: ReadonlyMap<string, FragmentReference>,
+): Data => {
   if (!Object.hasOwn(entity, "fragmentRefs") || entity["fragmentRefs"] == null) return entity;
   const safe = inlineRefs.filter((r) => references.has(r.targetId));
   return { ...entity, fragmentRefs: safe.length ? JSON.stringify(safe) : null };
