@@ -1,9 +1,15 @@
-import { MAX_JSON_DEPTH } from "@madarch/plugin-api";
+import { MAX_JSON_DEPTH, type ServiceCall } from "@madarch/plugin-api";
 
 export const MAX_JSON_INPUT_NODES = 10_000;
+export type RawJsonInput = ServiceCall["args"][number];
+export type JsonData = null | boolean | number | string | JsonData[] | JsonObject;
+export interface JsonObject {
+  readonly [key: string]: JsonData | undefined;
+}
+
 type WalkBudget = { remaining: number };
 
-function isPlainObject(value: unknown): value is Record<string, unknown> {
+function isPlainObject(value: RawJsonInput): value is object {
   if (value === null || typeof value !== "object") return false;
   const proto = Reflect.getPrototypeOf(value);
   return proto === Object.prototype || proto === null;
@@ -51,7 +57,7 @@ function walkRecord(value: object, path: string, depth: number, seen: Set<object
   if (!isPlainObject(value)) throw new Error(`${path} must be a plain object`);
   const keys = Object.keys(value);
   assertDataDescriptors(value, path, keys, keys.length);
-  for (const key of keys) walkJson(value[key], `${path}.${key}`, depth + 1, seen, budget);
+  for (const key of keys) walkJson(readOwnData(value, key), `${path}.${key}`, depth + 1, seen, budget);
 }
 
 function consumeBudget(path: string, budget?: WalkBudget): void {
@@ -77,7 +83,7 @@ function walkJson(value: unknown, path: string, depth: number, seen: Set<object>
   }
 }
 
-export function assertJsonData(value: unknown, path = "$", maxNodes?: number): void {
+export function assertJsonData(value: unknown, path = "$", maxNodes?: number): asserts value is JsonData {
   const budget = maxNodes === undefined ? undefined : { remaining: maxNodes };
   walkJson(value, path, 0, new Set<object>(), budget);
 }
@@ -94,6 +100,11 @@ export function assertCallbackRecord(value: unknown, field: string, path: string
     throw new Error(`${path}.${field} must be a callback`);
   }
   for (const key of keys) {
-    if (key !== field) assertJsonData(value[key], `${path}.${key}`);
+    if (key !== field) assertJsonData(readOwnData(value, key), `${path}.${key}`);
   }
+}
+
+export function readOwnData(value: object, key: string): RawJsonInput {
+  const raw: RawJsonInput = Object.getOwnPropertyDescriptor(value, key)?.value;
+  return raw;
 }

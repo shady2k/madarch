@@ -1,10 +1,17 @@
-type ValidationError = {
-  readonly instancePath?: unknown;
-  readonly keyword?: unknown;
-  readonly params?: unknown;
-  readonly schemaPath?: unknown;
+import { readOwnData, type JsonData, type JsonObject, type RawJsonInput } from "./json-data.ts";
+
+type IssueParams = {
+  readonly missingProperty?: string;
+  readonly type?: string | readonly string[];
+  readonly limit?: number;
 };
-type ValidatorWithErrors = ((input: unknown) => boolean) & { errors?: readonly unknown[] | null | undefined };
+type ValidationError = {
+  readonly instancePath: string;
+  readonly keyword: string;
+  readonly params: IssueParams;
+  readonly schemaPath: string;
+};
+
 type PathSegment = string | number;
 export interface ValidationIssue {
   readonly path: string;
@@ -14,9 +21,8 @@ export interface ValidationIssue {
   readonly message: string;
   readonly fix: string;
 }
-type IssueParams = Readonly<Record<string, unknown>>;
 type IssueContext = {
-  readonly input: unknown;
+  readonly input: JsonData;
   readonly rawSegments: readonly string[];
   readonly segments: readonly PathSegment[];
   readonly path: string;
@@ -34,49 +40,54 @@ const MAX_SCHEMA_DEPTH = 32;
 const ARRAY_INDEX_RE = /^(0|[1-9][0-9]*)$/;
 const SAFE_FIELD_RE = /^[A-Za-z_$][A-Za-z0-9_$-]*$/;
 const ALLOWED_TYPE_RE = /^[a-z| -]+$/;
-const PRIMITIVE_JSON_TYPES = new Set(["string", "boolean", "undefined", "bigint", "symbol", "function"]);
 const SCHEMA_MAP_KEYS = new Set(["properties", "definitions", "$defs", "dependentSchemas", "patternProperties"]);
 const SCHEMA_NAME_ARRAY_KEYS = new Set(["required"]);
 const SCHEMA_NESTED_KEYS = new Set(["items", "additionalProperties", "not", "if", "then", "else", "contains"]);
 const SCHEMA_LIST_KEYS = new Set(["anyOf", "oneOf", "allOf", "prefixItems"]);
 
-const isPlainRecord = (value: unknown): value is Record<string, unknown> =>
+const isJsonObject = (value: JsonData | undefined): value is JsonObject =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 
-function collectStrings(value: unknown, out: Set<string>): void {
+function collectStrings(value: JsonData | undefined, out: Set<string>): void {
   if (!Array.isArray(value)) return;
   for (const item of value) {
     if (typeof item === "string") out.add(item);
   }
 }
 
-function collectProperties(value: unknown, out: Set<string>, seen: Set<object>, depth: number): void {
-  if (!isPlainRecord(value)) return;
+function collectProperties(value: JsonData | undefined, out: Set<string>, seen: Set<object>, depth: number): void {
+  if (!isJsonObject(value)) return;
   for (const [name, child] of Object.entries(value)) {
     out.add(name);
     walkSchemaNames(child, out, seen, depth + 1);
   }
 }
 
-function collectDependentRequired(value: unknown, out: Set<string>): void {
-  if (!isPlainRecord(value)) return;
+function collectDependentRequired(value: JsonData | undefined, out: Set<string>): void {
+  if (!isJsonObject(value)) return;
   for (const [name, deps] of Object.entries(value)) {
     out.add(name);
     collectStrings(deps, out);
   }
 }
 
-function collectMapChildren(value: unknown, out: Set<string>, seen: Set<object>, depth: number): void {
-  if (!isPlainRecord(value)) return;
+function collectMapChildren(value: JsonData | undefined, out: Set<string>, seen: Set<object>, depth: number): void {
+  if (!isJsonObject(value)) return;
   for (const child of Object.values(value)) walkSchemaNames(child, out, seen, depth + 1);
 }
 
-function collectListChildren(value: unknown, out: Set<string>, seen: Set<object>, depth: number): void {
+function collectListChildren(value: JsonData | undefined, out: Set<string>, seen: Set<object>, depth: number): void {
   if (!Array.isArray(value)) return;
   for (const item of value) walkSchemaNames(item, out, seen, depth + 1);
 }
 
-function walkSchemaEntry(key: string, value: unknown, out: Set<string>, seen: Set<object>, depth: number): void {
+function walkSchemaEntry(
+  key: string,
+  value: JsonData | undefined,
+  out: Set<string>,
+  seen: Set<object>,
+  depth: number,
+): void {
   if (key === "properties") {
     collectProperties(value, out, seen, depth);
   } else if (key === "dependentRequired") {
@@ -92,38 +103,34 @@ function walkSchemaEntry(key: string, value: unknown, out: Set<string>, seen: Se
   }
 }
 
-function walkSchemaNames(node: unknown, out: Set<string>, seen: Set<object>, depth: number): void {
+function walkSchemaNames(node: JsonData | undefined, out: Set<string>, seen: Set<object>, depth: number): void {
   if (!node || typeof node !== "object" || depth > MAX_SCHEMA_DEPTH || seen.has(node)) return;
   seen.add(node);
   if (Array.isArray(node)) {
     for (const item of node) walkSchemaNames(item, out, seen, depth + 1);
     return;
   }
-  for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+  for (const [key, value] of Object.entries(node)) {
     walkSchemaEntry(key, value, out, seen, depth);
   }
 }
 
-export function collectDeclaredPropertyNames(schema: unknown): ReadonlySet<string> {
+export function collectDeclaredPropertyNames(schema: JsonData): ReadonlySet<string> {
   const names = new Set<string>();
   walkSchemaNames(schema, names, new Set<object>(), 0);
   return names;
 }
 
-function text(value: unknown, fallback = ""): string {
-  return typeof value === "string" && value.trim() ? value.trim().slice(0, MAX_TEXT_LENGTH) : fallback;
+function text(value: string | undefined, fallback = ""): string {
+  return value?.trim().slice(0, MAX_TEXT_LENGTH) || fallback;
 }
 
-function jsonType(value: unknown): string {
+function jsonType(value: JsonData | undefined): string {
   if (value === null) return "null";
-  if (Array.isArray(value)) return "array";
-  if (typeof value === "number") return Number.isFinite(value) ? "number" : "non-finite number";
-  const kind = typeof value;
-  return PRIMITIVE_JSON_TYPES.has(kind) ? kind : "object";
+  return Array.isArray(value) ? "array" : typeof value;
 }
 
-function pointerSegments(pointer: unknown): readonly string[] {
-  const raw = typeof pointer === "string" && pointer ? pointer : "";
+function pointerSegments(raw: string): readonly string[] {
   if (!raw.startsWith("/")) return [];
   return raw
     .slice(1)
@@ -154,30 +161,25 @@ function segmentsForPath(segments: readonly string[], extra?: string): readonly 
   return [...segments.map(normalized), ...(extra === undefined ? [] : [normalized(extra)])];
 }
 
-function arrayStep(current: readonly unknown[], raw: string): unknown {
+function arrayStep(current: readonly JsonData[], raw: string): JsonData | undefined {
   if (!ARRAY_INDEX_RE.test(raw)) return undefined;
   const index = Number(raw);
   return Number.isSafeInteger(index) && index < current.length ? current[index] : undefined;
 }
 
-function objectStep(current: object, raw: string): unknown {
-  return Object.hasOwn(current, raw) ? (current as Record<string, unknown>)[raw] : undefined;
-}
-
-function valueAt(input: unknown, segments: readonly string[]): unknown {
-  let current: unknown = input;
+function valueAt(input: JsonData, segments: readonly string[]): JsonData | undefined {
+  let current: JsonData | undefined = input;
   for (const raw of segments) {
     if (Array.isArray(current)) current = arrayStep(current, raw);
-    else if (current !== null && typeof current === "object") current = objectStep(current, raw);
+    else if (isJsonObject(current) && Object.hasOwn(current, raw)) current = current[raw];
     else return undefined;
   }
   return current;
 }
 
-function expectedType(params: unknown): string {
-  if (!params || typeof params !== "object") return "valid value";
-  const raw = (params as { type?: unknown }).type;
-  const parts = Array.isArray(raw) ? raw : [raw];
+function expectedType(params: IssueParams): string {
+  const raw = params.type;
+  const parts = typeof raw === "string" ? [raw] : (raw ?? []);
   const types = parts.map((part) => text(part)).filter((part) => ALLOWED_TYPE_RE.test(part));
   return types.length ? types.join(" or ") : "valid value";
 }
@@ -206,11 +208,7 @@ function baseIssue(
   };
 }
 
-function paramsOf(error: ValidationError): IssueParams {
-  return error.params && typeof error.params === "object" ? (error.params as Record<string, unknown>) : {};
-}
-
-function issueContext(input: unknown, error: ValidationError, declaredNames?: ReadonlySet<string>): IssueContext {
+function issueContext(input: JsonData, error: ValidationError, declaredNames?: ReadonlySet<string>): IssueContext {
   const rawSegments = pointerSegments(error.instancePath);
   const segments = segmentsForPath(rawSegments);
   return {
@@ -399,18 +397,18 @@ const ISSUE_BUILDERS: Readonly<Record<string, IssueBuilder>> = {
 };
 
 function issueForAjvError(
-  input: unknown,
+  input: JsonData,
   error: ValidationError,
   declaredNames?: ReadonlySet<string>,
 ): ValidationIssue {
   const keyword = text(error.keyword, "validation");
   const context = issueContext(input, error, declaredNames);
   const build = ISSUE_BUILDERS[keyword];
-  return build ? build(context, keyword, paramsOf(error)) : defaultIssue(context, keyword);
+  return build ? build(context, keyword, error.params) : defaultIssue(context, keyword);
 }
 
 function schemaPathOf(error: ValidationError): string {
-  return typeof error.schemaPath === "string" ? error.schemaPath : "";
+  return error.schemaPath;
 }
 
 function anyOfErrors(errors: readonly ValidationError[]): readonly ValidationError[] {
@@ -467,16 +465,45 @@ function dedupeIssues(issues: readonly ValidationIssue[]): readonly ValidationIs
   return result;
 }
 
+function readExpectedType(raw: RawJsonInput): IssueParams["type"] {
+  if (typeof raw === "string") return raw;
+  if (Array.isArray(raw)) return raw.filter((part): part is string => typeof part === "string");
+  return undefined;
+}
+
+function decodeIssueParams(raw: RawJsonInput): IssueParams {
+  if (raw === null || typeof raw !== "object") return {};
+  const missing = readOwnData(raw, "missingProperty");
+  const type = readExpectedType(readOwnData(raw, "type"));
+  const limit = readOwnData(raw, "limit");
+  return {
+    ...(typeof missing === "string" ? { missingProperty: missing } : {}),
+    ...(type === undefined ? {} : { type }),
+    ...(typeof limit === "number" ? { limit } : {}),
+  };
+}
+
+function stringField(raw: object, key: string): string {
+  const value = readOwnData(raw, key);
+  return typeof value === "string" ? value : "";
+}
+
+function decodeAjvError(raw: RawJsonInput): ValidationError {
+  const error = raw !== null && typeof raw === "object" ? raw : {};
+  return {
+    instancePath: stringField(error, "instancePath"),
+    keyword: stringField(error, "keyword"),
+    params: decodeIssueParams(readOwnData(error, "params")),
+    schemaPath: stringField(error, "schemaPath"),
+  };
+}
+
 export function validationIssuesFrom(
-  validator: ValidatorWithErrors,
-  input: unknown,
+  rawErrors: RawJsonInput,
+  input: JsonData,
   declaredNames?: ReadonlySet<string>,
 ): readonly ValidationIssue[] {
-  const rawErrors = Array.isArray(validator.errors) ? validator.errors : [];
-  const bounded = rawErrors.length > MAX_RAW_ERRORS ? rawErrors.slice(0, MAX_RAW_ERRORS) : rawErrors;
-  const errors: ValidationError[] = bounded.map((raw) =>
-    raw && typeof raw === "object" ? (raw as ValidationError) : {},
-  );
+  const errors = Array.isArray(rawErrors) ? rawErrors.slice(0, MAX_RAW_ERRORS).map(decodeAjvError) : [];
   const selected = selectAnyOfBranches(errors);
   const issues = dedupeIssues(selected.map((error) => issueForAjvError(input, error, declaredNames)));
   if (!issues.length) {
