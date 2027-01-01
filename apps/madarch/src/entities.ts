@@ -189,9 +189,7 @@ const registrations = new Map([
   ...codeEntities.map(([id, token, create]) => [id, { token, create }] as const),
 ]);
 
-const legacySelections = new Set(presetEntries.flatMap(({ id, pluginIds }) => [id, ...pluginIds]));
-
-export function compositionPermissions(enabled: ReadonlySet<string> = legacySelections) {
+export function compositionPermissions(enabled: ReadonlySet<string>) {
   return [
     ...[...registrations.keys()].flatMap((id) => (enabled.has(id) ? [`${id}.read`, `${id}.write`] : [])),
     ...presetEntries.flatMap(({ id, provider }) =>
@@ -221,6 +219,12 @@ export function wireEntityPlugins(opts: WiringOptions, selected?: ReadonlySet<st
   };
 }
 
+export function presetPluginIds(template?: string, seed?: string): readonly string[] {
+  const id = template?.trim().toLowerCase() || seed?.trim().toLowerCase() || PRODUCT_MANAGEMENT_PRESET.id;
+  const preset = presets.get(id) ?? presetEntries[0];
+  return [preset.id, ...preset.pluginIds];
+}
+
 export function buildEntityWiring(
   resolveScope: WiringOptions["resolveScope"],
   templateEnv?: string,
@@ -228,11 +232,9 @@ export function buildEntityWiring(
   now = () => new Date().toISOString(),
   idPrefixes?: WiringOptions["idPrefixes"],
 ) {
-  const id = templateEnv?.trim().toLowerCase() || seedEnv?.trim().toLowerCase() || PRODUCT_MANAGEMENT_PRESET.id;
-  const preset = presets.get(id) ?? presetEntries[0];
   return wireEntityPlugins(
     { resolveScope, pageSize: 200, now, ...(idPrefixes && { idPrefixes }) },
-    new Set([preset.id, ...preset.pluginIds]),
+    new Set(presetPluginIds(templateEnv, seedEnv)),
   );
 }
 
