@@ -24,7 +24,9 @@ type JsonObject = { readonly [key: string]: JsonValue };
 const jsonObject = (value: Json): JsonObject | undefined =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? (value as JsonObject) : undefined;
 const stringList = (value: Json): string[] =>
-  Array.isArray(value) ? (value as readonly JsonValue[]).filter((item): item is string => typeof item === "string") : [];
+  Array.isArray(value)
+    ? (value as readonly JsonValue[]).filter((item): item is string => typeof item === "string")
+    : [];
 const optionalString = (value: Json): string | undefined =>
   typeof value === "string" && value.length > 0 ? value : undefined;
 const nullableString = (value: Json): string | null | undefined =>

@@ -136,7 +136,8 @@ function CalendarFigure({ context, title, days, activity, window }: CalendarFigu
 export function CalendarChart({ context, props }: UiReactComponentProps): ReactElement {
   const title = strProp(props, "title", t("chart"));
   const days = parseDays((props?.days ?? context.data) as JsonValue | undefined);
-  const activity = normalizeKind((props?.kind ?? context.props?.kind ?? "calendar") as JsonValue | undefined) === "activity";
+  const activity =
+    normalizeKind((props?.kind ?? context.props?.kind ?? "calendar") as JsonValue | undefined) === "activity";
   return <CalendarFigure context={context} title={title} days={days} activity={activity} window={windowOf(props)} />;
 }
 export function HeatmapChart({ context, props }: UiReactComponentProps): ReactElement {

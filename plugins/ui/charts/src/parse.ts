@@ -96,12 +96,15 @@ export function parseMatrix(raw: Json | undefined): ChartMatrix | undefined {
 function nodeChildren(raw: Json | undefined): readonly ChartNode[] {
   return (list(raw) ?? []).map(parseNode).filter((child): child is ChartNode => child !== undefined);
 }
+function nodeValue(raw: Json | undefined): number | undefined {
+  const found = finite(raw);
+  return found === undefined ? undefined : Math.max(0, found);
+}
 function parseNode(raw: Json): ChartNode | undefined {
   const node = obj(raw);
   const label = typeof node?.label === "string" ? node.label.trim() : "";
   if (!label) return undefined;
-  const found = finite(node?.value);
-  const value = found === undefined ? undefined : Math.max(0, found);
+  const value = nodeValue(node?.value);
   const children = nodeChildren(node?.children);
   return {
     label,
