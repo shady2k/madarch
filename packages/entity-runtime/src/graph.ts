@@ -25,8 +25,7 @@ export type Runtime = Paging & {
   now: () => string;
   idPrefixes?: IdPrefixOverrides;
 };
-const isNode = (r: RecordData, kind: unknown): r is Node =>
-  kind === "node" && typeof r["id"] === "string" && typeof r["entityType"] === "string";
+const isNode = (r: RecordData): r is Node => typeof r["id"] === "string" && typeof r["entityType"] === "string";
 const isEdge = (r: RecordData): r is Edge =>
   ["id", "relationType", "fromId", "toId"].every((k) => typeof r[k] === "string") && typeof r["active"] === "boolean";
 const setLatest = <T extends Node | Edge>(m: Map<string, T>, v: T) =>
@@ -34,7 +33,7 @@ const setLatest = <T extends Node | Edge>(m: Map<string, T>, v: T) =>
 export function fold(sn: Snapshot, row: unknown): void {
   if (!isRecord(row) || !isRecord(row["value"])) return;
   const v = row["value"];
-  if (isNode(v, row["kind"])) void (sn.nodeIds.add(v.id), setLatest(sn.nodes, v));
+  if (row["kind"] === "node" && isNode(v)) void (sn.nodeIds.add(v.id), setLatest(sn.nodes, v));
   if (row["kind"] === "edge" && isEdge(v)) setLatest(sn.edges, v);
 }
 export function batchSnapshot(rows: readonly import("@madarch/contract-graph").Justification[]): Snapshot {
@@ -91,7 +90,7 @@ export async function readNodePage<T = Node>(
   for (const row of page.items) {
     if (!isRecord(row) || !isRecord(row["value"])) continue;
     const v = row["value"];
-    if (!isNode(v, row["kind"])) continue;
+    if (row["kind"] !== "node" || !isNode(v)) continue;
     items.push(map ? map(v) : (v as T));
   }
   return { items, total: page.total };
@@ -180,7 +179,7 @@ export const safeApply = (g: Graph, ...a: Parameters<Graph["apply"]>): Promise<R
     .then(() => g.apply(...a))
     .then((r) => receipt(r, Boolean(a[4] && "patch" in a[4]), Boolean(a[5])))
     .catch(() => unknown);
-export async function apply(g: Graph, a: Access, req: string, cs: readonly Change[], v: unknown) {
+export async function apply<T extends object>(g: Graph, a: Access, req: string, cs: readonly Change[], v: T) {
   const result = (a.signal.throwIfAborted(), await safeApply(g, a.scope, req, cs, a.signal));
   return result.outcome === "committed" ? { outcome: result.outcome, value: v } : result;
 }
