@@ -18,3 +18,13 @@ test("list query keeps existing pagination bounds and fallbacks", () => {
   assert.equal(fallback.offset, 0);
   assert.equal(fallback.limit, 100);
 });
+
+test("list query validates relation filters before forwarding them", () => {
+  const relation = { originId: "root", key: "contains", direction: "out" };
+  const query = buildNodeListQuery("fixture", { relations: [{ ...relation, extra: true }] });
+  assert.deepEqual(query.relations, [relation]);
+  assert.equal(buildNodeListQuery("fixture", { relations: [] }).relations, undefined);
+  for (const invalid of [null, { ...relation, key: " " }, { ...relation, direction: "both" }]) {
+    assert.throws(() => buildNodeListQuery("fixture", { relations: [relation, invalid] }), /Invalid relation filter/);
+  }
+});
