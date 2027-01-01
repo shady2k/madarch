@@ -6,7 +6,30 @@
       "id": "local",
       "route": "/",
       "anonymous": true,
-      "frameIds": ["awIs7f-Vn3", "KLcNGzMYSq"]
+      "frameIds": ["awIs7f-Vn3", "KLcNGzMYSq"],
+      "state": "local",
+      "htmlFixtures": [
+        {
+          "frameId": "awIs7f-Vn3",
+          "viewport": {
+            "width": 1440,
+            "height": 900
+          },
+          "route": "/",
+          "state": "local",
+          "status": "approved"
+        },
+        {
+          "frameId": "KLcNGzMYSq",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "route": "/",
+          "state": "local",
+          "status": "approved"
+        }
+      ]
     }
   ],
   "frames": [

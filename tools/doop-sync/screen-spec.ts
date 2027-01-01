@@ -2,6 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import type { Writer } from "./cli-commands.ts";
+import { DEFAULT_HTML_FIXTURES_DIR, fixtureHtmlPath, loadDoopHtmlFixture } from "./html-fixtures.ts";
 import { routesSchema } from "./screen-model.ts";
 import type { Box, Instance, Reference, Route, ScreenContract, ScreenIndex } from "./screen-model.ts";
 import type { JsonArray, JsonObject, JsonValue } from "./security.ts";
@@ -138,9 +139,32 @@ function save(dir: string, contracts: ScreenContract[], index: ScreenIndex) {
   write("index", index);
 }
 
+function validateFixtureHtmlRefs(screenId: string, fixture: Route["fixtures"][number]): void {
+  for (const ref of fixture.htmlFixtures ?? []) {
+    if (!ref.path) continue;
+    const expected = fixtureHtmlPath(ref.frameId, DEFAULT_HTML_FIXTURES_DIR);
+    if (ref.path !== expected) {
+      throw new Error(
+        `Invalid htmlFixture path for ${screenId}/${fixture.id} (${ref.frameId}): expected ${expected}, got ${ref.path}`,
+      );
+    }
+    loadDoopHtmlFixture(ref.frameId, DEFAULT_HTML_FIXTURES_DIR);
+  }
+}
+
+function validateHtmlFixtures(routes: readonly Route[]): void {
+  for (const route of routes) {
+    for (const fixture of route.fixtures) {
+      validateFixtureHtmlRefs(route.screenId, fixture);
+    }
+  }
+}
+
 function readRoutes(path: string): readonly Route[] {
   const raw: unknown = JSON.parse(readFileSync(path, "utf8"));
-  return routesSchema.parse(raw);
+  const parsed = routesSchema.parse(raw);
+  validateHtmlFixtures(parsed);
+  return parsed;
 }
 
 export function runScreenSpec(args: readonly string[], out: Writer): number {

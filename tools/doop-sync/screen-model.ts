@@ -115,11 +115,25 @@ export const geometryInvariantSchema = z.discriminatedUnion("kind", [
     .strict(),
 ]);
 
+export const htmlFixtureRefSchema = z
+  .object({
+    frameId: screenIdSchema,
+    viewport: z.object({ width: viewportWidthSchema, height: viewportWidthSchema }).strict(),
+    route: z.string().min(1).refine(isValidScreenRoute, "Route must be a valid root-relative URL or {id} template"),
+    state: z.string().min(1),
+    theme: z.enum(["light", "dark"]).optional(),
+    status: z.enum(["approved", "done", "review", "draft"]).optional(),
+    path: z.string().min(1).optional(),
+  })
+  .strict();
+
 export const fixtureSchema = z
   .object({
     id: z.string().min(1),
+    state: z.string().min(1).optional(),
     route: z.string().min(1).refine(isValidScreenRoute, "Route must be a valid root-relative URL or {id} template"),
     frameIds: z.array(screenIdSchema),
+    htmlFixtures: z.array(htmlFixtureRefSchema).optional(),
     prepare: z.array(fixturePrepareSchema).optional(),
     ready: z.string().optional(),
     setup: z.array(actionSchema).optional(),
@@ -157,6 +171,7 @@ export interface Reference {
   instances: Instance[];
 }
 export type Action = z.infer<typeof actionSchema>;
+export type HtmlFixtureRef = z.infer<typeof htmlFixtureRefSchema>;
 export type Fixture = z.infer<typeof fixtureSchema>;
 export type Route = z.infer<typeof routeSchema>;
 export interface ScreenContract extends Route {

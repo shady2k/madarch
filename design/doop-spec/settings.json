@@ -6,7 +6,30 @@
       "id": "agent-unconfigured",
       "route": "/#settings?section=ai-agent",
       "ready": "[data-settings-section='ai-agent']",
-      "frameIds": ["I-9Mi6_o0w", "yNoFmjmEaW"]
+      "frameIds": ["I-9Mi6_o0w", "yNoFmjmEaW"],
+      "state": "agent-unconfigured",
+      "htmlFixtures": [
+        {
+          "frameId": "I-9Mi6_o0w",
+          "viewport": {
+            "width": 1440,
+            "height": 900
+          },
+          "route": "/#settings?section=ai-agent",
+          "state": "agent-unconfigured",
+          "status": "approved"
+        },
+        {
+          "frameId": "yNoFmjmEaW",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "route": "/#settings?section=ai-agent",
+          "state": "agent-unconfigured",
+          "status": "approved"
+        }
+      ]
     }
   ],
   "frames": [

@@ -12,6 +12,29 @@
           "kind": "no-overflow",
           "label": "document-no-overflow"
         }
+      ],
+      "state": "catalog",
+      "htmlFixtures": [
+        {
+          "frameId": "ibQ-YzOuDi",
+          "viewport": {
+            "width": 1440,
+            "height": 900
+          },
+          "route": "/#catalog",
+          "state": "catalog",
+          "status": "approved"
+        },
+        {
+          "frameId": "Zwzg5RRMo3",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "route": "/#catalog",
+          "state": "catalog",
+          "status": "approved"
+        }
       ]
     },
     {

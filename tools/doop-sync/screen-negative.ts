@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import type { Browser } from "playwright-core";
+import type { Browser, Page } from "playwright-core";
 import { snapshot, verifyCapture } from "./screen-checks.ts";
 import { evaluateGeometryInvariants } from "./screen-geometry.ts";
 import type { GeometryInvariant, Reference, ScreenContract } from "./screen-model.ts";
@@ -21,7 +21,7 @@ const entityClean1440 = `<!doctype html>
   * { box-sizing: border-box; margin: 0; padding: 0; }
   body { width: 1440px; }
   #app { width: 1440px; padding: 16px; display: flex; flex-direction: column; gap: 16px; }
-  .toolbar { display: flex; gap: 8px; }
+  [data-region="title-actions"] { display: flex; gap: 8px; }
   .layout { display: flex; gap: 24px; align-items: flex-start; }
   [data-region="body"] { width: 960px; min-height: 400px; }
   [data-region="relations"] { width: 320px; min-height: 400px; }
@@ -31,9 +31,12 @@ const entityClean1440 = `<!doctype html>
 </head>
 <body>
   <main id="app">
-    <div class="toolbar">
-      <button data-testid="btn-edit">Изменить</button>
-      <button data-testid="btn-delete">Удалить</button>
+    <div data-region="title">
+      <div data-region="title-actions">
+        <a data-testid="entity-action-about-type" href="#catalog?type=use-case.list">О типе</a>
+        <button data-testid="entity-action-edit" type="button">Изменить</button>
+        <button data-testid="entity-action-more" type="button" aria-label="Другие действия">…</button>
+      </div>
     </div>
     <div class="layout">
       <section data-region="body">Основное тело</section>
@@ -60,16 +63,6 @@ function loadEntityRecordGeometry(): GeometryInvariant[] {
   return record.geometry;
 }
 
-const toolbarOrderRule: GeometryInvariant[] = [
-  {
-    kind: "order",
-    selectors: ["[data-testid='btn-edit']", "[data-testid='btn-delete']"],
-    axis: "x",
-    label: "toolbar-button-order",
-    viewports: [1440],
-  },
-];
-
 const runtimeCases = [
   ["instance", "<span data-ui-component='ui.button'><button>Extra</button></span>"],
   ["bbox", "<style>#app button {left:26px!important}</style>"],
@@ -94,11 +87,20 @@ const geometryCases = [
     "properties-missing-rows",
     "<style>[data-region='properties'] dl.ui-definition-list > div:nth-child(n+2) { display: none !important; }</style>",
   ],
-  ["overlap", "body-overlaps-relations", "<style>[data-region='relations'] { margin-left: -120px !important; }</style>"],
+  [
+    "overlap",
+    "body-overlaps-relations",
+    "<style>[data-region='relations'] { margin-left: -120px !important; }</style>",
+  ],
   [
     "overflow",
     "horizontal-overflow-1440",
     "<style>[data-region='body'] { width: 1600px !important; flex-shrink: 0 !important; }</style>",
+  ],
+  [
+    "order",
+    "swapped-toolbar-buttons",
+    "<style>[data-region='title-actions'] { flex-direction: row-reverse !important; justify-content: flex-end !important; }</style>",
   ],
 ] as const;
 
@@ -130,7 +132,7 @@ async function selfTestRuntime(browser: Browser) {
 }
 
 async function checkStyleCase(
-  page: import("playwright-core").Page,
+  page: Page,
   rules: readonly GeometryInvariant[],
   viewport: { width: number; height: number },
   expectedCheck: string,
@@ -160,16 +162,6 @@ async function selfTestGeometry(browser: Browser) {
     for (const [check, name, css] of geometryCases) {
       results.push(await checkStyleCase(page, entityInvariants, viewport, check, name, css));
     }
-    results.push(
-      await checkStyleCase(
-        page,
-        toolbarOrderRule,
-        viewport,
-        "order",
-        "swapped-toolbar-buttons",
-        "<style>.toolbar { flex-direction: row-reverse !important; justify-content: flex-end !important; }</style>",
-      ),
-    );
     return results;
   } finally {
     await page.close();
