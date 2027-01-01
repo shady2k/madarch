@@ -1,7 +1,16 @@
 import { universalReceiptPrefix } from "./receipt-keys.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { ApplyOutcome, Graph, GraphStorage, GraphTransaction, Scope, WriteGap } from "@madarch/contract-graph";
+import type {
+  ApplyOutcome,
+  Graph,
+  GraphStorage,
+  GraphTransaction,
+  Justification,
+  Scope,
+  WriteGap,
+} from "@madarch/contract-graph";
 import { validateEvidence, validateReferences, type NodeWritePolicy } from "./evidence.ts";
+import { obj, type Row } from "./grounding.ts";
 
 type Unit = {
   scope: Scope;
@@ -141,14 +150,16 @@ function createAtomic(
   };
 }
 
-const isGroundable = (value: Record<string, unknown>, policy?: NodeWritePolicy) =>
-  Boolean(policy?.(value)?.groundingBlocks?.length);
+const isGroundable = (value: Row, policy?: NodeWritePolicy) => Boolean(policy?.(value)?.groundingBlocks?.length);
 
-function trackWrittenRow(unit: Unit, scope: Scope, row: { id: string; fact: unknown }, policy?: NodeWritePolicy) {
-  const fact = row.fact as { kind?: unknown; value?: Record<string, unknown> } | null;
-  if (fact?.kind !== "node" || !fact.value) return;
-  if (fact.value.entityType === "statement") unit.statements.set(row.id, scope);
-  else if (isGroundable(fact.value, policy)) unit.groundable.set(row.id, scope);
+function trackWrittenRow(unit: Unit, scope: Scope, row: Justification, policy?: NodeWritePolicy) {
+  const fact = obj(row.fact);
+  if (fact["kind"] !== "node") return;
+  const raw = fact["value"];
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return;
+  const value = obj(raw);
+  if (value["entityType"] === "statement") unit.statements.set(row.id, scope);
+  else if (isGroundable(value, policy)) unit.groundable.set(row.id, scope);
 }
 
 function transaction(
