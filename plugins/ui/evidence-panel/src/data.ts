@@ -1,34 +1,47 @@
-import { record, type UiComponentContext } from "@madarch/contract-ui";
+import { isJsonValue, nonEmptyString } from "@madarch/contract-object";
+import { jsonObject, record, type JsonObject, type UiComponentContext } from "@madarch/contract-ui";
 import type { Bindings } from "./messages.ts";
 
-export type Data = Readonly<Record<string, unknown>>;
+export type Data = JsonObject;
 export type Statement = {
   id: string;
   text: string;
   entity: Data;
-  outgoing: readonly unknown[];
-  incoming?: readonly unknown[];
+  outgoing: readonly JsonObject[];
+  incoming?: readonly JsonObject[];
 };
 export type Source =
   | { restricted: true }
   | { restricted: false; target: string; statementId: string; evidence: Data | undefined; note: string | undefined };
-export const str = (value: unknown) => (typeof value === "string" && value.trim() ? value : undefined);
-const listOf = (value: unknown): readonly unknown[] => (Array.isArray(value) ? value : []);
+export const str = nonEmptyString;
+
+function checkedRow(raw: object | undefined): JsonObject | undefined {
+  return isJsonValue(raw) ? jsonObject(raw) : undefined;
+}
+
+function rows(recordValue: object | undefined, key: "outgoing" | "incoming"): readonly JsonObject[] {
+  const value = record(recordValue)?.[key];
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((item) => {
+    const row = checkedRow(record(item));
+    return row ? [row] : [];
+  });
+}
 
 const textOf = (entity: Data | undefined, field?: string) =>
   field && typeof entity?.[field] === "string" ? entity[field] : undefined;
-function parse(value: unknown, fields?: Bindings["fields"]): Statement[] {
-  const row = record(value);
-  const entity = record(row?.entity);
+function parse(row: object | undefined, fields?: Bindings["fields"]): Statement[] {
+  const data = record(row);
+  const entity = checkedRow(record(data?.entity));
   const text = textOf(entity, fields?.text);
   if (!entity || typeof entity.id !== "string" || text === undefined) return [];
-  return [{ id: entity.id, text, entity, outgoing: listOf(row?.outgoing), incoming: listOf(row?.incoming) }];
+  return [{ id: entity.id, text, entity, outgoing: rows(data, "outgoing"), incoming: rows(data, "incoming") }];
 }
 
 export async function query(ctx: UiComponentContext, op: string | undefined, input: Data, fields?: Bindings["fields"]) {
   if (!op || !ctx.operations.some((entry) => entry.name === op)) return null;
   const response = record(await ctx.invoke(op, input, ctx.signal).catch(() => undefined));
-  return Array.isArray(response?.items) ? response.items.flatMap((item) => parse(item, fields)) : null;
+  return Array.isArray(response?.items) ? response.items.flatMap((item) => parse(record(item), fields)) : null;
 }
 
 export function sources(row: Statement, relation?: Bindings["relation"]): Source[] {
@@ -36,12 +49,13 @@ export function sources(row: Statement, relation?: Bindings["relation"]): Source
   const inverse = relation.direction === "inverse";
   const edges = inverse ? (row.incoming ?? []) : row.outgoing;
   const targetKey = inverse ? "fromId" : "toId";
-  return edges.flatMap((raw): Source[] => {
-    const edge = record(raw);
-    if (edge?.redacted === true) return [{ restricted: true }];
-    const target = edge?.[targetKey];
-    if (!edge || edge.relationType !== relation.id || typeof target !== "string") return [];
-    return [{ restricted: false, target, statementId: row.id, evidence: record(edge.evidence), note: str(edge.note) }];
+  return edges.flatMap((edge): Source[] => {
+    if (edge.redacted === true) return [{ restricted: true }];
+    const target = edge[targetKey];
+    if (edge.relationType !== relation.id || typeof target !== "string") return [];
+    return [
+      { restricted: false, target, statementId: row.id, evidence: jsonObject(edge.evidence), note: str(edge.note) },
+    ];
   });
 }
 
@@ -75,5 +89,5 @@ async function sourceTitle(ctx: UiComponentContext, id: string, detail: Detail) 
 export async function loadStatement(ctx: UiComponentContext, id: string, bindings?: Bindings) {
   const op = bindings?.operations?.get;
   if (!op || !ctx.operations.some((entry) => entry.name === op)) return null;
-  return parse(await ctx.invoke(op, { id }, ctx.signal).catch(() => null), bindings.fields)[0] ?? null;
+  return parse(record(await ctx.invoke(op, { id }, ctx.signal).catch(() => null)), bindings.fields)[0] ?? null;
 }

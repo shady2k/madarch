@@ -571,13 +571,6 @@ plugins/ui/entity-page/src/browser.tsx	strict-typing/unknown	ca943e00bd8ac33169c
 plugins/ui/entity-row/src/browser.tsx	strict-typing/unknown	498177d0bef54c29985f7b87
 plugins/ui/entity-row/src/browser.tsx	strict-typing/unknown	6ac6c044e5b72be46de86def
 plugins/ui/entity-workspace/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/evidence-panel/src/data.ts	strict-typing/unknown	17a8107eb97e030d1a9a330d
-plugins/ui/evidence-panel/src/data.ts	strict-typing/unknown	5c5a35f86ce5bcf139f9db92
-plugins/ui/evidence-panel/src/data.ts	strict-typing/unknown	87f6f4bf1a3f309da0772aaa
-plugins/ui/evidence-panel/src/data.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/evidence-panel/src/data.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/evidence-panel/src/data.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/evidence-panel/src/data.ts	strict-typing/unknown	b7d424ef5c692fe014f734f5
 plugins/ui/evidence-panel/src/excerpt.tsx	strict-typing/unknown	18fd69fcc7e1757d608c75b1
 plugins/ui/evidence-panel/src/excerpt.tsx	strict-typing/unknown	5ff9d4a69876264cc2acfd86
 plugins/ui/field-heading/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
