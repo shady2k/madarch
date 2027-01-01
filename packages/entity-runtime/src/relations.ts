@@ -61,7 +61,7 @@ const checkEndpointValues = (
   checkFieldValues(fromNode, rule.from, "from");
   checkFieldValues(toNode, rule.to, "to");
 };
-function checkExactEndpoints(r: RelationRule, relation: string, from: unknown, to: unknown) {
+function checkExactEndpoints(r: RelationRule, relation: string, from: string, to: string) {
   if (from !== r.prefix) return;
   const exact = r.relations.exact?.filter((edge) => edge.relation === relation);
   if (exact?.length && !exact.some((edge) => edge.to === to)) throw new Error("Invalid relation direction");
