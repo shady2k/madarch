@@ -1,4 +1,5 @@
 import { fillWorkflow } from "@madarch/contract-automation";
+import { record } from "@madarch/contract-ui";
 import type { JsonValue } from "@madarch/contract-queue";
 import { createQueuedAutomation } from "@madarch/plugin-automation-runtime";
 import type { Host } from "./host.ts";
@@ -50,7 +51,7 @@ function schemaKind(payload: TranslateEvent["payload"], prefixes: readonly strin
   return typeof kind === "string" && prefixes.includes(kind) ? kind : undefined;
 }
 
-function includesDeclaredField(result: unknown, fields: readonly string[]) {
+function includesDeclaredField(result: object | undefined, fields: readonly string[]) {
   if (!result || typeof result !== "object" || !("translatableFields" in result)) return false;
   const declared = result.translatableFields;
   return Array.isArray(declared) && fields.some((field) => declared.includes(field));
@@ -74,7 +75,7 @@ export function translationEligibility(host: Host, prefixes: readonly string[]) 
           revoked.abort();
         },
       );
-      return !revoked.signal.aborted && includesDeclaredField(result, fields);
+      return !revoked.signal.aborted && includesDeclaredField(record(result), fields);
     };
   return create;
 }
@@ -110,7 +111,7 @@ export function createTranslationTrigger(host: Host, entityPrefixes: readonly st
           revoked.abort();
         },
       );
-      return statusOf(result, revoked.signal.aborted, signal.aborted);
+      return statusOf(record(result), revoked.signal.aborted, signal.aborted);
     } catch (error) {
       return failureStatus(error, revoked.signal.aborted, signal.aborted);
     }
@@ -130,13 +131,12 @@ function committedStatus(receipt: object): Status {
 }
 
 const stopStatus = (revoked: boolean, aborted: boolean) => (revoked ? "revoked" : aborted ? "cancelled" : undefined);
-export function statusOf(result: unknown, revoked: boolean, aborted: boolean): Status {
+export function statusOf(receipt: object | null | undefined, revoked: boolean, aborted: boolean): Status {
   const stopped = stopStatus(revoked, aborted);
-  const receipt = result !== null && typeof result === "object" ? result : {};
-  const outcome = "outcome" in receipt ? receipt.outcome : undefined;
+  const outcome = receipt && "outcome" in receipt ? receipt.outcome : undefined;
   if (outcome === "unknown") return "unknown";
   if (stopped) return stopped;
-  if (outcome === "committed") return committedStatus(receipt);
+  if (outcome === "committed" && receipt) return committedStatus(receipt);
   return outcome === "rolled_back" ? "failed" : "completed";
 }
 export function failureStatus(error: unknown, revoked: boolean, aborted: boolean): Status {

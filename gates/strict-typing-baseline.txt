@@ -1,7 +1,5 @@
 apps/madarch/src/ai.ts	strict-typing/unknown	62475b815eeb7c179e526899
 apps/madarch/src/ai.ts	strict-typing/unknown	b3b4e0c98f0aa9544b31d565
-apps/madarch/src/automation-trigger.ts	strict-typing/unknown	a9168972526280ccbd6593e9
-apps/madarch/src/automation-trigger.ts	strict-typing/unknown	a9168972526280ccbd6593e9
 apps/madarch/src/automation-trigger.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
 apps/madarch/src/automation-trigger.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
 apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf

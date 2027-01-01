@@ -1,4 +1,5 @@
 import { graphOperation } from "@madarch/contract-graph/operations";
+import { record } from "@madarch/contract-ui";
 import type { FillPlanEvent } from "@madarch/contract-fill";
 import { storageGrant } from "@madarch/plugin-postgres";
 import { platformEvents, queue } from "@madarch/contract-queue";
@@ -113,10 +114,6 @@ async function recordUsage(
   if (usage) await report({ at: new Date().toISOString(), kind: "usage", value: usage });
 }
 
-function operationResult(raw: Awaited<ReturnType<ScopedOperations["invoke"]>>): object | undefined {
-  return raw !== null && typeof raw === "object" ? raw : undefined;
-}
-
 function fillValue(result: object | undefined): object | undefined {
   if (!result || !("value" in result)) return undefined;
   const { value } = result;
@@ -165,7 +162,7 @@ export async function invokeRule(
     const raw = await scoped.invoke(authority, rule.permissions, rule.operation, rule.input, signal, () => {
       revoked.abort();
     });
-    result = operationResult(raw);
+    result = record(raw);
   } catch (error) {
     tracking?.delete(authority.runId);
     return failureOutcome(error, revoked.signal.aborted, signal.aborted, {
