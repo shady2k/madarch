@@ -1062,14 +1062,12 @@ function EventCardHeader({
   event,
   item,
   operationId,
-  duration,
   back,
 }: {
   context: UiComponentContext;
   event: EventItem;
   item: FeedItem;
   operationId: string | undefined;
-  duration: string;
   back: ReactElement;
 }) {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
@@ -1085,7 +1083,7 @@ function EventCardHeader({
           <Badge variant={item.badge.variant}>{item.badge.label}</Badge>
           <Badge variant={item.result === t("result-error") ? "attention" : "code"}>{item.result}</Badge>
           {operationId ? <Badge variant="neutral">{operationId}</Badge> : null}
-          <Badge variant="neutral">{duration}</Badge>
+          <Badge variant="neutral">{item.duration ?? t("not-measured")}</Badge>
         </>
       }
       metadata={
@@ -1130,17 +1128,9 @@ function EventCard({
   const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
   const item = toFeedItem(context, event, names, catalog, automations);
   const operationId = operationIdOf(event);
-  const duration = item.duration ?? t("not-measured");
   return (
     <section className="flex min-w-0 flex-col gap-4">
-      <EventCardHeader
-        context={context}
-        event={event}
-        item={item}
-        operationId={operationId}
-        duration={duration}
-        back={back}
-      />
+      <EventCardHeader context={context} event={event} item={item} operationId={operationId} back={back} />
       <KpiCards context={context} item={item} event={event} />
       <EventContextSections context={context} event={event} item={item} />
       <EventLinks context={context} event={event} item={item} names={names} />
