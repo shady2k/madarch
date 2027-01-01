@@ -145,3 +145,19 @@ test("scan includes non-package code and ratchet rejects added, replaced and sta
     expect(codes()).toEqual([]);
   });
 });
+
+test("rejects top-type union aliases and arbitrary double casts", () => {
+  expect(
+    findings(`
+      type FakeUnknown = object | string | number | boolean | bigint | symbol | null | undefined;
+      type EmptyTop = {} | null | undefined;
+      const widened = (42 as number) as string;
+      const viaObj = ({} as object) as { id: string };
+    `),
+  ).toEqual([
+    "strict-typing/unknown",
+    "strict-typing/unknown",
+    "strict-typing/double-cast",
+    "strict-typing/double-cast",
+  ]);
+});

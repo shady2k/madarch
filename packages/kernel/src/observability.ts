@@ -1,6 +1,17 @@
 import type { Disposable, Logger } from "@madarch/plugin-api";
 
-export type KernelValue = object | string | number | boolean | bigint | symbol | null | undefined;
+export type KernelValue =
+  | string
+  | number
+  | boolean
+  | bigint
+  | null
+  | undefined
+  | Date
+  | RegExp
+  | Error
+  | readonly KernelValue[]
+  | { readonly [key: string]: KernelValue };
 type Fields = Readonly<Record<string, KernelValue>>;
 type RecordEntry = { message: string; fields: Fields };
 type LogListener = (entry: RecordEntry) => void | Promise<void>;

@@ -28,7 +28,14 @@ export interface UiReaderRoleRuntime {
   readonly sync: () => void;
 }
 
-type RoleValue = object | string | number | boolean | bigint | symbol | null | undefined;
+type RoleValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly RoleValue[]
+  | { readonly [key: string]: RoleValue };
 
 const str = (v: RoleValue): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 const strList = (v: RoleValue): readonly string[] | undefined =>
@@ -90,7 +97,7 @@ function readRoleSource(raw: RoleValue): UiRoleSource | undefined {
 export function roleSetFromState(raw: unknown): UiRoleSet | undefined {
   const row = record(raw);
   if (row?.applied !== true) return undefined;
-  return readRoleSet(record(record(record(row.preset)?.views)?.roles));
+  return readRoleSet(record(record(record(row.preset)?.views)?.roles) as RoleValue);
 }
 
 function scanRoleSource(nodes: RoleValue, depth: number): UiRoleSource | undefined {

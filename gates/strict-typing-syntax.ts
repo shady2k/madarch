@@ -12,12 +12,52 @@ function isAssertion(node: ts.Node): node is ts.AsExpression | ts.TypeAssertion 
 }
 
 function isDoubleCast(node: ts.TypeNode): boolean {
-  let assertion: ts.Node = node.parent;
-  while (ts.isParenthesizedTypeNode(assertion)) assertion = assertion.parent;
-  if (!isAssertion(assertion)) return false;
+  if (ts.isParenthesizedTypeNode(node)) return false;
+  let target: ts.TypeNode = node;
+  while (ts.isParenthesizedTypeNode(target.parent)) target = target.parent;
+  const assertion = target.parent;
+  if (!isAssertion(assertion) || assertion.type !== target) return false;
   let outer = assertion.parent;
   while (ts.isParenthesizedExpression(outer) || ts.isNonNullExpression(outer)) outer = outer.parent;
   return isAssertion(outer);
+}
+
+const TOP_TYPE_FLAGS =
+  ts.TypeFlags.String |
+  ts.TypeFlags.Number |
+  ts.TypeFlags.Boolean |
+  ts.TypeFlags.BigInt |
+  ts.TypeFlags.ESSymbol |
+  ts.TypeFlags.Null |
+  ts.TypeFlags.Undefined;
+
+function isEmptyObjectType(type: ts.Type, checker: ts.TypeChecker): boolean {
+  return Boolean(
+    type.flags & ts.TypeFlags.Object &&
+    type.getProperties().length === 0 &&
+    checker.getIndexInfosOfType(type).length === 0 &&
+    type.getCallSignatures().length === 0 &&
+    type.getConstructSignatures().length === 0,
+  );
+}
+
+function unionTopFlags(types: readonly ts.Type[]): { flags: number; hasTop: boolean; hasObject: boolean } {
+  let flags = 0;
+  for (const type of types) {
+    if (type.flags & (ts.TypeFlags.Any | ts.TypeFlags.Unknown)) return { flags, hasTop: true, hasObject: false };
+    flags |= type.flags;
+  }
+  return { flags, hasTop: false, hasObject: Boolean(flags & ts.TypeFlags.NonPrimitive) };
+}
+
+function isTopTypeUnion(node: ts.UnionTypeNode, checker: ts.TypeChecker): boolean {
+  const types = node.types.map((member) => checker.getTypeAtLocation(member));
+  const { flags, hasTop, hasObject } = unionTopFlags(types);
+  if (hasTop) return true;
+  const hasNullish =
+    (flags & (ts.TypeFlags.Null | ts.TypeFlags.Undefined)) === (ts.TypeFlags.Null | ts.TypeFlags.Undefined);
+  const hasEmpty = types.some((type) => isEmptyObjectType(type, checker));
+  return (hasEmpty && hasNullish) || (hasObject && (flags & TOP_TYPE_FLAGS) === TOP_TYPE_FLAGS);
 }
 
 function isJsonParse(node: ts.Node, checker: ts.TypeChecker): boolean {
@@ -193,11 +233,15 @@ function isAllowedUnknownBoundary(node: ts.TypeNode): boolean {
   return param !== undefined && (isCatchErrorParameter(param) || isValidatorOrTransportParam(param));
 }
 
+function isUnsafeUnknown(node: ts.Node, checker: ts.TypeChecker): boolean {
+  if (ts.isUnionTypeNode(node)) return isTopTypeUnion(node, checker);
+  if (node.kind !== ts.SyntaxKind.UnknownKeyword) return false;
+  const type = node as ts.KeywordTypeNode;
+  return !isAllowedUnknownBoundary(type) && !isValidatedInput(type, checker);
+}
+
 export function strictTypingRule(node: ts.Node, checker: ts.TypeChecker): StrictTypingRule | undefined {
   if (node.kind === ts.SyntaxKind.AnyKeyword) return "strict-typing/any";
-  if (node.kind !== ts.SyntaxKind.UnknownKeyword) return undefined;
-  const type = node as ts.KeywordTypeNode;
-  if (isDoubleCast(type)) return "strict-typing/double-cast";
-  if (isAllowedUnknownBoundary(type) || isValidatedInput(type, checker)) return undefined;
-  return "strict-typing/unknown";
+  if (ts.isTypeNode(node) && isDoubleCast(node)) return "strict-typing/double-cast";
+  return isUnsafeUnknown(node, checker) ? "strict-typing/unknown" : undefined;
 }

@@ -3,7 +3,7 @@ import { resolveObjectBinding } from "./object.ts";
 import type { UiComponentContext } from "./runtime.ts";
 import { targetHref } from "./target.ts";
 
-type RefValue = object | string | number | boolean | bigint | symbol | null | undefined;
+type RefValue = string | number | boolean | null | undefined | readonly RefValue[] | { readonly [key: string]: RefValue };
 
 function resolvedId(result: RefValue): string | undefined {
   const entity = record(record(result)?.entity);

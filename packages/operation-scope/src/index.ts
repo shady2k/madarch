@@ -3,7 +3,18 @@ import type * as O from "@madarch/contract-operations";
 import type { Actor, Via } from "@madarch/contract-audit";
 import type { OperationReceipt, ReceiptResponse } from "@madarch/contract-operation-receipt";
 type CR = Readonly<{ actions: readonly string[]; types: readonly string[] }>;
-type ClientGrant = Readonly<Record<string, ScopeValue>>;
+type ClientGrant = Readonly<{
+  readonly live?: () => boolean;
+  readonly actions?: readonly string[];
+  readonly types?: readonly string[];
+  readonly principalId?: string;
+  readonly grantId?: string | undefined;
+  readonly revision?: string;
+  readonly workspaceId?: string | null;
+  readonly via?: string | undefined;
+  readonly name?: string;
+  readonly issuedBy?: string;
+}>;
 type Op = { scope: O.OperationScope; descriptor: O.OperationDescriptor };
 type RA = O.RuleAuthority;
 const NF = "Operation not found",
@@ -18,7 +29,14 @@ interface AccessLike {
   readonly issuedBy?: string | undefined;
 }
 type HostLike<A extends AccessLike, C> = { current(): A; subscribe(listener: (change?: C) => void): () => void };
-type ScopeValue = object | string | number | boolean | bigint | symbol | null | undefined;
+type ScopeValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly ScopeValue[]
+  | { readonly [key: string]: ScopeValue };
 const ne = (v: ScopeValue): v is string => typeof v === "string" && v.trim().length > 0;
 const strs = (v: ScopeValue, n = 0, star = false): readonly string[] | undefined =>
   Array.isArray(v) && v.length >= n && v.every((s) => typeof s === "string" && s !== "" && (star || !s.includes("*")))

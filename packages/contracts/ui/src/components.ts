@@ -231,7 +231,18 @@ export interface UiRecordSummaryProps extends UiHtmlProps {
 export interface UiActionBindingProps extends UiHtmlProps {
   readonly command?: string;
   readonly operation?: string;
-  readonly input?: Readonly<Record<string, string | number | boolean | null | undefined | object>>;
+  readonly input?: Readonly<
+    Record<
+      string,
+      | string
+      | number
+      | boolean
+      | null
+      | undefined
+      | readonly string[]
+      | Readonly<Record<string, string | number | boolean | null>>
+    >
+  >;
   readonly available?: boolean;
   readonly show?: boolean;
   readonly label?: ReactNode;

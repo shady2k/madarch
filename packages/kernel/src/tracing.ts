@@ -3,7 +3,7 @@ import type { Logger, ServiceCall, ServiceToken } from "@madarch/plugin-api";
 import type { KernelValue, Observability } from "./observability.ts";
 
 type Fields = Readonly<Record<string, KernelValue>>;
-type AnyFn = (...args: KernelValue[]) => KernelValue;
+type AnyFn = (...args: readonly KernelValue[]) => KernelValue;
 type ErrorLike = { name?: KernelValue; code?: KernelValue };
 type Thenable = PromiseLike<KernelValue>;
 type SpanContext = {
@@ -20,7 +20,7 @@ function isPromiseLike(value: unknown): value is Thenable {
   if (value === null || (typeof value !== "object" && typeof value !== "function")) return false;
   return typeof (value as { then?: KernelValue }).then === "function";
 }
-function isWrappableObject(value: KernelValue): value is object {
+function isWrappableObject(value: unknown): value is object {
   const skip = value instanceof Date || value instanceof RegExp || value instanceof Promise;
   return typeof value === "object" && value !== null && !Array.isArray(value) && !skip;
 }
@@ -54,19 +54,19 @@ function invoke(boundary: Boundary, method: string, args: unknown[], fn: () => u
   );
 }
 function wrapObject<T extends object>(target: T, boundary: Boundary, path: string): T {
-  const cache = new Map<PropertyKey, { raw: KernelValue; wrapped: KernelValue }>();
-  const bind = (prop: PropertyKey, raw: KernelValue): KernelValue => {
+  const cache = new Map<PropertyKey, { raw: KernelValue; wrapped: KernelValue | AnyFn }>();
+  const bind = (prop: PropertyKey, raw: KernelValue): KernelValue | AnyFn => {
     const method = path ? `${path}.${String(prop)}` : String(prop);
     if (typeof raw === "function" && prop !== "then") {
       const fn = raw as AnyFn;
-      return (...args: KernelValue[]) => invoke(boundary, method, args, () => fn.apply(target, args));
+      return (...args: KernelValue[]) => invoke(boundary, method, args, () => fn.apply(target, args)) as KernelValue;
     }
     if (boundary.token.contract?.nested?.includes(method) && isWrappableObject(raw)) {
       return wrapObject(raw, boundary, method);
     }
     return raw;
   };
-  const member = (prop: PropertyKey, raw: KernelValue): KernelValue => {
+  const member = (prop: PropertyKey, raw: KernelValue): KernelValue | AnyFn => {
     const cached = cache.get(prop);
     if (cached && cached.raw === raw) return cached.wrapped;
     const wrapped = bind(prop, raw);

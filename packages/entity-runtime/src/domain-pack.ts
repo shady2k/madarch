@@ -63,7 +63,14 @@ export interface LoadedDomainPack {
   plugins(options: DomainPackRuntimeOptions): readonly Plugin[];
 }
 
-type PackValue = object | string | number | boolean | bigint | symbol | null | undefined;
+type PackValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly PackValue[]
+  | { readonly [key: string]: PackValue };
 type PackRecord = Record<string, PackValue>;
 const isObj = (v: PackValue): v is PackRecord => v !== null && typeof v === "object" && !Array.isArray(v);
 
@@ -249,7 +256,7 @@ function validateSchemaStructure(raw: object, id: string): asserts raw is PackEn
     assertNonEmptyStringArray(shape.listColumns, `entity "${id}" schema.listColumns`, true);
   }
   validateRelationsObject(shape.relations, id);
-  if (shape.locales !== undefined && !isObj(shape.locales)) {
+  if (shape.locales !== undefined && !isObj(shape.locales as PackValue)) {
     throw new Error(`Invalid domain pack entity "${id}": schema.locales must be an object`);
   }
 }
@@ -300,17 +307,18 @@ function validateEntities(raw: Parameters<typeof entityEntries.safeParse>[0]): r
   return entries;
 }
 
-function canonicalize(value: PackValue): PackValue {
+function canonicalize(value: PackValue | object): PackValue {
   if (Array.isArray(value)) return value.map((item) => canonicalize(item as PackValue));
-  if (isObj(value)) {
+  if (isObj(value as PackValue)) {
+    const rec = value as PackRecord;
     const out: PackRecord = {};
-    for (const key of Object.keys(value).sort()) {
-      const next = value[key];
+    for (const key of Object.keys(rec).sort()) {
+      const next = rec[key];
       if (next !== undefined) out[key] = canonicalize(next);
     }
     return out;
   }
-  return value;
+  return value as PackValue;
 }
 
 function computeDigest(payload: {
