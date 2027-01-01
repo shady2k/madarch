@@ -478,15 +478,16 @@ async function nodeGroundingGaps(
   policy?: NodeWritePolicy,
 ): Promise<WriteGap[]> {
   if (rules.groundingBlocks?.length && requiresGroundingCheck(scope, value, rules)) {
-    if (isTrustedDeterministicImport(scope, value)) {
-      return [];
-    }
+    if (isExemptGrounding(scope, value, rules)) return [];
     return canDeferNode(deferred, value, rules)
       ? []
       : declaredBlockGaps(state, scope, id, value, rules.groundingBlocks, policy);
   }
   return rules.fragmentField ? fragmentGaps(state, id, rules.fragmentField, value) : [];
 }
+
+const isExemptGrounding = (scope: Scope, value: Row, rules: Rules): boolean =>
+  isTrustedDeterministicImport(scope, value) || (isInternalSystemScope(scope) && rules.systemConfig === true);
 
 function requiresGroundingCheck(scope: Scope, value: Row, rules: Rules): boolean {
   if (rules.published ?? value["status"] === "active") return true;
