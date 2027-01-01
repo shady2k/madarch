@@ -11,7 +11,11 @@ import {
   type CatalogDependencyTypeInput,
 } from "../apps/madarch/src/catalog-dependencies.ts";
 import { catalogDependenciesInput } from "../apps/madarch/src/catalog-dependencies.operation-schemas.ts";
-import type { OperationContext, OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
+import type {
+  EntitySchemaMetadata,
+  OperationContext,
+  OperationDescriptor,
+} from "../packages/contracts/operations/src/index.ts";
 import { parseEndpoints } from "../plugins/page/catalog/src/dependency-diagram.ts";
 
 function makeType(
@@ -223,40 +227,130 @@ void test("catalog schema resolves canonical relation labels for every diagram e
   }
 });
 
-void test("operation handler uses caller context and caches schemas per workspace revision", async () => {
+void test("operation handler reads visibleEntitySchemas once per call without invoking schema ops", async () => {
   const descriptors = sampleHandlerDescriptors();
-  const calls: string[] = [];
+  const invokeCalls: string[] = [];
+  let projectionReads = 0;
   const handler = buildCatalogDependenciesHandler(() => undefined);
-  const makeCtx = (revision: string): OperationContext => ({
+  const makeCtx = (schemas: ReadonlyMap<string, EntitySchemaMetadata>): OperationContext => ({
     principal: { id: "u1" },
     workspaceId: "ws-1",
-    revision,
+    revision: "rev-1",
     opaque: {},
     signal: new AbortController().signal,
     describeWorkspaceReads: () => descriptors,
+    visibleEntitySchemas: () => {
+      projectionReads += 1;
+      return schemas;
+    },
     invoke: (name) => {
-      calls.push(name);
-      return Promise.resolve({ relations: { endpoints: {} } });
+      invokeCalls.push(name);
+      return Promise.reject(new Error(`Unexpected invoke: ${name}`));
     },
   });
 
-  await assert.rejects(() => handler({ locale: "fr" }, makeCtx("rev-1")), /Invalid catalog option: locale/);
+  const svcOnly = new Map<string, EntitySchemaMetadata>([["svc", { relations: { endpoints: {} } }]]);
+  await assert.rejects(() => handler({ locale: "fr" }, makeCtx(svcOnly)), /Invalid catalog option: locale/);
   await assert.rejects(
-    () => handler({ visiblePrefixes: [1] }, makeCtx("rev-1")),
+    () => handler({ visiblePrefixes: [1] }, makeCtx(svcOnly)),
     /Invalid catalog option: visiblePrefixes/,
   );
-  assert.deepEqual(calls, []);
+  assert.equal(projectionReads, 0);
+  assert.deepEqual(invokeCalls, []);
 
-  await handler({ scope: "", expandedGroups: [], locale: "ru" }, makeCtx("rev-1"));
-  await handler({ scope: "", expandedGroups: ["space:code"], locale: "ru" }, makeCtx("rev-1"));
-  assert.deepEqual(calls, ["svc.schema"]);
+  await handler({ scope: "", expandedGroups: [], locale: "ru" }, makeCtx(svcOnly));
+  await handler({ scope: "", expandedGroups: ["space:code"], locale: "ru" }, makeCtx(svcOnly));
+  assert.equal(projectionReads, 2);
+  assert.deepEqual(invokeCalls, []);
+});
 
-  await handler({ scope: "", expandedGroups: [], locale: "ru" }, makeCtx("rev-2"));
-  assert.deepEqual(calls, ["svc.schema", "svc.schema"]);
+void test("catalog schema projection handles legacy entityKind-only collections and role scoping", async () => {
+  const fullDescriptors: OperationDescriptor[] = [
+    ...sampleHandlerDescriptors(),
+    { name: "secret.schema", description: "Secret schema", owner: "secret", mode: "read" },
+  ];
+  const fullSchemas = new Map<string, EntitySchemaMetadata>([
+    ["svc", { relations: { endpoints: { uses: [["code.svc"], ["code.secret"]] } } }],
+    ["secret", { relations: { endpoints: { partOf: [["code.secret"], ["code.svc"]] } } }],
+  ]);
+  const restrictedSchemas = new Map<string, EntitySchemaMetadata>([
+    ["svc", { relations: { endpoints: { uses: [["code.svc"], ["code.secret"]] } } }],
+  ]);
+  const handler = buildCatalogDependenciesHandler(() => undefined);
+  const makeCtx = (
+    descriptors: readonly OperationDescriptor[],
+    schemas: ReadonlyMap<string, EntitySchemaMetadata>,
+  ): OperationContext => ({
+    principal: { id: "u1" },
+    workspaceId: "ws-1",
+    revision: "1",
+    opaque: {},
+    signal: new AbortController().signal,
+    describeWorkspaceReads: () => descriptors,
+    visibleEntitySchemas: () => schemas,
+  });
+
+  const full = await handler({ scope: "space:code", locale: "en" }, makeCtx(fullDescriptors, fullSchemas));
+  assert.deepEqual(full.nodes.map((n) => n.id).sort(), ["type:secret", "type:svc"]);
+  assert.equal(full.edges.length, 2);
+
+  const restricted = await handler(
+    { scope: "space:code", locale: "en" },
+    makeCtx(sampleHandlerDescriptors(), restrictedSchemas),
+  );
+  assert.deepEqual(restricted.nodes.map((n) => n.id).sort(), ["type:secret", "type:svc"]);
+  assert.deepEqual(
+    restricted.edges.map((e) => e.relationIds),
+    [["uses"]],
+  );
+});
+
+void test("operation handler fails explicitly when visibleEntitySchemas is missing, throws, or omits a readable type", async () => {
+  const handler = buildCatalogDependenciesHandler(() => undefined);
+  const base: Omit<OperationContext, "visibleEntitySchemas"> = {
+    principal: { id: "reader" },
+    workspaceId: "ws-1",
+    revision: "1",
+    opaque: {},
+    signal: new AbortController().signal,
+    describeWorkspaceReads: sampleHandlerDescriptors,
+  };
+
+  await assert.rejects(
+    () => handler({ scope: "space:code", locale: "ru" }, base),
+    /Visible entity schemas unavailable/,
+  );
+  await assert.rejects(
+    () =>
+      handler(
+        { scope: "space:code", locale: "ru" },
+        {
+          ...base,
+          visibleEntitySchemas: () => {
+            throw new Error("registry boom");
+          },
+        },
+      ),
+    /registry boom/,
+  );
+  await assert.rejects(
+    () =>
+      handler(
+        { scope: "space:code", locale: "ru" },
+        { ...base, visibleEntitySchemas: () => new Map<string, EntitySchemaMetadata>() },
+      ),
+    /Missing visible entity schema for svc\.inventory \(svc\)/,
+  );
 });
 
 void test("catalog schema reads skip malformed endpoint tuples and retain localized relations", async () => {
   const handler = buildCatalogDependenciesHandler(() => undefined);
+  const schema = {
+    relations: {
+      endpoints: { malformed: [["svc"], ["secret"], ["other"]] },
+      exact: [{ relation: "references", to: "secret", labels: { en: ["References"], ru: ["Ссылается"] } }],
+    },
+  } as unknown as EntitySchemaMetadata;
   const context: OperationContext = {
     principal: { id: "reader" },
     workspaceId: "fixture",
@@ -264,13 +358,7 @@ void test("catalog schema reads skip malformed endpoint tuples and retain locali
     opaque: {},
     signal: new AbortController().signal,
     describeWorkspaceReads: sampleHandlerDescriptors,
-    invoke: () =>
-      Promise.resolve({
-        relations: {
-          endpoints: { malformed: [["svc"], ["secret"], ["other"]] },
-          exact: [{ relation: "references", to: "secret", labels: { en: ["References"], ru: ["Ссылается"] } }],
-        },
-      }),
+    visibleEntitySchemas: () => new Map([["svc", schema]]),
   };
   for (const [locale, label] of [
     ["en", "References"],
