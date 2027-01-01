@@ -4,10 +4,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode, createElement as reactCreateElement, useEffect as reactUseEffect } from "react";
 import {
   hashHref,
   type UiPageDefinition,
+  type UiComponentContext,
   type UiReactComponent,
   type UiShellProps,
 } from "../packages/contracts/ui/src/index.ts";
@@ -22,12 +23,8 @@ import { workspaceLoaderScript } from "../plugins/interface/web/src/workspace-lo
 
 interface ReactApi {
   readonly act: (cb: () => void | Promise<void>) => Promise<void>;
-  readonly createElement: (
-    type: unknown,
-    props?: Record<string, unknown> | null,
-    ...children: unknown[]
-  ) => ReactElement;
-  readonly useEffect: (effect: () => void, deps?: readonly unknown[]) => void;
+  readonly createElement: typeof reactCreateElement;
+  readonly useEffect: typeof reactUseEffect;
   readonly useState: <T>(initial: T) => [T, (next: T | ((prev: T) => T)) => void];
 }
 interface ReactDomClientApi {
@@ -53,7 +50,12 @@ const shellContrib = (version: string, render: UiReactComponent): BrowserContrib
   render,
 });
 
-const pageContrib = (id: string, prefix: string, version: string, render?: unknown): BrowserContribution => ({
+const pageContrib = (
+  id: string,
+  prefix: string,
+  version: string,
+  render?: { notAFunction: true },
+): BrowserContribution => ({
   slot: "page",
   version,
   url: `/ui/${id}.js?v=${version}`,
@@ -95,7 +97,12 @@ function makeWorkspaceFixture(onMount: () => void) {
   const makeShell =
     (label: string): UiReactComponent<UiShellProps> =>
     ({ props }) =>
-      createElement("div", null, createElement("span", { "data-testid": "shell-v" }, label), props?.children);
+      createElement(
+        "div",
+        null,
+        createElement("span", { "data-testid": "shell-v" }, label),
+        props?.children as ReactNode,
+      );
   const slots = loadSlots([
     shellContrib("1.0.0", makeShell("V1")),
     {
@@ -147,7 +154,7 @@ async function editAndAssertUpdates(
 void test("updating ui.shell and unrelated page slots keeps active page mounted with draft and filter intact", async () => {
   const origFetch = globalThis.fetch;
   const origUrl = location.href;
-  globalThis.fetch = (() => Promise.resolve(Response.json([]))) as unknown as typeof fetch;
+  globalThis.fetch = Object.assign(() => Promise.resolve(Response.json([])), { preconnect: origFetch.preconnect });
   let mounts = 0;
   const { slots, ShellV2 } = makeWorkspaceFixture(() => {
     mounts += 1;
@@ -172,6 +179,23 @@ void test("updating ui.shell and unrelated page slots keeps active page mounted 
   }
 });
 
+type RuntimeEntry =
+  | BrowserContribution
+  | { readonly slot: "page"; readonly pageId: string; readonly page: UiPageDefinition; readonly url: string }
+  | { readonly slot: "component"; readonly componentId: string; readonly url: string };
+
+function replaceEventSource(events: EventTarget): () => void {
+  const saved = Object.getOwnPropertyDescriptor(globalThis, "EventSource");
+  const EventSourceFixture = class {
+    addEventListener = events.addEventListener.bind(events);
+  };
+  Object.defineProperty(globalThis, "EventSource", { configurable: true, writable: true, value: EventSourceFixture });
+  return () => {
+    if (saved) Object.defineProperty(globalThis, "EventSource", saved);
+    else Reflect.deleteProperty(globalThis, "EventSource");
+  };
+}
+
 async function loadGeneratedRuntime(dir: string) {
   const script = workspaceLoaderScript([], "ui.shell");
   const body = script
@@ -185,7 +209,10 @@ async function loadGeneratedRuntime(dir: string) {
     `import { deferReactComponent } from ${JSON.stringify(registry)};\n${body}\nexport { loadItem, attachLiveReload };\n`,
   );
   return (await import(modPath)) as {
-    attachLiveReload: (handle: { applyUpdate: (c: readonly BrowserContribution[]) => void }, loaded: unknown[]) => void;
+    attachLiveReload: (
+      handle: { applyUpdate: (c: readonly BrowserContribution[]) => void },
+      loaded: readonly RuntimeEntry[],
+    ) => void;
   };
 }
 
@@ -205,7 +232,7 @@ function writeRuntimeFixtures(dir: string) {
 
 async function assertPageMetadataUpdates(
   initial: { pageId: string; url: string; page: UiPageDefinition },
-  emit: (type: string, payload: unknown) => void,
+  emit: (type: string, payload: object | undefined) => void,
   applied: readonly BrowserContribution[],
 ) {
   let previous = { ...initial, slot: "page" as const, version: "1.0.0" };
@@ -228,31 +255,31 @@ async function assertPageMetadataUpdates(
 void test("live reload runtime rejects non-function page export via real import and drops out-of-order stale updates", async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-hot-runtime-"));
   const files = writeRuntimeFixtures(dir);
-  const listeners = new Map<string, ((ev: { data: string }) => void)[]>();
-  const origEs = (globalThis as { EventSource?: unknown }).EventSource;
+  const events = new EventTarget();
   const origErr = console.error;
   const applied: BrowserContribution[] = [];
-  const errors: unknown[] = [];
+  let errors = 0;
+  const restoreEventSource = replaceEventSource(events);
   try {
-    (globalThis as { EventSource?: unknown }).EventSource = class {
-      addEventListener(type: string, fn: (ev: { data: string }) => void) {
-        listeners.set(type, [...(listeners.get(type) ?? []), fn]);
-      }
-    };
-    console.error = (...args: unknown[]) => {
-      errors.push(args);
+    console.error = () => {
+      errors += 1;
     };
     const rt = await loadGeneratedRuntime(dir);
-    const initPage = { slot: "page", pageId: "p1", page: makePageDef("p1", "p1", "ui.ed"), url: files.goodPage };
-    const initBadge = { slot: "component", componentId: "ui.b", url: files.v1 };
+    const initPage = {
+      slot: "page" as const,
+      pageId: "p1",
+      page: makePageDef("p1", "p1", "ui.ed"),
+      url: files.goodPage,
+    };
+    const initBadge = { slot: "component" as const, componentId: "ui.b", url: files.v1 };
     rt.attachLiveReload({ applyUpdate: (c) => applied.push(...c) }, [initPage, initBadge]);
-    const emit = (type: string, payload: unknown) => {
-      for (const fn of listeners.get(type) ?? []) fn({ data: JSON.stringify(payload) });
+    const emit = (type: string, payload: object | undefined) => {
+      events.dispatchEvent(new MessageEvent(type, { data: JSON.stringify(payload) }));
     };
     emit("ui-update", { revision: 1, changed: [{ ...initPage, url: files.badPage }], removed: [] });
     await new Promise((r) => setTimeout(r, 30));
     assert.equal(applied.length, 0);
-    assert.ok(errors.length > 0);
+    assert.ok(errors > 0);
     await assertPageMetadataUpdates(initPage, emit, applied);
     emit("ui-update", { revision: 2, changed: [{ ...initBadge, url: `${files.v1}?slow=1` }], removed: [] });
     emit("ui-update", { revision: 3, changed: [{ ...initBadge, url: files.v2 }], removed: [] });
@@ -260,7 +287,7 @@ void test("live reload runtime rejects non-function page export via real import 
     const badgeUpdates = applied.filter((u) => u.slot === "component").filter((u) => u.componentId === "ui.b");
     assert.equal(badgeUpdates[badgeUpdates.length - 1]?.url, files.v2);
   } finally {
-    (globalThis as { EventSource?: unknown }).EventSource = origEs;
+    restoreEventSource();
     console.error = origErr;
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -275,10 +302,23 @@ const lazyEditor = (version: string, render: UiReactComponent): BrowserContribut
   render,
 });
 
+function registryContext(componentId: string, instanceId: string): UiComponentContext {
+  return {
+    componentId,
+    instanceId,
+    operations: [],
+    invoke: () => Promise.reject(new Error("Unexpected registry fixture invocation")),
+    signal: new AbortController().signal,
+    renderBlock: () => document.createElement("div"),
+    renderComponent: () => Promise.resolve(document.createElement("div")),
+    component: () => () => null,
+  };
+}
+
 function brokenEditorFixture() {
   const { slots } = makeWorkspaceFixture(() => {});
   const Editor = slots.component("ui.editor");
-  const context = { componentId: "fixture", instanceId: "fixture" };
+  const context = registryContext("fixture", "fixture");
   let loads = 0;
   slots.update([
     lazyEditor(
@@ -351,11 +391,7 @@ async function mountEditorForReplacement(root: ReturnType<typeof createRoot>, sl
   const Editor = slots.component("ui.editor");
   await act(() => {
     root.render(
-      createElement(
-        UiRuntimeContext.Provider,
-        { value: { componentId: "fixture", instanceId: "fixture" } },
-        createElement(Editor),
-      ),
+      createElement(UiRuntimeContext.Provider, { value: registryContext("fixture", "fixture") }, createElement(Editor)),
     );
   });
   await flush();
@@ -366,12 +402,9 @@ void test("successive SSE replacements can change the hooks of a mounted React c
   const host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
-  const OriginalEventSource = globalThis.EventSource;
   const events = new EventTarget();
+  const restoreEventSource = replaceEventSource(events);
   try {
-    globalThis.EventSource = class {
-      addEventListener = events.addEventListener.bind(events);
-    } as unknown as typeof EventSource;
     const rt = await loadGeneratedRuntime(dir);
     const initial = lazyEditor(
       "1",
@@ -394,7 +427,7 @@ void test("successive SSE replacements can change the hooks of a mounted React c
       root.unmount();
     });
     host.remove();
-    globalThis.EventSource = OriginalEventSource;
+    restoreEventSource();
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
