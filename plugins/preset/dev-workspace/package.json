@@ -39,6 +39,7 @@
       "statement",
       "quote",
       "block",
+      "product",
       "data-collection",
       "data-query",
       "saved-view",

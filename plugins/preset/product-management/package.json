@@ -39,6 +39,7 @@
       "statement",
       "quote",
       "block",
+      "product",
       "task",
       "requirement",
       "use-case",
