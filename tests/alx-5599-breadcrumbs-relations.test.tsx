@@ -16,7 +16,7 @@ import Breadcrumb from "../plugins/ui/breadcrumb/src/browser.tsx";
 import RecordHeader from "../plugins/ui/record-header/src/browser.tsx";
 import RelationsView from "../plugins/ui/relations/src/browser.tsx";
 
-const asStr = (value: unknown, fallback = ""): string => (typeof value === "string" ? value : fallback);
+const asStr = (value: ReactNode, fallback = ""): string => (typeof value === "string" ? value : fallback);
 
 const defaultPages: UiComponentContext["pages"] = [
   {
@@ -40,8 +40,20 @@ const defaultPages: UiComponentContext["pages"] = [
   },
 ];
 
+type StubProps = {
+  href?: string;
+  title?: ReactNode;
+  variant?: string;
+  children?: ReactNode;
+  breadcrumbs?: ReactNode;
+  actions?: ReactNode;
+  items?: readonly { label: string }[];
+  content?: ReactNode;
+};
+type Stubs = Record<string, (props: StubProps) => ReactElement | null>;
+
 function makeContext(
-  components: Record<string, (props: Record<string, unknown>) => ReactElement | null>,
+  components: Stubs,
   operations: UiComponentContext["operations"] = [],
   pages: UiComponentContext["pages"] = defaultPages,
 ): UiComponentContext {
@@ -51,74 +63,82 @@ function makeContext(
     operations,
     signal: new AbortController().signal,
     invoke: () => Promise.resolve({}),
-    pages,
+    ...(pages ? { pages } : {}),
     hasReactComponent: (id: string) => Object.hasOwn(components, id),
     component: (id: string) => {
       const component = components[id];
       if (!component) throw new Error(`missing stub ${id}`);
-      return component;
+      return (props: object) => component(props as StubProps);
     },
-    renderBlock: () => null,
-    renderComponent: () => Promise.resolve(null),
-  } as unknown as UiComponentContext;
+    renderBlock: () => document.createElement("div"),
+    renderComponent: () => Promise.resolve(document.createElement("div")),
+  };
 }
 
-function headerComponents(): Record<string, (props: Record<string, unknown>) => ReactElement | null> {
+function headerComponents(): Stubs {
   return {
     "ui.button": (p) =>
       p.href
-        ? createElement("a", { href: asStr(p.href) }, p.children as ReactNode)
-        : createElement("button", { type: "button" }, p.children as ReactNode),
-    "ui.breadcrumb": (p) =>
-      createElement(Breadcrumb, { context: baseHeaderCtx, props: p as unknown as UiBreadcrumbProps }),
+        ? createElement("a", { href: asStr(p.href) }, p.children)
+        : createElement("button", { type: "button" }, p.children),
+    "ui.breadcrumb": (p) => createElement(Breadcrumb, { context: baseHeaderCtx, props: p as UiBreadcrumbProps }),
     "ui.page-header": (p) =>
       createElement(
         "header",
         { "data-variant": asStr(p.variant) },
-        p.breadcrumbs as ReactNode,
+        p.breadcrumbs,
         createElement("h1", null, asStr(p.title)),
-        p.actions as ReactNode,
+        p.actions,
       ),
-    "ui.record-header": (p) =>
-      createElement(RecordHeader, { context: baseHeaderCtx, props: p as unknown as UiRecordHeaderProps }),
+    "ui.record-header": (p) => createElement(RecordHeader, { context: baseHeaderCtx, props: p as UiRecordHeaderProps }),
     "ui.icon": () => createElement("span"),
-    "ui.badge": (p) => createElement("span", null, p.children as ReactNode),
+    "ui.badge": (p) => createElement("span", null, p.children),
   };
 }
 
 const baseHeaderCtx: UiComponentContext = makeContext({
   "ui.button": (p) =>
     p.href
-      ? createElement("a", { href: asStr(p.href) }, p.children as ReactNode)
-      : createElement("button", { type: "button" }, p.children as ReactNode),
-  "ui.breadcrumb": (p) =>
-    createElement(Breadcrumb, { context: baseHeaderCtx, props: p as unknown as UiBreadcrumbProps }),
+      ? createElement("a", { href: asStr(p.href) }, p.children)
+      : createElement("button", { type: "button" }, p.children),
+  "ui.breadcrumb": (p) => createElement(Breadcrumb, { context: baseHeaderCtx, props: p as UiBreadcrumbProps }),
   "ui.page-header": (p) =>
     createElement(
       "header",
       { "data-variant": asStr(p.variant) },
-      p.breadcrumbs as ReactNode,
+      p.breadcrumbs,
       createElement("h1", null, asStr(p.title)),
-      p.actions as ReactNode,
+      p.actions,
     ),
 });
 
-const tableModel = {
+const tableModel: UiObjectModel = {
   ref: { entityKind: "code.table", id: "table-auth-oauth-codes" },
   owner: "table",
   revision: 1,
-  schema: { entityType: "table", kind: "code.table", titleField: "name", fieldRules: {}, bodyFields: [] },
+  schema: {
+    entityType: "table",
+    kind: "code.table",
+    titleField: "name",
+    fieldRules: {},
+    bodyFields: [],
+    acceptsBlocks: false,
+  },
   title: "auth_oauth_codes",
   properties: {},
   body: [],
   relations: [],
-} as unknown as UiObjectModel;
+};
 
-const tableBinding = {
+const tableBinding: UiObjectBinding = {
   owner: "table",
   listOperation: "table.list",
-  collection: { label: "Таблицы", locales: { en: {}, ru: {} } },
-} as unknown as UiObjectBinding;
+  entityKind: "code.table",
+  schemaOperation: "table.schema",
+  detail: { operation: "table.get", inputField: "id", idField: "id" },
+  canUpdate: false,
+  collection: { space: "Entities", label: "Таблицы", columns: ["name"], locales: { en: {}, ru: {} } },
+};
 
 test("TitleRegion links back to the collection records list via ui.record-header", () => {
   const ctx = makeContext(headerComponents());
@@ -133,22 +153,23 @@ test("TitleRegion links back to the collection records list via ui.record-header
 });
 
 function queryListContext(): UiComponentContext {
-  const base = makeContext(headerComponents(), [
-    {
-      name: "query.list",
-      owner: "query",
-      description: "List queries",
-      entityKind: "query",
-      objectRole: "rows",
-      collection: {
-        space: "System",
-        label: "Запросы",
-        columns: ["title"],
-        idPrefix: "q-",
-        locales: { en: {}, ru: {} },
-        detail: { operation: "query.get", inputField: "id", idField: "id" },
-      },
+  const queryList: UiComponentContext["operations"][number] = {
+    name: "query.list",
+    owner: "query",
+    description: "List queries",
+    entityKind: "query",
+    objectRole: "rows",
+    collection: {
+      space: "System",
+      label: "Запросы",
+      columns: ["title"],
+      idPrefix: "q-",
+      locales: { en: {}, ru: {} },
+      detail: { operation: "query.get", inputField: "id", idField: "id" },
     },
+  };
+  const base = makeContext(headerComponents(), [
+    queryList,
     { name: "query.get", owner: "query", description: "Get query", entityKind: "query" },
     { name: "query.schema", owner: "query", description: "Query schema", entityKind: "query" },
   ]);
@@ -156,10 +177,10 @@ function queryListContext(): UiComponentContext {
     ...base,
     objectRouteAvailable: true,
     invoke: (op: string) =>
-      op === "query.list"
+      op === queryList.name
         ? Promise.resolve({ items: [{ id: "tables", sourceOperation: "table.list" }] })
         : Promise.resolve({}),
-  } as unknown as UiComponentContext;
+  };
 }
 
 test("TitleRegion loads collection list href via loadQueryHrefs when no dedicated pageId is declared", async () => {
@@ -268,20 +289,20 @@ const relationOps: UiComponentContext["operations"] = [
   },
 ];
 
-function relationComponents(): Record<string, (props: Record<string, unknown>) => ReactElement | null> {
+function relationComponents(): Stubs {
   return {
     "ui.page-header": (p) => createElement("h2", { "data-section-title": asStr(p.title) }, asStr(p.title)),
-    "ui.badge": (p) => createElement("span", { "data-badge": "1" }, p.children as ReactNode),
-    "ui.button": (p) => createElement("a", { href: asStr(p.href) }, p.children as ReactNode),
+    "ui.badge": (p) => createElement("span", { "data-badge": "1" }, p.children),
+    "ui.button": (p) => createElement("a", { href: asStr(p.href) }, p.children),
     "ui.card": (p) => {
-      const items = Array.isArray(p.items) ? (p.items as { label: string }[]) : [];
+      const items = p.items ?? [];
       return createElement(
         "section",
         { "data-card-title": asStr(p.title) },
         createElement("h3", null, asStr(p.title)),
         ...(items.length
           ? items.map((it, idx) => createElement("span", { key: idx, "data-item": it.label }, it.label))
-          : [p.content as ReactNode]),
+          : [p.content]),
       );
     },
   };
