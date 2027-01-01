@@ -102,14 +102,32 @@ function previewOccurrences(cron: string, timeZone: string, count: number): stri
     (item): item is string => item !== null,
   );
 }
+type SchedulePreviewInput = Omit<ReturnType<typeof parseSchedulePreview>, "count"> & { count?: number };
+type SchedulePreviewResult = { occurrences: string[] };
+
+function isOccurrenceList(value: Awaited<ReturnType<O.Operations["invoke"]>>): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === "string");
+}
+
+export const previewAutomationSchedule = O.defineOperation<SchedulePreviewInput, SchedulePreviewResult>(
+  "automation.schedule.preview",
+  (raw) => {
+    if (!raw || typeof raw !== "object" || !("occurrences" in raw) || !isOccurrenceList(raw.occurrences)) {
+      throw new Error("Invalid automation schedule preview");
+    }
+    return { occurrences: raw.occurrences };
+  },
+);
+
 function schedulePreviewOp(): O.OperationSpec {
   return operation(
-    "automation.schedule.preview",
+    previewAutomationSchedule.name,
     "Preview the next runs for a cron schedule and time zone",
     AUTO_LOC.schedulePreview,
     "read",
     schedulePreviewSchema,
     parseSchedulePreview,
-    ({ cron, timeZone, count }) => Promise.resolve({ occurrences: previewOccurrences(cron, timeZone, count) }),
+    ({ cron, timeZone, count }): Promise<SchedulePreviewResult> =>
+      Promise.resolve({ occurrences: previewOccurrences(cron, timeZone, count) }),
   );
 }

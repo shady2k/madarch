@@ -1,3 +1,5 @@
+import assert from "node:assert/strict";
+import { statementOperations } from "../test-support/statement-operations.ts";
 import type { Operations } from "../packages/contracts/operations/src/index.ts";
 
 const commitSha = "ccc39c917ca997a74413c21e95de2d68c0805b8f";
@@ -14,15 +16,15 @@ const anchors = [
 ] as const;
 
 const rows = [
-  ["kernel-cordis-registration", "Ядро регистрирует плагины через Cordis", "available", "supported"],
+  ["Регистрация плагинов через Cordis", "Ядро регистрирует плагины через Cordis", "available", "supported"],
   [
-    "kernel-cordis-rationale-gap",
+    "Причина выбора Cordis не зафиксирована",
     "Причина выбора Cordis пока не зафиксирована: ADR-0003 описывает принцип независимых плагинов, а не причину выбора Cordis.",
     "missing",
     "unknown",
   ],
   [
-    "kernel-cordis-import-boundary",
+    "Граница импорта Cordis",
     "Импорт @deepseek-ai/cordis разрешён только в composition.ts ядра",
     "available",
     "supported",
@@ -30,9 +32,6 @@ const rows = [
 ] as const;
 
 type Invoke = Operations["invoke"];
-function idOf(result: unknown): string {
-  return (result as { value: { entity: { id: string } } }).value.entity.id;
-}
 export async function seedWikiStatements(invoke: Invoke, fileIds: readonly [string, string, string]) {
   const ids = [];
   for (const [order, [name, text, availability, support]] of rows.entries()) {
@@ -50,17 +49,24 @@ export async function seedWikiStatements(invoke: Invoke, fileIds: readonly [stri
       acceptance: "proposed",
       freshness: "fresh",
     };
-    ids.push(idOf(await invoke("statement.upsert", { ...input, requestId: `sample:${name}` })));
+    const { value } = await statementOperations.upsert.call({ invoke }, { ...input, requestId: `sample:${name}` });
+    ids.push(value.entity.id);
   }
   for (const [index, [path, lineStart, lineEnd, note, digest]] of anchors.entries()) {
-    await invoke("statement.relation.link", {
-      fromId: ids[index === 0 ? 0 : 2],
-      toId: fileIds[index],
-      relationType: "grounded-in",
-      requestId: `sample:anchor:${path}`,
-      note,
-      evidence: { source: "git", path, lineStart, lineEnd, commitSha, digest },
-    });
+    const fromId = ids[index === 0 ? 0 : 2];
+    const toId = fileIds[index];
+    assert.ok(fromId && toId);
+    await statementOperations.link.call(
+      { invoke },
+      {
+        fromId,
+        toId,
+        relationType: "grounded-in",
+        requestId: `sample:anchor:${path}`,
+        note,
+        evidence: { source: "git", path, lineStart, lineEnd, commitSha, digest },
+      },
+    );
   }
   return ids;
 }

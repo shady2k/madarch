@@ -1,3 +1,4 @@
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -67,12 +68,12 @@ const scopeFromCtx = (ctx: OperationContext): Scope => ({
   revision: ctx.revision,
 });
 
-function settleMode(mode: Mode, signal: AbortSignal): ApplyOutcome {
+function settleMode(mode: Mode, signal: AbortSignal): ApplyOutcome | undefined {
   if (mode === "pre-commit") return signal.aborted ? { outcome: "rolled_back" } : { outcome: "committed" };
   if (mode === "structured-reject") throw Object.assign(new Error("Rolled back"), { outcome: "rolled_back" });
   if (mode === "lost-confirm") return { outcome: "unknown" };
   if (mode === "lost-confirm-reject") throw new Error("Commit confirmation lost");
-  if (mode === "invalid-resolve") return undefined as unknown as ApplyOutcome;
+  if (mode === "invalid-resolve") return undefined;
   return { outcome: "committed" };
 }
 
@@ -87,7 +88,7 @@ function makeCommitCase(mode: Mode) {
       if (!preCommit) writes += changes.length;
       entered.release();
       await resume.promise;
-      return settleMode(mode, signal);
+      return settleMode(mode, signal) as ApplyOutcome;
     },
     read: async () => Promise.resolve({ items: [] }),
   };
@@ -121,7 +122,7 @@ async function runMode(mode: Mode) {
   const want = EXPECTED[mode];
   await c.kernel.start();
   await c.kernel.use(operations, async (ops) => {
-    const p = ops.invoke("graph.apply", {
+    const p = graphOperation.apply.call(ops, {
       requestId: "1",
       changes: [{ kind: "support", value: { id: "1", fact: "x", validFrom: "2026-01-01T00:00:00Z" } }],
     });
@@ -177,9 +178,9 @@ async function startStandalone(backend: Graph) {
 }
 
 void test("graph-operations requires onAccessChange and runs without operations", async () => {
-  assert.throws(() =>
-    createGraphOperations({ resolveScope: scopeFromCtx } as unknown as Parameters<typeof createGraphOperations>[0]),
-  );
+  type Options = Parameters<typeof createGraphOperations>[0];
+  const incomplete: Partial<Options> = { resolveScope: scopeFromCtx };
+  assert.throws(() => createGraphOperations(incomplete as Options), /Missing onAccessChange/);
   const k = await startStandalone({
     apply: async () => Promise.resolve({ outcome: "committed" }),
     read: async () => Promise.resolve({ items: [] }),

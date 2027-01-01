@@ -13,7 +13,7 @@ import PluginDirectory from "../plugins/ui/plugin-directory/src/browser.tsx";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function TestInput(wp: Parameters<typeof Input>[0]) {
-  const { onChange, ...rest } = (wp.props ?? {}) as Record<string, unknown>;
+  const { onChange, ...rest } = wp.props ?? {};
   if (rest.type === "checkbox") return Input(wp);
   return Input({ ...wp, props: { ...rest, onInput: onChange } as NonNullable<Parameters<typeof Input>[0]["props"]> });
 }

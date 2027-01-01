@@ -18,6 +18,16 @@
         "name": "operations.provider.workspace",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Рабочие пространства",
+        "description": "Модуль приложения «Рабочие пространства»."
+      },
+      "en": {
+        "title": "Workspace",
+        "description": "Application plugin for workspace."
+      }
+    }
   }
 }

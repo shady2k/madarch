@@ -1,4 +1,5 @@
-import { record } from "@madarch/contract-ui";
+import { z } from "zod";
+import { jsonObject, type JsonValue } from "@madarch/contract-ui";
 
 export type ChartKind = "heatmap" | "calendar" | "activity" | "sparkline" | "sunburst" | "treemap";
 
@@ -34,30 +35,32 @@ export interface ChartSpec {
   readonly depth: number;
 }
 const KINDS: ReadonlySet<string> = new Set(["heatmap", "calendar", "activity", "sparkline", "sunburst", "treemap"]);
-const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
-const num = (v: unknown): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
-const strings = (v: unknown): readonly string[] =>
-  Array.isArray(v) ? v.filter((item): item is string => typeof item === "string") : [];
-const numbers = (v: unknown): readonly number[] =>
-  Array.isArray(v) ? v.map(num).filter((item): item is number => item !== undefined) : [];
-function kindOf(v: unknown): ChartKind {
+const array = (v: JsonValue | undefined): v is readonly JsonValue[] => Array.isArray(v);
+const str = (v: JsonValue | undefined): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
+const num = (v: JsonValue | undefined): number | undefined =>
+  typeof v === "number" && Number.isFinite(v) ? v : undefined;
+const strings = (v: JsonValue | undefined): readonly string[] =>
+  array(v) ? v.filter((item): item is string => typeof item === "string") : [];
+const numbers = (v: JsonValue | undefined): readonly number[] =>
+  array(v) ? v.map(num).filter((item): item is number => item !== undefined) : [];
+function kindOf(v: JsonValue | undefined): ChartKind {
   return typeof v === "string" && KINDS.has(v) ? (v as ChartKind) : "heatmap";
 }
-function parseRows(v: unknown): readonly ChartRow[] {
-  if (!Array.isArray(v)) return [];
+function parseRows(v: JsonValue | undefined): readonly ChartRow[] {
+  if (!array(v)) return [];
   return v.flatMap((item) => {
-    const row = record(item);
+    const row = jsonObject(item);
     const label = str(row?.label);
     const value = num(row?.value);
     return label !== undefined && value !== undefined ? [{ label, value }] : [];
   });
 }
-function parseNode(v: unknown): ChartNode | undefined {
-  const node = record(v);
+function parseNode(v: JsonValue | undefined): ChartNode | undefined {
+  const node = jsonObject(v);
   const label = str(node?.label);
   if (!label) return undefined;
   const value = num(node?.value);
-  const children = Array.isArray(node?.children)
+  const children = array(node?.children)
     ? node.children.map(parseNode).filter((c): c is ChartNode => c !== undefined)
     : [];
   return {
@@ -66,39 +69,39 @@ function parseNode(v: unknown): ChartNode | undefined {
     ...(children.length === 0 ? {} : { children }),
   };
 }
-function parseNodes(v: unknown): readonly ChartNode[] {
-  return Array.isArray(v) ? v.map(parseNode).filter((n): n is ChartNode => n !== undefined) : [];
+function parseNodes(v: JsonValue | undefined): readonly ChartNode[] {
+  return array(v) ? v.map(parseNode).filter((n): n is ChartNode => n !== undefined) : [];
 }
-function parseDays(v: unknown): readonly ChartDay[] {
-  if (!Array.isArray(v)) return [];
+function parseDays(v: JsonValue | undefined): readonly ChartDay[] {
+  if (!array(v)) return [];
   return v.flatMap((item) => {
-    const day = record(item);
+    const day = jsonObject(item);
     const date = str(day?.date);
     const count = num(day?.count);
     return date !== undefined && count !== undefined ? [{ date, count }] : [];
   });
 }
-function parseMatrix(v: unknown): ChartMatrix | null {
-  const m = record(v);
+function parseMatrix(v: JsonValue | undefined): ChartMatrix | null {
+  const m = jsonObject(v);
   if (!m) return null;
   const rows = strings(m.rows);
   const cols = strings(m.cols);
   if (rows.length === 0 || cols.length === 0) return null;
-  const values = Array.isArray(m.values) ? m.values.map(numbers) : [];
+  const values = array(m.values) ? m.values.map(numbers) : [];
   return { rows, cols, values };
 }
-function size(v: unknown): number | undefined {
+function size(v: JsonValue | undefined): number | undefined {
   const n = num(v);
   return n !== undefined && n > 0 && n <= 2000 ? n : undefined;
 }
 export function parseSpec(source: string): ChartSpec {
-  let raw: unknown;
+  let raw: JsonValue;
   try {
-    raw = JSON.parse(source);
+    raw = z.json().parse(JSON.parse(source));
   } catch {
     raw = {};
   }
-  const obj = record(raw) ?? {};
+  const obj = jsonObject(raw) ?? {};
   const width = size(obj.width);
   const height = size(obj.height);
   return {

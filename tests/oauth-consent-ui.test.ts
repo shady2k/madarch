@@ -1,3 +1,5 @@
+import { z } from "zod";
+import type { GraphRow } from "../packages/contracts/graph/src/index.ts";
 import "./dom.ts";
 import { expect, test } from "bun:test";
 import { createElement } from "react";
@@ -54,38 +56,39 @@ async function mountConsent(lang: "en" | "ru"): Promise<HTMLElement> {
   });
   return host;
 }
-async function render(lang: "en" | "ru", payload: Record<string, unknown>): Promise<HTMLElement> {
-  globalThis.fetch = (() =>
-    Promise.resolve(
-      new Response(JSON.stringify(payload), {
-        status: 200,
-        headers: { "content-type": "application/json" },
-      }),
-    )) as unknown as typeof fetch;
+async function render(lang: "en" | "ru", payload: typeof SIGNED_IN): Promise<HTMLElement> {
+  stubFetch(() => Promise.resolve(jsonResponse(payload)));
   const host = await mountConsent(lang);
   await flush();
   return host;
 }
-const jsonResponse = (payload: unknown, status = 200): Response =>
+function stubFetch(mock: (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>) {
+  globalThis.fetch = Object.assign(mock, { preconnect: originalFetch.preconnect.bind(originalFetch) });
+}
+const consentPost = z.union([
+  z.strictObject({ login_code: z.string() }),
+  z.strictObject({ decision: z.enum(["approve", "deny"]) }),
+]);
+type ConsentPost = z.infer<typeof consentPost>;
+const jsonResponse = (payload: GraphRow, status = 200): Response =>
   new Response(JSON.stringify(payload), { status, headers: { "content-type": "application/json" } });
-function postResponse(posts: Record<string, unknown>[], init?: RequestInit): Response {
+function postResponse(posts: ConsentPost[], init?: RequestInit): Response {
   const raw = init?.body;
   const body = typeof raw === "string" ? raw : "{}";
-  posts.push(JSON.parse(body) as Record<string, unknown>);
+  posts.push(consentPost.parse(JSON.parse(body)));
   return posts.length === 1 ? jsonResponse({}) : jsonResponse({ error: "invalid_request" }, 400);
 }
 function consentResponse(gets: number): Response {
   return jsonResponse(gets > 1 ? SIGNED_IN : { ...SIGNED_IN, authenticated: false });
 }
-async function renderInteractive(): Promise<{ host: HTMLElement; posts: Record<string, unknown>[] }> {
+async function renderInteractive(): Promise<{ host: HTMLElement; posts: ConsentPost[] }> {
   let gets = 0;
-  const posts: Record<string, unknown>[] = [];
-  globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
-    void input;
+  const posts: ConsentPost[] = [];
+  stubFetch((_input, init) => {
     if ((init?.method ?? "GET").toUpperCase() === "POST") return Promise.resolve(postResponse(posts, init));
     gets += 1;
     return Promise.resolve(consentResponse(gets));
-  }) as unknown as typeof fetch;
+  });
   const host = await mountConsent("en");
   await flush();
   return { host, posts };
@@ -98,10 +101,11 @@ async function settle(action: () => void): Promise<void> {
   await flush();
 }
 type InputChange = (event: { target: { value: string }; currentTarget: { value: string } }) => void;
+const reactInputProps = z.object({ onChange: z.custom<InputChange>((raw) => typeof raw === "function").optional() });
 async function typeInput(input: HTMLInputElement, value: string): Promise<void> {
   const key = Object.keys(input).find((item) => item.startsWith("__reactProps$"));
-  const raw = key ? (input as unknown as Record<string, unknown>)[key] : undefined;
-  const onChange = raw && typeof raw === "object" ? (raw as { readonly onChange?: InputChange }).onChange : undefined;
+  const props = key ? reactInputProps.safeParse(Reflect.get(input, key)) : undefined;
+  const onChange = props?.data?.onChange;
   await SharedReact.act(async () => {
     input.value = value;
     onChange?.({ target: { value }, currentTarget: { value } });
@@ -198,13 +202,7 @@ test("consent screen replaces loading with an error alert when the request fails
   const previousRuntime = localization();
   const previousLang = localStorage.getItem("madarch.language");
   const previousUrl = location.pathname + location.search;
-  globalThis.fetch = (() =>
-    Promise.resolve(
-      new Response(JSON.stringify({ error: "invalid_request" }), {
-        status: 400,
-        headers: { "content-type": "application/json" },
-      }),
-    )) as unknown as typeof fetch;
+  stubFetch(() => Promise.resolve(jsonResponse({ error: "invalid_request" }, 400)));
   history.replaceState({}, "", "/oauth/authorize?client_id=client-1");
   try {
     const host = await mountConsent("en");

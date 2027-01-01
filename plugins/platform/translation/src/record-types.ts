@@ -1,3 +1,4 @@
+import type { GraphRow } from "@madarch/contract-graph";
 import type { GraphCallContext } from "./call.ts";
 
 export type LocaleTag = string;
@@ -15,7 +16,7 @@ export interface EntityTextRecord {
   readonly entityId: string;
   readonly sourceLang: LocaleTag;
   readonly sourceVersion: number;
-  readonly fields: Readonly<Record<string, unknown>>;
+  readonly fields: GraphRow;
   readonly translatableFields?: readonly string[];
   readonly translationLanguages?: readonly LocaleTag[];
 }

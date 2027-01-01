@@ -3,7 +3,16 @@ import ts from "typescript";
 import { checkOwnerAccess } from "./owner-access.ts";
 import { OwnerCapabilities } from "./owner-capabilities.ts";
 import { isProductPath, npmNameOf, packageDirOf } from "./policy.ts";
-import { add, loadTsOptions, readJson, TS_EXTS, walkFiles, type Violation } from "./scan.ts";
+import {
+  add,
+  loadTsOptions,
+  readJson,
+  TS_EXTS,
+  walkFiles,
+  type JsonObject,
+  type JsonValue,
+  type Violation,
+} from "./scan.ts";
 import {
   isStorageOwner,
   isStorageReader,
@@ -14,12 +23,13 @@ import {
 } from "./storage-policy.ts";
 import { TokenNames } from "./token-name.ts";
 
-const record = (v: unknown): Record<string, unknown> =>
-  typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+const record = (v: JsonValue | undefined): JsonObject =>
+  typeof v === "object" && v !== null && !Array.isArray(v) ? (v as JsonObject) : {};
 const deps = ["dependencies", "devDependencies", "optionalDependencies", "peerDependencies"];
-const capName = (cap: unknown): unknown => (typeof cap === "string" ? cap : record(cap).name);
+const capName = (cap: JsonValue | undefined): JsonValue | undefined =>
+  typeof cap === "string" ? cap : record(cap).name;
 
-function checkDependencies(json: Record<string, unknown>, file: string, out: Violation[]): void {
+function checkDependencies(json: JsonObject, file: string, out: Violation[]): void {
   const dir = packageDirOf(file);
   for (const [key, version] of deps.flatMap((field) => Object.entries(record(json[field])))) {
     const spec =
@@ -36,7 +46,7 @@ function checkJson(root: string, file: string, out: Violation[]): void {
   for (const manifest of [json, record(json.madarch), record(json.manifest), record(record(json.madarch).manifest)]) {
     for (const field of ["requires", "optional"]) {
       const caps = manifest[field];
-      if (Array.isArray(caps) && caps.some((cap) => capName(cap) === rawName))
+      if (Array.isArray(caps) && caps.some((cap: JsonValue | undefined) => capName(cap) === rawName))
         add(out, "G2/raw-storage-manifest", file, 1, field);
     }
   }

@@ -1,5 +1,10 @@
 import { expect, test } from "bun:test";
-import { parseViewSpec, viewSpecDefinitions, viewSpecSchema } from "../packages/contracts/object/src/index.ts";
+import {
+  parseViewSpec,
+  viewSpecDefinitions,
+  viewSpecSchema,
+  type JsonValue,
+} from "../packages/contracts/object/src/index.ts";
 import { schemaKey } from "../plugins/platform/contract-validator/src/schema-key.ts";
 import { assertClosedSchema } from "../plugins/platform/contract-validator/tools/schema-profile.ts";
 import { bundleSchemas } from "../tools/contract-validator/build.ts";
@@ -73,20 +78,20 @@ async function compileViews() {
   const schemas = wrappers.map((schema, i) => ({ schema, location: `view declaration ${String(i)}` }));
   const js = await bundleSchemas(schemas);
   const url = `data:text/javascript;base64,${Buffer.from(js).toString("base64")}`;
-  const { validators } = (await import(url)) as { validators: ReadonlyMap<string, (input: unknown) => boolean> };
+  const { validators } = (await import(url)) as { validators: ReadonlyMap<string, (input: JsonValue) => boolean> };
   return { js, validators };
 }
 
-function wrap(value: unknown, depth: number, next: (x: unknown) => unknown): unknown {
+function wrap(value: JsonValue, depth: number, next: (node: JsonValue) => JsonValue): JsonValue {
   for (let i = 0; i < depth; i++) value = next(value);
   return value;
 }
 
-const group = (node: unknown) => ({ op: "and", items: [node] });
+const group = (node: JsonValue) => ({ op: "and", items: [node] });
 const leaf = { op: "eq", field: "status" } as const;
-const settingsFor = (value: unknown) => ({ filter: { ...leaf, value } });
-const jsonAt = (value: unknown, depth: number) => wrap(value, depth, (node) => [{ next: node }]);
-const fixtures: readonly (readonly [unknown, boolean])[] = [
+const settingsFor = (value: JsonValue) => ({ filter: { ...leaf, value } });
+const jsonAt = (value: JsonValue, depth: number) => wrap(value, depth, (node) => [{ next: node }]);
+const fixtures: readonly (readonly [JsonValue, boolean])[] = [
   [{ filter: leaf }, true],
   [settingsFor(null), true],
   [{ filter: wrap(leaf, 8, group) }, true],

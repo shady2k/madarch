@@ -1,3 +1,5 @@
+import { graphOperationsClient } from "../packages/contracts/graph/src/operations.ts";
+import { fixtureFillRun } from "../test-support/fill-test-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { McpOverAcpCaller } from "../plugins/ai/acp/node_modules/@agentclientprotocol/sdk/dist/v1/unstable/acp.js";
@@ -104,30 +106,32 @@ async function runWireCase(
 ) {
   await k.start();
   await k.use(operations, async (svc: Operations) => {
-    await svc.invoke("fill.run", { source: { kind: "git-repo", revision: "HEAD" } });
-    const d =
-      (
-        (await svc.invoke("graph.search", { type: "symbol", fields: { name: "search" } })) as {
-          items: { id: string }[];
-        }
-      ).items[0]?.id ?? "";
-    assert.ok(d);
+    await fixtureFillRun.dispatch.call(svc, { source: { kind: "git-repo", revision: "HEAD" } });
+    const found = await graphOperationsClient(svc).search({ type: "symbol", fields: { name: "search" } });
+    const d = found.items[0]?.id;
+    assert.ok(typeof d === "string" && d.length > 0);
     setDoc(d);
-    const res = (await k.use(scopedOperations, (sc) =>
-      sc.invoke(
-        wireAuth(host, mode),
-        host.current().permissions,
-        "fill.run",
+    const res = await k.use(scopedOperations, (sc) =>
+      fixtureFillRun.diagnostics.call(
+        {
+          invoke: (name, input, signal) =>
+            sc.invoke(
+              wireAuth(host, mode),
+              host.current().permissions,
+              name,
+              input,
+              signal ?? new AbortController().signal,
+              () => undefined,
+            ),
+        },
         {
           source: { kind: "git-repo", revision: "HEAD" },
           requestId: mode,
           producers: ["agent"],
           budget: mode === "overspend" ? { maxTokens: 5 } : budget,
         },
-        new AbortController().signal,
-        () => undefined,
       ),
-    )) as { value: { nodesWritten: number; status: string; problems: unknown[] } };
+    );
     assert.equal(res.value.nodesWritten, mode === "unknown" ? 0 : 1, JSON.stringify(res));
     if (mode === "overspend") assert.match(JSON.stringify(res.value.problems), /token budget/i);
     if (mode === "unknown") await assertLedger(k, mode, ws, 24_000, 16);

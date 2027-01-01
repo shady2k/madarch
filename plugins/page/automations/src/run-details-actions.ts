@@ -1,4 +1,4 @@
-import { hashHref, record, type UiComponentContext } from "@madarch/contract-ui";
+import { hashHref, type UiComponentContext, jsonObject } from "@madarch/contract-ui";
 import type { Page } from "./model.ts";
 import { available, fText, isCancellable, isRuleEnabled, runStatusOf, type Bindings, type Row } from "./rows.tsx";
 
@@ -42,7 +42,7 @@ export function restartAction(props: RestartProps): (() => void) | undefined {
   return () => {
     void page.invokeResult(op, { id: target.ruleId, revision: target.revision }).then((result) => {
       if (!result.ok) return;
-      const started = record(record(result.response)?.value);
+      const started = jsonObject(jsonObject(result.response)?.value);
       const startedId = fText(started, b.runFields?.id);
       if (startedId && prefix) {
         location.hash = hashHref(prefix, id, "runs", startedId);

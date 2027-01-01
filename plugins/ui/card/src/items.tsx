@@ -1,42 +1,41 @@
 import type { ReactElement } from "react";
 import { cn, type UiBadgeProps, type UiComponentContext, type UiIconProps } from "@madarch/contract-ui";
 import type { CardListItem, CardVariant } from "./card-props.ts";
+import { renderInlineText } from "./header.tsx";
 import { t } from "./messages.ts";
 
 const READING_LINK_CLS =
   "flex min-w-0 items-center justify-between gap-2 rounded-[var(--radius-row)] px-1 py-0.5 text-ink no-underline transition-colors duration-150 hover:bg-[var(--surface-hover)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink";
 
 function ItemContent({
+  context,
   item,
   structured,
   linkLabel,
 }: {
+  readonly context: UiComponentContext;
   readonly item: CardListItem;
   readonly structured: boolean;
   readonly linkLabel: boolean;
 }): ReactElement {
-  const cls = cn(
-    "break-words [overflow-wrap:anywhere]",
-    structured ? "text-[15px] font-medium leading-[1.4]" : "text-small font-medium",
-  );
+  const cls = cn("break-words", structured ? "text-[15px] font-medium leading-[1.4]" : "text-small font-medium");
+  const labelContent = renderInlineText(context, item.label);
   const label =
     linkLabel && item.href ? (
       <a href={item.href} className={cn(cls, "text-ink no-underline hover:underline")}>
-        {item.label}
+        {labelContent}
       </a>
     ) : (
-      <span className={cls}>{item.label}</span>
+      <span className={cls}>{labelContent}</span>
     );
-  const descCls = "mt-0.5 block break-words [overflow-wrap:anywhere] text-[13px] leading-[1.4] text-muted";
+  const descCls = "mt-0.5 block break-words text-[13px] leading-[1.4] text-muted";
   return (
     <span className="block min-w-0 flex-1">
-      <span
-        className={cn("block min-w-0 break-words [overflow-wrap:anywhere]", structured ? "text-[15px]" : "text-small")}
-      >
+      <span className={cn("block min-w-0 break-words", structured ? "text-[15px]" : "text-small")}>
         {label}
         {item.meta ? <span className={cn("text-muted", structured && "text-[13px]")}>{` ${item.meta}`}</span> : null}
       </span>
-      {item.description ? <span className={descCls}>{item.description}</span> : null}
+      {item.description ? <span className={descCls}>{renderInlineText(context, item.description)}</span> : null}
     </span>
   );
 }
@@ -83,7 +82,7 @@ function CardItemRow({
       <li className={liCls}>
         <a href={item.href} className={READING_LINK_CLS}>
           {iconEl}
-          <ItemContent item={item} structured linkLabel={false} />
+          <ItemContent context={context} item={item} structured linkLabel={false} />
           {extras}
         </a>
       </li>
@@ -94,7 +93,7 @@ function CardItemRow({
     <li className={liCls}>
       <div className={rowCls}>
         {iconEl}
-        <ItemContent item={item} structured={structured} linkLabel />
+        <ItemContent context={context} item={item} structured={structured} linkLabel />
         {extras}
       </div>
     </li>

@@ -1,3 +1,4 @@
+import type { UiContribution } from "../packages/contracts/ui/src/index.ts";
 import { runInNewContext } from "node:vm";
 import { expect, test } from "bun:test";
 import { HOT_RELOAD_LINES } from "../plugins/interface/web/src/live-reload-script.ts";
@@ -42,7 +43,7 @@ function harness(slots: ReturnType<typeof loadSlots>, initial: readonly BrowserC
     },
     initial,
   );
-  const emit = (type: string, changed: readonly unknown[], removed: SlotUpdate["removed"] = []) => {
+  const emit = (type: string, changed: readonly UiContribution[], removed: SlotUpdate["removed"] = []) => {
     listeners.get(type)?.({ type, data: JSON.stringify({ changed, removed }) });
   };
   return { imports, emit, invalidations: () => invalidations };
@@ -67,7 +68,13 @@ const declaration: BrowserContribution = {
     node: { componentId: "fixture.tab", instanceId: "tab" },
   },
 };
-const source = { slot: "component", componentId: "fixture.tab", version: "1.0.0", url: "/tab.js", framework: "react" };
+const source: UiContribution = {
+  slot: "component",
+  componentId: "fixture.tab",
+  version: "1.0.0",
+  url: "/tab.js",
+  framework: "react",
+};
 const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
 
 test("generated live loader reconciles reconnect and cannot resurrect a removed pending import", async () => {

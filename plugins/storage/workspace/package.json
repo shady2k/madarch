@@ -9,12 +9,23 @@
         "name": "workspace.state",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Хранилище рабочих пространств",
+        "description": "Хранилище «Хранилище рабочих пространств»."
+      },
+      "en": {
+        "title": "Workspace",
+        "description": "Storage plugin for workspace."
+      }
+    }
   },
   "exports": {
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@madarch/contract-storage": "workspace:*",
     "@madarch/contract-workspace-state": "workspace:*",
     "@madarch/plugin-api": "workspace:*"
   }

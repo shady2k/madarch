@@ -1,12 +1,13 @@
 import { useState } from "react";
+import { localization } from "@madarch/contract-i18n";
 import {
   hashHref,
-  record,
   type JsonValue,
   type UiCollectionRowControls,
   type UiCollectionViewProps,
   type UiComponentContext,
   type ViewSpec,
+  jsonObject,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import {
@@ -23,7 +24,13 @@ import {
 } from "./rows.tsx";
 import type { Page } from "./model.ts";
 
-export const formatDate = (raw: string) => (Number.isFinite(Date.parse(raw)) ? new Date(raw).toLocaleString() : "");
+type Json = JsonValue | undefined;
+
+export const formatDate = (raw: string) => {
+  if (!Number.isFinite(Date.parse(raw))) return "";
+  const lang = localization()?.language() ?? "en";
+  return new Date(raw).toLocaleString(lang, { dateStyle: "medium", timeStyle: "short" });
+};
 
 export function durationText(started: string, finished: string): string {
   const delta = Date.parse(finished) - Date.parse(started);
@@ -35,8 +42,8 @@ export function durationText(started: string, finished: string): string {
 }
 export const attentionVariants = (b: Bindings) =>
   Object.fromEntries((b.runStatus?.attention ?? []).map((st) => [statusText(b, st).toLowerCase(), "attention"]));
-const countOf = (value: unknown, fallback = 0) => (typeof value === "number" ? value : fallback);
-const summaryOf = (b: Bindings, row: Row) => record(row[b.runFields?.summary ?? ""]);
+const countOf = (value: Json, fallback = 0) => (typeof value === "number" ? value : fallback);
+const summaryOf = (b: Bindings, row: Row) => jsonObject(row[b.runFields?.summary ?? ""]);
 function runSummary(b: Bindings, row: Row): string {
   const summary = summaryOf(b, row);
   const records = countOf(summary?.records);
@@ -51,10 +58,8 @@ function runSummary(b: Bindings, row: Row): string {
   );
 }
 const fieldLabels = {
-  trigger: "when-runs",
-  action: "action",
+  timing: "status",
   lastRun: "last-run",
-  nextRun: "next-run",
   status: "status",
   startedAt: "started",
   duration: "duration",
@@ -233,6 +238,7 @@ export function useRunsView(
   );
   return {
     ...table,
+    mobileColumns: defaults,
     columnsOnly: true,
     allowed: ["preview"],
     onIntent: (intent) => {

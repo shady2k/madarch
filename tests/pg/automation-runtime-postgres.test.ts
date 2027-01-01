@@ -5,14 +5,17 @@ import {
   automationRuntime,
   automationStore,
   type AutomationRule,
-  type AutomationRun,
   type AutomationStore,
 } from "../../packages/contracts/automation/src/index.ts";
 import { operations, operationRegistry, scopedOperations } from "../../packages/contracts/operations/src/index.ts";
-import { queue } from "../../packages/contracts/queue/src/index.ts";
+import { queue, type Delivery, type JsonValue } from "../../packages/contracts/queue/src/index.ts";
 import { storage } from "../../packages/contracts/storage/src/index.ts";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
-import { createAutomationRunOperations } from "../../plugins/platform/automation-operations/src/index.ts";
+import {
+  cancelAutomationRun,
+  createAutomationRunOperations,
+  startAutomationRun,
+} from "../../plugins/platform/automation-operations/src/index.ts";
 import { createQueuedAutomation } from "../../plugins/platform/automation/src/index.ts";
 import { createOperations } from "../../plugins/platform/operations/src/index.ts";
 import { createPgBossQueue } from "../../plugins/queue/pg-boss/src/index.ts";
@@ -33,14 +36,18 @@ async function verifyCancelled(store: AutomationStore, workspaceId: string, runI
   assert.fail("Cancellation was not persisted");
 }
 
-async function verifyProgress(store: AutomationStore, run: AutomationRun, signal: AbortSignal) {
+async function verifyProgress(
+  store: AutomationStore,
+  run: { workspaceId: string; runId: string },
+  signal: AbortSignal,
+) {
   assert.equal((await store.listProgress(run.workspaceId, run.runId, signal)).length, 1);
 }
 
-function worker(entered: (input: unknown) => void) {
+function worker(entered: (rule: AutomationRule) => void) {
   return createQueuedAutomation(async (rule, run, signal, report) => {
     await report({ at: run.startedAt, kind: "progress", value: "working" });
-    entered(rule.input);
+    entered(rule);
     if (!signal.aborted) {
       await new Promise<void>((resolve) => {
         signal.addEventListener(
@@ -56,7 +63,7 @@ function worker(entered: (input: unknown) => void) {
   });
 }
 
-function fixture(rule: AutomationRule, entered?: (input: unknown) => void) {
+function fixture(rule: AutomationRule, entered?: (rule: AutomationRule) => void) {
   const host = {
     current: () => ({
       workspaceId: rule.workspaceId,
@@ -68,10 +75,11 @@ function fixture(rule: AutomationRule, entered?: (input: unknown) => void) {
     }),
     subscribe: () => () => undefined,
   };
+  const pgStorage = createPostgresAutomationStorage();
   return createKernel({
     plugins: [
       createPostgres({ connectionString: PG_URL }),
-      createPostgresAutomationStorage(),
+      pgStorage,
       createPgBossQueue(Boolean(entered)),
       entered ? worker(entered) : createQueuedAutomation(),
       createOperations({ validator: createContractValidator(), host, ruleHost: () => host, allowRegistration: true }),
@@ -79,7 +87,7 @@ function fixture(rule: AutomationRule, entered?: (input: unknown) => void) {
     ],
     grants: {
       ...PG_GRANTS,
-      "automation-storage-postgres": { read: [storage], provide: [automationStore] },
+      "automation-storage-postgres": { read: [storage], provide: pgStorage.manifest.provides },
       "pg-boss": { read: [storage], provide: [queue] },
       "automation-runtime": {
         read: [automationStore, queue, scopedOperations],
@@ -94,27 +102,32 @@ function fixture(rule: AutomationRule, entered?: (input: unknown) => void) {
   });
 }
 
-const dispatchInput = (depth: number): unknown =>
-  Array.from({ length: depth }).reduce<unknown>((value) => [value], { source: "one-time" });
-async function startRun(kernel: ReturnType<typeof createKernel>, rule: AutomationRule): Promise<AutomationRun> {
+const dispatchInput = (depth: number): JsonValue =>
+  Array.from({ length: depth }).reduce<JsonValue>((value) => [value], { source: "one-time" });
+async function startRun(kernel: ReturnType<typeof createKernel>, rule: AutomationRule) {
   const receipt = await kernel.use(operations, async (ops) => {
     const start = (depth: number) =>
-      ops.invoke("automation.run.start", { id: rule.ruleId, revision: rule.revision, input: dispatchInput(depth) });
+      startAutomationRun.call(ops, { id: rule.ruleId, revision: rule.revision, input: dispatchInput(depth) });
     await assert.rejects(() => start(63), /Invalid input/);
     return start(62);
   });
-  return (receipt as { value: AutomationRun }).value;
+  return receipt.value;
 }
 
 async function verifyDefaults(kernel: ReturnType<typeof createKernel>, rule: AutomationRule, signal: AbortSignal) {
   const saved = await kernel.use(automationStore, (store) => store.getRule(rule.workspaceId, rule.ruleId, signal));
   assert.deepEqual(saved?.input, { source: "saved-default" });
 }
+async function cancelRun(kernel: ReturnType<typeof createKernel>, run: { runId: string }) {
+  const result = await kernel.use(operations, (ops) => cancelAutomationRun.call(ops, { id: run.runId }));
+  assert.deepEqual(result, { outcome: "committed", value: { id: run.runId } });
+}
+
 void test(
   "PostgreSQL queue dispatches a persisted automation run and records cancellation",
   { timeout: 15000 },
   async () => {
-    const started = Promise.withResolvers<unknown>();
+    const started = Promise.withResolvers<AutomationRule>();
     const signal = NO_ABORT();
     const rule: AutomationRule = {
       workspaceId: crypto.randomUUID(),
@@ -136,13 +149,13 @@ void test(
       await kernel.use(automationStore, (store) => store.saveRule(rule, null, signal));
       const run = await startRun(client, rule);
       assert.equal(run.status, "queued");
-      assert.deepEqual(await started.promise, dispatchInput(62));
+      assert.deepEqual((await started.promise).input, dispatchInput(62));
       await verifyDefaults(kernel, rule, signal);
       await kernel.use(automationStore, (store) => verifyProgress(store, run, signal));
       await kernel.use(automationRuntime, async (runtime) => {
         assert.equal(await runtime.cancel(rule.workspaceId, run.runId, "bob", signal), false);
       });
-      await client.use(operations, (ops) => ops.invoke("automation.run.cancel", { id: run.runId }));
+      await cancelRun(client, run);
       await kernel.use(automationStore, async (store) => {
         await verifyCancelled(store, rule.workspaceId, run.runId);
         assert.equal((await store.listProgress(rule.workspaceId, run.runId, signal)).length, 1);
@@ -150,6 +163,63 @@ void test(
     } finally {
       await client.stop();
       await kernel.stop();
+    }
+  },
+);
+
+void test(
+  "delayed PostgreSQL events do not run a replaced rule, but fresh events run its new revision once",
+  { timeout: 20000 },
+  async () => {
+    const workspaceId = crypto.randomUUID();
+    const v1: AutomationRule = {
+      workspaceId,
+      ruleId: "event-rule",
+      revision: "1",
+      name: "Event rule",
+      principalId: "alice",
+      enabled: true,
+      trigger: { topic: "entity.created" },
+      operation: "fill.run",
+      permissions: [],
+    };
+    const v2 = { ...v1, revision: "2" };
+    const producer = fixture(v1);
+    const consumer = fixture(v2, () => undefined);
+    const signal = NO_ABORT();
+    const event = (id: string): Delivery => ({
+      channel: "automation",
+      subscriptionId: "automation.event",
+      notBefore: new Date().toISOString(),
+      event: { id, workspaceId, topic: "entity.created", payload: null },
+    });
+    try {
+      await producer.start();
+      await producer.use(automationStore, async (store) => {
+        assert.ok(await store.saveRule(v1, null, signal));
+        await producer.use(queue, (q) => q.enqueue([event("delayed")], signal));
+        assert.ok(await store.saveRule(v2, v1.revision, signal));
+        await Bun.sleep(5); // The delivery clock has millisecond precision; PostgreSQL's save clock does not.
+        const fresh = event("fresh");
+        await producer.use(queue, (q) => q.enqueue([fresh, fresh], signal));
+      });
+      await consumer.start();
+      const deadline = Date.now() + 8000;
+      while (Date.now() < deadline) {
+        const runs = await producer.use(automationStore, (store) => store.listRuns(workspaceId, signal));
+        if (runs.length === 1 && runs[0]?.ruleRevision === v2.revision) {
+          assert.deepEqual(
+            runs.map(({ ruleRevision, trigger }) => ({ ruleRevision, trigger })),
+            [{ ruleRevision: v2.revision, trigger: { kind: "event", topic: "entity.created", eventId: "fresh" } }],
+          );
+          return;
+        }
+        await Bun.sleep(25);
+      }
+      assert.fail("Both persisted source deliveries must complete");
+    } finally {
+      await consumer.stop();
+      await producer.stop();
     }
   },
 );

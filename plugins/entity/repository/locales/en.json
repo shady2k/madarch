@@ -16,6 +16,14 @@
   "rel-code.directory-repository:inverse": "Incoming: Directory in repository",
   "rel-code.file-repository:forward": "File in repository",
   "rel-code.file-repository:inverse": "Incoming: File in repository",
+  "rel-code.ci-workflow-repository:forward": "CI workflow in repository",
+  "rel-code.ci-workflow-repository:inverse": "Incoming: CI workflow in repository",
+  "rel-code.commit-repository:forward": "Commit in repository",
+  "rel-code.commit-repository:inverse": "Incoming: Commit in repository",
+  "rel-ops.release-repository:forward": "Release in repository",
+  "rel-ops.release-repository:inverse": "Incoming: Release in repository",
+  "rel-pr-repository:forward": "Belongs to repository",
+  "rel-pr-repository:inverse": "Has pull request",
   "rel-commit:forward": "Touches",
   "rel-commit:inverse": "Commit",
   "rel-contains:forward": "Contains",
@@ -23,5 +31,12 @@
   "rel-product.uses-repository:forward": "Outgoing: Uses repository",
   "rel-product.uses-repository:inverse": "Uses repository",
   "space": "Entities",
-  "title": "Repository"
+  "title": "Repository",
+  "rel-code.module-repository:forward": "Repository",
+  "rel-code.module-repository:inverse": "Contains module",
+  "field-default_branch-purpose": "Primary branch name of the repository.",
+  "field-history_shallow-purpose": "Whether Git history was fetched shallowly.",
+  "field-name-purpose": "Name of the repository.",
+  "field-tree_snapshot-purpose": "Commit or snapshot reference for the indexed tree.",
+  "field-url-purpose": "Remote Git URL of the repository."
 }

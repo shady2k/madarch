@@ -12,6 +12,16 @@
     "@modelcontextprotocol/server": "2.6.0"
   },
   "madarch": {
-    "id": "mcp"
+    "id": "mcp",
+    "locales": {
+      "ru": {
+        "title": "Подключение инструментов MCP",
+        "description": "Модуль приложения «Подключение инструментов MCP»."
+      },
+      "en": {
+        "title": "Mcp",
+        "description": "Application plugin for mcp."
+      }
+    }
   }
 }
