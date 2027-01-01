@@ -1,5 +1,7 @@
+import type { ObjectRef, ViewSpec } from "@madarch/contract-object";
 import { graph, type Scope } from "@madarch/contract-graph";
 import {
+  defineOperation,
   operationActor,
   type OperationContext,
   type OperationDescriptor,
@@ -7,7 +9,8 @@ import {
 } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
 import { entityId, readSnapshot, safeApply } from "@madarch/entity-runtime";
-import { isRec, nonEmpty } from "./eval.ts";
+import { z } from "zod";
+import { nonEmpty } from "./eval.ts";
 import { defaultsInput } from "./defaults.operation-schemas.ts";
 import { schema } from "./schema.ts";
 
@@ -15,23 +18,48 @@ type ResolveScope = (c: OperationContext) => Scope;
 
 const SKIP_OWNERS = new Set(["data-collection", "data-query", "saved-view", "block"]);
 
-export async function isDefaultQuery(node: Readonly<Record<string, unknown>>, desc: OperationDescriptor) {
-  const key = nonEmpty(node["slug"]);
+export async function isDefaultQuery(key: string | undefined, id: string | undefined, desc: OperationDescriptor) {
   return Boolean(
     key &&
     desc.collection?.detail &&
     !SKIP_OWNERS.has(desc.owner) &&
     key.endsWith(`:${desc.owner}`) &&
-    node["id"] === (await entityId(schema.prefix, [key, null])),
+    id === (await entityId(schema.prefix, [key, null])),
   );
 }
 
-function parseDefaultsInput(raw: unknown) {
-  const obj = isRec(raw) ? raw : {};
-  const space = nonEmpty(obj["space"]) ?? "workspace";
-  const requestId = nonEmpty(obj["requestId"]) ?? `qdef-${crypto.randomUUID()}`;
-  return { space, requestId };
-}
+const optionalText = z.string().trim().min(1).optional().catch(undefined);
+const defaultOptions = z.object({ space: optionalText, requestId: optionalText }).catch({});
+const translationSettings = z.object({ contentLanguage: optionalText });
+const savedViews = z.object({
+  views: z.array(
+    z
+      .object({ isDefault: z.literal(true) })
+      .nullable()
+      .catch(null),
+  ),
+});
+
+const readTranslationLanguage = defineOperation<Record<string, never>, string | undefined>(
+  "workspace.translation-settings",
+  (raw) => translationSettings.safeParse(raw).data?.contentLanguage,
+);
+const hasDefaultSavedView = defineOperation<{ source: ObjectRef }, boolean | undefined>(
+  "saved-view.list-for-source",
+  (raw) =>
+    raw === undefined ? undefined : Boolean(savedViews.safeParse(raw).data?.views.some((view) => view !== null)),
+);
+const saveDefaultView = defineOperation<
+  {
+    requestId: string;
+    source: ObjectRef;
+    key: string;
+    title: string;
+    isDefault: true;
+    settings: ViewSpec;
+  },
+  undefined
+>("saved-view.save", () => undefined);
 
 function buildDefaultQueryNode(
   id: string,
@@ -57,9 +85,11 @@ function buildDefaultQueryNode(
 
 async function workspaceContentLanguage(context: OperationContext, signal: AbortSignal): Promise<string> {
   const invoke = context.scopedInvoke ?? context.invoke;
-  const settings = await invoke?.("workspace.translation-settings", {}, signal).catch(() => undefined);
+  const language = invoke
+    ? await readTranslationLanguage.call({ invoke }, {}, signal).catch(() => undefined)
+    : undefined;
   signal.throwIfAborted();
-  return (isRec(settings) ? nonEmpty(settings["contentLanguage"]) : undefined) ?? "en";
+  return language ?? "en";
 }
 
 function defaultTitle(desc: OperationDescriptor, language: string): string {
@@ -109,42 +139,35 @@ async function maybeEnsureDefaultView(
 ): Promise<void> {
   const invoke = context.scopedInvoke ?? context.invoke;
   if (!invoke) return;
-  const saved = await invoke(
-    "saved-view.list-for-source",
-    { source: { entityKind: schema.kind, id: queryId } },
-    signal,
-  ).catch(() => undefined);
-  if (saved === undefined) return;
-  if (
-    isRec(saved) &&
-    Array.isArray(saved["views"]) &&
-    saved["views"].some((view: unknown) => isRec(view) && view["isDefault"] === true)
-  )
-    return;
-  await invoke(
-    "saved-view.save",
-    {
-      requestId: `${requestId}:sv:${owner}`,
-      source: { entityKind: schema.kind, id: queryId },
-      key: `${space}:${owner}:default`,
-      title,
-      isDefault: true,
-      settings: { display: "table", density: "normal" },
-    },
-    signal,
-  ).catch(() => undefined);
+  const source = { entityKind: schema.kind, id: queryId };
+  const exists = await hasDefaultSavedView.call({ invoke }, { source }, signal).catch(() => undefined);
+  if (exists !== false) return;
+  await saveDefaultView
+    .call(
+      { invoke },
+      {
+        requestId: `${requestId}:sv:${owner}`,
+        source,
+        key: `${space}:${owner}:default`,
+        title,
+        isDefault: true,
+        settings: { display: "table", density: "normal" },
+      },
+      signal,
+    )
+    .catch(() => undefined);
 }
 
 async function ensureDefaults(
   ctx: PluginContext,
   resolveScope: ResolveScope,
   now: () => string,
-  raw: unknown,
+  options: z.output<typeof defaultOptions>,
   context: OperationContext,
 ) {
   const signal = AbortSignal.any([ctx.signal, context.signal]);
   signal.throwIfAborted();
-  const { space, requestId } = parseDefaultsInput(raw);
+  const { space = "workspace", requestId = `qdef-${crypto.randomUUID()}` } = options;
   const reads = context.describeWorkspaceReads?.() ?? [];
   const sources = reads.filter((d) => d.collection?.detail !== undefined && !SKIP_OWNERS.has(d.owner));
   const scope = resolveScope(context);
@@ -176,6 +199,6 @@ export function createEnsureDefaultsOp(
     mode: "write",
     scope: "workspace",
     inputSchema: defaultsInput,
-    handler: (raw, context) => ensureDefaults(ctx, resolveScope, now, raw, context),
+    handler: (raw, context) => ensureDefaults(ctx, resolveScope, now, defaultOptions.parse(raw), context),
   };
 }

@@ -2,7 +2,7 @@ import type { OperationSpec } from "@madarch/contract-operations";
 import type { Plugin } from "@madarch/plugin-api";
 import { defineEntity } from "@madarch/entity-runtime";
 import { createEnsureDefaultsOp, isDefaultQuery } from "./defaults.ts";
-import { isRec } from "./eval.ts";
+import { isRec, nonEmpty } from "./eval.ts";
 import { createQueryRowsOp } from "./rows.ts";
 import { schema } from "./schema.ts";
 
@@ -18,7 +18,12 @@ function withDefaultTitle(op: OperationSpec): OperationSpec {
       if (!isRec(result) || !isRec(result["entity"])) return result;
       const entity = result["entity"];
       const source = context.describeWorkspaceReads?.().find((desc) => desc.name === entity["sourceOperation"]);
-      return source && (await isDefaultQuery(entity, source))
+      return source &&
+        (await isDefaultQuery(
+          nonEmpty(entity["slug"]),
+          typeof entity["id"] === "string" ? entity["id"] : undefined,
+          source,
+        ))
         ? { ...result, titleSourceOperation: source.name }
         : result;
     },
