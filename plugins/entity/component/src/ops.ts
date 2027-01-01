@@ -106,8 +106,8 @@ function componentListFilter(input: Partial<ComponentListInput>) {
   ];
   return items.length ? { op: "and" as const, items } : undefined;
 }
-async function listEntities(rt: EntityRuntime, raw: unknown, ctx: OperationContext) {
-  const input = withPage(raw as Partial<ComponentListInput> & Record<string, unknown>);
+async function listEntities(rt: EntityRuntime, raw: Partial<ComponentListInput>, ctx: OperationContext) {
+  const input = withPage(raw);
   const access = checkedScope(rt, ctx);
   const types = ctx.principal.types;
   if (types && !types.includes("*") && !types.includes("component")) return { items: [], total: 0 };
@@ -155,7 +155,7 @@ function listOp(rt: EntityRuntime): OperationSpec {
         incomingField: "incoming",
       },
     },
-    handler: (raw, ctx) => listEntities(rt, raw, ctx),
+    handler: (raw, ctx) => listEntities(rt, raw as Partial<ComponentListInput>, ctx),
   };
 }
 function searchOp(rt: EntityRuntime): OperationSpec {
