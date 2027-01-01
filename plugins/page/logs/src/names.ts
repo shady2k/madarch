@@ -1,11 +1,11 @@
 import { graphOperation } from "@madarch/contract-graph/operations";
 import { record, type UiComponentContext } from "@madarch/contract-ui";
-
 import { eventRelation, isRelation } from "@madarch/contract-graph";
+import type { EventItem } from "./event-row.tsx";
+
 export { isRelation };
-const str = (v: unknown) => (typeof v === "string" && v.trim() ? v : undefined);
 export const edgeOf = eventRelation;
-export function entityNames(items: readonly { labels?: unknown }[]): ReadonlyMap<string, string> {
+export function entityNames(items: readonly Pick<EventItem, "labels">[]): ReadonlyMap<string, string> {
   const names = new Map<string, string>();
   for (const item of items) {
     for (const [id, label] of Object.entries(record(item.labels) ?? {})) {
@@ -23,7 +23,9 @@ export async function searchGraphIds(
   const result = await graphOperation.search
     .call({ invoke: (name, input) => ctx.invoke(name, input, sig) }, { query, limit: 5 })
     .catch(() => null);
-  return (result?.items ?? []).map((row) => str(row.id)).filter((id): id is string => id !== undefined);
+  return (result?.items ?? [])
+    .map((row) => row.id)
+    .filter((id): id is string => typeof id === "string" && Boolean(id.trim()));
 }
 export const matchIds = (names: ReadonlyMap<string, string>, extra: readonly string[], search: string) => {
   const q = search.toLowerCase();
