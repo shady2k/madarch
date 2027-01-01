@@ -107,7 +107,12 @@ async function verifyRenameAndUpsert(env: MsEnv, id: string, ruleId: string): Pr
 }
 
 async function verifyBoundLegacy(env: MsEnv, legacyId: string, ruleId: string): Promise<void> {
-  await env.call("milestone.update", { requestId: "bind-id", id: legacyId, patch: { identifier: "MS-STAGE-2" } });
+  await env.call("milestone.update", {
+    requestId: "bind-id",
+    id: legacyId,
+    patch: { identifier: "MS-STAGE-2", name: "Stage 2 (bound)" },
+  });
+  assert.equal((await env.call<MsView>("milestone.get", { id: legacyId })).entity.name, "Stage 2 (bound)");
   await assert.rejects(() =>
     env.call("milestone.update", { requestId: "rebind", id: legacyId, patch: { identifier: "MS-OTHER" } }),
   );
