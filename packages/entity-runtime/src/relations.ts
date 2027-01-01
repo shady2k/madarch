@@ -2,6 +2,7 @@ import { operationActor, PublicOperationError, type OperationContext } from "@ma
 import { apply, checkAccess, readByIds, type Edge, type RecordData, type Runtime, type Snapshot } from "./graph.ts";
 import { batchEntries, commitBatch, remember, type Prepared } from "./batch.ts";
 import { edgeId as hashId } from "./identity.ts";
+import { withGroundingRelation, type GroundingPolicy } from "./grounding.ts";
 import { sameProps, splitProvenance, string, type EntitySchema, type RelationRules } from "./schema.ts";
 export interface RelationRule {
   readonly prefix: string;
@@ -9,6 +10,7 @@ export interface RelationRule {
   readonly unscopedKey?: true;
   readonly keyEdge?: { readonly relationType: string; readonly optional?: boolean; readonly linkable?: true };
   readonly relations: RelationRules;
+  readonly grounding?: GroundingPolicy;
 }
 export type EdgeIdFn = (rel: string, fromId: string, toId: string) => string | undefined | Promise<string | undefined>;
 export const checkId = (s: string): string => {
@@ -32,8 +34,8 @@ export const enrichEdgeLabel = (edge: Edge, peer?: RecordData): Edge => {
   const label = nodeLabel(peer);
   return label ? { ...edge, label } : edge;
 };
-const hasOwner = (r: RelationRule, type: string, fk: string, tk: string) =>
-  (fk === r.prefix && r.relations.out.includes(type)) || (tk === r.prefix && r.relations.in.includes(type));
+const hasOwner = (prefix: string, relations: RelationRules, type: string, fk: string, tk: string) =>
+  (fk === prefix && relations.out.includes(type)) || (tk === prefix && relations.in.includes(type));
 const checkEndpoints = (ep: RelationRules["endpoints"], type: string, fk: string, tk: string) => {
   const rule = ep && Object.hasOwn(ep, type) ? ep[type] : undefined;
   if (rule && (!rule[0].includes(fk) || !rule[1].includes(tk))) throw new Error("Invalid relation direction");
@@ -70,11 +72,12 @@ function validateLink(r: RelationRule, sn: Snapshot, { relationType, fromId, toI
   const [fromNode, toNode] = [sn.nodes.get(fromId), sn.nodes.get(toId)];
   const [fk, tk] = [fromNode?.entityType, toNode?.entityType];
   if (!fk || !tk || fromId === toId) throw new Error("Invalid relation endpoints");
-  if (!hasOwner(r, relationType, fk, tk)) throw new Error("Relation not permitted by entity schema");
+  const relations = withGroundingRelation(r);
+  if (!hasOwner(r.prefix, relations, relationType, fk, tk)) throw new Error("Relation not permitted by entity schema");
   if (on) {
     checkExactEndpoints(r, relationType, fk, tk);
-    checkEndpoints(r.relations.endpoints, relationType, fk, tk);
-    checkEndpointValues(r.relations.endpointValues, relationType, fromNode, toNode);
+    checkEndpoints(relations.endpoints, relationType, fk, tk);
+    checkEndpointValues(relations.endpointValues, relationType, fromNode, toNode);
   }
 }
 const parseNote = (fields: RecordData): string | undefined => {

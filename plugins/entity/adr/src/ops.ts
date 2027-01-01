@@ -16,6 +16,7 @@ import {
   describeCatalogSources,
   describeSchemaRelations,
   filterRelations,
+  withGroundingRelation,
 } from "@madarch/entity-runtime";
 import {
   operationActor,
@@ -47,6 +48,7 @@ import { upsertOp } from "./upsert.ts";
 import { relationId } from "./relation-id.ts";
 const entitySchema = () => ({
   ...ADR_TYPE_RULE,
+  relations: withGroundingRelation(ADR_TYPE_RULE),
   directedRelations: describeSchemaRelations(ADR_TYPE_RULE),
   catalogSources: describeCatalogSources(ADR_TYPE_RULE.sources),
 });

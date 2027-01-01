@@ -12,6 +12,8 @@ import { z } from "zod";
 import { operationsFor, type EntityOperationSpec, type EntityQuery } from "./operations.ts";
 export { describeRelationEndpoints, readView, type EntityOperationSpec, type ReadViewSpec } from "./operations.ts";
 import type { IdPrefixOverrides } from "./id-prefix.ts";
+import { withGroundingDefaults } from "./grounding.ts";
+export { withGroundingRelation } from "./grounding.ts";
 import { validateSchema, type EntitySchema } from "./schema.ts";
 export {
   decodeSourcePage,
@@ -77,7 +79,8 @@ type EntityDefinition = EntitySchema & {
 };
 type ExtendOperations = (ctx: PluginContext, operations: readonly EntityOperationSpec[]) => readonly OperationSpec[];
 export function defineEntity(schema: EntityDefinition, queries: Readonly<Record<string, EntityQuery>> = {}) {
-  const { deletable, batching, universalWrites, ...def } = structuredClone(schema);
+  const { deletable, batching, universalWrites, ...rawDef } = structuredClone(schema);
+  const def = withGroundingDefaults(rawDef);
   const { prefix } = validateSchema(def);
   validateLabels(def);
   const extensions = Object.freeze([Object.freeze({ slot: "entity", id: def.kind })]);

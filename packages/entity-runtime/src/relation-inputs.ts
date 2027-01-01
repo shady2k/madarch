@@ -9,11 +9,14 @@ import {
   text,
 } from "./input-schema.ts";
 import { batchInput } from "./batch.ts";
+import { withGroundingRelation } from "./grounding.ts";
 import type { RelationRule } from "./relations.ts";
 export const directions = ["out", "in", "both"] as const;
-export const relationTypes = ({ relations: r, keyEdge }: RelationRule) => [
-  ...new Set([...r.out, ...r.in, ...(keyEdge ? [keyEdge.relationType] : []), ...(r.keyOnly ?? [])]),
-];
+export const relationTypes = (rule: RelationRule) => {
+  const r = withGroundingRelation(rule);
+  const { keyEdge } = rule;
+  return [...new Set([...r.out, ...r.in, ...(keyEdge ? [keyEdge.relationType] : []), ...(r.keyOnly ?? [])])];
+};
 export function relationInputs(rule: RelationRule & { readonly stampsRelationEvidence?: true }) {
   const allowed = relationTypes(rule);
   const relationType = allowed.length ? choices(allowed) : { ...text, pattern: "(?!)" };

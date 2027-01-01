@@ -1,5 +1,11 @@
 import type { GraphRow } from "@madarch/contract-graph";
-import { effectiveIdPrefix, nextIdentifier, unpackCreate, withIdentifierLock } from "@madarch/entity-runtime";
+import {
+  effectiveIdPrefix,
+  nextIdentifier,
+  unpackCreate,
+  withIdentifierLock,
+  withGroundingRelation,
+} from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
 import {
   createRelationOps,
@@ -37,6 +43,7 @@ import type { TaskEntity } from "./spec.ts";
 import { checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
 const entitySchema = () => ({
   ...TASK_TYPE_RULE,
+  relations: withGroundingRelation(TASK_TYPE_RULE),
   createFields: { causeId: { type: "text", required: true } },
   directedRelations: describeSchemaRelations(TASK_TYPE_RULE),
   catalogSources: describeCatalogSources(TASK_TYPE_RULE.sources),
