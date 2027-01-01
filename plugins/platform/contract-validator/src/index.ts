@@ -1,6 +1,6 @@
 import type { Plugin, ServiceCall } from "@madarch/plugin-api";
 import { validators } from "../../../../vendor/contract-validator/generated.mjs";
-import { assertCallbackRecord, assertJsonData, MAX_JSON_INPUT_NODES } from "./json-data.ts";
+import { assertCallbackRecord, assertJsonData, MAX_JSON_INPUT_NODES, type JsonData } from "./json-data.ts";
 import { schemaKey } from "./schema-key.ts";
 import {
   collectDeclaredPropertyNames,
@@ -10,9 +10,7 @@ import {
   validationIssuesFrom,
 } from "./validation.ts";
 
-type ValidatorWithErrors = ((input: unknown) => boolean) & { errors?: readonly unknown[] | null };
-
-function assertRuntimeInput(input: unknown): void {
+function assertRuntimeInput(input: unknown): asserts input is JsonData {
   try {
     assertJsonData(input, "$", MAX_JSON_INPUT_NODES);
   } catch (error) {
@@ -25,14 +23,16 @@ function assertRuntimeInput(input: unknown): void {
 
 function compile(schema: unknown): (input: unknown) => void {
   assertJsonData(schema);
-  const validator = validators.get(schemaKey(schema)) as ValidatorWithErrors | undefined;
+  const validator = validators.get(schemaKey(schema));
   if (!validator)
     throw new Error("Declare the schema in *.operation-schemas.ts and run bun tools/contract-validator/build.ts");
   const declaredNames = collectDeclaredPropertyNames(schema);
   return (input) => {
     assertRuntimeInput(input);
     if (validator(input)) return;
-    throw validationFailure(validationIssuesFrom(validator, input, declaredNames));
+    throw validationFailure(
+      validationIssuesFrom("errors" in validator ? validator.errors : undefined, input, declaredNames),
+    );
   };
 }
 
@@ -44,7 +44,7 @@ function hasCallbacks(value: unknown, methods: readonly string[]): boolean {
 // The registry validates this host-only declaration (which carries legacy parsers and handlers).
 function isOperationProvider(value: unknown): boolean {
   if (value === null || typeof value !== "object") return false;
-  return Array.isArray((value as { operations?: unknown }).operations);
+  return "operations" in value && Array.isArray(value.operations);
 }
 
 function isControl(kind: NonNullable<ServiceCall["controls"]>[number] | undefined, value: unknown): boolean {
