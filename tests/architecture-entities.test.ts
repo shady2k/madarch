@@ -168,14 +168,15 @@ void it("validates domain type enum and enforces specialized relation endpoints"
 
 void it("wires all 6 architectural types, excludes document, and derives host permissions from presets", () => {
   const ids: readonly string[] = PRODUCT_MANAGEMENT_PRESET.sections.map((s) => s.id);
+  const presetPermissions = new Set<string>(PRODUCT_MANAGEMENT_PRESET.permissions);
   for (const [prefix] of ARCH_PLUGINS) {
     assert.ok(ids.includes(prefix), `missing section: ${prefix}`);
-    assert.ok(PRODUCT_MANAGEMENT_PRESET.permissions.includes(`${prefix}.read`));
-    assert.ok(PRODUCT_MANAGEMENT_PRESET.permissions.includes(`${prefix}.write`));
+    assert.ok(presetPermissions.has(`${prefix}.read`));
+    assert.ok(presetPermissions.has(`${prefix}.write`));
   }
   assert.ok(!ids.includes("document"));
   const documentPermissions = ["document.read", "document.write"];
-  for (const permission of documentPermissions) assert.ok(!PRODUCT_MANAGEMENT_PRESET.permissions.includes(permission));
+  for (const permission of documentPermissions) assert.ok(!presetPermissions.has(permission));
   const sourceOps: readonly string[] = PRODUCT_MANAGEMENT_PRESET.views.sources.sections.map((s) => s.operation);
   const documentList = defineEntityTestOperation("document.list", graphRow);
   assert.ok(!sourceOps.includes(documentList.name));

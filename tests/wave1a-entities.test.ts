@@ -150,7 +150,7 @@ async function verifyIsolatedCrud(entry: WaveEntry): Promise<void> {
     await kernel.use(operations, async (api) => {
       const descriptors = entityTestOperations(entry.prefix);
       assert.equal(api.describe(descriptors.list.name)?.collection?.idPrefix, entry.idPrefix);
-      const res = await entityTestOperations(entry.prefix).create.call(api, {
+      const res = await descriptors.create.call(api, {
         requestId: `create-${entry.prefix}`,
         ...entry.input,
       });
@@ -251,7 +251,7 @@ void it("wave 1A enforces directed relation endpoints on both write surfaces", a
           requestId: `rel-create-${entry.prefix}`,
           ...entry.input,
         });
-        ids[entry.prefix] = String(res.value.entity.id);
+        ids[entry.prefix] = res.value.entity.id;
       }
       await assertEndpointCases(api, ids);
     });
@@ -276,8 +276,8 @@ async function assertGoalParentDeferred(api: Operations): Promise<void> {
       goalLink.call(api, {
         requestId: "goal-parent-ab",
         relationType: "parent",
-        fromId: String(a.value.entity.id),
-        toId: String(b.value.entity.id),
+        fromId: a.value.entity.id,
+        toId: b.value.entity.id,
       }),
     /Invalid input: field "relationType" must be one of the allowed values/,
     "goal.parent must be rejected while deferred",
