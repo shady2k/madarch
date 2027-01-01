@@ -27,10 +27,6 @@ class UnconfirmedStatement extends Error {
     super("Statement has no verified source");
   }
 }
-const rejected = (cause: unknown) =>
-  Object.assign(new Error("Atomic graph operation rejected", { cause }), {
-    outcome: "rolled_back",
-  });
 
 function currentUnit(current: AsyncLocalStorage<Unit>, scope: Scope) {
   const unit = current.getStore();
@@ -65,11 +61,14 @@ function batchReceipt(scope: Scope, options: AtomicOptions | undefined) {
   const key = `${universalReceiptPrefix}${JSON.stringify([scope.subject, scope.audit?.actor.id ?? scope.subject, options.key])}`;
   return { key, intent: options.intent };
 }
-function atomicRejection(error: Error) {
-  const evidence: unknown = error.cause;
-  if (evidence instanceof DryRun) return { outcome: "rolled_back", preview: true } as const;
+function rejected(options: ErrorOptions, evidence?: DryRun | UnconfirmedStatement) {
+  const error = Object.assign(new Error("Atomic graph operation rejected", options), { outcome: "rolled_back" });
+  return { error, result: atomicRejection(evidence) };
+}
+function atomicRejection(evidence: DryRun | UnconfirmedStatement | undefined) {
   if (evidence instanceof UnconfirmedStatement)
     return { outcome: "rolled_back", reason: "unconfirmed_statement", gaps: evidence.gaps } as const;
+  if (evidence) return { outcome: "rolled_back", preview: true } as const;
   return { outcome: "rolled_back" } as const;
 }
 async function processUnit(
@@ -122,7 +121,7 @@ function createAtomic(
     const execution: {
       existing?: NonNullable<Awaited<ReturnType<typeof existingReceipt>>>;
       results?: ApplyOutcome["results"];
-      rejection?: Error;
+      rejection?: ReturnType<typeof rejected>;
     } = {};
     try {
       const outcome = await storage.transaction(scope, signal, async (tx) => {
@@ -138,13 +137,15 @@ function createAtomic(
           if (receipt)
             await tx.record(receipt.key, JSON.stringify({ intent: receipt.intent, results: execution.results }));
         } catch (cause) {
-          execution.rejection = rejected(cause);
-          throw execution.rejection;
+          const evidence = cause instanceof DryRun || cause instanceof UnconfirmedStatement ? cause : undefined;
+          execution.rejection = rejected({ cause }, evidence);
+          throw execution.rejection.error;
         }
       });
       return settleAtomic(outcome, execution);
     } catch (error) {
-      if (error instanceof Error && error === execution.rejection) return atomicRejection(error);
+      const rejection = execution.rejection;
+      if (rejection && error === rejection.error) return rejection.result;
       throw error;
     }
   };
