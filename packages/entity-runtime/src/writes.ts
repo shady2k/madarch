@@ -16,6 +16,7 @@ import { effectiveIdPrefix, nextIdentifier, withIdentifierLock } from "./id-pref
 import { resolveWriteTarget } from "./legacy-key.ts";
 import { planRequired, requiredChanges } from "./required-relations.ts";
 import * as S from "./schema.ts";
+type PreparedWrite = Prepared<{ entity: Node; unchanged: boolean }>;
 type Meta = { updatedAt: string; updatedBy: string };
 const keyEid = (s: S.EntitySchema, id: string, o?: string) =>
   !s.keyEdge || !o
@@ -163,7 +164,7 @@ function prepare(
   id = p.id,
   cur = snap.nodes.get(id),
   plan?: Awaited<ReturnType<typeof planRequired>>,
-): Prepared {
+): PreparedWrite {
   const { targetId, targetCur, effectiveP } = effectiveTarget(p, snap, id, cur);
   const owner = checkedOwner(s, effectiveP, snap, targetCur);
   const kept = retained(upsert, targetCur, effectiveP.prov["fillMode"]);
@@ -236,9 +237,9 @@ function snapshotWriteCondition(
   p: PW,
   hit: WriteHit | undefined,
   snap: Snapshot,
-  changes: readonly unknown[],
+  changeCount: number,
 ) {
-  if (!s.statusSnapshot || changes.length !== 1) return undefined;
+  if (!s.statusSnapshot || changeCount !== 1) return undefined;
   const targetId = hit ? hit.id : p.id;
   const version = snapshotVersion(hit?.cur ?? snap.nodes.get(targetId)) ?? 0;
   return { id: targetId, expectedVersion: version, observedVersion: version, patch: p.fields };
@@ -251,11 +252,11 @@ function applyPreparedWrite(
   p: PW,
   hit: WriteHit | undefined,
   snap: Snapshot,
-  prepared: Prepared,
+  prepared: PreparedWrite,
 ) {
   const { changes, value } = prepared;
   if (!changes.length) return Promise.resolve({ outcome: "committed" as const, value });
-  const condition = snapshotWriteCondition(s, p, hit, snap, changes);
+  const condition = snapshotWriteCondition(s, p, hit, snap, changes.length);
   if (condition) return safeApply(rt.graph, a.scope, req, changes, a.signal, condition);
   return apply(rt.graph, a, req, changes, value);
 }
@@ -328,7 +329,7 @@ function withBatchIdentifier(p: PW, snap: Snapshot, prefix: string, ids: BatchId
   ids.generated.push(identifier);
   return { ...p, fields: { ...p.fields, identifier } };
 }
-function finishBatchRow(s: S.EntitySchema, snap: Snapshot, meta: Meta, row: BatchRow, ids: BatchIds): Prepared {
+function finishBatchRow(s: S.EntitySchema, snap: Snapshot, meta: Meta, row: BatchRow, ids: BatchIds): PreparedWrite {
   const next = row.missing && ids.prefix !== undefined ? withBatchIdentifier(row.p, snap, ids.prefix, ids) : row.p;
   return remember(snap, prepare(s, next, snap, meta, true, undefined, undefined, row.plan));
 }
