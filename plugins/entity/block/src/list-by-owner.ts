@@ -88,24 +88,31 @@ export function parseInlineRefs(raw: string): InlineRefEntry[] {
   }
 }
 
+type ActiveStatementEdge = { readonly active: true; readonly relationType: string };
+
 type AuthorizedStatement = {
   readonly entity: Data;
-  readonly grounds: readonly Data[];
+  readonly grounds: readonly ActiveStatementEdge[];
   readonly aboutIds: readonly string[];
   readonly inlineRefs: readonly InlineRefEntry[];
 };
 
-function statementEdges(raw: unknown, type: string): Data[] {
-  if (!Array.isArray(raw)) return [];
-  return raw.filter(
-    (edge: unknown): edge is Data =>
-      typeof edge === "object" &&
-      edge !== null &&
-      "active" in edge &&
-      "relationType" in edge &&
-      edge.active === true &&
-      edge.relationType === type,
+function activeStatementEdges(detail: object | undefined): ActiveStatementEdge[] {
+  if (!detail || !("outgoing" in detail) || !Array.isArray(detail.outgoing)) return [];
+  const edges = detail.outgoing.filter((edge): edge is object => typeof edge === "object" && edge !== null);
+  return edges.filter(
+    (edge): edge is ActiveStatementEdge =>
+      "active" in edge && edge.active === true && "relationType" in edge && typeof edge.relationType === "string",
   );
+}
+
+function statementLinks(detail: object | undefined): Pick<AuthorizedStatement, "grounds" | "aboutIds"> {
+  const edges = activeStatementEdges(detail);
+  const grounds = edges.filter((edge) => edge.relationType === "grounded-in");
+  const aboutIds = edges.flatMap((edge) =>
+    edge.relationType === "about" && "toId" in edge && typeof edge.toId === "string" ? [edge.toId] : [],
+  );
+  return { grounds, aboutIds };
 }
 
 type FragmentReference = {
@@ -235,13 +242,10 @@ async function fetchAuthorizedStatements(
     uniq.map(async (id) => {
       const raw = await context.invoke?.(binding.detail.operation, { [binding.detail.inputField]: id }, signal);
       const entity = unwrapDetailEntity(raw, binding.detail);
-      const outgoing = raw && typeof raw === "object" && "outgoing" in raw ? raw.outgoing : undefined;
-      const aboutIds = statementEdges(outgoing, "about").flatMap((edge) =>
-        typeof edge["toId"] === "string" ? [edge["toId"]] : [],
-      );
+      const links = statementLinks(raw && typeof raw === "object" ? raw : undefined);
       const rawRefs = entity?.["fragmentRefs"];
       const inlineRefs = typeof rawRefs === "string" ? parseInlineRefs(rawRefs) : [];
-      return [id, entity, { grounds: statementEdges(outgoing, "grounded-in"), aboutIds, inlineRefs }] as const;
+      return [id, entity, { ...links, inlineRefs }] as const;
     }),
   );
   const map = new Map<string, AuthorizedStatement>();
@@ -288,6 +292,13 @@ const redactStatementFragmentRefs = (
   return { ...entity, fragmentRefs: safe.length ? JSON.stringify(safe) : null };
 };
 
+type FormattedStatement = {
+  blockId: string;
+  statement: Data;
+  grounds: AuthorizedStatement["grounds"];
+  references: FragmentReference[];
+};
+
 function formatBlocks(
   ordered: readonly Node[],
   edgeLists: readonly (readonly Edge[])[],
@@ -296,8 +307,7 @@ function formatBlocks(
 ) {
   const items: BlockBodyItem[] = [];
   const blocks: ReturnType<typeof blockSummary>[] = [];
-  const statements: { blockId: string; statement: Data; grounds: readonly Data[]; references: FragmentReference[] }[] =
-    [];
+  const statements: FormattedStatement[] = [];
   for (let i = 0; i < ordered.length; i += 1) {
     const block = ordered[i];
     if (!block) continue;
