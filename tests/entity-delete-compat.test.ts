@@ -84,7 +84,7 @@ for (const [template, expected] of [
     "product-management",
     ["adr.delete", "diagram.delete", "rule.delete", "statement.delete", "use-case.delete", "user-journey.delete"],
   ],
-  ["dev-workspace", ["adr.delete", "diagram.delete"]],
+  ["tracker", ["statement.delete"]],
 ] as const) {
   void test(`delete registration in ${template}`, async () => {
     const { plugins, providers, grants } = buildEntityWiring(() => scope, template);

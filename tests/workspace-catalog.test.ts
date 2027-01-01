@@ -29,15 +29,15 @@ const workspaceCreate = defineOperation<{ name: string; template?: string }, { o
 const builtin = () => ({
   templates: [
     {
-      id: "dev-workspace",
+      id: "tracker",
       builtin: true,
       plugins: [],
       kind: "template" as const,
       source: "builtin",
-      title: "Dev Workspace",
+      title: "Tracker",
       description: "",
       category: "preset",
-      packageName: "@madarch/plugin-dev-workspace",
+      packageName: "@madarch/plugin-tracker",
     },
   ],
   plugins: [],
@@ -78,7 +78,7 @@ function makeKernel(
 function makeCatalogKernel(storeFile: string, host: ReturnType<typeof readHost>) {
   const workspace = createWorkspace({
     stateFile: storeFile,
-    available: new Set(["dev-workspace"]),
+    available: new Set(["tracker"]),
     onActiveChange: ({ id }) => {
       host.setWorkspace(id, true);
     },
@@ -101,7 +101,7 @@ void test("workspace composition rejects a revoked marketplace catalog before pe
   try {
     await kernel.start();
     await kernel.use(operations, async (ops) => {
-      await workspaceCreate.call(ops, { name: "Allowed", template: "dev-workspace" });
+      await workspaceCreate.call(ops, { name: "Allowed", template: "tracker" });
       await workspaceCreate.call(ops, { name: "Current" });
       const before = fs.readFileSync(storeFile, "utf8");
       const dispose = revoke();
@@ -112,12 +112,9 @@ void test("workspace composition rejects a revoked marketplace catalog before pe
         "workspace.update-plugins",
         () => undefined,
       );
-      await assert.rejects(
-        workspaceCreate.call(ops, { name: "Denied", template: "dev-workspace" }),
-        /Operation failed/,
-      );
+      await assert.rejects(workspaceCreate.call(ops, { name: "Denied", template: "tracker" }), /Operation failed/);
       await assert.rejects(openWorkspace.call(ops, { workspaceId: "allowed" }), /Operation failed/);
-      await assert.rejects(updatePlugins.call(ops, { template: "dev-workspace" }), /Operation failed/);
+      await assert.rejects(updatePlugins.call(ops, { template: "tracker" }), /Operation failed/);
       assert.equal(fs.readFileSync(storeFile, "utf8"), before);
     });
   } finally {
@@ -164,7 +161,7 @@ function injectedWorkspaceFixture() {
       dispose = ctx.provide(workspaceState, store);
     },
   };
-  const workspace = createWorkspace({ stateFile, available: new Set(["dev-workspace"]) });
+  const workspace = createWorkspace({ stateFile, available: new Set(["tracker"]) });
   const kernel = makeKernel(workspace, () => {}, readHost({}, true), [marketplaceCatalog], provider);
   return { dir, stateFile, workspace, kernel, dispose: () => dispose, reads: () => reads, writes: () => writes };
 }

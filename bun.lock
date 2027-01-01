@@ -83,7 +83,7 @@
         "@madarch/plugin-defect": "workspace:*",
         "@madarch/plugin-deployment": "workspace:*",
         "@madarch/plugin-design-frame": "workspace:*",
-        "@madarch/plugin-dev-workspace": "workspace:*",
+        "@madarch/plugin-tracker": "workspace:*",
         "@madarch/plugin-diagram": "workspace:*",
         "@madarch/plugin-directory": "workspace:*",
         "@madarch/plugin-document": "workspace:*",
@@ -1439,8 +1439,8 @@
         "@madarch/plugin-api": "workspace:*",
       },
     },
-    "plugins/preset/dev-workspace": {
-      "name": "@madarch/plugin-dev-workspace",
+    "plugins/preset/tracker": {
+      "name": "@madarch/plugin-tracker",
       "dependencies": {
         "@madarch/contract-automation": "workspace:*",
         "@madarch/contract-graph": "workspace:*",
@@ -2801,7 +2801,7 @@
 
     "@madarch/plugin-design-frame": ["@madarch/plugin-design-frame@workspace:plugins/entity/design-frame"],
 
-    "@madarch/plugin-dev-workspace": ["@madarch/plugin-dev-workspace@workspace:plugins/preset/dev-workspace"],
+    "@madarch/plugin-tracker": ["@madarch/plugin-tracker@workspace:plugins/preset/tracker"],
 
     "@madarch/plugin-diagram": ["@madarch/plugin-diagram@workspace:plugins/entity/diagram"],
 

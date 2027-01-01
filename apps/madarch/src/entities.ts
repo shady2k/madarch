@@ -6,20 +6,15 @@ import {
   isEntityPublished,
   resolveGroundingPolicy,
 } from "@madarch/entity-runtime";
-import { ADR_TYPE_RULE, createEntityAdr, decidesRelation, entityAdr } from "@madarch/plugin-adr";
+import { ADR_TYPE_RULE, createEntityAdr, entityAdr } from "@madarch/plugin-adr";
 import { createEntityIdea, entityIdea } from "@madarch/plugin-idea";
 import { createEntityResearch, entityResearch } from "@madarch/plugin-research";
 import { createEntityOpenQuestion, entityOpenQuestion } from "@madarch/plugin-open-question";
 import { createEntityRule, entityRule } from "@madarch/plugin-rule";
 import { createEntityRuleCheck, entityRuleCheck } from "@madarch/plugin-rule-check";
-import {
-  COMPONENT_TYPE_RULE,
-  createEntityComponent,
-  dependsOnRelation,
-  entityComponent,
-} from "@madarch/plugin-component";
-import { DEV_WORKSPACE_PRESET, createDevWorkspace, devWorkspace } from "@madarch/plugin-dev-workspace";
-import { DIAGRAM_TYPE_RULE, createEntityDiagram, describesRelation, entityDiagram } from "@madarch/plugin-diagram";
+import { COMPONENT_TYPE_RULE, createEntityComponent, entityComponent } from "@madarch/plugin-component";
+import { TRACKER_PRESET, createTracker, tracker } from "@madarch/plugin-tracker";
+import { DIAGRAM_TYPE_RULE, createEntityDiagram, entityDiagram } from "@madarch/plugin-diagram";
 import { createEntityMilestone, entityMilestone } from "@madarch/plugin-milestone";
 import {
   PRODUCT_MANAGEMENT_PRESET,
@@ -37,7 +32,7 @@ import { createEntityHost, entityHost } from "@madarch/plugin-host";
 import { createEntityAccount, entityAccount } from "@madarch/plugin-account";
 import { createEntityPerson, entityPerson } from "@madarch/plugin-person";
 import { createEntityStatement, entityStatement } from "@madarch/plugin-statement";
-import { blocksRelation, createEntityTask, entityTask, implementsRelation, TASK_TYPE_RULE } from "@madarch/plugin-task";
+import { blocksRelation, createEntityTask, entityTask, TASK_TYPE_RULE } from "@madarch/plugin-task";
 import { createEntityUserJourney, entityUserJourney } from "@madarch/plugin-user-journey";
 import { createEntityUseCase, entityUseCase } from "@madarch/plugin-use-case";
 import { createEntityBoundedContext, entityBoundedContext } from "@madarch/plugin-bounded-context";
@@ -165,17 +160,17 @@ const presetEntries = [
     create: createProductManagement,
   },
   {
-    ...DEV_WORKSPACE_PRESET,
-    provider: { token: devWorkspace, owner: DEV_WORKSPACE_PRESET.id, prefix: "dev" },
+    ...TRACKER_PRESET,
+    provider: { token: tracker, owner: TRACKER_PRESET.id, prefix: "tracker" },
     create: (opts: WiringOptions) =>
-      createDevWorkspace({
+      createTracker({
         ...opts,
         relations: {
-          implements: implementsRelation,
+          milestone_product: "milestone-product",
+          affects: "affects",
           blocks: blocksRelation,
-          decides: decidesRelation,
-          describes: describesRelation,
-          depends_on: dependsOnRelation,
+          owns: "owns",
+          executes: "executes",
         },
       }),
   },

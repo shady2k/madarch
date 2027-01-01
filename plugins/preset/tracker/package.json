@@ -1,5 +1,5 @@
 {
-  "name": "@madarch/plugin-dev-workspace",
+  "name": "@madarch/plugin-tracker",
   "private": true,
   "type": "module",
   "exports": {
@@ -13,17 +13,17 @@
     "@madarch/contract-i18n": "workspace:*"
   },
   "madarch": {
-    "id": "dev-workspace",
-    "title": "Developer workspace",
-    "description": "Architecture decisions, diagrams, components, services, and tasks for a software project.",
+    "id": "tracker",
+    "title": "Tracker",
+    "description": "Products, milestones, tasks, defects, and team members in one tracker.",
     "locales": {
       "en": {
-        "title": "Developer workspace",
-        "description": "Architecture decisions, diagrams, components, services, and tasks for a software project."
+        "title": "Tracker",
+        "description": "Products, milestones, tasks, defects, and team members in one tracker."
       },
       "ru": {
-        "title": "Рабочее пространство разработчика",
-        "description": "Архитектурные решения, диаграммы, компоненты, сервисы и задачи для программного проекта."
+        "title": "Трекер",
+        "description": "Продукты, вехи, задачи, дефекты и участники в одном трекере."
       }
     },
     "requires": [
@@ -42,12 +42,11 @@
       "data-collection",
       "data-query",
       "saved-view",
+      "product",
+      "milestone",
       "task",
-      "requirement",
-      "adr",
-      "diagram",
-      "component",
-      "service"
+      "defect",
+      "person"
     ]
   }
 }

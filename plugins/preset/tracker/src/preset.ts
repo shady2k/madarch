@@ -11,10 +11,10 @@ interface PresetProviderBinding {
   readonly prefix: string;
 }
 
-export const devWorkspace: ServiceToken<OperationProvider> = { name: "dev.workspace", version: "1.0.0" };
+export const tracker: ServiceToken<OperationProvider> = { name: "preset.tracker", version: "1.0.0" };
 
 const ENTITY_PLUGIN_PRESET = Object.freeze(
-  (["task", "requirement", "adr", "diagram", "component", "service"] as const).map((kind) =>
+  (["product", "milestone", "task", "defect", "person"] as const).map((kind) =>
     Object.freeze({
       id: `system.entity.${kind}`,
       entityType: kind,
@@ -35,8 +35,8 @@ const entityBindings: readonly PresetProviderBinding[] = ENTITY_PLUGIN_PRESET.ma
   }),
 );
 
-const readPermissions = Object.freeze([...ENTITY_PLUGIN_PRESET.map((e) => e.readPermission), "dev.read"]);
-const writePermissions = Object.freeze([...ENTITY_PLUGIN_PRESET.map((e) => e.writePermission), "dev.write"]);
+const readPermissions = Object.freeze([...ENTITY_PLUGIN_PRESET.map((e) => e.readPermission), "tracker.read"]);
+const writePermissions = Object.freeze([...ENTITY_PLUGIN_PRESET.map((e) => e.writePermission), "tracker.write"]);
 
 const entityGrants = Object.fromEntries(
   ENTITY_PLUGIN_PRESET.map((e) => [
@@ -45,7 +45,7 @@ const entityGrants = Object.fromEntries(
   ]),
 );
 
-export const DEV_WORKSPACE_PRESET = Object.freeze({
+export const TRACKER_PRESET = Object.freeze({
   id: manifest.madarch.id,
   title: manifest.madarch.title,
   workflows: [fillWorkflow],
@@ -54,13 +54,13 @@ export const DEV_WORKSPACE_PRESET = Object.freeze({
   plugins: ENTITY_PLUGIN_PRESET,
   providerBindings: Object.freeze([
     ...entityBindings,
-    Object.freeze({ token: devWorkspace, owner: "dev-workspace", prefix: "dev" }),
+    Object.freeze({ token: tracker, owner: "tracker", prefix: "tracker" }),
   ]),
   readPermissions,
   writePermissions,
   permissions: Object.freeze([...readPermissions, ...writePermissions]),
   grants: Object.freeze({
     ...entityGrants,
-    "dev-workspace": Object.freeze({ read: [graph], provide: [devWorkspace] }),
+    tracker: Object.freeze({ read: [graph], provide: [tracker] }),
   }),
 });

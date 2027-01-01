@@ -1,0 +1,11 @@
+{
+  "idempotently-seed-starter-tracker-products-milestones-defects-tasks-and-people": "Заполнить примерами продуктов, вех, дефектов, задач и участников трекера",
+  "return-the-tracker-preset-config": "Вернуть настройки шаблона трекера",
+  "catalog-area-work": "Работа",
+  "catalog-section-tasks": "Задачи",
+  "catalog-section-defects": "Дефекты",
+  "catalog-section-milestones": "Вехи",
+  "catalog-area-context": "Контекст",
+  "catalog-section-products": "Продукты",
+  "catalog-section-people": "Люди"
+}

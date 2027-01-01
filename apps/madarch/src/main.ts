@@ -15,7 +15,7 @@ import {
   tokensChanged,
 } from "@madarch/contract-auth";
 import { defineOperation, operations, type Operations } from "@madarch/contract-operations";
-import { DEV_WORKSPACE_PRESET } from "@madarch/plugin-dev-workspace";
+import { TRACKER_PRESET } from "@madarch/plugin-tracker";
 import { marketplaceCatalog } from "@madarch/contract-marketplace";
 import { rendererGrants, rendererPlugins } from "./renderers.ts";
 import { catalogDependenciesGrants, createCatalogDependenciesPlugin } from "./catalog-dependencies.ts";
@@ -113,7 +113,7 @@ const ensureDefaultsOperations = [
   defineOperation<Record<string, never>, undefined>("data-query.ensure-defaults", () => undefined),
   defineOperation<Record<string, never>, undefined>("automation.rule.ensure-defaults", () => undefined),
 ] as const;
-const devSeedOperation = defineOperation<{ requestId: string }, { outcome?: string }>("dev.seed", (raw) =>
+const trackerSeedOperation = defineOperation<{ requestId: string }, { outcome?: string }>("tracker.seed", (raw) =>
   raw && typeof raw === "object" ? (raw as { outcome?: string }) : {},
 );
 export async function ensureWorkspaceDefaults(kernel: AppKernel): Promise<void> {
@@ -241,7 +241,7 @@ export function compose(host: Host, pgUrl: string | undefined, serve: boolean, g
   return { kernel, seed: seed.run, webhooksEnabled: extra.webhooksEnabled, start };
 }
 function memorySeed(host: Host, graphMode: GraphMode) {
-  const enabled = graphMode === "memory" && process.env.MADARCH_SEED?.trim().toLowerCase() === "dev-workspace";
+  const enabled = graphMode === "memory" && process.env.MADARCH_SEED?.trim().toLowerCase() === "tracker";
   const lifetime = new AbortController();
   let invoke: Operations["invoke"] | undefined;
   const startup = {
@@ -249,8 +249,8 @@ function memorySeed(host: Host, graphMode: GraphMode) {
       subscribe: (listener: Parameters<Host["subscribe"]>[0]) => host.subscribe(listener),
       current: () => ({
         ...host.current(),
-        principal: { id: "system:dev-seed" },
-        permissions: DEV_WORKSPACE_PRESET.permissions,
+        principal: { id: "system:tracker-seed" },
+        permissions: TRACKER_PRESET.permissions,
         signal: lifetime.signal,
       }),
     },
@@ -263,8 +263,8 @@ function memorySeed(host: Host, graphMode: GraphMode) {
     run: async () => {
       try {
         if (!enabled || !host.current().workspaceId) return;
-        const result = invoke ? await devSeedOperation.call({ invoke }, { requestId: "startup" }) : undefined;
-        if (result?.outcome !== "committed") throw new Error("Dev workspace seed did not complete");
+        const result = invoke ? await trackerSeedOperation.call({ invoke }, { requestId: "startup" }) : undefined;
+        if (result?.outcome !== "committed") throw new Error("Tracker seed did not complete");
       } finally {
         lifetime.abort();
       }

@@ -2,13 +2,19 @@ import { automations } from "@madarch/contract-automation";
 import { presentation } from "./messages.ts";
 
 const areas: readonly { id: string; sections: Record<string, readonly string[]> }[] = [
-  { id: "work", sections: { tasks: ["task.list"], requirements: ["requirement.list"] } },
   {
-    id: "architecture",
+    id: "work",
     sections: {
-      decisions: ["adr.list"],
-      diagrams: ["diagram.list"],
-      elements: ["component.list", "service.list"],
+      tasks: ["task.list"],
+      defects: ["defect.list"],
+      milestones: ["milestone.list"],
+    },
+  },
+  {
+    id: "context",
+    sections: {
+      products: ["product.list"],
+      people: ["person.list"],
     },
   },
 ] as const;
@@ -24,18 +30,13 @@ export const views = {
     ),
   },
   home: {
-    template: { operation: "dev.preset", titleField: "title" },
+    template: { operation: "tracker.preset", titleField: "title" },
     workspace: { operation: "workspace.current", select: "workspace", titleField: "name" },
     events: { operation: "events.list", input: { limit: 1 }, displayLimit: 20 },
     projection: { titleFields: ["title", "name"], summaryFields: ["summary", "description"], dateField: "updatedAt" },
     sections: [
-      { key: "work", labelKey: "work", items: [list("task.list")] },
-      {
-        key: "arch",
-        labelKey: "architecture",
-        items: [list("diagram.list"), list("component.list"), list("service.list")],
-      },
-      { key: "decisions", labelKey: "decisions", items: [list("adr.list")] },
+      { key: "work", labelKey: "work", items: [list("task.list"), list("defect.list"), list("milestone.list")] },
+      { key: "context", labelKey: "project-map", items: [list("product.list"), list("person.list")] },
     ],
   },
   // This template does not define Product Management roles.

@@ -122,7 +122,7 @@ async function assertThemeAndCatalog(url: string): Promise<void> {
   const call = compiledCalls(url);
   const catalog = await call(marketplaceList, {});
   const ids = catalog.templates.map((t) => t.id);
-  assert.ok(ids.includes("product-management") && ids.includes("dev-workspace"), ids.join(","));
+  assert.ok(ids.includes("product-management") && ids.includes("tracker"), ids.join(","));
   const created = await call(browserWorkspaceOps.create, { name: "Smoke", template: "product-management" });
   assert.equal(created.outcome, "committed");
   await assertCatalogInWorkspaceJs(url);

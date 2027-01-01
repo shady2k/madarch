@@ -131,24 +131,24 @@ async function checkDeveloperOnboarding(page: Awaited<ReturnType<typeof launchCd
   );
 }
 
-void test("developer workspace exposes its navigation and Fill workflow", { timeout: 40_000 }, async () => {
-  const source = mkdtempSync(join(tmpdir(), "dev-workspace-source-"));
+void test("tracker workspace exposes its navigation and Fill workflow", { timeout: 40_000 }, async () => {
+  const source = mkdtempSync(join(tmpdir(), "tracker-source-"));
   const server = await startBrowserServer(PG_URL, { MADARCH_SOURCE_LOCAL_ROOTS: source });
   const page = await launchCdpPage();
   try {
-    await browserWorkspaceCalls(server)(ops.create, { name: "Developer workspace", template: "dev-workspace" });
+    await browserWorkspaceCalls(server)(ops.create, { name: "Tracker", template: "tracker" });
     const { navigation } = await browserWorkspaceCalls(server)(ops.nullableNavigation, {});
     assert.match(JSON.stringify(navigation), /task\.list/);
     const rules = await browserWorkspaceCalls(server)(browserAutomationOps.rules, {});
     assert.match(JSON.stringify(rules.items), /fill-from-sources/);
     const queries = await browserWorkspaceCalls(server)(ops.dataQuery.list, {});
-    assert.match(JSON.stringify(queries.items), /requirement\.list/);
-    const requirement = await browserWorkspaceCalls(server)(ops.requirement.create, {
-      requestId: "developer-sidebar-requirement",
-      identifier: "FR-DEV-SIDEBAR",
-      statement: "Developer navigation fixture",
+    assert.match(JSON.stringify(queries.items), /defect\.list/);
+    const defect = await browserWorkspaceCalls(server)(ops.defect.create, {
+      requestId: "tracker-sidebar-defect",
+      identifier: "DEF-TRACKER-SIDEBAR",
+      name: "Tracker navigation fixture",
     });
-    assert.equal(requirement.outcome, "committed");
+    assert.equal(defect.outcome, "committed");
     await checkDeveloperPages(page, server.url);
     await checkDeveloperOnboarding(page, source);
   } finally {

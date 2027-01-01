@@ -313,7 +313,7 @@ export const WEB_NPM = { react: "19.3.0", "react-dom": "19.3.0", tailwindcss: "4
 
 export const NODE_BUILTINS = new Set(["node:fs", "node:path", "node:os", "node:child_process", "node:url"]);
 
-export const DW_S =
-  "DEV_WORKSPACE_PRESET,buildSeedDataset,devWorkspace,SeedDataset,WorkspaceEdge,WorkspaceEntity,createDevWorkspace";
+export const TRACKER_S =
+  "TRACKER_PRESET,buildSeedDataset,tracker,SeedDataset,WorkspaceEdge,WorkspaceEntity,createTracker";
 export const EXTENDED_ENTITIES = extendedEntities.map((name) => `plugins/entity/${entityDir(name)}`).join(",");
 export const PM_S = "PRODUCT_MANAGEMENT_PRESET,productManagement,createProductManagement";
