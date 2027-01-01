@@ -1,15 +1,17 @@
 import { lookupMetadataTitle } from "@madarch/contract-i18n";
-import { record, type UiDependencyNode } from "@madarch/contract-ui";
+import { type UiDependencyNode, jsonObject, type JsonValue } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { parseNodes, rowText, rowsOf, updateNode } from "./run-progress-parse.ts";
 import type { RunLogEntry } from "./run-progress-model.ts";
 import type { Row } from "./rows.tsx";
 
-function jsonText(value: unknown): string {
-  const encoded = JSON.stringify(value, null, 2);
-  return typeof encoded === "string" ? encoded : String(value);
+type Json = JsonValue | undefined;
+
+function jsonText(value: Json): string {
+  const encoded = JSON.stringify(value, null, 2) as string | undefined;
+  return encoded ?? "undefined";
 }
-function detailOf(value: unknown): string | undefined {
+function detailOf(value: Json): string | undefined {
   if (value === undefined || value === null) return undefined;
   return typeof value === "string" ? value : jsonText(value);
 }
@@ -46,12 +48,12 @@ function historicalLogMessage(message: string | undefined): string {
   const match = historicalLogKeys.find(([pattern]) => pattern.test(message ?? ""));
   return t(match?.[1] ?? "log-diagnostic");
 }
-type ProducerCatalog = ReadonlyMap<string, unknown>;
-function producerLabel(catalog: ProducerCatalog, id?: string, locales?: unknown): string {
+type ProducerCatalog = ReadonlyMap<string, Json>;
+function producerLabel(catalog: ProducerCatalog, id?: string, locales?: Json): string {
   return lookupMetadataTitle("fill.producer", id ?? "", locales ?? catalog.get(id ?? "")) ?? t("producer");
 }
 function fillEventLog(event: Row, value: Row, index: number, catalog: ProducerCatalog): RunLogEntry | undefined {
-  const entry = record(value.entry);
+  const entry = jsonObject(value.entry);
   if (!entry) return progressLog(event, value, index);
   const id = rowText(entry, "id") ?? `event:${String(index)}`;
   const at = rowText(entry, "at") ?? rowText(event, "at");
@@ -89,12 +91,12 @@ function applyPlan(data: ProgressData, type: string | undefined, value: Row, eve
     return true;
   }
   if (type !== "node.updated") return false;
-  const node = record(value.node);
+  const node = jsonObject(value.node);
   if (node) data.nodes = updateNode(data.nodes, node);
   return true;
 }
 function applyEvent(data: ProgressData, event: Row, index: number, catalog: ProducerCatalog): void {
-  const value = record(event.value);
+  const value = jsonObject(event.value);
   if (!value) return;
   const kind = rowText(event, "kind");
   if (kind === "usage") {

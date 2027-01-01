@@ -7,6 +7,7 @@ import {
   type UiComponentContext,
   type UiFormFieldProps,
   type UiInputProps,
+  type JsonValue,
 } from "@madarch/contract-ui";
 import { ChoiceListField, NumberField } from "./dispatch-extra.tsx";
 import {
@@ -23,6 +24,8 @@ import {
 import { KindsField, normalizeEntityKinds } from "./kinds.tsx";
 import { t } from "./messages.ts";
 import type { Row } from "./rows.tsx";
+
+type Json = JsonValue | undefined;
 
 export { fieldValue, optionalFieldProps, setField };
 export type { FieldMeta };
@@ -54,8 +57,8 @@ function menu(
 type FieldControl = FieldMeta & {
   readonly ctx: UiComponentContext;
   readonly label: string;
-  readonly value: unknown;
-  readonly change: (value: unknown) => void;
+  readonly value: Json;
+  readonly change: (value: Json) => void;
   readonly disabled: boolean;
 };
 export function fieldMenu(
@@ -90,14 +93,14 @@ export function textField({ ctx, label, value, change, disabled, ...meta }: Fiel
   );
 }
 
-function fieldError(field: DispatchField, value: unknown, label: string): string | undefined {
+function fieldError(field: DispatchField, value: Json, label: string): string | undefined {
   if (field.type === "string" && field.required) {
     return typeof value === "string" && value.trim() !== "" ? undefined : t("field-required", { label });
   }
   return validNumberField(field, value) ? undefined : t("field-positive-int", { label });
 }
 function fieldChange(field: DispatchField, schema: OperationDispatch, input: Row, change: (input: Row) => void) {
-  return (value: unknown) => {
+  return (value: Json) => {
     const next = field.type === "string" && !field.required && value === "" ? undefined : value;
     change(pruneHiddenInput(schema, setField(input, field.path, next)));
   };

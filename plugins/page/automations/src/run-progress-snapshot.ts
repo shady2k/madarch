@@ -1,4 +1,4 @@
-import { record, type UiDependencyNode } from "@madarch/contract-ui";
+import { type UiDependencyNode, jsonObject, type JsonValue } from "@madarch/contract-ui";
 import { actorKindLabel, t, viaLabel } from "./messages.ts";
 import { collectProgress, fillLogs, type ProgressData } from "./run-progress-log.ts";
 import type { RunLogEntry, RunProgressSnapshot, TokenUsageRow } from "./run-progress-model.ts";
@@ -14,10 +14,12 @@ import {
 } from "./run-progress-parse.ts";
 import { fText, runStatusOf, runTitle, type Bindings, type Row } from "./rows.tsx";
 
+type Json = JsonValue | undefined;
+
 export type SnapshotInput = {
   readonly run: Row;
   readonly progress: readonly Row[];
-  readonly producers?: ReadonlyMap<string, unknown>;
+  readonly producers?: ReadonlyMap<string, Json>;
   readonly fill?: Row | undefined;
   readonly rule?: Row | undefined;
   readonly b: Bindings;
@@ -34,7 +36,7 @@ const RUN_STATUS: Readonly<Record<string, SnapshotRun["status"]>> = {
   skipped: "skipped",
   denied: "denied",
   revoked: "revoked",
-  unknown: "unknown",
+  Json: "unknown",
 };
 const TRIGGERS: Readonly<Record<string, NonNullable<SnapshotRun["trigger"]>>> = {
   manual: "manual",
@@ -46,7 +48,7 @@ const TRIGGERS: Readonly<Record<string, NonNullable<SnapshotRun["trigger"]>>> = 
 };
 const isLocalActor = (actor: Row) => rowText(actor, "id") === "local" || rowText(actor, "name") === "local";
 function actorLabel(run: Row): string | undefined {
-  const actor = record(record(rowValue(run, "audit"))?.actor);
+  const actor = jsonObject(jsonObject(rowValue(run, "audit"))?.actor);
   if (!actor) return undefined;
   if (isLocalActor(actor)) return t("actor-local-owner");
   const kind = rowText(actor, "kind");
@@ -57,14 +59,15 @@ function actorLabel(run: Row): string | undefined {
 }
 function initiatorOf(run: Row): string | undefined {
   const actor = actorLabel(run);
-  const via = rowText(record(rowValue(run, "audit")), "via");
+  const via = rowText(jsonObject(rowValue(run, "audit")), "via");
   const viaText = via ? viaLabel(via) : undefined;
   if (actor === t("actor-kind-automation") && via?.startsWith("automation:") && viaText) return viaText;
   const parts = [actor, viaText].filter((part): part is string => part !== undefined);
   return parts.length ? parts.join(" · ") : undefined;
 }
 function triggerOf(run: Row): SnapshotRun["trigger"] | undefined {
-  const raw = rowText(record(rowValue(run, "trigger")), "kind") ?? rowText(record(rowValue(run, "audit")), "via");
+  const raw =
+    rowText(jsonObject(rowValue(run, "trigger")), "kind") ?? rowText(jsonObject(rowValue(run, "audit")), "via");
   return raw ? TRIGGERS[raw] : undefined;
 }
 type RunInput = Pick<SnapshotInput, "run" | "rule" | "b" | "runId">;
@@ -103,7 +106,7 @@ function snapshotExtras(
   rule: Row | undefined,
   fill: Row | undefined,
   b: Bindings,
-  usage: unknown,
+  usage: Json,
 ): Pick<RunProgressSnapshot, "selectedTypes" | "sources" | "budget"> {
   const selected = selectedTypes(rule, b);
   const sources = sourcesOf(fill, rule, b);

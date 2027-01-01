@@ -1,17 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   hashHref,
-  record,
   type OperationDispatch,
   type UiAlertProps,
   type UiButtonProps,
   type UiComponentContext,
   type UiFormActionsProps,
   type UiPageLoadingProps,
+  jsonObject,
+  type JsonValue,
 } from "@madarch/contract-ui";
 import { fieldMenu, fieldValue, setField } from "./dispatch.tsx";
 import { t } from "./messages.ts";
 import { fText, type Row } from "./rows.tsx";
+
+type Json = JsonValue | undefined;
 
 type FormState = { input: Row; change: (input: Row) => void };
 type ControlProps = {
@@ -33,11 +36,13 @@ function useSourceOptions(ctx: UiComponentContext, operation?: string) {
     const signal = AbortSignal.any([ac.signal, scope.signal]);
     void scope.invoke(scope.operation, {}, signal).then(
       (reply) => {
-        const items = record(reply)?.items;
+        const items = jsonObject(reply as Json)?.items;
         if (!signal.aborted)
           set({
             scope,
-            rows: Array.isArray(items) ? (items as unknown[]).map(record).filter((item) => item !== undefined) : null,
+            rows: Array.isArray(items)
+              ? (items as JsonValue[]).map(jsonObject).filter((item) => item !== undefined)
+              : null,
           });
       },
       () => {
@@ -111,7 +116,7 @@ function singleSource(required: boolean, sources: readonly Row[] | null | undefi
 function resolveSourceIds(
   required: boolean,
   sources: readonly Row[] | null | undefined,
-  currentId: unknown,
+  currentId: Json,
 ): readonly string[] | undefined {
   if (!required || !sources || sources.length <= 1 || currentId) return undefined;
   return sources.map((row) => fText(row, "id")).filter(Boolean);

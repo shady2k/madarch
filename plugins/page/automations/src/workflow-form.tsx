@@ -1,6 +1,5 @@
 import { useRef, useState } from "react";
 import {
-  record,
   showToast,
   type OperationDispatch,
   type UiButtonProps,
@@ -8,6 +7,8 @@ import {
   type UiFormActionsProps,
   type UiFormLayoutProps,
   type UiFormProps,
+  jsonObject,
+  type JsonValue,
 } from "@madarch/contract-ui";
 import { DispatchFields, fieldMenu, fieldValue, normalizeDispatchInput, setField, textField } from "./dispatch.tsx";
 import { DispatchAvailability, useDispatchAvailability } from "./dispatch-notice.tsx";
@@ -17,6 +18,8 @@ import { useEventCatalog, useWorkspaceTimeZone, type Page } from "./model.ts";
 import { available, fText, isRuleEnabled, type Bindings, type Row, type EventOption } from "./rows.tsx";
 import { ScheduleHelper } from "./schedule.tsx";
 import { SourceControl, useSourceField } from "./source.tsx";
+
+type Json = JsonValue | undefined;
 
 export type ViewProps = { ctx: UiComponentContext; b: Bindings; page: Page; id: string };
 type FormProps = ViewProps & {
@@ -28,8 +31,8 @@ type FormProps = ViewProps & {
 };
 const modes = ["manual", "event", "schedule"] as const;
 const defaultTrigger = (trigger: Row) => (trigger.topic ? "event" : trigger.cron ? "schedule" : "manual");
-const ruleInput = (b: Bindings, rule: Row) => record(rule[b.ruleFields?.input ?? ""]) ?? {};
-const ruleTrigger = (b: Bindings, rule: Row) => record(rule[b.ruleFields?.trigger ?? ""]) ?? {};
+const ruleInput = (b: Bindings, rule: Row) => jsonObject(rule[b.ruleFields?.input ?? ""]) ?? {};
+const ruleTrigger = (b: Bindings, rule: Row) => jsonObject(rule[b.ruleFields?.trigger ?? ""]) ?? {};
 function initialInput(ctx: UiComponentContext, b: Bindings, rule: Row, schema: OperationDispatch, settings: boolean) {
   const base = normalizeDispatchInput(ctx.operations, schema, ruleInput(b, rule));
   const selection = schema.sourceSelection;
@@ -38,7 +41,7 @@ function initialInput(ctx: UiComponentContext, b: Bindings, rule: Row, schema: O
   return setField(base, selection.path, source);
 }
 const triggerFields = (trigger: Row) => ({ topic: fText(trigger, "topic"), cron: fText(trigger, "cron") });
-const hasText = (value: unknown) => typeof value === "string" && value.trim() !== "";
+const hasText = (value: Json) => typeof value === "string" && value.trim() !== "";
 const validTrigger = (mode: string, fields: ReturnType<typeof triggerFields>) =>
   mode === "manual" || (mode === "event" ? hasText(fields.topic) : hasText(fields.cron));
 
@@ -95,7 +98,7 @@ async function runStart(
     return runStartBatch(page, op, id, revision, normalized, selection, sourceIds, alreadyQueued);
   }
   const result = await page.invokeResult(op, { id, revision, input: normalized }, false, () => t("start-error"));
-  const run = record(record(result.response)?.value);
+  const run = jsonObject(jsonObject(result.response)?.value);
   return { ok: result.ok, ...(run ? { run } : {}) };
 }
 
@@ -195,17 +198,17 @@ function topicOptions(eventOptions: readonly EventOption[], current: string): re
   if (!value || eventOptions.some((option) => option.value === value)) return eventOptions;
   return [{ value, label: t("event-unavailable") }, ...eventOptions];
 }
-function topicError(mode: string, topic: unknown): string | undefined {
+function topicError(mode: string, topic: Json): string | undefined {
   return mode === "event" && !hasText(topic) ? t("topic-required") : undefined;
 }
-function cronError(mode: string, cron: unknown): string | undefined {
+function cronError(mode: string, cron: Json): string | undefined {
   return mode === "schedule" && !hasText(cron) ? t("cron-required") : undefined;
 }
 type TopicFieldProps = Pick<TriggerProps, "ctx" | "state" | "eventOptions" | "disabled"> & {
   readonly hasCatalog: boolean;
 };
 function TopicField({ ctx, state, eventOptions, disabled, hasCatalog }: TopicFieldProps) {
-  const changeTopic = (value: unknown) => {
+  const changeTopic = (value: Json) => {
     if (typeof value === "string") state.setFields((fields) => ({ ...fields, topic: value }));
   };
   const error = topicError(state.mode, state.fields.topic);

@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { catalogTitle } from "@madarch/contract-i18n";
-import { record, type UiComponentContext } from "@madarch/contract-ui";
+import { jsonObject, record, type JsonValue, type UiComponentContext } from "@madarch/contract-ui";
 import { useRunEvents } from "./run-events.ts";
 import { available, type Bindings, type EventOption, type Row } from "./rows.tsx";
 
+type Json = JsonValue | undefined;
+
 const parseCatalog = (raw: unknown): EventOption[] => {
-  const items = record(raw)?.items;
+  const items = jsonObject(raw as Json)?.items;
   if (!Array.isArray(items)) return [];
-  return (items as unknown[]).flatMap((entry) => {
-    const row = record(entry);
+  return (items as JsonValue[]).flatMap((entry) => {
+    const row = jsonObject(entry);
     if (!row || typeof row.topic !== "string" || row.triggerable === false) return [];
     const topic = row.topic.trim();
     if (!topic) return [];
@@ -46,13 +48,13 @@ export function useEventCatalog(context: UiComponentContext, enabled = true): re
 }
 
 type Tab = "rules" | "runs";
-const parseRows = (result: unknown): Row[] => {
-  const items = record(result)?.items;
+const parseRows = (result: Json): Row[] => {
+  const items = jsonObject(result)?.items;
   if (!Array.isArray(items)) throw new Error("Invalid automation list");
-  return (items as unknown[]).map(record).filter((item): item is Row => item !== undefined);
+  return (items as JsonValue[]).map(jsonObject).filter((item): item is Row => item !== undefined);
 };
 const loadList = (invoke: UiComponentContext["invoke"], op: string | undefined, signal: AbortSignal) =>
-  op ? invoke(op, {}, signal).then(parseRows) : Promise.resolve([]);
+  op ? invoke(op, {}, signal).then((raw) => parseRows(raw as Json)) : Promise.resolve([]);
 
 function fetchLists(
   invoke: UiComponentContext["invoke"],
@@ -144,14 +146,14 @@ function useLists(context: UiComponentContext, bindings?: Bindings) {
   };
 }
 
-function checkWrite(value: unknown) {
-  const outcome = record(value)?.outcome;
+function checkWrite(value: Json) {
+  const outcome = jsonObject(value)?.outcome;
   if (outcome !== undefined && outcome !== "committed") throw new Error("Automation write failed");
 }
 
-function committedRule(response: unknown): Row | undefined {
-  const res = record(response);
-  return res?.outcome === "committed" ? record(res.value) : undefined;
+function committedRule(response: Json): Row | undefined {
+  const res = jsonObject(response);
+  return res?.outcome === "committed" ? jsonObject(res.value) : undefined;
 }
 
 function readErrorReason(err: unknown): string | undefined {
@@ -167,27 +169,27 @@ type InvokeParams = {
   readonly bindings: Bindings | undefined;
   readonly lists: ReturnType<typeof useLists>;
   readonly action: string;
-  readonly input: Readonly<Record<string, unknown>>;
+  readonly input: Readonly<Record<string, Json>>;
   readonly refreshOnError: boolean;
   readonly onError: (reason: string | undefined) => void;
   readonly formatError?: FormatError | undefined;
 };
 
-function applyCommittedUpdate(p: InvokeParams, response: unknown) {
+function applyCommittedUpdate(p: InvokeParams, response: Json) {
   checkWrite(response);
   const updated = p.action === p.bindings?.operations?.rule?.update ? committedRule(response) : undefined;
   if (updated) p.lists.patchRule(updated);
   p.lists.refresh();
 }
 
-type InvokeResult = { readonly ok: boolean; readonly response?: unknown };
+type InvokeResult = { readonly ok: boolean; readonly response?: Json };
 async function runInvoke(p: InvokeParams): Promise<InvokeResult> {
   const { signal } = p.context;
   try {
     const response = await p.context.invoke(p.action, p.input, signal);
     if (signal.aborted) return { ok: false };
-    applyCommittedUpdate(p, response);
-    return { ok: true, response };
+    applyCommittedUpdate(p, response as Json);
+    return { ok: true, response: response as Json };
   } catch (err) {
     if (signal.aborted) return { ok: false };
     const refreshed = p.refreshOnError ? await p.lists.refreshNow() : undefined;
@@ -233,7 +235,7 @@ function usePageFilters() {
 
 type InvokeFn = (
   action: string | undefined,
-  input: Readonly<Record<string, unknown>>,
+  input: Readonly<Record<string, Json>>,
   refreshOnError?: boolean,
   formatError?: FormatError,
 ) => Promise<boolean>;
