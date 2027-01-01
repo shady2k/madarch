@@ -1,3 +1,4 @@
+import { marketplaceListOperation } from "@madarch/contract-marketplace";
 import { jsonObject, loadCollectionCounts, type JsonValue, type UiComponentContext } from "@madarch/contract-ui";
 import { readWorkspacePlugins, type PluginEntry } from "./plugin-model.ts";
 import { t } from "./messages.ts";
@@ -132,10 +133,13 @@ export async function loadSpaceData(context: UiComponentContext): Promise<SpaceD
 }
 
 export async function loadCatalogSources(context: UiComponentContext): Promise<CatalogSourcesResult> {
-  if (!hasOp(context, "marketplace.list")) return { ok: true, sources: [] };
+  if (!hasOp(context, marketplaceListOperation.name)) return { ok: true, sources: [] };
   try {
-    const raw = await context.invoke("marketplace.list", { kind: "plugins" }, context.signal);
-    return { ok: true, sources: parseSources(raw as Json) };
+    const raw = await marketplaceListOperation.call(
+      { invoke: (name, input) => context.invoke(name, input, context.signal) },
+      { kind: "plugins" },
+    );
+    return { ok: true, sources: parseSources(raw) };
   } catch {
     return { ok: false, sources: [] };
   }
