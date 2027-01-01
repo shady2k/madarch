@@ -66,20 +66,6 @@ function collectCountTargets(
   return [...names];
 }
 
-async function fetchSectionCounts(
-  collections: readonly string[],
-  invoke: UiComponentContext["invoke"],
-  signal: AbortSignal,
-): Promise<ReadonlyMap<string, number>> {
-  const value = record(await invoke("graph.counts", { collections }, signal));
-  const counts = new Map<string, number>();
-  for (const name of collections) {
-    const count = value?.[name];
-    if (typeof count === "number") counts.set(name, count);
-  }
-  return counts;
-}
-
 function getSharedCounts(
   operations: UiComponentContext["operations"],
   invoke: UiComponentContext["invoke"],
@@ -94,9 +80,7 @@ function getSharedCounts(
   let pending = byInvoke.get(invoke);
   if (!pending) {
     const cache = byInvoke;
-    const counts = operations.some(({ name }) => name === "graph.search")
-      ? loadCollectionCounts({ operations, invoke, signal }, collections)
-      : fetchSectionCounts(collections, invoke, signal);
+    const counts = loadCollectionCounts({ operations, invoke, signal }, collections);
     pending = counts.catch(() => {
       cache.delete(invoke);
       return new Map<string, number>();
@@ -126,7 +110,8 @@ function useLiveRefreshTick(subscribeEvent: UiComponentContext["subscribeEvent"]
       }, LIVE_DEBOUNCE_MS);
     };
     const offCounts = subscribeEvent("graph.counts.live", "1.0.0", (payload) => {
-      if (typeof record(payload)?.revision === "string") schedule();
+      const data = record(payload);
+      if (typeof data?.revision === "string" && !record(data.counts)) schedule();
     });
     const offFill = subscribeEvent("fill.changed", "1.0.0", schedule);
     return () => {
@@ -163,7 +148,7 @@ export function useSectionCounts(
 
   useEffect(() => {
     const collections = collectCountTargets(groups, operations, config);
-    const canCount = operations.some(({ name }) => name === "graph.search" || name === "graph.counts");
+    const canCount = operations.some(({ name }) => name === "graph.counts");
     if (!collections.length || !canCount) return;
     let active = true;
     let receivedLive = false;

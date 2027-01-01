@@ -37,8 +37,23 @@ function subscriptions(
 }
 
 type Snapshot = { revision: string; counts: Record<string, number> };
+async function countCollections(ops: Operations, signal: AbortSignal): Promise<string[]> {
+  const all = ops.describeAll?.() ?? [];
+  const described = all.filter((op) => op.collection).map((op) => op.name);
+  if (!all.some((op) => op.name === "graph.types")) return [...new Set(described)];
+  const discovery = await ops.invoke("graph.types", {}, signal).catch(() => null);
+  const types = discovery && typeof discovery === "object" && "types" in discovery ? discovery.types : undefined;
+  const discovered = Array.isArray(types)
+    ? types.flatMap((raw: unknown) => {
+        if (!raw || typeof raw !== "object") return [];
+        const entry = raw as { type?: unknown; collection?: unknown };
+        return typeof entry.type === "string" && entry.collection ? [`${entry.type}.list`] : [];
+      })
+    : [];
+  return [...new Set([...described, ...discovered])];
+}
 async function readCounts(ops: Operations, operation: string, signal: AbortSignal, check: (value: unknown) => void) {
-  const names = (ops.describeAll?.() ?? []).filter((op) => op.collection).map((op) => op.name);
+  const names = await countCollections(ops, signal);
   const batches = Array.from({ length: Math.max(1, Math.ceil(names.length / 256)) }, (_, i) =>
     names.slice(i * 256, (i + 1) * 256),
   );
