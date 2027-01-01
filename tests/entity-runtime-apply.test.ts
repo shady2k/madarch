@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import type { ApplyOutcome, Graph } from "../packages/contracts/graph/src/index.ts";
+import type { Graph } from "../packages/contracts/graph/src/index.ts";
+import { decodeApplyReceipt } from "../packages/entity-runtime/src/graph.ts";
 import { safeApply } from "../packages/entity-runtime/src/index.ts";
 
 const scope = { graphId: "graph", subject: "writer", revision: "1" };
@@ -30,10 +31,8 @@ void it("reports unknown when the graph write rejects", async () => {
   assert.deepEqual(await safeApply(graph, scope, "request", [], signal), { outcome: "unknown" });
 });
 
-void it("reports unknown when the graph returns an invalid outcome", async () => {
-  const invalid = { outcome: "unexpected" } as unknown as ApplyOutcome;
-  const graph = backend(() => Promise.resolve(invalid));
-  assert.deepEqual(await safeApply(graph, scope, "request", [], signal), { outcome: "unknown" });
+void it("reports unknown when the graph returns an invalid outcome", () => {
+  assert.deepEqual(decodeApplyReceipt({ outcome: "unexpected" }, false, false), { outcome: "unknown" });
 });
 
 void it("copies and freezes only the conditional receipt fields", async () => {

@@ -159,8 +159,8 @@ function singleReceipt(value: ApplyOutcome["value"], update: boolean): Receipt {
   const v = { entity: value.entity, ...(value.unchanged === true && { unchanged: true as const }) };
   return Object.freeze({ outcome, value: Object.freeze(v) });
 }
-function receipt(
-  { outcome, conflict: c, value, gaps, reason }: ApplyOutcome,
+export function decodeApplyReceipt(
+  { outcome, conflict: c, value, gaps, reason }: Omit<ApplyOutcome, "outcome"> & { outcome: string },
   update: boolean,
   chunk: boolean,
 ): Receipt {
@@ -177,7 +177,7 @@ function receipt(
 export const safeApply = (g: Graph, ...a: Parameters<Graph["apply"]>): Promise<Receipt> =>
   Promise.resolve()
     .then(() => g.apply(...a))
-    .then((r) => receipt(r, Boolean(a[4] && "patch" in a[4]), Boolean(a[5])))
+    .then((r) => decodeApplyReceipt(r, Boolean(a[4] && "patch" in a[4]), Boolean(a[5])))
     .catch(() => unknown);
 export async function apply<T extends object>(g: Graph, a: Access, req: string, cs: readonly Change[], v: T) {
   const result = (a.signal.throwIfAborted(), await safeApply(g, a.scope, req, cs, a.signal));
