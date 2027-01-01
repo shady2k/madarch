@@ -1,3 +1,4 @@
+import type { eventsCatalogOperation } from "@madarch/contract-graph/operations";
 import type { EventPurpose } from "@madarch/contract-event-log";
 import type { Audit } from "@madarch/contract-audit";
 import {
@@ -91,13 +92,11 @@ function ruleIdOf(item: EventItem): string | undefined {
     (item.audit?.actor.kind === "automation" ? nonEmpty(item.audit.actor.id) : undefined)
   );
 }
-export function parseEventCatalog(raw: unknown): EventCatalog {
-  const items = record(raw)?.items;
-  if (!Array.isArray(items)) return {};
-  const entries = items.map(record).flatMap((row) => {
-    const topic = typeof row?.topic === "string" ? row.topic.trim() : "";
+export function parseEventCatalog(catalog: Awaited<ReturnType<typeof eventsCatalogOperation.call>>): EventCatalog {
+  const entries = catalog.items.flatMap((row) => {
+    const topic = row.topic.trim();
     if (!topic) return [];
-    const label = lookupMetadataTitle(nonEmpty(row?.owner) ?? "page.logs", topic, row?.locales);
+    const label = lookupMetadataTitle(nonEmpty(row.owner) ?? "page.logs", topic, row.locales);
     return label ? ([[topic, label]] as const) : [];
   });
   return Object.fromEntries(entries);
