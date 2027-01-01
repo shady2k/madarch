@@ -1,3 +1,4 @@
+import type { GraphValue } from "../packages/contracts/graph/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -56,7 +57,7 @@ function contributions(): readonly BrowserContribution[] {
 
 async function mountShell(
   ops: readonly OperationDescriptor[],
-  invoke: (op: string) => Promise<unknown>,
+  invoke: (op: string) => Promise<GraphValue | undefined>,
   buildSha?: string,
 ) {
   const slots = loadSlots(contributions());

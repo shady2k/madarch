@@ -1,9 +1,48 @@
 import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import { fixtureProps, fixtureUiContext } from "./ui-fixture-component.ts";
+import type { UiReactComponentProps, UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 
-export type Stub = (props: Record<string, unknown>) => ReactElement;
-export const str = (value: unknown): string => (typeof value === "string" ? value : "");
+type StubProps = Partial<
+  Record<
+    | "variant"
+    | "title"
+    | "titleStyle"
+    | "label"
+    | "activeId"
+    | "href"
+    | "source"
+    | "format"
+    | "fieldsTitle"
+    | "relationsTitle"
+    | "diagram"
+    | "testId"
+    | "about"
+    | "schemaDiagram"
+    | "activeTab"
+    | "presentation"
+    | "kind",
+    string
+  > &
+    Record<
+      | "breadcrumbs"
+      | "badge"
+      | "actions"
+      | "children"
+      | "fields"
+      | "relations"
+      | "header"
+      | "properties"
+      | "document"
+      | "lead"
+      | "records"
+      | "text",
+      ReactNode
+    > &
+    Record<"items" | "trail" | "tabs", readonly object[]>
+>;
+type Stub = (props: StubProps) => ReactElement;
+const str = (value: ReactNode): string => (typeof value === "string" ? value : "");
 
 export const STUBS: Record<string, Stub> = {
   "ui.page-header": (p) =>
@@ -12,16 +51,16 @@ export const STUBS: Record<string, Stub> = {
       : createElement(
           "header",
           { "data-page-header": str(p.title), "data-title-style": str(p.titleStyle) },
-          p.breadcrumbs as ReactNode,
-          p.badge as ReactNode,
-          p.actions as ReactNode,
+          p.breadcrumbs,
+          p.badge,
+          p.actions,
         ),
   "ui.record-header": (p) =>
     createElement(
       "header",
       { "data-record-header": str(p.title), "data-record-style": str(p.titleStyle) },
-      p.badge as ReactNode,
-      p.actions as ReactNode,
+      p.badge,
+      p.actions,
     ),
   "ui.tabs": (p) =>
     createElement("nav", {
@@ -31,12 +70,12 @@ export const STUBS: Record<string, Stub> = {
     }),
   "ui.button": (p) =>
     p.href
-      ? createElement("a", { href: str(p.href), "data-button": "link" }, p.children as ReactNode)
-      : createElement("button", { "data-button": "action" }, p.children as ReactNode),
-  "ui.badge": (p) => createElement("span", { "data-badge": "1" }, p.children as ReactNode),
+      ? createElement("a", { href: str(p.href), "data-button": "link" }, p.children)
+      : createElement("button", { "data-button": "action" }, p.children),
+  "ui.badge": (p) => createElement("span", { "data-badge": "1" }, p.children),
   "ui.breadcrumb": (p) => createElement("nav", { "data-breadcrumb": JSON.stringify(p.items ?? []) }),
   "ui.inline-content": (p) => createElement("span", { "data-inline": str(p.source) }),
-  "ui.typography": (p) => createElement("p", { "data-typography": "1" }, p.children as ReactNode),
+  "ui.typography": (p) => createElement("p", { "data-typography": "1" }, p.children),
   "ui.diagram-frame": (p) =>
     createElement("div", {
       "data-diagram": str(p.source),
@@ -51,8 +90,8 @@ export const STUBS: Record<string, Stub> = {
         "data-relations-title": str(p.relationsTitle),
         "data-diagram": str(p.diagram),
       },
-      p.fields as ReactNode,
-      p.relations as ReactNode,
+      p.fields,
+      p.relations,
     ),
   "ui.type-definition": (p) =>
     createElement(
@@ -64,9 +103,9 @@ export const STUBS: Record<string, Stub> = {
         "data-diagram": str(p.schemaDiagram),
         "data-trail": JSON.stringify(p.trail ?? []),
       },
-      p.actions as ReactNode,
-      p.fields as ReactNode,
-      p.relations as ReactNode,
+      p.actions,
+      p.fields,
+      p.relations,
     ),
   "ui.entity-page": (p) =>
     createElement(
@@ -76,10 +115,10 @@ export const STUBS: Record<string, Stub> = {
         "data-has-properties": String(p.properties !== undefined),
         "data-has-relations": String(p.relations !== undefined),
       },
-      p.header as ReactNode,
-      p.properties as ReactNode,
-      p.document as ReactNode,
-      p.relations as ReactNode,
+      p.header,
+      p.properties,
+      p.document,
+      p.relations,
     ),
   "ui.entity-workspace": (p) =>
     createElement(
@@ -90,43 +129,34 @@ export const STUBS: Record<string, Stub> = {
         "data-trail": JSON.stringify(p.trail ?? []),
         "data-tabs": JSON.stringify(p.tabs ?? []),
       },
-      p.badge as ReactNode,
-      p.lead as ReactNode,
-      p.records as ReactNode,
+      p.badge,
+      p.lead,
+      p.records,
     ),
-  "ui.record-summary": (p) => createElement("div", { "data-record-summary": "1" }, p.children as ReactNode),
-  "ui.action-binding": (p) => createElement("a", { "data-action-binding": str(p.href) }, p.label as ReactNode),
+  "ui.record-summary": (p) => createElement("div", { "data-record-summary": "1" }, p.children),
+  "ui.action-binding": (p) => createElement("a", { "data-action-binding": str(p.href) }, p.label),
   "ui.collection-view": (p) => createElement("div", { "data-collection-view": str(p.presentation) }),
   "ui.field-heading": (p) => createElement("span", { "data-field-heading": str(p.label) }),
-  "ui.collection-message": (p) => createElement("p", { "data-collection-message": str(p.kind) }, p.text as ReactNode),
-  "ui.alert": (p) => createElement("div", { "data-alert": str(p.variant) }, p.children as ReactNode),
+  "ui.collection-message": (p) => createElement("p", { "data-collection-message": str(p.kind) }, p.text),
+  "ui.alert": (p) => createElement("div", { "data-alert": str(p.variant) }, p.children),
 };
 
 export function makeContext(omit: readonly string[] = []): UiComponentContext {
-  const present = new Set(Object.keys(STUBS).filter((id) => !omit.includes(id)));
+  const present = Object.entries(STUBS).filter(([id]) => !omit.includes(id));
   return {
-    instanceId: "wave3",
-    componentId: "test",
-    operations: [],
-    pages: [],
-    invoke: () => Promise.resolve({}),
-    signal: new AbortController().signal,
-    hasReactComponent: (id: string) => present.has(id),
-    component: (id: string) => {
-      const component = STUBS[id];
-      if (!component || omit.includes(id)) throw new Error(`missing stub ${id}`);
-      return component;
-    },
+    ...fixtureUiContext(Object.fromEntries(present.map(([id, render]) => [id, fixtureProps(render)])), {
+      instanceId: "wave3",
+      pages: [],
+    }),
     renderBlock: () => document.createElement("div"),
     renderComponent: () => Promise.resolve(document.createElement("div")),
-  } as unknown as UiComponentContext;
+  };
 }
 
-export function renderWith(
-  Component: (props: never) => ReactNode,
-  props: unknown,
+export function renderWith<P extends object>(
+  Component: (args: UiReactComponentProps<P>) => ReactNode,
+  props: P,
   omit: readonly string[] = [],
 ): string {
-  const context = makeContext(omit);
-  return renderToStaticMarkup(createElement(Component as never, { context, props } as never));
+  return renderToStaticMarkup(createElement(Component, { context: makeContext(omit), props }));
 }
