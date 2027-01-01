@@ -141,7 +141,7 @@ async function runQueryRows(
       direction: input.relationScope.direction,
     });
   }
-  const system = await isDefaultQuery(node, desc);
+  const system = await isDefaultQuery(nonEmpty(node["slug"]), node.id, desc);
   const { pageInput, sort } = queryPageInput(node, input, relations);
   const rawPage = await readCollectionRows(desc, reads, invoke, pageInput, signal);
   return assembleResult(node, desc, rawPage, system, sort, input);

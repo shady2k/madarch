@@ -914,13 +914,6 @@ plugins/entity/data-collection/src/rows.ts	strict-typing/unknown	37be433001bb35a
 plugins/entity/data-collection/src/rows.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/entity/data-collection/src/rows.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/entity/data-collection/src/rows.ts	strict-typing/unknown	be1cb4f3ebd3581d11093319
-plugins/entity/data-query/src/defaults.ts	strict-typing/string-invoke	38a53f19858522fa8b552146
-plugins/entity/data-query/src/defaults.ts	strict-typing/string-invoke	b86ef877b82b7a635c8b1f59
-plugins/entity/data-query/src/defaults.ts	strict-typing/string-invoke	e8177fc25957d7af8f8feade
-plugins/entity/data-query/src/defaults.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/entity/data-query/src/defaults.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/entity/data-query/src/defaults.ts	strict-typing/unknown	112a6a4815aff3fd79acfbb1
-plugins/entity/data-query/src/defaults.ts	strict-typing/unknown	c8d19034830d652e70c745fa
 plugins/entity/data-query/src/eval.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/entity/data-query/src/eval.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/entity/data-query/src/eval.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
