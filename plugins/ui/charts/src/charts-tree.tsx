@@ -5,6 +5,7 @@ import { ChartEmpty, ChartShell, ChartTitle, ListFallback, MissingValues } from 
 import { RenderedChart, hasChartRenderer } from "./renderer-view.tsx";
 import { hasNodeValues, missingLabels, parseNodes, parseRows, rowsToNodes, strProp } from "./parse.ts";
 import type { ChartNode } from "./types.ts";
+import type { ParseValue } from "./parse.ts";
 
 export function TreeFigure({
   context,
@@ -40,7 +41,8 @@ export function TreeChart({
 }: UiReactComponentProps & { readonly kind: "sunburst" | "treemap" }): ReactElement {
   const title = strProp(props, "title", t("chart"));
   const rawNodes = props?.nodes ?? context.data;
-  const nodes = rawNodes !== undefined ? parseNodes(rawNodes) : rowsToNodes(parseRows(props?.rows ?? context.data));
+  const nodes =
+    rawNodes !== undefined ? parseNodes(rawNodes) : rowsToNodes(parseRows((props?.rows ?? context.data) as ParseValue));
   return (
     <ChartShell>
       <ChartTitle title={title} />

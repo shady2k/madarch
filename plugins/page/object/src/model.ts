@@ -20,6 +20,8 @@ import {
 import { parseRelations } from "./relations.ts";
 import { loadObjectTranslation, type ObjectTranslationState } from "./translation.ts";
 
+type ModelValue = object | string | number | boolean | bigint | symbol | null | undefined;
+
 const resolveTitleField = (idTitle: string | undefined, binding: UiObjectBinding): string =>
   idTitle ?? binding.detail.titleField ?? binding.collection.titleField ?? "title";
 const presentationExtras = (pres?: Pick<UiObjectSchema, "selfEmbed" | "layout" | "navigationSourceField">) => ({
@@ -28,19 +30,23 @@ const presentationExtras = (pres?: Pick<UiObjectSchema, "selfEmbed" | "layout" |
   ...(pres?.layout !== undefined ? { layout: pres.layout } : {}),
 });
 
-const isGroundableKind = (kind: unknown): kind is "field" | "step-list" | "text-list" =>
+const isGroundableKind = (kind: ModelValue): kind is "field" | "step-list" | "text-list" =>
   kind === "field" || kind === "step-list" || kind === "text-list";
 
-function parseGroundingBlock(entry: unknown) {
+function parseGroundingBlock(entry: ModelValue) {
   const row = record(entry);
-  if (!row || typeof row.field !== "string" || !isGroundableKind(row.kind)) return undefined;
-  return { field: row.field, kind: row.kind, ...(row.required === true ? { required: true as const } : {}) };
+  if (!row || typeof row.field !== "string" || !isGroundableKind(row.kind as ModelValue)) return undefined;
+  return {
+    field: row.field,
+    kind: row.kind as "field" | "step-list" | "text-list",
+    ...(row.required === true ? { required: true as const } : {}),
+  };
 }
 
-function parseGroundingSchema(raw: unknown): UiObjectSchema["grounding"] {
+function parseGroundingSchema(raw: ModelValue): UiObjectSchema["grounding"] {
   const g = record(raw);
   if (!Array.isArray(g?.blocks)) return undefined;
-  const blocks = g.blocks.flatMap((entry: unknown) => {
+  const blocks = g.blocks.flatMap((entry: ModelValue) => {
     const parsed = parseGroundingBlock(entry);
     return parsed ? [parsed] : [];
   });
@@ -51,7 +57,7 @@ const groundedFieldSet = (grounding: UiObjectSchema["grounding"]): ReadonlySet<s
   grounding ? new Set(grounding.blocks.map((b) => b.field)) : undefined;
 
 function buildSchema(
-  schemaRaw: Readonly<Record<string, unknown>>,
+  schemaRaw: Readonly<Record<string, ModelValue>>,
   binding: UiObjectBinding,
   ref: ObjectRef,
 ): UiObjectSchema | undefined {
@@ -78,7 +84,7 @@ function buildSchema(
   };
 }
 
-function extractTitle(entity: Readonly<Record<string, unknown>>, titleField: string, fallback: string): string {
+function extractTitle(entity: Readonly<Record<string, ModelValue>>, titleField: string, fallback: string): string {
   const hit = [titleField, "title", "name"].map((k) => entity[k]).find((v) => typeof v === "string" && v.trim());
   // Imported Markdown headings may escape ASCII punctuation.
   const title = typeof hit === "string" ? hit.replace(/\\([!-/:-@[-`{-~])/g, "$1") : hit;
@@ -86,7 +92,7 @@ function extractTitle(entity: Readonly<Record<string, unknown>>, titleField: str
 }
 
 function extractProperties(
-  entity: Readonly<Record<string, unknown>>,
+  entity: Readonly<Record<string, ModelValue>>,
   schema: UiObjectSchema,
 ): Readonly<Record<string, JsonValue>> {
   const skip = new Set([schema.titleField, ...schema.bodyFields.map((b) => b.field)]);
@@ -103,7 +109,7 @@ async function loadBlocks(
   context: UiComponentContext,
   ref: ObjectRef,
   signal: AbortSignal,
-): Promise<{ items: readonly UiBodyItem[]; statements: readonly unknown[] }> {
+): Promise<{ items: readonly UiBodyItem[]; statements: readonly ModelValue[] }> {
   const blockOps = context.operations.filter((op) => op.objectRole === "blocks");
   if (blockOps.length !== 1 || !blockOps[0]) return { items: [], statements: [] };
   const result = record(await context.invoke(blockOps[0].name, { owner: ref }, signal));
@@ -111,7 +117,7 @@ async function loadBlocks(
 }
 
 function bodyItemFormat(
-  entity: Readonly<Record<string, unknown>>,
+  entity: Readonly<Record<string, ModelValue>>,
   entry: UiObjectSchema["bodyFields"][number],
 ): string {
   const format = entry.formatField ? entity[entry.formatField] : undefined;
@@ -119,7 +125,7 @@ function bodyItemFormat(
 }
 
 function bodyItemLanguage(
-  entity: Readonly<Record<string, unknown>>,
+  entity: Readonly<Record<string, ModelValue>>,
   entry: UiObjectSchema["bodyFields"][number],
 ): string | undefined {
   const raw = entry.languageField ? entity[entry.languageField] : undefined;
@@ -127,7 +133,7 @@ function bodyItemLanguage(
 }
 
 function bodyItemParticipants(
-  entity: Readonly<Record<string, unknown>>,
+  entity: Readonly<Record<string, ModelValue>>,
   entry: UiObjectSchema["bodyFields"][number],
 ): JsonValue | undefined {
   const raw = entry.participantsField ? entity[entry.participantsField] : undefined;
@@ -135,7 +141,7 @@ function bodyItemParticipants(
 }
 
 function toFieldBodyItem(
-  entity: Readonly<Record<string, unknown>>,
+  entity: Readonly<Record<string, ModelValue>>,
   entry: UiObjectSchema["bodyFields"][number],
 ): UiBodyItem | undefined {
   const val = entity[entry.field];
@@ -152,24 +158,28 @@ function toFieldBodyItem(
   };
 }
 
-function fieldBodyItems(entity: Readonly<Record<string, unknown>>, schema: UiObjectSchema): UiBodyItem[] {
+function fieldBodyItems(entity: Readonly<Record<string, ModelValue>>, schema: UiObjectSchema): UiBodyItem[] {
   return schema.bodyFields.flatMap((entry) => {
     const item = toFieldBodyItem(entity, entry);
     return item ? [item] : [];
   });
 }
 
-const verifyIdentity = (e: Readonly<Record<string, unknown>>, s: UiObjectSchema, b: UiObjectBinding, ref: ObjectRef) =>
-  e[b.detail.idField] === ref.id && (typeof e["entityType"] !== "string" || e["entityType"] === s.entityType);
+const verifyIdentity = (
+  e: Readonly<Record<string, ModelValue>>,
+  s: UiObjectSchema,
+  b: UiObjectBinding,
+  ref: ObjectRef,
+) => e[b.detail.idField] === ref.id && (typeof e["entityType"] !== "string" || e["entityType"] === s.entityType);
 
 export interface LoadedObjectModel {
   readonly model: UiObjectModel;
   readonly binding: UiObjectBinding;
   readonly prefix: string;
-  readonly rawEntity: Readonly<Record<string, unknown>>;
-  readonly rawSchema: Readonly<Record<string, unknown>>;
-  readonly outgoing: unknown;
-  readonly incoming: unknown;
+  readonly rawEntity: Readonly<Record<string, ModelValue>>;
+  readonly rawSchema: Readonly<Record<string, ModelValue>>;
+  readonly outgoing: ModelValue;
+  readonly incoming: ModelValue;
   readonly hasMissingDependencies?: boolean;
   readonly translation: ObjectTranslationState;
   readonly sourceOperation?: string;
@@ -179,7 +189,7 @@ function selfEmbed(
   context: UiComponentContext,
   ref: ObjectRef,
   schema: UiObjectSchema,
-  entity: Readonly<Record<string, unknown>>,
+  entity: Readonly<Record<string, ModelValue>>,
 ): readonly UiBodyItem[] {
   if (
     !schema.selfEmbed ||
@@ -198,8 +208,8 @@ function selfEmbed(
 
 function resolveDisplayTitle(
   context: UiComponentContext,
-  sourceOperation: unknown,
-  entity: Readonly<Record<string, unknown>>,
+  sourceOperation: ModelValue,
+  entity: Readonly<Record<string, ModelValue>>,
   titleField: string,
   fallback: string,
 ): string {
@@ -209,8 +219,8 @@ function resolveDisplayTitle(
   return localized ?? collection?.label ?? extractTitle(entity, titleField, fallback);
 }
 
-const modelRevision = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
-const hasMissingDependencies = (value: unknown) => Array.isArray(value) && value.length > 0;
+const modelRevision = (value: ModelValue) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
+const hasMissingDependencies = (value: ModelValue) => Array.isArray(value) && value.length > 0;
 
 function assembleModel(
   context: UiComponentContext,
@@ -218,12 +228,12 @@ function assembleModel(
   ref: ObjectRef,
   parsed: {
     schema: UiObjectSchema;
-    entity: Readonly<Record<string, unknown>>;
-    rawSchema: Readonly<Record<string, unknown>>;
-    dObj: Readonly<Record<string, unknown>>;
+    entity: Readonly<Record<string, ModelValue>>;
+    rawSchema: Readonly<Record<string, ModelValue>>;
+    dObj: Readonly<Record<string, ModelValue>>;
   },
   blocks: Awaited<ReturnType<typeof loadBlocks>>,
-  tr: { displayEntity: Readonly<Record<string, unknown>>; translation: ObjectTranslationState },
+  tr: { displayEntity: Readonly<Record<string, ModelValue>>; translation: ObjectTranslationState },
 ): LoadedObjectModel {
   const { schema, entity, rawSchema, dObj } = parsed;
   const source = schema.navigationSourceField ? entity[schema.navigationSourceField] : undefined;
@@ -252,28 +262,40 @@ function assembleModel(
   };
 }
 
-function unwrapLoaded(schemaRaw: unknown, detailRaw: unknown, binding: UiObjectBinding, ref: ObjectRef) {
+function unwrapLoaded(schemaRaw: ModelValue, detailRaw: ModelValue, binding: UiObjectBinding, ref: ObjectRef) {
   const [sObj, dObj] = [record(schemaRaw), record(detailRaw)];
   if (!sObj || !dObj) return undefined;
   const entity = binding.detail.entityField ? record(dObj[binding.detail.entityField]) : dObj;
-  const schema = buildSchema(sObj, binding, ref);
-  if (!entity || !schema || !verifyIdentity(entity, schema, binding, ref)) return undefined;
-  return { dObj, entity, rawSchema: sObj, schema };
+  const schema = buildSchema(sObj as Readonly<Record<string, ModelValue>>, binding, ref);
+  if (!entity || !schema || !verifyIdentity(entity as Readonly<Record<string, ModelValue>>, schema, binding, ref))
+    return undefined;
+  return {
+    dObj: dObj as Record<string, ModelValue>,
+    entity: entity as Record<string, ModelValue>,
+    rawSchema: sObj as Record<string, ModelValue>,
+    schema,
+  };
 }
 
-function cardEdges(page: unknown) {
+function cardEdges(page: ModelValue) {
   const value = record(page);
   if (value?.status !== "found" || !Array.isArray(value.items)) throw new Error("unavailable");
-  return (value.items as unknown[]).flatMap((item) => {
+  return (value.items as ModelValue[]).flatMap((item) => {
     const edge = record(item);
     if (!edge) return [];
     const neighbor = record(edge.neighbor);
-    return [{ ...edge, targetType: neighbor?.type, label: neighbor?.title }];
+    return [
+      {
+        ...(edge as Record<string, ModelValue>),
+        targetType: neighbor?.type as ModelValue,
+        label: neighbor?.title as ModelValue,
+      },
+    ];
   });
 }
 
 async function loadGraphEdges(context: UiComponentContext, id: string, signal: AbortSignal) {
-  const edges: Readonly<Record<string, unknown>>[] = [];
+  const edges: Readonly<Record<string, ModelValue>>[] = [];
   let cursor: string | undefined;
   do {
     const page = record(await context.invoke("graph.neighbors", { id, ...(cursor && { cursor }) }, signal));
@@ -283,7 +305,7 @@ async function loadGraphEdges(context: UiComponentContext, id: string, signal: A
   return edges;
 }
 
-function requiredGraphDependency(item: unknown) {
+function requiredGraphDependency(item: ModelValue) {
   const value = record(item);
   if (
     !value ||
@@ -292,16 +314,20 @@ function requiredGraphDependency(item: unknown) {
     !Array.isArray(value.targets)
   )
     return;
-  return { relation: value.relationType, targets: value.targets as unknown[] };
+  return { relation: value.relationType, targets: value.targets as ModelValue[] };
 }
 
-function missingGraphDependencies(schema: unknown, edges: readonly Readonly<Record<string, unknown>>[], id: string) {
+function missingGraphDependencies(
+  schema: ModelValue,
+  edges: readonly Readonly<Record<string, ModelValue>>[],
+  id: string,
+) {
   const raw = record(schema);
   const dependencies = record(raw?.dag)?.dependencies;
   if (!Array.isArray(dependencies)) return [];
   const required = record(record(raw?.relations)?.required);
   const keyEdge = record(raw?.keyEdge);
-  return (dependencies as unknown[]).flatMap((item) => {
+  return (dependencies as ModelValue[]).flatMap((item) => {
     const dependency = requiredGraphDependency(item);
     if (!dependency) return [];
     const { relation, targets } = dependency;
@@ -315,7 +341,7 @@ function missingGraphDependencies(schema: unknown, edges: readonly Readonly<Reco
   });
 }
 
-function graphEntity(shown: Readonly<Record<string, unknown>> | undefined, id: string) {
+function graphEntity(shown: Readonly<Record<string, ModelValue>> | undefined, id: string) {
   const fields = record(shown?.fields);
   if (shown?.status !== "found" || shown.id !== id || !fields || shown.fieldsTruncated === true)
     throw new Error("unavailable");
@@ -327,10 +353,10 @@ async function graphDetail(
   binding: UiObjectBinding,
   ref: ObjectRef,
   signal: AbortSignal,
-  schema: Promise<unknown>,
+  schema: Promise<ModelValue>,
 ) {
   const shown = record(await context.invoke("graph.show", { id: ref.id, include: ["fields", "evidence"] }, signal));
-  const entity = graphEntity(shown, ref.id);
+  const entity = graphEntity(shown as Readonly<Record<string, ModelValue>> | undefined, ref.id);
   const [edges, rawSchema] = await Promise.all([loadGraphEdges(context, ref.id, signal), schema]);
   const { entityField, outgoingField, incomingField } = binding.detail;
   return {
@@ -357,15 +383,15 @@ export async function loadObjectModel(
   const [schemaRaw, detailRaw] = await Promise.all([
     schemaRequest,
     binding.entityType
-      ? graphDetail(context, binding, ref, signal, schemaRequest)
+      ? graphDetail(context, binding, ref, signal, schemaRequest as Promise<ModelValue>)
       : context.invoke(binding.detail.operation, { [binding.detail.inputField]: ref.id }, signal),
   ]);
-  const parsed = unwrapLoaded(schemaRaw, detailRaw, binding, ref);
+  const parsed = unwrapLoaded(schemaRaw as ModelValue, detailRaw as ModelValue, binding, ref);
   if (!parsed) throw new Error("unavailable");
   const prefix = binding.detail.operation.replace(/\.get$/, "");
   const [blocks, tr] = await Promise.all([
     parsed.schema.acceptsBlocks ? loadBlocks(context, ref, signal) : Promise.resolve({ items: [], statements: [] }),
     loadObjectTranslation(context, prefix, ref.id, parsed.entity, parsed.rawSchema, readingLang, signal),
   ]);
-  return assembleModel(context, binding, ref, parsed, blocks, tr);
+  return assembleModel(context, binding, ref, parsed, blocks, tr as Parameters<typeof assembleModel>[5]);
 }

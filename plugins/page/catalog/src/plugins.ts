@@ -4,6 +4,8 @@ import { placement, type CatalogBindings } from "./bindings.ts";
 import { t } from "./messages.ts";
 import type { CatalogEntry } from "./model.ts";
 
+type PluginsValue = object | string | number | boolean | bigint | symbol | null | undefined;
+
 const readOperation = "workspace.plugins";
 const writeOperation = "workspace.update-plugins";
 const exposes = (context: UiComponentContext, name: string) => context.operations.some((op) => op.name === name);
@@ -36,19 +38,19 @@ interface PluginInfo {
 }
 
 interface DependentRow {
-  readonly id?: unknown;
-  readonly contracts?: unknown;
+  readonly id?: PluginsValue;
+  readonly contracts?: PluginsValue;
 }
 
 interface ContractRow {
-  readonly name?: unknown;
-  readonly version?: unknown;
+  readonly name?: PluginsValue;
+  readonly version?: PluginsValue;
 }
 
-const strings = (value: unknown): readonly string[] =>
+const strings = (value: PluginsValue): readonly string[] =>
   Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
 
-function dependentContracts(value: unknown): readonly DependentContract[] {
+function dependentContracts(value: PluginsValue): readonly DependentContract[] {
   if (!Array.isArray(value)) return [];
   return value.flatMap((entry) => {
     const row = record(entry) as DependentRow | undefined;
@@ -67,30 +69,30 @@ function activeLanguage(): string {
   return localization()?.language().split("-")[0] ?? "en";
 }
 
-function localReason(raw: unknown): unknown {
+function localReason(raw: PluginsValue): PluginsValue {
   const reason = record(raw);
   const language = activeLanguage();
-  return reason?.[language] ?? reason?.en;
+  return (reason?.[language] ?? reason?.en) as PluginsValue;
 }
 
-function nonEmptyString(value: unknown): string | undefined {
+function nonEmptyString(value: PluginsValue): string | undefined {
   return typeof value === "string" && value.trim() ? value : undefined;
 }
 
-function readLocaleEntry(raw: unknown): PluginLocaleText | undefined {
+function readLocaleEntry(raw: PluginsValue): PluginLocaleText | undefined {
   const entry = record(raw);
   if (!entry) return undefined;
-  const title = nonEmptyString(entry.title);
-  const description = nonEmptyString(entry.description);
+  const title = nonEmptyString(entry.title as PluginsValue);
+  const description = nonEmptyString(entry.description as PluginsValue);
   if (!title && !description) return undefined;
   return { ...(title ? { title } : {}), ...(description ? { description } : {}) };
 }
 
-function readLocales(raw: unknown): Readonly<Record<string, PluginLocaleText>> | undefined {
+function readLocales(raw: PluginsValue): Readonly<Record<string, PluginLocaleText>> | undefined {
   const obj = record(raw);
   if (!obj) return undefined;
   const entries = Object.entries(obj).flatMap(([lang, value]) => {
-    const entry = readLocaleEntry(value);
+    const entry = readLocaleEntry(value as PluginsValue);
     return entry ? [[lang, entry] as const] : [];
   });
   return entries.length ? Object.fromEntries(entries) : undefined;
@@ -102,17 +104,17 @@ function localPluginText(plugin: PluginInfo, field: "title" | "description"): st
 }
 
 interface WorkspacePluginText {
-  readonly category?: unknown;
-  readonly title?: unknown;
-  readonly description?: unknown;
-  readonly locales?: unknown;
+  readonly category?: PluginsValue;
+  readonly title?: PluginsValue;
+  readonly description?: PluginsValue;
+  readonly locales?: PluginsValue;
 }
 
-function readPlugin(raw: unknown): PluginInfo | undefined {
+function readPlugin(raw: PluginsValue): PluginInfo | undefined {
   const row: (ReturnType<typeof record> & WorkspacePluginText) | undefined = record(raw);
   if (!row || typeof row.id !== "string" || typeof row.title !== "string" || typeof row.description !== "string")
     return undefined;
-  const requiredReason = localReason(row.requiredReason);
+  const requiredReason = localReason(row.requiredReason as PluginsValue);
   const locales = readLocales(row.locales);
   return {
     id: row.id,
@@ -125,9 +127,9 @@ function readPlugin(raw: unknown): PluginInfo | undefined {
     available: row.available === true,
     required: row.required === true,
     ...(typeof requiredReason === "string" ? { requiredReason } : {}),
-    enables: strings(row.enables),
-    dependents: strings(row.dependents),
-    dependentContracts: dependentContracts(row.dependentContracts),
+    enables: strings(row.enables as PluginsValue),
+    dependents: strings(row.dependents as PluginsValue),
+    dependentContracts: dependentContracts(row.dependentContracts as PluginsValue),
   };
 }
 

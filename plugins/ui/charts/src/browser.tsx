@@ -8,6 +8,7 @@ import { CalendarChart, HeatmapChart } from "./charts-heat.tsx";
 import { SparklineChart } from "./charts-spark.tsx";
 import { TreeChart } from "./charts-tree.tsx";
 import { FactChart } from "./fact.tsx";
+import type { ParseValue } from "./parse.ts";
 
 type Drawer = (context: UiComponentContext, props: Readonly<Record<string, unknown>>) => ReactElement;
 const SPECIAL: Readonly<Record<string, Drawer>> = {
@@ -25,11 +26,11 @@ export default function ChartsComponent({ context, props }: UiReactComponentProp
   const special = SPECIAL[kind];
   if (special) return special(context, input);
   const title = strProp(input, "title", t("chart"));
-  const rows = parseRows(input.rows ?? input.items ?? context.data);
+  const rows = parseRows((input.rows ?? input.items ?? context.data) as ParseValue);
   return (
     <ChartShell>
       {rows.length ? (
-        <ChartBody kind={kind} title={title} rows={rows} max={resolveMax(input.max, rows)} />
+        <ChartBody kind={kind} title={title} rows={rows} max={resolveMax(input.max as ParseValue, rows)} />
       ) : (
         <ChartEmpty title={title} note={t("no-chart-data-available")} />
       )}

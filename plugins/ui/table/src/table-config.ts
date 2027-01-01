@@ -11,6 +11,8 @@ import {
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
+export type TableConfigValue = object | string | number | boolean | bigint | symbol | null | undefined;
+
 const VARIANTS: Readonly<Record<string, UiBadgeVariant>> = {
   outline: "outline",
   solid: "solid",
@@ -21,7 +23,8 @@ const VARIANTS: Readonly<Record<string, UiBadgeVariant>> = {
   key: "key",
   attention: "attention",
 };
-const isBadgeVariant = (v: unknown): v is UiBadgeVariant => typeof v === "string" && Object.hasOwn(VARIANTS, v);
+const isBadgeVariant = (v: TableConfigValue): v is UiBadgeVariant =>
+  typeof v === "string" && Object.hasOwn(VARIANTS, v);
 const EMPTY_SET: ReadonlySet<string> = new Set();
 
 export interface TablePresentation {
@@ -48,9 +51,9 @@ export function cellVisibility(column: string, colIdx: number, mobileColumns: Re
 }
 
 export interface TableInspectEvent {
-  readonly row: Record<string, unknown>;
+  readonly row: Record<string, TableConfigValue>;
   readonly column: string;
-  readonly value: unknown;
+  readonly value: TableConfigValue;
 }
 
 export interface TableSort {
@@ -63,7 +66,7 @@ export interface TableRowActions {
   readonly onOpen?: (id: string) => void;
 }
 
-function itemDisplayLabel(item: unknown): string | undefined {
+function itemDisplayLabel(item: TableConfigValue): string | undefined {
   const obj = record(item);
   if (!obj) return undefined;
   for (const key of ["label", "name", "title"] as const) {
@@ -89,7 +92,7 @@ function parseLabelList(raw: string): string | undefined {
   const trimmed = raw.trim();
   if (!trimmed.startsWith("[") || !trimmed.endsWith("]")) return undefined;
   try {
-    const parsed: unknown = JSON.parse(trimmed);
+    const parsed = JSON.parse(trimmed) as TableConfigValue;
     if (!Array.isArray(parsed)) return undefined;
     const labels = parsed.map(itemDisplayLabel);
     return labels.every((label): label is string => label !== undefined) ? labels.join(", ") : undefined;
@@ -110,13 +113,13 @@ function formatIsoDate(raw: string): string | undefined {
   }).format(ms);
 }
 
-export function formatCellValue(value: unknown, formatLabels = false): string {
+export function formatCellValue(value: TableConfigValue, formatLabels = false): string {
   const raw = text(value);
   if (formatLabels) return parseLabelList(raw) ?? raw;
   return formatIsoDate(raw) ?? raw;
 }
 
-export function recordId(row: Record<string, unknown>, idField?: string): string | undefined {
+export function recordId(row: Record<string, TableConfigValue>, idField?: string): string | undefined {
   const id = idField ? row[idField] : undefined;
   return typeof id === "string" && id ? id : undefined;
 }
@@ -124,9 +127,9 @@ export function recordId(row: Record<string, unknown>, idField?: string): string
 interface TableConfig extends TableRowActions {
   readonly columns: readonly string[];
   readonly columnLabels?: Readonly<Record<string, string>>;
-  readonly rows: readonly Record<string, unknown>[];
+  readonly rows: readonly Record<string, TableConfigValue>[];
   readonly hideRecordCount: boolean;
-  readonly separators: readonly unknown[];
+  readonly separators: readonly TableConfigValue[];
   readonly operation?: string;
   readonly idField?: string;
   readonly keyColumn?: string;
@@ -143,28 +146,30 @@ interface TableConfig extends TableRowActions {
   readonly actionsLabel?: string;
 }
 
-const optStr = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
+const optStr = (v: TableConfigValue): string | undefined => (typeof v === "string" && v ? v : undefined);
 
-function parseStringSet(raw: unknown): ReadonlySet<string> {
+function parseStringSet(raw: TableConfigValue): ReadonlySet<string> {
   if (!Array.isArray(raw)) return EMPTY_SET;
   return new Set(raw.filter((v): v is string => typeof v === "string" && v.length > 0).map((v) => v.toLowerCase()));
 }
 
-function parseVariants(raw: unknown): Readonly<Record<string, UiBadgeVariant>> {
+function parseVariants(raw: TableConfigValue): Readonly<Record<string, UiBadgeVariant>> {
   const map = record(raw);
   if (!map) return {};
-  const entries = Object.entries(map).filter((entry): entry is [string, UiBadgeVariant] => isBadgeVariant(entry[1]));
+  const entries = Object.entries(map).filter((entry): entry is [string, UiBadgeVariant] =>
+    isBadgeVariant(entry[1] as TableConfigValue),
+  );
   return Object.fromEntries(entries.map(([k, v]) => [k.toLowerCase(), v]));
 }
 
-function parseWidths(raw: unknown): Readonly<Record<string, string>> {
+function parseWidths(raw: TableConfigValue): Readonly<Record<string, string>> {
   const map = record(raw);
   if (!map) return {};
   const entries = Object.entries(map).filter((entry): entry is [string, string] => typeof entry[1] === "string");
   return entries.length ? Object.fromEntries(entries) : {};
 }
 
-function parsePresentation(props: Readonly<Record<string, unknown>>): TablePresentation {
+function parsePresentation(props: Readonly<Record<string, TableConfigValue>>): TablePresentation {
   const titleField = optStr(props.titleField);
   return {
     badgeColumns: parseStringSet(props.badgeColumns),
@@ -181,24 +186,28 @@ function parsePresentation(props: Readonly<Record<string, unknown>>): TablePrese
   };
 }
 
-function parseRows(raw: unknown): readonly Record<string, unknown>[] {
-  const list: unknown = record(raw)?.items ?? raw;
-  return Array.isArray(list) ? list.map((item) => record(item) ?? { value: item }) : [];
+function parseRows(raw: TableConfigValue): readonly Record<string, TableConfigValue>[] {
+  const list: TableConfigValue = record(raw)?.items ?? raw;
+  return Array.isArray(list)
+    ? (list as TableConfigValue[]).map((item) => (record(item) ?? { value: item }) as Record<string, TableConfigValue>)
+    : [];
 }
 
-function parseColumns(raw: unknown, rows: readonly Record<string, unknown>[]): readonly string[] {
-  const cols = Array.isArray(raw) ? raw.filter((c): c is string => typeof c === "string" && c.length > 0) : [];
+function parseColumns(raw: TableConfigValue, rows: readonly Record<string, TableConfigValue>[]): readonly string[] {
+  const cols = Array.isArray(raw)
+    ? (raw as TableConfigValue[]).filter((c): c is string => typeof c === "string" && c.length > 0)
+    : [];
   return cols.length ? cols : rows[0] ? Object.keys(rows[0]) : [];
 }
 
-function parseLabels(raw: unknown): Readonly<Record<string, string>> | undefined {
+function parseLabels(raw: TableConfigValue): Readonly<Record<string, string>> | undefined {
   const map = record(raw);
   if (!map) return undefined;
   const entries = Object.entries(map).filter((entry): entry is [string, string] => typeof entry[1] === "string");
   return entries.length ? Object.fromEntries(entries) : undefined;
 }
 
-const optField = (key: "operation" | "idField", val: unknown) => {
+const optField = (key: "operation" | "idField", val: TableConfigValue) => {
   const s = optStr(val);
   return s ? { [key]: s } : {};
 };
@@ -231,14 +240,14 @@ export function displayValue(
   return declaredValueLabel(descriptor.owner, descriptor.collection.locales, value);
 }
 
-function parseSort(raw: unknown): TableSort | undefined {
+function parseSort(raw: TableConfigValue): TableSort | undefined {
   const obj = record(raw);
-  const field = optStr(obj?.field);
+  const field = optStr(obj?.field as TableConfigValue);
   const dir = obj?.direction;
   return field && (dir === "asc" || dir === "desc") ? { field, direction: dir } : undefined;
 }
 
-function parseSortProps(props: Readonly<Record<string, unknown>>) {
+function parseSortProps(props: Readonly<Record<string, TableConfigValue>>) {
   const sort = parseSort(props.sort);
   const sortableColumns = Array.isArray(props.sortableColumns) ? parseStringSet(props.sortableColumns) : undefined;
   const onSort = typeof props.onSort === "function" ? (props.onSort as TableConfig["onSort"]) : undefined;
@@ -249,7 +258,7 @@ function parseSortProps(props: Readonly<Record<string, unknown>>) {
   };
 }
 
-function parseControlProps(props: Readonly<Record<string, unknown>>) {
+function parseControlProps(props: Readonly<Record<string, TableConfigValue>>) {
   const rowControls =
     typeof props.rowControls === "function" ? (props.rowControls as TableConfig["rowControls"]) : undefined;
   const actionsLabel = optStr(props.actionsLabel);
@@ -261,7 +270,7 @@ function parseControlProps(props: Readonly<Record<string, unknown>>) {
   };
 }
 
-function parseExtraProps(props: Readonly<Record<string, unknown>>) {
+function parseExtraProps(props: Readonly<Record<string, TableConfigValue>>) {
   const columnLabels = parseLabels(props.columnLabels);
   const onInspect = typeof props.onInspect === "function" ? (props.onInspect as TableConfig["onInspect"]) : undefined;
   const onOpen = typeof props.onOpen === "function" ? (props.onOpen as TableConfig["onOpen"]) : undefined;
@@ -278,18 +287,18 @@ function parseExtraProps(props: Readonly<Record<string, unknown>>) {
 
 export function readConfig(context: UiReactComponentProps["context"]): TableConfig {
   const props = context.props ?? {};
-  const rows = parseRows(props.rows ?? context.data);
+  const rows = parseRows((props.rows ?? context.data) as TableConfigValue);
   return {
-    columns: parseColumns(props.columns, rows),
+    columns: parseColumns(props.columns as TableConfigValue, rows),
     rows,
     hideRecordCount: props.hideRecordCount === true,
     separators: Array.isArray(props.separators) ? props.separators : [],
-    ...optField("operation", props.operation),
-    ...optField("idField", props.idField),
-    ...parseExtraProps(props),
-    ...parseSortProps(props),
-    emptyMessage: optStr(props.emptyMessage) ?? t("no-matching-records"),
+    ...optField("operation", props.operation as TableConfigValue),
+    ...optField("idField", props.idField as TableConfigValue),
+    ...parseExtraProps(props as Readonly<Record<string, TableConfigValue>>),
+    ...parseSortProps(props as Readonly<Record<string, TableConfigValue>>),
+    emptyMessage: optStr(props.emptyMessage as TableConfigValue) ?? t("no-matching-records"),
     stickyHeader: props.stickyHeader === true,
-    presentation: parsePresentation(props),
+    presentation: parsePresentation(props as Readonly<Record<string, TableConfigValue>>),
   };
 }

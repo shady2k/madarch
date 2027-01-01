@@ -4,6 +4,7 @@ import { t } from "./messages.ts";
 import { ChartEmpty, ChartShell, ChartTitle } from "./frame.tsx";
 import { RenderedChart, hasChartRenderer } from "./renderer-view.tsx";
 import { parseValues, strProp } from "./parse.ts";
+import type { ParseValue } from "./parse.ts";
 
 function sizeOf(props: UiComponentContext["props"]): { readonly width?: number; readonly height?: number } {
   const width = props?.width;
@@ -47,7 +48,7 @@ export function SparkFigure({
 }
 export function SparklineChart({ context, props }: UiReactComponentProps): ReactElement {
   const title = strProp(props, "title", t("chart"));
-  const values = parseValues(props?.values ?? context.data);
+  const values = parseValues((props?.values ?? context.data) as ParseValue);
   if (values.length === 0)
     return (
       <ChartShell>

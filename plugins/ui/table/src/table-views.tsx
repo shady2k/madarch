@@ -26,6 +26,7 @@ import {
   type TablePresentation,
   type TableRowActions,
 } from "./table-config.ts";
+import type { TableConfigValue } from "./table-config.ts";
 
 export function renderInlineText(context: UiComponentContext, value: ReactNode): ReactNode {
   if (typeof value !== "string" || !context.hasReactComponent?.("ui.inline-content")) return value;
@@ -250,7 +251,7 @@ function MobileTitleLink(p: {
 function MobileTitle(
   p: MobileRowProps & { readonly primary: string; readonly controls?: UiCollectionRowControls | undefined },
 ): ReactElement {
-  const id = p.onOpen || p.operation ? recordId(p.row, p.idField) : undefined;
+  const id = p.onOpen || p.operation ? recordId(p.row as Record<string, TableConfigValue>, p.idField) : undefined;
   const title = rowLabel(p.row, p.primary, id);
   const Button = p.context.component<UiButtonProps>("ui.button");
   if (p.controls?.onOpen) {
@@ -281,7 +282,7 @@ function MobileTitle(
 }
 function MobileMetaCell(p: MobileRowProps & { readonly column: string }): ReactElement | null {
   const raw = formatCellValue(
-    p.row[p.column],
+    p.row[p.column] as TableConfigValue,
     isLabelListColumn(p.context, p.operation, p.column, p.presentation.labelListFields),
   );
   if (!raw || raw === "—") return null;
@@ -302,7 +303,11 @@ function MobileMetaCell(p: MobileRowProps & { readonly column: string }): ReactE
       size="content"
       className="max-w-full"
       onClick={() => {
-        inspect({ row: p.row, column: p.column, value: p.row[p.column] });
+        inspect({
+          row: p.row as Record<string, TableConfigValue>,
+          column: p.column,
+          value: p.row[p.column] as TableConfigValue,
+        });
       }}
     >
       {content}
@@ -325,7 +330,11 @@ function MobileInspectBtn(p: {
       size="sm"
       className="shrink-0"
       onClick={() => {
-        inspect({ row: p.row, column: p.column, value: p.row[p.column] });
+        inspect({
+          row: p.row as Record<string, TableConfigValue>,
+          column: p.column,
+          value: p.row[p.column] as TableConfigValue,
+        });
       }}
     >
       {t("details")}
@@ -394,7 +403,7 @@ function MobileRowLabeledMeta(p: MobileRowProps & { readonly cols: readonly stri
   const entries = p.cols
     .map((col) => {
       const value = formatCellValue(
-        p.row[col],
+        p.row[col] as TableConfigValue,
         isLabelListColumn(p.context, p.operation, col, p.presentation.labelListFields),
       ).trim();
       if (!value) return undefined;
@@ -418,7 +427,7 @@ function MobileRowJoinedMeta(p: MobileRowProps & { readonly cols: readonly strin
   const parts = p.cols
     .map((col) =>
       formatCellValue(
-        p.row[col],
+        p.row[col] as TableConfigValue,
         isLabelListColumn(p.context, p.operation, col, p.presentation.labelListFields),
       ).trim(),
     )

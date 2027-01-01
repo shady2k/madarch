@@ -12,6 +12,7 @@ import { SparkFigure } from "./charts-spark.tsx";
 import { TreeFigure } from "./charts-tree.tsx";
 import { resolveMax, rowsToNodes, strProp } from "./parse.ts";
 import type { ChartRow } from "./types.ts";
+import type { ParseValue } from "./parse.ts";
 
 interface FactRow extends ChartRow {
   readonly href?: string;
@@ -78,7 +79,7 @@ export function FactChart({ context, props }: UiReactComponentProps): ReactEleme
         <ChartEmpty title={title} note={t("no-chart-data-available")} />
       </ChartShell>
     );
-  const max = resolveMax(props?.max, rows);
+  const max = resolveMax(props?.max as ParseValue, rows);
   const Table = context.component("ui.table");
   const columns = ["label", "value"];
   const tableRows = rows.map((row) => ({

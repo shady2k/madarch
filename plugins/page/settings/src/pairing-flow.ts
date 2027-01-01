@@ -4,6 +4,7 @@ import { t } from "./messages.ts";
 import { loadPairingHint, lookupPairingHint } from "./pairing-hint.ts";
 import { approvePairing, pairingErrorMessage, rejectPairing } from "./pairing-model.ts";
 import { INITIAL, pairingReducer, type FlowAction, type PairingFlowState } from "./pairing-reducer.ts";
+import type { PairingModelValue } from "./pairing-model.ts";
 
 export type { PairingFlowState };
 
@@ -63,7 +64,7 @@ async function runApprove(
     onChanged();
   } catch (error) {
     dispatch({ type: "failed" });
-    showToast({ variant: "alert", message: pairingErrorMessage(error) });
+    showToast({ variant: "alert", message: pairingErrorMessage(error as PairingModelValue) });
   }
 }
 
@@ -80,7 +81,7 @@ async function runReject(
     onChanged();
   } catch (error) {
     dispatch({ type: "failed" });
-    showToast({ variant: "alert", message: pairingErrorMessage(error) });
+    showToast({ variant: "alert", message: pairingErrorMessage(error as PairingModelValue) });
   }
 }
 
