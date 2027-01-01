@@ -6,7 +6,8 @@ import { Activation } from "./activation.ts";
 import { Supervisor } from "./supervisor.ts";
 import { freezeGrants, type Capability, type HostGrants } from "./lifecycle.ts";
 // A host-provided Plugin object is built-in code; an external artifact is never imported here.
-type PluginSource = Plugin | Readonly<{ trust: "untrusted"; id: string; load: () => unknown }>;
+type KernelValue = object | string | number | boolean | bigint | symbol | null | undefined;
+type PluginSource = Plugin | Readonly<{ trust: "untrusted"; id: string; load: () => KernelValue }>;
 function trusted(source: PluginSource): Plugin {
   if ("trust" in source) {
     throw Object.assign(new Error(`Process isolation unavailable: ${source.id}`), { code: "SANDBOX_UNAVAILABLE" });
@@ -35,7 +36,7 @@ interface Kernel {
   events: Activation["events"];
   replace(plugin: PluginSource): Promise<void>;
   recover(plugin: PluginSource, wait: (delay: number) => Promise<void>, limit: number): Promise<void>;
-  recovery(): { recovering: boolean; failures: number; error?: unknown };
+  recovery(): { recovering: boolean; failures: number; error?: KernelValue };
   use<T, R>(token: ServiceToken<T>, operation: (service: T) => R | Promise<R>): Promise<R>;
   observability: Omit<ReturnType<typeof observability>, "subscribeWhen">;
 }
