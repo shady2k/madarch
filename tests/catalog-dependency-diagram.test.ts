@@ -165,8 +165,9 @@ void test("empty visiblePrefixes returns empty diagram instead of full catalog",
 function sampleHandlerDescriptors(): OperationDescriptor[] {
   return [
     {
-      name: "svc.list",
+      name: "svc.inventory",
       description: "List services",
+      entityType: "svc",
       owner: "svc",
       mode: "read",
       collection: { label: "Services", space: "code", columns: [], schemaOperation: "svc.schema" },
@@ -175,6 +176,7 @@ function sampleHandlerDescriptors(): OperationDescriptor[] {
     {
       name: "secret.list",
       description: "List secret",
+      entityKind: "code.secret",
       owner: "secret",
       mode: "read",
       collection: { label: "Secret", space: "code", columns: [], schemaOperation: "secret.schema" },
@@ -184,7 +186,7 @@ function sampleHandlerDescriptors(): OperationDescriptor[] {
 
 void test("catalog schema resolves canonical relation labels for every diagram engine", () => {
   const descriptors = sampleHandlerDescriptors().map((op) => {
-    if (op.name !== "svc.list" || !op.collection) return op;
+    if (op.entityType !== "svc" || !op.collection) return op;
     return {
       ...op,
       collection: {
@@ -196,8 +198,17 @@ void test("catalog schema resolves canonical relation labels for every diagram e
       },
     };
   });
-  const schemas = new Map([["svc.list", { relations: { endpoints: { partOf: [["code.svc"], ["code.secret"]] } } }]]);
+  const schemas = new Map([
+    ["svc.inventory", { relations: { endpoints: { partOf: [["code.svc"], ["code.secret"]] } } }],
+  ]);
   const types = descriptorsToDependencyTypes(descriptors, {}, "ru", schemas);
+  assert.deepEqual(
+    types.map(({ prefix, listOp }) => [prefix, listOp]),
+    [
+      ["svc", "svc.inventory"],
+      ["secret", "secret.list"],
+    ],
+  );
   const diagram = buildCatalogDependencyDiagram(types, { expandedGroups: ["space:code"], locale: "ru" });
   assert.equal(diagram.summary.areaCount, 1);
   assert.equal(diagram.edges[0]?.label, "Является частью");
