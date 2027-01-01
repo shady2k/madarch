@@ -176,7 +176,8 @@ const isMaskedReadError = (error: object): boolean =>
 
 async function settleReferenceRead(pending: ReturnType<NonNullable<OperationContext["invoke"]>>, signal: AbortSignal) {
   try {
-    return await pending;
+    const response = await pending;
+    return response && typeof response === "object" ? response : undefined;
   } catch (error) {
     signal.throwIfAborted();
     if (error !== null && typeof error === "object" && isMaskedReadError(error)) return undefined;
@@ -247,8 +248,9 @@ async function fetchAuthorizedStatements(
   const results = await Promise.all(
     uniq.map(async (id) => {
       const raw = await context.invoke?.(binding.detail.operation, { [binding.detail.inputField]: id }, signal);
-      const entity = unwrapDetailEntity(raw, binding.detail);
-      const links = statementLinks(raw && typeof raw === "object" ? raw : undefined);
+      const response = raw && typeof raw === "object" ? raw : undefined;
+      const entity = unwrapDetailEntity(response, binding.detail);
+      const links = statementLinks(response);
       const rawRefs = entity?.["fragmentRefs"];
       const inlineRefs = typeof rawRefs === "string" ? parseInlineRefs(rawRefs) : [];
       return [id, entity, { ...links, inlineRefs }] as const;

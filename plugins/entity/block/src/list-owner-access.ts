@@ -6,7 +6,6 @@ export interface OwnerInput {
   readonly id: string;
 }
 
-const isRecord = (v: unknown): v is Data => typeof v === "object" && v !== null && !Array.isArray(v);
 function parseOwnerRef(owner: object): OwnerInput {
   if (Object.keys(owner).some((k) => k !== "entityKind" && k !== "id")) {
     throw new Error("Invalid owner ref");
@@ -52,20 +51,26 @@ export function resolveEntityDescriptors(
 }
 
 function schemaEntityTypeIfAcceptsBlocks(schemaRes: object, entityKind: string): string | undefined {
-  if (!isRecord(schemaRes) || schemaRes["kind"] !== entityKind || typeof schemaRes["entityType"] !== "string") {
-    return undefined;
-  }
-  const pres = isRecord(schemaRes["presentation"]) ? schemaRes["presentation"] : undefined;
-  return pres?.["acceptsBlocks"] === true ? schemaRes["entityType"] : undefined;
+  if (!isRecord(schemaRes) || schemaRes["kind"] !== entityKind) return undefined;
+  const entityType = schemaRes["entityType"];
+  const presentation = schemaRes["presentation"];
+  if (typeof entityType !== "string" || !presentation || typeof presentation !== "object") return undefined;
+  return acceptsBlocks(presentation) ? entityType : undefined;
+}
+
+function acceptsBlocks(presentation: object): boolean {
+  return !Array.isArray(presentation) && "acceptsBlocks" in presentation && presentation.acceptsBlocks === true;
 }
 
 type DetailDesc = NonNullable<NonNullable<OperationDescriptor["collection"]>["detail"]>;
 
-export function unwrapDetailEntity(raw: unknown, detail: DetailDesc): Data | undefined {
-  if (!isRecord(raw)) return undefined;
+const isRecord = (value: object): value is Data => !Array.isArray(value);
+
+export function unwrapDetailEntity(raw: object | undefined, detail: DetailDesc): Data | undefined {
+  if (!raw || !isRecord(raw)) return undefined;
   if (!detail.entityField) return raw;
   const nested = raw[detail.entityField];
-  return isRecord(nested) ? nested : undefined;
+  return nested && typeof nested === "object" && isRecord(nested) ? nested : undefined;
 }
 
 function matchesOwner(entity: Data | undefined, ownerId: string, idField: string, entityType: string): boolean {
@@ -82,11 +87,20 @@ export async function verifyOwnerAccess(
 ): Promise<void> {
   const binding = context.invoke ? resolveEntityDescriptors(reads, owner.entityKind, context) : undefined;
   if (!binding || !context.invoke) throw new Error("Owner unavailable");
-  const raw = await context.invoke(binding.schemaOp, {}, signal);
-  const entityType =
-    raw && typeof raw === "object" ? schemaEntityTypeIfAcceptsBlocks(raw, owner.entityKind) : undefined;
-  if (!entityType) throw new Error("Owner does not accept blocks");
+  const entityType = await readBlockOwnerType(context.invoke, binding.schemaOp, owner.entityKind, signal);
   const detailRes = await context.invoke(binding.detail.operation, { [binding.detail.inputField]: owner.id }, signal);
-  const entity = unwrapDetailEntity(detailRes, binding.detail);
+  const entity = unwrapDetailEntity(detailRes && typeof detailRes === "object" ? detailRes : undefined, binding.detail);
   if (!matchesOwner(entity, owner.id, binding.detail.idField, entityType)) throw new Error("Owner not found");
+}
+
+async function readBlockOwnerType(
+  invoke: NonNullable<OperationContext["invoke"]>,
+  schemaOp: string,
+  entityKind: string,
+  signal: AbortSignal,
+): Promise<string> {
+  const raw = await invoke(schemaOp, {}, signal);
+  const entityType = raw && typeof raw === "object" ? schemaEntityTypeIfAcceptsBlocks(raw, entityKind) : undefined;
+  if (!entityType) throw new Error("Owner does not accept blocks");
+  return entityType;
 }
