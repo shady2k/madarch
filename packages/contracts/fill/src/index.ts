@@ -1,3 +1,14 @@
+import { defineOperation } from "@madarch/contract-operations";
+import { isJsonValue, type JsonValue } from "@madarch/contract-object";
+
+export const fillProducersOperation = defineOperation<Record<string, never>, { readonly items: readonly JsonValue[] }>(
+  "fill.producers",
+  (raw) => {
+    const items = raw && typeof raw === "object" && "items" in raw ? raw.items : undefined;
+    return { items: Array.isArray(items) ? items.filter((item) => isJsonValue(item)) : [] };
+  },
+);
+
 import type { SourceSnapshot } from "@madarch/contract-source";
 import type { ServiceToken } from "@madarch/plugin-api";
 export type FillCoverage = "full" | "gaps";

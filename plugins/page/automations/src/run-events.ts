@@ -1,7 +1,5 @@
 import { useEffect } from "react";
-import { type UiComponentContext, jsonObject, type JsonValue } from "@madarch/contract-ui";
-
-type Json = JsonValue | undefined;
+import { record, type UiComponentContext } from "@madarch/contract-ui";
 
 const topics = ["automation.run.started", "automation.run.finished", "automation.run.cancelled"] as const;
 const progressTopic = "automation.run.progress";
@@ -17,8 +15,8 @@ export function useRunEvents(
     const invalidate = () => {
       if (!signal.aborted) refresh((version) => version + 1);
     };
-    const listener = (payload: unknown) => {
-      if (!runId || jsonObject(payload as Json)?.runId === runId) invalidate();
+    const listener: Parameters<typeof subscribe>[2] = (payload) => {
+      if (!runId || record(payload)?.runId === runId) invalidate();
     };
     const onReady = (source: "snapshot" | "stream") => {
       if (source === "stream") invalidate();

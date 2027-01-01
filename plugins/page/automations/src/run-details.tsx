@@ -1,7 +1,7 @@
+import { fillProducersOperation } from "@madarch/contract-fill";
 import { useEffect, useState, type ReactElement } from "react";
 import {
   hashHref,
-  record,
   type UiAlertProps,
   type UiButtonProps,
   type UiComponentContext,
@@ -83,17 +83,17 @@ function useRunDetails(ctx: UiComponentContext, runGet: string | undefined, runI
 }
 function useProducerCatalog(ctx: UiComponentContext) {
   const { invoke, signal: scope } = ctx;
-  const enabled = available(ctx, "fill.producers");
-  const [catalog, setCatalog] = useState<{ scope: AbortSignal; items: ReadonlyMap<string, unknown> }>();
+  const enabled = available(ctx, fillProducersOperation.name);
+  const [catalog, setCatalog] = useState<{ scope: AbortSignal; items: ReadonlyMap<string, JsonValue> }>();
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
     const signal = AbortSignal.any([scope, controller.signal]);
-    void invoke("fill.producers", {}, signal).then(
+    void fillProducersOperation.call({ invoke: (name, input) => invoke(name, input, signal) }, {}).then(
       (response) => {
         if (signal.aborted) return;
-        const items = new Map<string, unknown>();
-        for (const row of rowsOf(record(response)?.items)) {
+        const items = new Map<string, JsonValue>();
+        for (const row of rowsOf(response.items)) {
           const id = rowText(row, "id");
           if (id && row.locales) items.set(id, row.locales);
         }
@@ -142,7 +142,7 @@ function ReadyDetails(props: ReadyProps): ReactElement {
   const snapshot = buildRunProgressSnapshot({
     run: state.run,
     progress: state.progress,
-    ...(producers && { producers: producers as ReadonlyMap<string, JsonValue | undefined> }),
+    ...(producers && { producers }),
     fill: state.fill,
     rule,
     b,
