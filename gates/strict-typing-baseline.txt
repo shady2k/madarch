@@ -667,8 +667,11 @@ packages/operation-spec/src/index.ts	strict-typing/unknown	636be2b7fb15d3946304c
 packages/operation-spec/src/index.ts	strict-typing/unknown	75026b8c02236da3dfbc2e4b
 packages/operation-spec/src/index.ts	strict-typing/unknown	75ba771811cf03a59f8a481b
 packages/operation-spec/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
+packages/operation-spec/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
+packages/operation-spec/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 packages/operation-spec/src/index.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 packages/operation-spec/src/index.ts	strict-typing/unknown	c9f35167ea3593408701229d
+packages/operation-spec/src/index.ts	strict-typing/unknown	d2fa6679552f6d12307299ea
 packages/plugin-api/src/extensions.ts	strict-typing/unknown	99988e44e02627eb374d4c93
 packages/plugin-api/src/extensions.ts	strict-typing/unknown	9d8d195e4dc4f4cea28435f4
 packages/plugin-api/src/extensions.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38

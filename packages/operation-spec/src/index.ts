@@ -25,7 +25,7 @@ export const assertBindingId = (b: OperationBase): void => {
 const assertStr = (v: SpecValue, l: string, n: string, ns = false) => {
   if (typeof v !== "string" || !v.trim() || (ns && /\s/.test(v))) throw new Error(`Invalid operation ${l}: ${n}`);
 };
-type Compile = (schema: SpecValue) => (input: SpecValue) => void;
+type Compile = (schema: unknown) => (input: unknown) => void;
 function snapshotInput(value: unknown): unknown {
   if (value === null || typeof value !== "object") return value;
   return structuredClone(value);
@@ -44,7 +44,7 @@ function compileValidator(spec: OperationSpec, compile?: Compile): (input: unkno
     return value;
   };
 }
-function compileDeclaration(name: string, schema: object, compile: Compile): (input: SpecValue) => void {
+function compileDeclaration(name: string, schema: object, compile: Compile): (input: unknown) => void {
   try {
     return compile(schema);
   } catch (cause) {
