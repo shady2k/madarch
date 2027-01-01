@@ -229,8 +229,6 @@ function checkDeclaration(
 function checkGroundingDeclaration(item: Declaration, report: (item: Declaration, message: string) => void): void {
   const conflict = item.hasGroundingBlocks ? blockGroundingConflict(item.kind, item.mode) : undefined;
   if (conflict) report(item, conflict);
-  if (item.hasGrounding && !item.out?.includes(BLOCK_GROUNDING_DEPENDENCY.relation))
-    report(item, "Schema declares grounding but relations.out is missing has-statement");
 }
 
 const SOURCE_REQUIRED_TYPES = new Set([

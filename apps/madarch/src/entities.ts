@@ -1,6 +1,8 @@
 import type { GraphRow } from "@madarch/contract-graph";
 import {
   declaredEntitySchema,
+  assertEntityModel,
+  groundingSchema,
   type RegisteredEntityDefinition as EntityDefinition,
   describeDependencies,
   describeRelationIndex,
@@ -261,7 +263,11 @@ export function compileEntityModel(packs: readonly LoadedDomainPack[] = []) {
     if (byPrefix.has(definition.prefix)) throw new Error(`Duplicate entity definition: ${definition.prefix}`);
     byPrefix.set(definition.prefix, definition);
   }
+  assertEntityModel(definitions);
   return {
+    validateSelection: (enabled: ReadonlySet<string>) => {
+      assertEntityModel(definitions.filter(({ prefix }) => enabled.has(prefix)));
+    },
     definitions,
     providers: entries.map(({ provider }) => provider),
     prefixes: [...byPrefix.keys()],
@@ -328,10 +334,6 @@ function referencePolicyFor(byPrefix: ReadonlyMap<string, EntityDefinition>) {
       requiredRelations: [...grounding.requiredRelations, ...referenceParents(schema, node, grounding.published)],
     };
   };
-}
-
-function groundingSchema({ fields, grounding }: EntityDefinition) {
-  return { fields: isLegacyFields(fields) ? {} : fields, ...(grounding && { grounding }) };
 }
 
 function referenceParents(schema: EntityDefinition | undefined, node: GraphRow, published: boolean) {

@@ -74,6 +74,7 @@ export type RegisteredEntityDefinition = Pick<
 > & {
   readonly dag?: EntitySchema["dag"] | { readonly root: boolean };
   readonly fields: EntitySchema["fields"] | readonly string[];
+  readonly statuses?: readonly string[];
 };
 const declaredSchemas = new WeakMap<ServiceToken<OperationProvider>, RegisteredEntityDefinition>();
 export const declaredEntitySchema = (token: ServiceToken<OperationProvider>) => declaredSchemas.get(token);
@@ -207,3 +208,5 @@ export {
 export type { ExactRelation } from "./entity-relations.ts";
 
 export { fragmentReferenceEntry, type FragmentReferenceEntry } from "./fragment-references.ts";
+
+export { entityModelViolations, assertEntityModel, groundingSchema } from "./entity-model.ts";

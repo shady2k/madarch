@@ -211,7 +211,7 @@ function toAdrListItem(adr: AdrEntity): AdrListItem {
     summary: typeof view["summary"] === "string" ? view["summary"] : null,
     createdBy: typeof view["createdBy"] === "string" ? view["createdBy"] : null,
   };
-  if ("confirmation" in view) {
+  if (Object.hasOwn(view, "confirmation") && Reflect.get(view, "confirmation") !== undefined) {
     Object.assign(out, { confirmation: view["confirmation"] });
   } else {
     Reflect.deleteProperty(out, "confirmation");
