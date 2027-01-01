@@ -1,5 +1,6 @@
 import {
   GRAPH_MAX_LIMIT,
+  nodeListFilter,
   nodeListRelations,
   type GraphStorage,
   type Justification as J,
@@ -13,24 +14,11 @@ import {
 import { isVisible } from "./placement.ts";
 import { checkScope, type Fact } from "./write.ts";
 
-const MAX_FILTER_DEPTH = 12;
-const LEAF_OPS = new Set(["eq", "neq", "in", "contains", "is-empty", "not-empty"]);
+const optionalFilter = nodeListFilter.optional();
 const isStr = (x: unknown): x is string => typeof x === "string";
 const nonBlank = (x: unknown): x is string => isStr(x) && x.trim().length > 0;
 const isRec = (x: unknown): x is Readonly<Record<string, unknown>> =>
   typeof x === "object" && x !== null && !Array.isArray(x);
-
-function validateFilter(f: unknown, depth = 0): void {
-  if (depth > MAX_FILTER_DEPTH || !isRec(f)) throw new Error("Invalid filter");
-  const op = f["op"];
-  if (op === "and" || op === "or") {
-    const items = f["items"];
-    if (!Array.isArray(items)) throw new Error("Invalid filter");
-    for (const item of items) validateFilter(item, depth + 1);
-    return;
-  }
-  if (!isStr(op) || !LEAF_OPS.has(op) || !nonBlank(f["field"])) throw new Error("Invalid filter");
-}
 
 function validateSort(sort: unknown): void {
   if (!isRec(sort) || !nonBlank(sort["field"]) || (sort["direction"] !== "asc" && sort["direction"] !== "desc")) {
@@ -56,7 +44,7 @@ export function validateNodeListQuery(q: NodeListQuery): number {
       if (!isRec(ac) || !nonBlank(ac["field"]) || !isStr(ac["value"])) throw new Error("Invalid arrayContains");
     }
   }
-  if (q.filter !== undefined) validateFilter(q.filter);
+  if (!optionalFilter.safeParse(q.filter).success) throw new Error("Invalid filter");
   if (q.search !== undefined && !isStr(q.search)) throw new Error("Invalid search");
   if (q.sort !== undefined) validateSort(q.sort);
   if (q.relations !== undefined) {

@@ -1,4 +1,5 @@
 import {
+  nodeListFilter,
   nodeListRelations,
   type NodeListFilter,
   type NodeListQuery,
@@ -110,8 +111,12 @@ function listSearch(input: RecordData): string | undefined {
 }
 
 function listFilter(input: RecordData, extraFilter?: NodeListFilter): NodeListFilter | undefined {
-  const inputFilter = isRec(input["filter"]) ? (input["filter"] as unknown as NodeListFilter) : undefined;
-  return inputFilter && extraFilter ? { op: "and", items: [extraFilter, inputFilter] } : (inputFilter ?? extraFilter);
+  const raw = input["filter"];
+  const filter = isRec(raw) ? (extraFilter ? { op: "and", items: [extraFilter, raw] } : raw) : extraFilter;
+  if (filter === undefined) return undefined;
+  const result = nodeListFilter.safeParse(filter);
+  if (!result.success) throw new Error("Invalid filter");
+  return result.data;
 }
 
 function listRelations(input: RecordData): readonly NodeListRelation[] | undefined {

@@ -19,6 +19,22 @@ test("list query keeps existing pagination bounds and fallbacks", () => {
   assert.equal(fallback.limit, 100);
 });
 
+test("list query rejects invalid nested expressions instead of dropping predicates", () => {
+  const valid = { op: "eq", field: "title", value: "Roadmap" };
+  for (const invalid of [null, { op: "eq", field: " " }, { op: "other", field: "title" }, { ...valid, items: [] }]) {
+    const filter = { op: "or", items: [valid, invalid] };
+    assert.throws(() => buildNodeListQuery("fixture", { filter }), /Invalid filter/);
+  }
+});
+
+test("list query validates nesting after composing expression filters", () => {
+  const extra = { op: "eq", field: "status", value: "active" } as const;
+  const nested = (depth: number): object => (depth === 0 ? extra : { op: "or", items: [nested(depth - 1)] });
+  const filter = nested(11);
+  assert.deepEqual(buildNodeListQuery("fixture", { filter }, extra).filter, { op: "and", items: [extra, filter] });
+  assert.throws(() => buildNodeListQuery("fixture", { filter: nested(12) }, extra), /Invalid filter/);
+});
+
 test("list query validates relation filters before forwarding them", () => {
   const relation = { originId: "root", key: "contains", direction: "out" };
   const query = buildNodeListQuery("fixture", { relations: [{ ...relation, extra: true }] });
