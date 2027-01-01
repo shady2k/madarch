@@ -14,21 +14,49 @@ const hasOp = (ctx: UiComponentContext, name: string) => ctx.operations.some((o)
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
 const labelOf = (r: Row) => str(r.name) || str(r.title) || str(r.id);
 
-async function isMilestone(ctx: UiComponentContext, id: string, signal: AbortSignal): Promise<string> {
-  const res = record(await ctx.invoke("graph.show", { id }, signal).catch(() => null));
-  return res?.status === "found" && res.type === "milestone" ? id : "";
+const STAGE_PAGE_LIMIT = 100;
+
+async function readStagesForMilestone(
+  ctx: UiComponentContext,
+  milestoneId: string,
+  signal: AbortSignal,
+): Promise<Row[]> {
+  const items: Row[] = [];
+  for (let offset = 0; ; ) {
+    const res = record(
+      await ctx.invoke(
+        "graph.search",
+        {
+          type: "stage",
+          relations: [{ originId: milestoneId, key: "partOf", direction: "in" }],
+          limit: STAGE_PAGE_LIMIT,
+          offset,
+        },
+        signal,
+      ),
+    );
+    const page = Array.isArray(res?.items) ? res.items.map(record).filter((x): x is Row => Boolean(x)) : [];
+    items.push(...page);
+    offset += page.length;
+    const total = typeof res?.total === "number" ? res.total : offset;
+    if (!page.length || offset >= total) return items;
+  }
 }
 
 async function loadStages(ctx: UiComponentContext, id: string, signal: AbortSignal) {
-  const nb = record(await ctx.invoke("graph.neighbors", { id, direction: "out", relationType: "partOf" }, signal));
-  const out = Array.isArray(nb?.items) ? nb.items.map(record) : [];
-  const ids = [...new Set(out.map((e) => str(e?.toId)).filter(Boolean))];
-  const hits = (await Promise.all(ids.map((m) => isMilestone(ctx, m, signal)))).filter(Boolean);
-  if (hits.length !== 1) return null;
-  const res = record(
-    await ctx.invoke("graph.search", { type: "stage", filter: { partOf: hits[0] }, limit: 500 }, signal),
+  const nb = record(
+    await ctx.invoke(
+      "graph.neighbors",
+      { id, direction: "out", relationTypes: ["partOf"], nodeTypes: ["milestone"] },
+      signal,
+    ),
   );
-  const items = Array.isArray(res?.items) ? res.items.map(record).filter((x): x is Row => Boolean(x)) : [];
+  const out = Array.isArray(nb?.items) ? nb.items.map(record) : [];
+  const hits = [...new Set(out.map((e) => str(e?.toId) || str(e?.id)).filter(Boolean))];
+  if (hits.length !== 1) return null;
+  const milestoneId = hits[0];
+  if (!milestoneId) return null;
+  const items = await readStagesForMilestone(ctx, milestoneId, signal);
   const ord = (r: Row) => (typeof r.order === "number" ? r.order : Number.MAX_SAFE_INTEGER);
   return [...items].sort((a, b) => ord(a) - ord(b) || labelOf(a).localeCompare(labelOf(b)));
 }

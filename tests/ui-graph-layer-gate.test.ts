@@ -107,3 +107,23 @@ test("allows graph.* operations inside entity requiresAll", () => {
     },
   );
 });
+
+test("rejects direct and template-literal invocations of legacy .list/.schema/.get ops", () => {
+  withFixture(
+    {
+      "plugins/page/sample/src/load.ts": [
+        `export const a = (ctx: any, id: string) => ctx.invoke("requirement.get", { id });`,
+        `export const b = (invoke: any, type: string) => invoke(\`\${type}.list\`, {});`,
+        `export const c = (ctx: any) => ctx.invoke("events.list", {});`,
+        `export const d = (ctx: any) => ctx.invoke("connections.list", {});`,
+      ].join("\n"),
+    },
+    (root) => {
+      const violations = checkUiGraphLayer(root);
+      assert.deepEqual(
+        violations.map((v) => v.rule),
+        ["ui-graph-layer/no-legacy-invoke", "ui-graph-layer/no-legacy-invoke"],
+      );
+    },
+  );
+});

@@ -92,13 +92,15 @@ function queryInput(page: { offset: number; limit: number }, type: string, query
 function queryTargets(context: UiComponentContext, prefix: string, q: TargetQuery, signal: AbortSignal) {
   const page = { offset: q.offset, limit: PAGE_SIZE };
   const source = findTargetOp(context, prefix);
-  if (source?.entityType && hasOp(context, "graph.search")) {
+  if (source?.entityType) {
+    if (!hasOp(context, "graph.search")) return Promise.reject(new Error("graph.search unavailable"));
     return context.invoke("graph.search", queryInput(page, source.entityType, q.query), signal);
   }
   if (q.query && hasOp(context, `${prefix}.search`)) {
     return context.invoke(`${prefix}.search`, { ...page, query: q.query }, signal);
   }
-  return context.invoke(source?.name ?? `${prefix}.list`, page, signal);
+  if (source) return context.invoke(source.name, page, signal);
+  return Promise.reject(new Error("target operation unavailable"));
 }
 
 async function fetchPrefixOptions(
@@ -172,7 +174,11 @@ export function useTargetOptions(
   query: string,
   offset: number,
 ): TargetOptionsResult {
-  const listable = targetPrefixes.filter((prefix) => findTargetOp(context, prefix) !== undefined);
+  const listable = targetPrefixes.filter((prefix) => {
+    const source = findTargetOp(context, prefix);
+    if (!source) return false;
+    return source.entityType !== undefined ? hasOp(context, "graph.search") : true;
+  });
   const searchable = listable.some((prefix) => {
     const source = findTargetOp(context, prefix);
     return (hasOp(context, "graph.search") && source?.entityType !== undefined) || hasOp(context, `${prefix}.search`);

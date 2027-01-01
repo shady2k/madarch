@@ -21,7 +21,11 @@ async function readTasks(ctx: UiComponentContext, assignee: string, signal: Abor
   const rows: Row[] = [];
   for (let offset = 0; ; ) {
     const res = record(
-      await ctx.invoke("graph.search", { type: "task", filter: { assignee }, offset, limit: 500 }, signal),
+      await ctx.invoke(
+        "graph.search",
+        { type: "task", filter: { op: "eq", field: "assignee", value: assignee }, offset, limit: 100 },
+        signal,
+      ),
     );
     if (!Array.isArray(res?.items) || typeof res.total !== "number") throw new Error(t("tasks-unavailable"));
     rows.push(
