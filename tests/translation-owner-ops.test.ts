@@ -1,8 +1,9 @@
+import { taskTranslation } from "../test-support/translation-test-operations.ts";
 import assert from "node:assert/strict";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphStorage, type GraphRow, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
 import {
   operations,
   type OperationContext,
@@ -103,7 +104,7 @@ function testKernel(h: ReturnType<typeof host>) {
 }
 async function withOps<T>(
   permissions: string[],
-  nodes: readonly Record<string, unknown>[],
+  nodes: readonly GraphRow[],
   fn: (ops: Operations) => Promise<T>,
 ): Promise<T> {
   const kernel = testKernel(host(permissions));
@@ -127,7 +128,7 @@ const fieldOf = (fields: Record<string, { value: string; origin: string }>, name
   assert.ok(entry, name);
   return entry;
 };
-const writeInput = (overrides: Record<string, unknown> = {}) => ({
+const writeInput = (overrides: GraphRow = {}) => ({
   id: "t1",
   locale: "ru",
   requestId: "w1",
@@ -142,57 +143,47 @@ function legacyWriteInput() {
 }
 void test("owner translation ops register and write/read overlays through the graph owner", async () => {
   await withOps(["task.read", "task.write"], [TASK], async (ops) => {
-    assert.ok(ops.list().includes("task.translation.read"));
-    assert.ok(ops.list().includes("task.translation.write"));
-    const write1 = (await ops.invoke("task.translation.write", legacyWriteInput())) as { outcome: string };
+    assert.ok(ops.list().includes(taskTranslation.read.name));
+    assert.ok(ops.list().includes(taskTranslation.write.name));
+    const write1 = await taskTranslation.write.call(ops, legacyWriteInput());
     assert.equal(write1.outcome, "committed");
-    const read = (await ops.invoke("task.translation.read", { id: "t1", locale: "ru" })) as {
-      revision: number;
-      fields: Record<string, { value: string; origin: string }>;
-    };
+    const read = await taskTranslation.read.call(ops, { id: "t1", locale: "ru" });
+    assert.ok(read);
     assert.equal(read.revision, 1);
     const title = fieldOf(read.fields, "title");
     assert.equal(title.value, "Привет");
     assert.equal(title.origin, "manual");
-    const write2 = (await ops.invoke(
-      "task.translation.write",
+    const write2 = await taskTranslation.write.call(
+      ops,
       writeInput({
         requestId: "w2",
         expectedOverlayRevision: 1,
         fields: { description: { ...field, value: "Мир" } },
       }),
-    )) as { outcome: string };
+    );
     assert.equal(write2.outcome, "committed");
-    const read2 = (await ops.invoke("task.translation.read", { id: "t1", locale: "ru" })) as {
-      revision: number;
-      fields: Record<string, { origin: string }>;
-    };
+    const read2 = await taskTranslation.read.call(ops, { id: "t1", locale: "ru" });
+    assert.ok(read2);
     assert.equal(read2.revision, 2);
     assert.equal(read2.fields["title"]?.origin, "manual");
     assert.equal(read2.fields["description"]?.origin, "manual");
-    const conflict = (await ops.invoke("task.translation.write", writeInput({ requestId: "w3" }))) as {
-      outcome: string;
-      conflict: string;
-    };
+    const conflict = await taskTranslation.write.call(ops, writeInput({ requestId: "w3" }));
     assert.deepEqual([conflict.outcome, conflict.conflict], ["rolled_back", "overlay"]);
   });
 });
 void test("owner translation ops enforce entity type and live source authorization", async () => {
   await withOps(["task.read", "task.write"], [TASK, DOC], async (ops) => {
-    assert.equal(await ops.invoke("task.translation.read", { id: "doc1" }), null);
-    assert.equal(await ops.invoke("task.translation.read", { id: "doc1", locale: "ru" }), null);
-    const foreign = (await ops.invoke("task.translation.write", writeInput({ id: "doc1", requestId: "f1" }))) as {
-      outcome: string;
-      conflict: string;
-    };
+    assert.equal(await taskTranslation.read.call(ops, { id: "doc1" }), null);
+    assert.equal(await taskTranslation.read.call(ops, { id: "doc1", locale: "ru" }), null);
+    const foreign = await taskTranslation.write.call(ops, writeInput({ id: "doc1", requestId: "f1" }));
     assert.deepEqual([foreign.outcome, foreign.conflict], ["rolled_back", "source"]);
-    const staleSource = (await ops.invoke(
-      "task.translation.write",
+    const staleSource = await taskTranslation.write.call(
+      ops,
       writeInput({
         requestId: "s1",
         expectedSourceVersion: 2,
       }),
-    )) as { outcome: string; conflict: string };
+    );
     assert.deepEqual([staleSource.outcome, staleSource.conflict], ["rolled_back", "source"]);
   });
 });

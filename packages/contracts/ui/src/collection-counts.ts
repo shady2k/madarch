@@ -1,27 +1,34 @@
 import { record } from "./helpers.ts";
 import type { UiComponentContext } from "./runtime.ts";
 
-const concurrentCounts = 4;
+const GRAPH_COUNTS_BATCH_SIZE = 256;
 
 export async function loadCollectionCounts(
   context: Pick<UiComponentContext, "operations" | "invoke" | "signal">,
   collections: readonly string[],
 ): Promise<ReadonlyMap<string, number>> {
   const counts = new Map<string, number>();
-  if (!context.operations.some(({ name }) => name === "graph.search")) return counts;
-  const types = new Map(
-    context.operations.flatMap(({ name, entityType }) =>
-      entityType && collections.includes(name) ? [[name, entityType] as const] : [],
+  const unique = [...new Set(collections)];
+  if (!unique.length || !context.operations.some(({ name }) => name === "graph.counts")) return counts;
+  const batches: string[][] = [];
+  for (let i = 0; i < unique.length; i += GRAPH_COUNTS_BATCH_SIZE) {
+    batches.push(unique.slice(i, i + GRAPH_COUNTS_BATCH_SIZE));
+  }
+  const values = await Promise.all(
+    batches.map((batch) =>
+      context.signal.aborted
+        ? Promise.resolve(null)
+        : context.invoke("graph.counts", { collections: batch }, context.signal).catch(() => null),
     ),
   );
-  const pending = types.entries();
-  async function loadCounts() {
-    for (const [name, type] of pending) {
-      if (context.signal.aborted) return;
-      const result = record(await context.invoke("graph.search", { type, limit: 1 }, context.signal).catch(() => null));
-      if (typeof result?.total === "number") counts.set(name, result.total);
+  for (const raw of values) {
+    const value = record(raw);
+    if (!value) continue;
+    const map = record(value.counts) ?? value;
+    for (const name of unique) {
+      const count = map[name];
+      if (typeof count === "number") counts.set(name, count);
     }
   }
-  await Promise.all(Array.from({ length: Math.min(concurrentCounts, types.size) }, loadCounts));
   return counts;
 }

@@ -286,7 +286,7 @@ async function serveApp(args: readonly string[], pgUrl: string | undefined, grap
     restoreWorkspace(host, start.workspace);
     await kernel.use(marketplaceCatalog, (catalog) => catalog.catalog(host.current().signal));
     await seed();
-    await ensureWorkspaceDefaults(kernel);
+    if (host.current().workspaceId) await ensureWorkspaceDefaults(kernel);
     await verifyWebhooks(kernel, webhooksEnabled);
     const url = resolveServerUrl(process.env);
     console.log(`madarch listening at ${url}`);

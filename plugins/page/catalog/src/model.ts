@@ -341,16 +341,19 @@ export async function loadCatalogEntries(
   context: UiComponentContext,
   config: CatalogBindings = {},
   extraTypeLabels?: ReadonlyMap<string, string>,
+  liveCounts?: ReadonlyMap<string, number>,
 ): Promise<readonly CatalogEntry[]> {
   const descriptors = await catalogDescriptors(context);
-  const [counts, queryHrefs, schemas] = await Promise.all([
-    loadCollectionCounts(
-      { ...context, operations: [...context.operations, ...descriptors] },
-      descriptors.map((op) => op.name),
-    ),
+  const names = descriptors.map((op) => op.name);
+  const missing = liveCounts ? names.filter((name) => !liveCounts.has(name)) : names;
+  const [fetched, queryHrefs, schemas] = await Promise.all([
+    missing.length
+      ? loadCollectionCounts({ ...context, operations: [...context.operations, ...descriptors] }, missing)
+      : Promise.resolve(new Map<string, number>()),
     loadQueryHrefs(context.operations, context.invoke, context.signal),
     Promise.all(descriptors.map((op) => fetchSchema(context, op))),
   ]);
+  const counts = new Map<string, number>([...(liveCounts ?? []), ...fetched]);
   const ops = descriptors.map((op, index) => withCollectionPresentation(op, schemas[index]));
   const sources = relationSources(ops);
   const typeLabels = new Map(extraTypeLabels);

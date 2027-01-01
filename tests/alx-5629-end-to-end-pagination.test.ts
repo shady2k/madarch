@@ -8,8 +8,15 @@ import { validateNodeListQuery } from "../plugins/data/graph/src/node-page.ts";
 import { createQueryRowsOp } from "../plugins/entity/data-query/src/rows.ts";
 import { createCollectionRowsOp } from "../plugins/entity/data-collection/src/rows.ts";
 import { listTasks } from "../plugins/entity/task/src/query.ts";
-import { graph, type Graph, type NodeListQuery } from "../packages/contracts/graph/src/index.ts";
-import type { PluginContext } from "../packages/plugin-api/src/index.ts";
+import {
+  graph,
+  graphRow,
+  type Graph,
+  type GraphRow,
+  type NodeListFilter,
+  type NodeListQuery,
+} from "../packages/contracts/graph/src/index.ts";
+import type { PluginContext, ServiceToken } from "../packages/plugin-api/src/index.ts";
 
 const makeDesc = (name: string, entityKind: string, idField = "id"): OperationDescriptor => ({
   name,
@@ -38,12 +45,12 @@ const makeDesc = (name: string, entityKind: string, idField = "id"): OperationDe
   },
 });
 
-function makeGraphMock(node: Record<string, unknown>, onRead?: () => void): Graph {
+function makeGraphMock(node: GraphRow & { id: string }, onRead?: () => void): Graph {
   return {
     apply: () => Promise.resolve({ outcome: "committed" }),
     read: async (_scope, query) => {
       onRead?.();
-      if (query.ids?.includes(`node:${String(node["id"])}`)) {
+      if (query.ids?.includes(`node:${node.id}`)) {
         return { items: [{ kind: "node", value: node }] };
       }
       return { items: [] };
@@ -55,11 +62,12 @@ function makePluginCtx(backend: Graph): PluginContext {
   const signal = new AbortController().signal;
   return {
     signal,
-    get: (token: unknown) => (token === graph ? (backend as never) : undefined),
-    provide: () => {},
-    effect: () => {},
-    logger: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} },
-  } as unknown as PluginContext;
+    get: <T>(token: ServiceToken<T>) => (token.name === graph.name ? (backend as T) : undefined),
+    provide: () => () => {},
+    effect: () => () => {},
+    log: { log: () => {} },
+    withSpan: async (_name, work) => work(),
+  };
 }
 
 test("readListRows is physically removed from @madarch/entity-runtime", () => {
@@ -113,17 +121,17 @@ test("data-query.rows and data-collection.rows make exactly one paged source cal
           };
 
     let listCalls = 0;
-    const receivedInputs: Record<string, unknown>[] = [];
+    const receivedInputs: GraphRow[] = [];
     const desc = makeDesc("file.list", "code.file");
     const repoDesc = makeDesc("repository.list", "code.repository");
     const repoGetDesc = makeDesc("code.repository.get", "code.repository");
     const signal = new AbortController().signal;
 
-    const invoke = async (name: string, input: unknown) => {
-      if (name === "code.repository.get") return { entity: { id: "repo-1" } };
-      if (name === "file.list") {
+    const invoke: NonNullable<OperationContext["scopedInvoke"]> = async (name, input) => {
+      if (name === repoGetDesc.name) return { entity: { id: "repo-1" } };
+      if (name === desc.name) {
         listCalls++;
-        const rec = input as Record<string, unknown>;
+        const rec = graphRow.parse(input);
         receivedInputs.push(rec);
         const offset = Number(rec["offset"] ?? 0);
         const limit = Number(rec["limit"] ?? 50);
@@ -148,10 +156,13 @@ test("data-query.rows and data-collection.rows make exactly one paged source cal
 
     const ctx: OperationContext = {
       signal,
-      principal: { id: "u1", permissions: ["*"], types: ["*"] },
+      workspaceId: "g1",
+      revision: "1",
+      opaque: undefined,
+      principal: { id: "u1", types: ["*"] },
       describeWorkspaceReads: () => [desc, repoDesc, repoGetDesc],
       scopedInvoke: invoke,
-    } as unknown as OperationContext;
+    };
 
     const res = (await op.handler(
       {
@@ -289,11 +300,14 @@ test("fields metadata without fieldKeys is independent of current page rows", as
             revision: "1",
           }));
     const ctx: OperationContext = {
+      workspaceId: "g1",
+      revision: "1",
+      opaque: undefined,
       signal: new AbortController().signal,
-      principal: { id: "u1", permissions: ["*"], types: ["*"] },
+      principal: { id: "u1", types: ["*"] },
       describeWorkspaceReads: () => [descWithoutFieldKeys],
       scopedInvoke: async () => pages[callIdx++],
-    } as unknown as OperationContext;
+    };
 
     const r0 = (await op.handler({ id: node.id, offset: 0, limit: 1 }, ctx)) as RowsResult;
     const r1 = (await op.handler({ id: node.id, offset: 1, limit: 1 }, ctx)) as RowsResult;
@@ -311,7 +325,7 @@ test("fields metadata without fieldKeys is independent of current page rows", as
 });
 
 test("combining max-depth saved filter with settings filter and extraFilter stays valid", () => {
-  const nest = (depth: number): { op: "and"; items: unknown[] } | { op: "eq"; field: string; value: string } =>
+  const nest = (depth: number): NodeListFilter =>
     depth === 0 ? { op: "eq", field: "status", value: "active" } : { op: "and", items: [nest(depth - 1)] };
   const depth8 = nest(8);
   const combined = { op: "and" as const, items: [depth8, { op: "eq" as const, field: "group", value: "alpha" }] };
@@ -344,14 +358,19 @@ test("task.list routes tag, tracker, externalKey through queryNodes without snap
     lifecycle: new AbortController().signal,
     resolveScope: () => ({ graphId: "g1", subject: "u1", revision: "1" }),
     assertActive: () => {},
+    maxPages: 1,
+    pageSize: 25,
+    now: () => "2026-12-28T00:00:00.000Z",
   };
-  const ctx = {
+  const ctx: OperationContext = {
+    revision: "1",
+    opaque: undefined,
     signal: new AbortController().signal,
-    principal: { id: "u1", subject: "u1", permissions: ["*"], types: ["*"] },
+    principal: { id: "u1", types: ["*"] },
     workspaceId: "g1",
-  } as unknown as OperationContext;
+  };
 
-  const res = await listTasks(rt as never, ctx, {
+  const input = {
     tag: "backend",
     tracker: "Multica",
     externalKey: "ALX-5629",
@@ -359,7 +378,8 @@ test("task.list routes tag, tracker, externalKey through queryNodes without snap
     offset: 25,
     search: "rows",
     sort: { field: "title", direction: "asc" },
-  } as never);
+  } satisfies Parameters<typeof listTasks>[2] & Pick<NodeListQuery, "search" | "sort">;
+  const res = await listTasks(rt, ctx, input);
   assert.equal(readCalls, 0, "task.list must not fall back to full snapshot read()");
   assert.equal(res.total, 42);
   assert.ok(capturedQuery);
