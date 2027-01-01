@@ -223,22 +223,24 @@ function parseExpectedFragment(raw: Rec): ParsedExpectedApproval["fragment"] | "
   return { entityId, fragmentField, fragmentId, fragmentDigest: fragmentDigest.toLowerCase() };
 }
 
-const isPosSafeInt = (v: unknown): v is number => typeof v === "number" && Number.isSafeInteger(v) && v >= 1;
-const asApprovalRec = (raw: unknown): Rec | undefined =>
-  raw && typeof raw === "object" && !Array.isArray(raw) && Object.keys(raw).every((k) => expectedApprovalKeys.has(k))
-    ? (raw as Rec)
-    : undefined;
 function parseExpectedSource(rec: Rec) {
   const { sourceId, sourceLocator, sourceDigest, statementVersion } = rec;
-  if (!nonBlank(sourceId) || !nonBlank(sourceLocator) || !isHex64(sourceDigest) || !isPosSafeInt(statementVersion)) {
+  if (
+    !nonBlank(sourceId) ||
+    !nonBlank(sourceLocator) ||
+    !isHex64(sourceDigest) ||
+    typeof statementVersion !== "number" ||
+    !Number.isSafeInteger(statementVersion) ||
+    statementVersion < 1
+  ) {
     return undefined;
   }
   return { sourceId, sourceLocator, sourceDigest: sourceDigest.toLowerCase(), statementVersion };
 }
-function parseExpectedApproval(raw: unknown): ParsedExpectedApproval | undefined {
-  const rec = asApprovalRec(raw);
-  const source = rec ? parseExpectedSource(rec) : undefined;
-  const fragment = rec ? parseExpectedFragment(rec) : "invalid";
+function parseExpectedApproval(rec: Rec): ParsedExpectedApproval | undefined {
+  if (!Object.keys(rec).every((key) => expectedApprovalKeys.has(key))) return undefined;
+  const source = parseExpectedSource(rec);
+  const fragment = parseExpectedFragment(rec);
   return source && fragment !== "invalid" ? { ...source, ...(fragment ? { fragment } : {}) } : undefined;
 }
 
@@ -360,7 +362,7 @@ const withApproval = (row: J, ownerApproval: Rec): { row: J } => ({
 function parseGuardExpected(id: string, approval?: Guard): { expected?: ParsedExpectedApproval } | { gap: G.WriteGap } {
   const raw = approval && "patch" in approval ? approval.expectedApproval : undefined;
   if (raw === undefined) return {};
-  const expected = parseExpectedApproval(raw);
+  const expected = parseExpectedApproval(obj(raw));
   if (!expected) {
     return expectedApprovalGap(
       id,
