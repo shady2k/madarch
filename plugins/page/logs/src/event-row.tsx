@@ -124,7 +124,7 @@ function operationTitle(ctx: UiComponentContext, opName: string): string {
 function entityTypeLabel(ctx: UiComponentContext, entityType: string): string | undefined {
   if (entityType === "automation.run") return t("entity-automation-run");
   if (entityType.startsWith("auth.")) return undefined;
-  const op = ctx.operations.find((o) => o.name === `${entityType}.list`);
+  const op = ctx.operations.find((o) => o.entityType === entityType || o.name === `${entityType}.list`);
   if (!op) return undefined;
   const locales = op.collection?.locales ?? op.locales;
   return locales ? lookupMetadataTitle(op.owner, entityType, locales) : undefined;
@@ -261,7 +261,8 @@ function runEventHref(item: EventItem): string | undefined {
   return typeof ruleId === "string" && ruleId ? hashHref("automations", ruleId, "runs", item.entityId) : undefined;
 }
 function entityHref(ctx: UiComponentContext, item: EventItem) {
-  const op = item.entityType ? `${item.entityType}.list` : "";
+  const type = item.entityType;
+  const op = type ? (ctx.operations.find((o) => o.entityType === type && o.collection)?.name ?? `${type}.list`) : "";
   return (
     runEventHref(item) ?? (item.entityId && op ? objectHrefForOperation(ctx.operations, op, item.entityId) : undefined)
   );

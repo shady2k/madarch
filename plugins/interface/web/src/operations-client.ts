@@ -75,10 +75,12 @@ type CollectionType = {
 async function loadDescriptors(): Promise<OperationDescriptor[]> {
   const descriptors = await json<OperationDescriptor[]>("/api/operations?include=descriptors");
   if (!descriptors.some(({ name }) => name === "graph.types")) return descriptors;
-  const discovery = (await invoke("graph.types", {}, AbortSignal.timeout(10_000)).catch(() => null)) as {
+  const discovery = (await invoke("graph.types", {}, AbortSignal.timeout(10_000))) as {
     readonly types?: readonly CollectionType[];
   } | null;
-  if (!Array.isArray(discovery?.types)) return descriptors;
+  if (!Array.isArray(discovery?.types)) {
+    throw new Error("Invalid graph.types discovery response.");
+  }
   const collections = discovery.types.flatMap((type: CollectionType): OperationDescriptor[] => {
     if (!type.collection || !type.entityKind) return [];
     const name = `${type.type}.list`;
