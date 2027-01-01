@@ -143,6 +143,30 @@ void test("entityExtensions does not read extension metadata from arrays", () =>
   assert.throws(() => entityExtensions(Object.assign([], { operations })), /Invalid entity provider/);
 });
 
+void test("kernel rejects undeclared entity kinds from provider operations", async () => {
+  const token: ServiceToken<{ operations: readonly { entityKind: string }[] }> = {
+    name: "entity.widget",
+    version: "1.0.0",
+  };
+  const plugin: Plugin = {
+    manifest: {
+      id: "system.entity.widget",
+      version: "0.1.0",
+      requires: [],
+      provides: [{ ...token, extensions: [{ slot: "entity", id: "Widget" }] }],
+    },
+    setup: (ctx) => void ctx.provide(token, { operations: [{ entityKind: "Widget" }, { entityKind: " Extra " }] }),
+  };
+  const kernel = createKernel({
+    plugins: [plugin],
+    grants: { [plugin.manifest.id]: { provide: plugin.manifest.provides } },
+    inspectExtensions: ({ name }) => (name === token.name ? entityExtensions : undefined),
+  });
+  await assert.rejects(kernel.start(), /Undeclared extension: entity:Extra/);
+  assert.equal(kernel.health().ready, false);
+  await kernel.stop();
+});
+
 void test("host inspector ignores forged token descriptor and rejects undeclared slot", async () => {
   const token: UiToken = { name: "ui.demo", version: "1.0.0" };
   const componentMod: UiModule = { slot: "component", version: "1.0.0", componentId: "ui.demo", entry: "./a.tsx" };
