@@ -420,7 +420,6 @@ plugins/page/logs/src/event-detail.tsx	strict-typing/string-operation-filter	083
 plugins/page/logs/src/event-detail.tsx	strict-typing/string-operation-filter	3d2a83eb8a40b8b7a3e4cc8a
 plugins/page/logs/src/event-detail.tsx	strict-typing/string-operation-filter	b4f6f82bd30b5821e5146391
 plugins/page/logs/src/event-detail.tsx	strict-typing/string-operation-filter	f03a2ef3ef04b6dfe08d2695
-plugins/page/logs/src/event-detail.tsx	strict-typing/unknown	c94c74fb4f078d2b2b96f5b5
 plugins/page/logs/src/event-row.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/logs/src/event-row.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/logs/src/event-row.tsx	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
