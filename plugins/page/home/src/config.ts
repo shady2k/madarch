@@ -1,8 +1,9 @@
 import { isJsonValue } from "@madarch/contract-object";
 import { jsonObject, type JsonObject, type JsonValue } from "@madarch/contract-ui";
 
-export const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
-export const num = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : d);
+export const str = (v: JsonValue | undefined) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+export const num = (v: JsonValue | undefined, d: number) =>
+  typeof v === "number" && Number.isFinite(v) && v > 0 ? v : d;
 export const strOf = (r: JsonObject, k: string) => str(r[k]) ?? "";
 export const smap = (v: JsonValue | undefined): Readonly<Record<string, string>> =>
   Object.fromEntries(
@@ -33,7 +34,7 @@ const readSec = (v: JsonValue) => {
     ? [{ key: strOf(s, "key"), labelKey: strOf(s, "labelKey"), items: s.items.flatMap((i) => readItem(i) ?? []) }]
     : [];
 };
-export function parseHomeConfig(raw: unknown) {
+export function parseHomeConfig(raw: object | undefined) {
   const r = jsonObject(isJsonValue(raw) ? raw : undefined) ?? {};
   const proj = jsonObject(r.projection) ?? {};
   return {
