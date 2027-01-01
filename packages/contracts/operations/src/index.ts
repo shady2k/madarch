@@ -255,6 +255,9 @@ export interface OperationDescriptor extends OperationMetadata, Pick<OperationSp
   readonly dispatch?: OperationDispatch;
   readonly inputFields?: OperationInputFields;
 }
+export function isEntityCollection(op: OperationDescriptor): boolean {
+  return op.collection !== undefined && (op.entityType !== undefined || op.entityKind !== undefined);
+}
 interface OperationProviderBase {
   readonly owner: string;
   readonly prefix: string;

@@ -604,34 +604,87 @@ void test("scoped dispatch omits edges when host lacks schema permission and sur
   );
 });
 
-function makeLegacyProvider(schemaCalls: string[], schemaScope: "app" | "workspace"): OperationProvider {
+const untypedToken: ServiceToken<OperationProvider> = { name: "fixture.untyped", version: "1.0.0" };
+const legacyToken: ServiceToken<OperationProvider> = { name: "fixture.legacy", version: "1.0.0" };
+const appSchemaToken: ServiceToken<OperationProvider> = { name: "fixture.appschema", version: "1.0.0" };
+
+function makeMatrixProvider(
+  owner: string,
+  scope: "app" | "workspace",
+  entityKind: string | undefined,
+  calls: string[],
+  meta?: () => EntitySchemaMetadata,
+): OperationProvider {
   return {
-    owner: "legacy",
-    prefix: "legacy",
+    owner,
+    prefix: owner,
     operations: [
-      makeScopedListOp("legacy", false),
       {
-        name: "legacy.schema",
-        description: "legacy schema",
-        locales: { en: { title: "Legacy schema" }, ru: { title: "Схема legacy" } },
-        permission: "legacy.read",
-        scope: schemaScope,
+        name: `${owner}.list`,
+        description: `List ${owner}`,
+        locales: { en: { title: `List ${owner}` }, ru: { title: `Список ${owner}` } },
+        permission: `${owner}.read`,
         mode: "read",
         inputSchema: emptySchema,
+        ...(entityKind !== undefined && { entityKind }),
+        collection: { label: owner, space: "code", columns: [], schemaOperation: `${owner}.schema` },
+        handler: () => Promise.resolve({ items: [] }),
+      },
+      {
+        name: `${owner}.schema`,
+        description: `${owner} schema`,
+        locales: { en: { title: `${owner} schema` }, ru: { title: `Схема ${owner}` } },
+        permission: `${owner}.read`,
+        scope,
+        mode: "read",
+        inputSchema: emptySchema,
+        ...(meta !== undefined && { entityType: owner, entitySchema: meta }),
         handler: () => {
-          schemaCalls.push("legacy.schema");
-          return Promise.resolve({});
+          calls.push(`${owner}.schema`);
+          return Promise.resolve(meta ? meta() : {});
         },
       },
     ],
   };
 }
 
-function makeSchemaScopeKernel(
-  schemaCalls: string[],
+const matrixGrants = {
+  "untyped-fixture": { provide: [untypedToken] },
+  "legacy-fixture": { provide: [legacyToken] },
+  "appschema-fixture": { provide: [appSchemaToken] },
+  operations: {
+    read: [untypedToken, legacyToken, appSchemaToken],
+    provide: [operations, operationRegistry, scopedOperations],
+  },
+  ...catalogDependenciesGrants,
+};
+
+const matrixProviders = [
+  { token: untypedToken, owner: "untyped", prefix: "untyped" },
+  { token: legacyToken, owner: "legacy", prefix: "legacy" },
+  { token: appSchemaToken, owner: "appschema", prefix: "appschema" },
+];
+
+const legacyMatrixMeta = () => ({ relations: { endpoints: { links: [["code.legacy"], ["code.appschema"]] } } });
+
+function matrixFixturePlugins(calls: string[], withLegacyMeta: boolean): Plugin[] {
+  const legacyMeta = withLegacyMeta ? legacyMatrixMeta : undefined;
+  return [
+    fixturePlugin("untyped-fixture", untypedToken, makeMatrixProvider("untyped", "workspace", undefined, calls)),
+    fixturePlugin(
+      "legacy-fixture",
+      legacyToken,
+      makeMatrixProvider("legacy", "workspace", "code.legacy", calls, legacyMeta),
+    ),
+    fixturePlugin("appschema-fixture", appSchemaToken, makeMatrixProvider("appschema", "app", "code.appschema", calls)),
+  ];
+}
+
+function makeProjectionMatrixKernel(
+  calls: string[],
   perms: readonly string[],
   sig: AbortSignal,
-  scope: "app" | "workspace",
+  withLegacyMeta: boolean,
 ) {
   const access = {
     principal: { id: "u1" },
@@ -642,58 +695,50 @@ function makeSchemaScopeKernel(
     signal: sig,
   };
   const host = { current: () => access, subscribe: () => () => {} };
-  const token: ServiceToken<OperationProvider> = { name: "fixture.legacy", version: "1.0.0" };
+  const ops = createOperations({
+    host,
+    allowRegistration: true,
+    validator: createContractValidator(),
+    ruleHost: () => host,
+    providers: matrixProviders,
+  });
   return createKernel({
-    plugins: [
-      fixturePlugin("legacy-fixture", token, makeLegacyProvider(schemaCalls, scope)),
-      createOperations({
-        host,
-        allowRegistration: true,
-        validator: createContractValidator(),
-        ruleHost: () => host,
-        providers: [{ token, owner: "legacy", prefix: "legacy" }],
-      }),
-      createCatalogDependenciesPlugin(() => undefined),
-    ],
-    grants: {
-      "legacy-fixture": { provide: [token] },
-      operations: { read: [token], provide: [operations, operationRegistry, scopedOperations] },
-      ...catalogDependenciesGrants,
-    },
+    plugins: [...matrixFixturePlugins(calls, withLegacyMeta), ops, createCatalogDependenciesPlugin(() => undefined)],
+    grants: matrixGrants,
   });
 }
 
-void test("describeWorkspaceReads skips app-scoped schema without metadata and fails for visible workspace schema without metadata", async () => {
-  const schemaCalls: string[] = [];
-  const perms = ["diagram.read", "legacy.read"];
+void test("projection matrix: untyped ignored, legacy entityKind keeps node+edge, app schema keeps node without edge, missing metadata throws", async () => {
+  const calls: string[] = [];
+  const perms = ["diagram.read", "untyped.read", "legacy.read", "appschema.read"];
   const sig = new AbortController().signal;
-  const appKernel = makeSchemaScopeKernel(schemaCalls, perms, sig, "app");
-  await appKernel.start();
+  const okKernel = makeProjectionMatrixKernel(calls, perms, sig, true);
+  await okKernel.start();
   try {
-    await appKernel.use(operations, async (api) => {
+    await okKernel.use(operations, async (api) => {
       const res = (await api.invoke("catalog.dependencies", { scope: "space:code", locale: "en" }, sig)) as ReturnType<
         typeof buildCatalogDependencyDiagram
       >;
+      assert.deepEqual(res.nodes.map((n) => n.id).sort(), ["type:appschema", "type:legacy"]);
       assert.deepEqual(
-        res.nodes.map((n) => n.id),
-        ["type:legacy"],
+        res.edges.map((e) => e.relationIds),
+        [["links"]],
       );
-      assert.deepEqual(res.edges, []);
-      assert.deepEqual(schemaCalls, []);
+      assert.deepEqual(calls, []);
     });
   } finally {
-    await appKernel.stop();
+    await okKernel.stop();
   }
-  const wsKernel = makeSchemaScopeKernel(schemaCalls, perms, sig, "workspace");
-  await wsKernel.start();
+  const missingKernel = makeProjectionMatrixKernel(calls, perms, sig, false);
+  await missingKernel.start();
   try {
-    await wsKernel.use(operations, (api) =>
+    await missingKernel.use(operations, (api) =>
       assert.rejects(
         () => api.invoke("catalog.dependencies", { scope: "space:code", locale: "en" }, sig),
         /Operation failed|Missing entity schema metadata/,
       ),
     );
   } finally {
-    await wsKernel.stop();
+    await missingKernel.stop();
   }
 });

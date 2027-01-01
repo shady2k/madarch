@@ -6,7 +6,12 @@ import {
   type UiPresentation,
   type UiRelationSourceMap,
 } from "@madarch/contract-ui";
-import { operationRegistry, type OperationContext, type OperationDescriptor } from "@madarch/contract-operations";
+import {
+  isEntityCollection,
+  operationRegistry,
+  type OperationContext,
+  type OperationDescriptor,
+} from "@madarch/contract-operations";
 import type { Plugin } from "@madarch/plugin-api";
 import { catalogDependenciesInput } from "./catalog-dependencies.operation-schemas.ts";
 import { presetViews } from "./entities.ts";
@@ -800,10 +805,6 @@ function extractEndpoints(
       return label === undefined ? [] : [{ id, label, direction: "forward" as const, from: [owner], to: [to] }];
     }),
   ];
-}
-
-function isEntityCollection(op: OperationDescriptor): boolean {
-  return op.collection !== undefined && (op.entityType !== undefined || op.entityKind !== undefined);
 }
 
 export function descriptorsToDependencyTypes(

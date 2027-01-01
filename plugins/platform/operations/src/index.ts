@@ -253,7 +253,7 @@ function describeWorkspaceReads(
       : discover(ic.opt.host, ic.opt.providerAvailability, ic.state, [schemaOp], true, ic.client).length > 0;
   return descriptors.map((descriptor) => {
     const schemaOp = descriptor.collection?.schemaOperation;
-    if (!schemaOp || !isVisibleSchema(schemaOp)) return descriptor;
+    if (!O.isEntityCollection(descriptor) || !schemaOp || !isVisibleSchema(schemaOp)) return descriptor;
     const entitySchema = admittedEntitySchema(ic, schemaOp);
     return entitySchema === undefined ? descriptor : { ...descriptor, entitySchema };
   });
