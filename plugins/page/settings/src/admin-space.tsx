@@ -1,4 +1,8 @@
-import { workspaceRenameOperation, workspaceUpdateSettingsOperation } from "@madarch/contract-workspace-state";
+import {
+  templateConfigureOperation,
+  workspaceRenameOperation,
+  workspaceUpdateSettingsOperation,
+} from "@madarch/contract-workspace-state";
 import { useState, type ReactElement } from "react";
 import {
   type UiButtonProps,
@@ -124,7 +128,7 @@ function workspaceFlags(context: UiComponentContext, ws: WorkspaceInfo | null, t
   return {
     canEditLang: Boolean(ws) && has(workspaceUpdateSettingsOperation.name),
     canRename: Boolean(ws) && has(workspaceRenameOperation.name),
-    canEditTemplate: Boolean(tpl?.applied) && has("template.configure"),
+    canEditTemplate: Boolean(tpl?.applied) && has(templateConfigureOperation.name),
   };
 }
 

@@ -1,3 +1,4 @@
+import { templateConfigureOperation } from "@madarch/contract-workspace-state";
 import { useEffect, useState } from "react";
 import type { UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
@@ -71,7 +72,7 @@ const ADMIN_OPS = new Set<string>([
   "workspace.update-settings",
   "workspace.rename",
   "workspace.delete",
-  "template.configure",
+  templateConfigureOperation.name,
   "pairing.approve",
   "pairing.reject",
   "pairing.clients",

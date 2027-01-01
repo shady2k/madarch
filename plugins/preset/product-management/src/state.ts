@@ -1,3 +1,4 @@
+import { templateConfigureOperation } from "@madarch/contract-workspace-state";
 import { presentation, t } from "./messages.ts";
 import { graphRow, type Graph, type GraphRow, type Page, type Scope } from "@madarch/contract-graph";
 import { operationActor, type OperationContext, type OperationSpec } from "@madarch/contract-operations";
@@ -127,7 +128,7 @@ export function applyOp(rt: TemplateRuntime): OperationSpec {
 }
 export function configureOp(rt: TemplateRuntime): OperationSpec {
   return {
-    name: "template.configure",
+    name: templateConfigureOperation.name,
     description: t("update-workspace-template-settings-while-preserving-existing-records-and-applied-state"),
     locales: { en: { title: "Configure template" }, ru: { title: "Настройка шаблона" } },
     permission: "template.write",

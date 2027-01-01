@@ -1,7 +1,7 @@
+import { templateConfigureOperation } from "@madarch/contract-workspace-state";
 import { useState, type ReactElement } from "react";
 import {
   createRequestId,
-  invokeFormWrite,
   type UiButtonProps,
   type UiCollectionMessageProps,
   type UiComponentContext,
@@ -103,11 +103,14 @@ export function TemplateEditor({
   const [status, setStatus] = useState("");
   const submit = async () => {
     const settings = { title: title.trim(), description: description.trim() };
-    const outcome = await invokeFormWrite(() =>
-      context.invoke("template.configure", { requestId: createRequestId(), settings }, context.signal),
-    );
-    setStatus(outcome === "committed" ? t("template-saved") : t("template-save-failed"));
-    if (outcome === "committed") onSaved();
+    const committed = await templateConfigureOperation
+      .call(
+        { invoke: (name, input) => context.invoke(name, input, context.signal) },
+        { requestId: createRequestId(), settings },
+      )
+      .catch(() => false);
+    setStatus(committed ? t("template-saved") : t("template-save-failed"));
+    if (committed) onSaved();
   };
   return (
     <div className="mt-3">
