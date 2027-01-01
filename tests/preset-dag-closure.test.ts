@@ -379,6 +379,7 @@ function createProductManagementKernel(seedDocs: readonly Justification[]) {
   const permissions = [
     ...new Set([
       ...resolveHostPermissions(new Set(presetPluginIds("product-management"))),
+      "workspace.owner",
       "graph.read",
       "graph.write",
     ]),

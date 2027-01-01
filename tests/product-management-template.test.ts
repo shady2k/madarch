@@ -100,6 +100,11 @@ const scopeOf = (ctx: Pick<OperationContext, "workspaceId" | "principal" | "revi
   subject: ctx.principal.id,
   revision: ctx.revision,
 });
+const localProductPermissions = [
+  ...resolveHostPermissions(new Set(presetPluginIds("product-management"))),
+  "workspace.owner",
+];
+
 const hostOf = (permissions: readonly string[]) => ({
   current: () => ({
     principal: { id: "pm-owner" },
@@ -157,10 +162,7 @@ const retiredCollections = [
 ];
 
 void test("product-management template creates clean workspace with all 43 product entities and excludes retired types", async () => {
-  const rt = createProductManagementRuntime(
-    createMemoryGraphStorage(),
-    resolveHostPermissions(new Set(presetPluginIds("product-management"))),
-  );
+  const rt = createProductManagementRuntime(createMemoryGraphStorage(), localProductPermissions);
   await rt.kernel.start();
   try {
     const state = await rt.call(templateOps.state, {});
@@ -258,10 +260,7 @@ async function verifyPairedKeyEdgeFlow(ops: Operations) {
   }
 }
 void test("paired client gets every active entity type and required keyEdge owner operations", async () => {
-  const rt = createProductManagementRuntime(
-    createMemoryGraphStorage(),
-    resolveHostPermissions(new Set(presetPluginIds("product-management"))),
-  );
+  const rt = createProductManagementRuntime(createMemoryGraphStorage(), localProductPermissions);
   await rt.kernel.start();
   try {
     await rt.kernel.use(operations, verifyPairedKeyEdgeFlow);
@@ -274,7 +273,7 @@ void test("use-case.create without ownerId returns owner_id_required and keeps s
   const receipts: OperationReceipt[] = [];
   const rt = createProductManagementRuntime(
     createMemoryGraphStorage(),
-    resolveHostPermissions(new Set(presetPluginIds("product-management"))),
+    localProductPermissions,
     () => "2026-12-20T00:00:00.000Z",
     (receipt) => void receipts.push(receipt),
   );
