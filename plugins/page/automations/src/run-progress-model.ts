@@ -1,5 +1,4 @@
 import type { UiDependencyNode } from "@madarch/contract-ui";
-import {} from "@madarch/contract-ui";
 
 export interface TokenUsageRow {
   readonly provider: string | null;

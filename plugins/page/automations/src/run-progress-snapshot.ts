@@ -36,7 +36,7 @@ const RUN_STATUS: Readonly<Record<string, SnapshotRun["status"]>> = {
   skipped: "skipped",
   denied: "denied",
   revoked: "revoked",
-  Json: "unknown",
+  unknown: "unknown",
 };
 const TRIGGERS: Readonly<Record<string, NonNullable<SnapshotRun["trigger"]>>> = {
   manual: "manual",
