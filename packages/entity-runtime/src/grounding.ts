@@ -1,4 +1,5 @@
 import type { RecordData } from "./graph.ts";
+import type { EntitySchema, RelationRules } from "./schema.ts";
 
 export type GroundableBlockKind = "field" | "step-list" | "text-list";
 
@@ -90,6 +91,64 @@ function assertDeclaredFields(fields: GroundableSchema["fields"], names: readonl
 }
 
 export const BLOCK_GROUNDING_DEPENDENCY = { relation: "has-statement", target: "statement" } as const;
+
+const HAS_STATEMENT_LABELS = {
+  en: {
+    "rel-has-statement:forward": "Has statement",
+    "rel-has-statement:inverse": "Statement for",
+  },
+  ru: {
+    "rel-has-statement:forward": "Имеет утверждение",
+    "rel-has-statement:inverse": "Утверждение для",
+  },
+} as const;
+
+type RelationOwner = {
+  readonly prefix: string;
+  readonly relations: RelationRules;
+  readonly grounding?: GroundingPolicy;
+};
+
+const hasEndpointRule = (endpoints: RelationRules["endpoints"], relation: string) =>
+  endpoints !== undefined && Object.hasOwn(endpoints, relation);
+
+export function withGroundingRelation(rule: RelationOwner): RelationRules {
+  const { relation, target } = BLOCK_GROUNDING_DEPENDENCY;
+  if (!rule.grounding || rule.prefix === target) return rule.relations;
+  const hasOut = rule.relations.out.includes(relation);
+  const hasEndpoint = hasEndpointRule(rule.relations.endpoints, relation);
+  if (hasOut && hasEndpoint) return rule.relations;
+  const out = hasOut ? rule.relations.out : [...rule.relations.out, relation];
+  return {
+    ...rule.relations,
+    out,
+    ...(hasEndpoint
+      ? {}
+      : { endpoints: { ...rule.relations.endpoints, [relation]: [[rule.prefix], [target]] as const } }),
+  };
+}
+
+function mergeHasStatementLabels(locales: EntitySchema["locales"]): EntitySchema["locales"] {
+  const next: Record<string, Readonly<Record<string, string>>> = { ...(locales ?? {}) };
+  for (const lang of ["en", "ru"] as const) {
+    const entries: Record<string, string> = { ...(next[lang] ?? {}) };
+    for (const [key, fallback] of Object.entries(HAS_STATEMENT_LABELS[lang])) {
+      const existing = Object.hasOwn(entries, key) ? entries[key] : undefined;
+      if (typeof existing !== "string" || !existing.trim()) entries[key] = fallback;
+    }
+    next[lang] = entries;
+  }
+  return next;
+}
+
+export function withGroundingDefaults<T extends EntitySchema>(def: T): T {
+  if (!def.grounding || def.prefix === BLOCK_GROUNDING_DEPENDENCY.target) return def;
+  return {
+    ...def,
+    relations: withGroundingRelation(def),
+    locales: mergeHasStatementLabels(def.locales),
+  };
+}
 
 export function blockGroundingConflict(prefix: string | undefined, dag: string | undefined): string | undefined {
   if (prefix === BLOCK_GROUNDING_DEPENDENCY.target) return "statement cannot declare grounding.blocks";
