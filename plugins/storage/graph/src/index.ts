@@ -339,7 +339,7 @@ function createPgGraphStorage(
       svc.eventLog ? svc.eventLog.list({ workspaceId: sc.graphId, ...q }, sig) : Promise.resolve({ items: [] }),
   };
 }
-const migrationFailed = (error: unknown) =>
+const migrationFailed = ({ cause: error }: ErrorOptions) =>
   error instanceof MigrationChecksumMismatchError
     ? error
     : new Error("Graph storage migration failed", { cause: error });
@@ -364,7 +364,7 @@ export function createPostgresGraphStorage(
       await run(SQL.ID_PREFIX_INDEX_MIGRATION_ID, SQL.ID_PREFIX_INDEX_MIGRATION_CHECKSUM, SQL.ID_PREFIX_INDEX_DDL);
       await run(SQL.IDENTITY_INDEX_MIGRATION_ID, SQL.IDENTITY_INDEX_MIGRATION_CHECKSUM, SQL.IDENTITY_INDEX_DDL);
     } catch (error) {
-      throw migrationFailed(error);
+      throw migrationFailed({ cause: error });
     }
     ctx.provide(
       graphStorage,
