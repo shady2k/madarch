@@ -9,14 +9,38 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const str = (v: unknown, fallback = ""): string => (typeof v === "string" && v.trim() ? v.trim() : fallback);
+type JsonValue = null | boolean | number | string | readonly JsonValue[] | JsonObject;
+interface JsonObject {
+  readonly [key: string]: JsonValue;
+}
+type RawDocument = ReturnType<MarketplaceFiles["readLocalIndex"]>;
+const str = (value: JsonValue | undefined, fallback = ""): string =>
+  typeof value === "string" && value.trim() ? value.trim() : fallback;
+const isObject = (value: JsonValue): value is JsonObject =>
+  value !== null && typeof value === "object" && !Array.isArray(value);
+const isArray = (value: JsonValue): value is readonly JsonValue[] => Array.isArray(value);
 
-function readJson(file: string): unknown {
-  return JSON.parse(fs.readFileSync(file, "utf8")) as unknown;
+function isJsonValue(root: RawDocument): root is JsonValue {
+  const pending = [root];
+  while (pending.length) {
+    const value = pending.pop();
+    if (value === null) continue;
+    if (typeof value !== "object") {
+      if (!["boolean", "number", "string"].includes(typeof value)) return false;
+      continue;
+    }
+    const children: readonly RawDocument[] = Array.isArray(value) ? value : Object.values(value);
+    for (const child of children) pending.push(child);
+  }
+  return true;
+}
+function readJson(file: string): JsonValue {
+  const value: RawDocument = JSON.parse(fs.readFileSync(file, "utf8"));
+  if (!isJsonValue(value)) throw new Error("Invalid marketplace JSON document");
+  return value;
 }
 
-function writeJson(file: string, value: unknown): void {
+function writeJson(file: string, value: readonly MarketplaceSourceRecord[]): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   const tmp = `${file}.${crypto.randomUUID()}.tmp`;
   fs.writeFileSync(tmp, JSON.stringify(value, null, 2) + "\n", "utf8");
@@ -32,20 +56,19 @@ function listDirs(dir: string): readonly string[] {
     .sort();
 }
 
+function decodeSource(value: JsonValue): readonly MarketplaceSourceRecord[] {
+  if (!isObject(value)) return [];
+  const id = str(value["id"]);
+  const url = str(value["url"]);
+  return id && url ? [Object.freeze({ id, url, label: str(value["label"], id) })] : [];
+}
 function readSources(file: string | undefined): readonly MarketplaceSourceRecord[] {
   if (!file || !fs.existsSync(file)) return [];
   const raw = readJson(file);
-  if (!Array.isArray(raw)) return [];
-  return Object.freeze(
-    raw
-      .filter(
-        (item): item is Record<string, unknown> => isRecord(item) && Boolean(str(item.id)) && Boolean(str(item.url)),
-      )
-      .map((item) => Object.freeze({ id: str(item.id), url: str(item.url), label: str(item.label) || str(item.id) })),
-  );
+  return isArray(raw) ? Object.freeze(raw.flatMap(decodeSource)) : [];
 }
 
-function readPackageLocales(pkgDir: string): Readonly<Record<string, unknown>> | undefined {
+function readPackageLocales(pkgDir: string): JsonObject | undefined {
   const localesDir = path.join(pkgDir, "locales");
   if (!fs.existsSync(localesDir)) return undefined;
   const entries = fs
@@ -71,7 +94,7 @@ function readPackages(pluginsRoot: string): readonly MarketplacePackage[] {
   return Object.freeze(out);
 }
 
-function readLocalIndex(url: string): unknown {
+function readLocalIndex(url: string): JsonValue {
   return readJson(url.startsWith("file://") ? fileURLToPath(url) : url);
 }
 
