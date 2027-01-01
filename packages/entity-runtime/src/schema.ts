@@ -213,10 +213,9 @@ const SYSTEM = "id entityType version createdAt updatedAt createdBy updatedBy";
 const RESERVED = new Set(
   `${SYSTEM} requestId ownerId ownerEvidence requiredRelations evidence validFrom producerId fillMode`.split(" "),
 );
-const okStrs = (v: unknown, one = false): v is readonly string[] =>
-  Array.isArray(v) && (!one || v.length > 0) && v.every((x: unknown) => typeof x === "string" && x.trim());
-const validEndpoint = (p: readonly (readonly string[])[]) =>
-  Array.isArray(p) && p.length === 2 && okStrs(p[0], true) && okStrs(p[1], true);
+const relationNames = z.array(nonBlankText);
+const nonEmptyRelationNames = relationNames.min(1);
+const endpointPair = z.tuple([nonEmptyRelationNames, nonEmptyRelationNames]);
 const allowedEnum = (f: Field) => !f.values || (f.values.length > 0 && f.type === "value-set-value");
 function checkField(n: string, f: Field, keys: readonly string[]): void {
   const allowedTranslation = !f.translatable || (f.type === "text" && !keys.includes(n));
@@ -226,7 +225,8 @@ function checkField(n: string, f: Field, keys: readonly string[]): void {
 function checkValueRule(raw: RelationEndpointValueRule["from"], label: string): void {
   if (raw === undefined) return;
   for (const [field, vals] of Object.entries(record(raw)))
-    if (!field.trim() || !okStrs(vals, true)) throw new Error(`Invalid endpointValues: ${label}.${field}`);
+    if (!field.trim() || !nonEmptyRelationNames.safeParse(vals).success)
+      throw new Error(`Invalid endpointValues: ${label}.${field}`);
 }
 function checkEndpointValues(ev: RelationRules["endpointValues"]): void {
   if (ev === undefined) return;
@@ -246,16 +246,22 @@ function checkOrderedRelations(r: RelationRules): void {
 function checkAcyclicRelations(r: RelationRules): void {
   if (r.acyclic?.some((type) => !r.out.includes(type))) throw new Error("Invalid acyclic relation");
 }
+function checkEndpoints(endpoints: RelationRules["endpoints"]): void {
+  if (endpoints === undefined) return;
+  record(endpoints);
+  for (const [key, pair] of Object.entries(endpoints))
+    if (!key.trim() || !endpointPair.safeParse(pair).success) throw new Error(`Invalid endpoint: ${key}`);
+}
 function checkRelations(r: RelationRules): void {
-  if (![r.out, r.in, r.keyOnly ?? [], r.legacyIds ?? [], r.managed ?? []].every((list) => okStrs(list)))
+  if (
+    ![r.out, r.in, r.keyOnly ?? [], r.legacyIds ?? [], r.managed ?? []].every(
+      (list) => relationNames.safeParse(list).success,
+    )
+  )
     throw new Error("Invalid relations");
   checkOrderedRelations(r);
   checkAcyclicRelations(r);
-  if (r.endpoints !== undefined) {
-    record(r.endpoints);
-    for (const [k, p] of Object.entries(r.endpoints))
-      if (![k.trim(), validEndpoint(p)].every(Boolean)) throw new Error(`Invalid endpoint: ${k}`);
-  }
+  checkEndpoints(r.endpoints);
   checkEndpointValues(r.endpointValues);
 }
 function checkLegacyKey(lk: EntitySchema["legacyKey"], keyEdge: KeyEdge | undefined): void {
@@ -273,7 +279,9 @@ const validOwnerRule = (key: KeyEdge | undefined, relation: string | undefined) 
 const validRequiredType = (s: EntitySchema, type: string) =>
   s.relations.out.includes(type) && s.keyEdge?.relationType !== type && !s.relations.keyOnly?.includes(type);
 const validRequiredTarget = (target: RequiredRelation["target"]): boolean =>
-  typeof target === "string" ? Boolean(target.trim()) : okStrs(target, true) && new Set(target).size === target.length;
+  typeof target === "string"
+    ? nonBlankText.safeParse(target).success
+    : nonEmptyRelationNames.safeParse(target).success && new Set(target).size === target.length;
 function checkRequired(s: EntitySchema) {
   for (const [type, rule] of Object.entries(s.relations.required ?? {})) {
     if (
