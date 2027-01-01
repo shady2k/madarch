@@ -511,8 +511,16 @@ export function describeSchemaRelations(s: RelationSchema) {
   return { outgoing: outgoing.get(s.prefix) ?? [], inverse: inverse.get(s.prefix) ?? [] };
 }
 
+export function requiredCreateFields(s: Pick<EntitySchema, "fields" | "key" | "idPrefix">): string[] {
+  return Object.keys(s.fields).filter(
+    (name) =>
+      !(name === "identifier" && s.idPrefix !== undefined) && (s.key.includes(name) || !s.fields[name]?.nullable),
+  );
+}
+
 export const schemaView = (s: EntitySchema) => {
   const dag = describeDependencies(s);
+  const required = new Set(requiredCreateFields(s));
   return Object.freeze({
     ...structuredClone(s),
     catalogSources: describeCatalogSources(s.sources),
@@ -528,11 +536,16 @@ export const schemaView = (s: EntitySchema) => {
     category: "entity",
     translatableFields: Object.keys(s.fields).filter((k) => s.fields[k]?.translatable),
     fieldRules: {
-      ...structuredClone(s.fields),
-      ...(s.idPrefix !== undefined &&
-        s.fields["identifier"] && {
-          identifier: { ...s.fields["identifier"], generatedOnCreate: true },
-        }),
+      ...Object.fromEntries(
+        Object.entries(structuredClone(s.fields)).map(([name, field]) => [
+          name,
+          {
+            ...field,
+            requiredOnCreate: required.has(name),
+            ...(name === "identifier" && s.idPrefix !== undefined && { generatedOnCreate: true }),
+          },
+        ]),
+      ),
     },
     fields: Object.keys(s.fields),
     presentation: resolvePresentation(s),

@@ -42,6 +42,18 @@ export interface EntitySchemaMetadata {
   collection?: CollectionPresentation;
   menu?: string;
   idPrefix?: string;
+  fieldRules?: Readonly<
+    Record<
+      string,
+      {
+        readonly type: string;
+        readonly requiredOnCreate?: boolean;
+        readonly generatedOnCreate?: boolean;
+        readonly nullable?: boolean;
+        readonly values?: readonly string[];
+      }
+    >
+  >;
   keyEdge?: { target: string; relationType: string; optional?: boolean; requiredForFill?: boolean };
   dag?: EntityDependencies;
   directedRelations?: { outgoing: readonly SchemaDirectedRelation[]; inverse: readonly SchemaDirectedRelation[] };

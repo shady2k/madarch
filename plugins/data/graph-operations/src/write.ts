@@ -29,61 +29,6 @@ import { writeSchema } from "./graph-operations.operation-schemas.ts";
 type Input = Extract<GraphWriteEnvelope, { writes: unknown }>;
 type Entry = Input["writes"][number];
 
-const exampleStatement = "After saving a change, show its receipt.";
-const exampleQuote = "@local:source:quote";
-const exampleProof = "@local:proof:statement";
-const exampleCard = "@local:card:requirement";
-const groundedRequirementWrites: readonly Entry[] = [
-  {
-    type: "quote",
-    action: "create",
-    label: "source",
-    input: { text: "I need a receipt when I save a change.", author: "Example user", context: "Interview" },
-  },
-  {
-    type: "statement",
-    action: "create",
-    label: "proof",
-    binding: { target: "card", field: "statement", id: "statement" },
-    input: {
-      name: "receipt-requirement-evidence",
-      page: "requirements",
-      order: 0,
-      text: exampleStatement,
-      language: "en",
-      author: "Example agent",
-      authorKind: "agent",
-      availability: "available",
-      support: "unverified",
-      acceptance: "proposed",
-      freshness: "fresh",
-    },
-  },
-  {
-    type: "statement",
-    action: "relation.link",
-    input: { fromId: exampleProof, toId: exampleQuote, relationType: "grounded-in", evidence: "quote" },
-  },
-  {
-    type: "requirement",
-    action: "create",
-    label: "card",
-    input: { identifier: "FR-001", statement: exampleStatement, status: "draft", evidence: exampleProof },
-  },
-  {
-    type: "requirement",
-    action: "relation.link",
-    input: { fromId: exampleCard, toId: exampleProof, relationType: "has-statement", evidence: exampleProof },
-  },
-];
-
-export function groundedRequirementExample(context: OperationContext, visible: ReadonlySet<string>): Input | undefined {
-  const audit = context.audit;
-  if (audit?.actor.kind !== "agent" || (audit.via !== "cli" && audit.via !== "mcp")) return undefined;
-  const writes = groundedRequirementWrites;
-  const allowed = writes.every(({ type, action }) => visible.has(type) && context.canPlanEntityWrite?.(type, action));
-  return allowed ? { key: "receipt-requirement-example", writes: structuredClone(writes) } : undefined;
-}
 const asObject = (value: GraphValue | undefined): GraphRow => graphObject(value) ?? {};
 const problem = (code: string, path: string, reason: string, nextAction: string, expected?: string) => ({
   code,
