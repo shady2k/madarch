@@ -5,9 +5,12 @@ import {
   objectHrefForOperation,
   record,
   type UiComponentContext,
+  type JsonObject,
 } from "@madarch/contract-ui";
-import { num, str, strOf, type HomeConfig, type HomeSectionConfig, type ListItem, type Row } from "./config.ts";
+import { num, str, strOf, type HomeConfig, type HomeSectionConfig, type ListItem } from "./config.ts";
 import { label as tKey, t } from "./messages.ts";
+
+type Row = ReturnType<typeof record> & object;
 
 type Stmt = { id: string; text: string; entity: Row; outgoing: readonly unknown[] };
 type Item = { label: string; description?: string; date: string; href: string };
@@ -20,7 +23,7 @@ async function read(ctx: UiComponentContext, name: string, input: object) {
   const query = { offset: 0, ...params, type: op.entityType, fields: where, query: search };
   return record(await ctx.invoke("graph.search", query, ctx.signal).catch(() => null));
 }
-const optRead = (ctx: UiComponentContext, r: Row | undefined, counts?: Row) =>
+const optRead = (ctx: UiComponentContext, r: JsonObject | undefined, counts?: Row) =>
   r && counts?.[strOf(r, "operation")] !== 0
     ? read(ctx, strOf(r, "operation"), record(r.input) ?? {})
     : Promise.resolve(undefined);
@@ -103,7 +106,7 @@ function titleOf(raw: Row = {}, cfg: HomeConfig) {
   const [preset, state] = [record(raw.preset) ?? {}, record(raw.state) ?? {}];
   return translateDefault(preset.presentation, key, str(state[key] ?? preset[key]) ?? t("project-map"));
 }
-const revOf = (r0: Row | undefined, rev: Row | undefined) =>
+const revOf = (r0: Row | undefined, rev: JsonObject | undefined) =>
   rev
     ? (firstStr(r0, [strOf(rev, "snapshotField")])?.slice(0, num(rev.snapshotLength, 7)) ??
       firstStr(r0, [strOf(rev, "branchField")]))

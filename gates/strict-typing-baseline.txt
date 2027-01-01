@@ -373,14 +373,8 @@ plugins/page/catalog/src/schema-diagram.ts	strict-typing/unknown	377c77f98b0d1e4
 plugins/page/home/src/browser.tsx	strict-typing/string-invoke	88fa95d9755d2df0549888d4
 plugins/page/home/src/browser.tsx	strict-typing/unknown	dd4fb949b1bf71885aa884b4
 plugins/page/home/src/config.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/page/home/src/config.ts	strict-typing/unknown	37d0e241c318136e198a2823
 plugins/page/home/src/config.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/page/home/src/config.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/page/home/src/config.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/page/home/src/config.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/page/home/src/config.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/page/home/src/config.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/page/home/src/config.ts	strict-typing/unknown	9b5baac4c1294bddba07c48e
 plugins/page/home/src/data.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/home/src/data.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/home/src/data.ts	strict-typing/unknown	b0d08d158b99f7f1c16490c1
