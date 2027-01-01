@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { graphRow, graphValue, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { entityTestOperations, defineEntityTestOperation } from "./entity-test-operations.ts";
 import { defineOperation } from "../packages/contracts/operations/src/index.ts";
 
 const runReply = graphRow.and(
@@ -49,3 +50,37 @@ export function fixtureFillOperations(kind: string) {
     link: defineOperation<GraphRow, GraphRow>(`${kind}.relation.link`, (raw) => graphRow.parse(raw)),
   };
 }
+
+const fillOutcomeValue = graphRow.and(
+  z.object({
+    status: z.string(),
+    nodesWritten: z.number(),
+    problems: graphRow.and(z.object({ message: z.string() })).array(),
+    producers: graphRow.and(z.object({ status: z.string(), nodes: z.number() })).array(),
+  }),
+);
+
+export const fixtureFillRun = {
+  dispatch: defineEntityTestOperation(fillRun.name, graphRow),
+  seeded: defineEntityTestOperation(
+    fillRun.name,
+    z.object({
+      value: z.object({ status: z.string(), producers: z.array(z.object({ producerId: z.string() })) }),
+    }),
+  ),
+  diagnostics: defineEntityTestOperation(
+    fillRun.name,
+    graphRow.and(
+      z.object({
+        value: graphRow.and(z.object({ status: z.string(), nodesWritten: z.number(), problems: graphValue.array() })),
+      }),
+    ),
+  ),
+  outcome: defineEntityTestOperation(
+    fillRun.name,
+    graphRow.and(z.object({ outcome: z.string(), value: fillOutcomeValue.optional() })),
+  ),
+  status: defineEntityTestOperation("fill.status", graphRow),
+  services: entityTestOperations("service").list,
+  upsertService: defineEntityTestOperation("service.upsert", graphRow),
+};
