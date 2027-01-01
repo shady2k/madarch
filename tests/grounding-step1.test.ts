@@ -174,6 +174,26 @@ test("only declared configuration nodes bypass evidence for internal system writ
   }
 });
 
+test("non-string evidence IDs are rejected without a graph lookup", async () => {
+  const keys: string[] = [];
+  const tx: GraphTransaction = {
+    ...memTx([]),
+    getByIds: (ids) => {
+      keys.push(...ids);
+      return Promise.resolve([]);
+    },
+  };
+  const rows = [42, "", "missing"].map((evidence, index) =>
+    nodeRow(`role-${String(index)}`, { entityType: "role", fillMode: "agent", evidence }),
+  );
+  const gaps = await validateEvidence(tx, makeScope(agentAudit), rows, false);
+  assert.deepEqual(
+    gaps.map(({ entityId }) => entityId),
+    rows.map(({ id }) => id),
+  );
+  assert.deepEqual(keys, ["node:missing"]);
+});
+
 test("user-journey declares exact primaryActor targeting role and persona", () => {
   assert.ok(userJourneySchema.relations.exact.some((e) => e.relation === "primaryActor" && e.to === "role"));
   assert.ok(userJourneySchema.relations.exact.some((e) => e.relation === "primaryActor" && e.to === "persona"));

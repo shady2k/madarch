@@ -644,14 +644,19 @@ export function needsEvidence(scope: Scope, row: Justification) {
   return value["fillMode"] === "agent" || (isStatement(value) && value["authorKind"] === "agent");
 }
 
-async function nodeRow({ tx, rows, at }: ProofState, id: unknown) {
-  if (typeof id !== "string" || !id) return undefined;
+function readNodeId(value: Row, field: string): string | undefined {
+  const id = value[field];
+  return typeof id === "string" && id ? id : undefined;
+}
+
+async function nodeRow({ tx, rows, at }: ProofState, id: string | undefined) {
+  if (!id) return undefined;
   const key = `node:${id}`;
   const row = rows.get(key) ?? (await tx.getByIds([key]))[0];
   return row && kind(row) === "node" && live(row, at) && body(row)["id"] === id ? row : undefined;
 }
 
-async function node(state: ProofState, id: unknown) {
+async function node(state: ProofState, id: string | undefined) {
   const row = await nodeRow(state, id);
   return row ? body(row) : undefined;
 }
@@ -659,16 +664,18 @@ async function node(state: ProofState, id: unknown) {
 async function verifyGroundEdge(
   state: ProofState,
   row: Justification,
-  statementId: unknown,
+  statementId: string,
   allowHumanExternal: boolean,
   allowQuote = allowHumanExternal,
 ): Promise<GroundBinding | undefined> {
   const edge = body(row);
   if (!grounds(edge) || edge["fromId"] !== statementId || !live(row, state.at)) return undefined;
-  const sourceRow = await nodeRow(state, edge["toId"]);
+  const sourceId = readNodeId(edge, "toId");
+  if (sourceId === undefined) return undefined;
+  const sourceRow = await nodeRow(state, sourceId);
   if (!sourceRow) return undefined;
   const verified = await verifyGroundSource(sourceRow, edge["evidence"], allowHumanExternal, allowQuote);
-  return verified ? { sourceId: edge["toId"] as string, ...verified } : undefined;
+  return verified ? { sourceId, ...verified } : undefined;
 }
 
 async function verifyGroundSource(sourceRow: Justification, raw: unknown, approval: boolean, quote: boolean) {
@@ -807,12 +814,12 @@ async function anyVerifiedGround(state: ProofState, id: string, allowQuote = fal
 
 async function grounded(
   state: ProofState,
-  id: unknown,
+  id: string | undefined,
   fragCtx?: FragmentContext,
   policy?: NodeWritePolicy,
   allowQuote = false,
 ) {
-  if (typeof id !== "string") return false;
+  if (id === undefined) return false;
   const stmtRow = await nodeRow(state, id);
   if (!stmtRow) return false;
   const statement = body(stmtRow);
@@ -829,14 +836,14 @@ const ownerNode = (row: Justification, value: Row) =>
   value["authorKind"] !== "agent" &&
   (object(row.fact)["ownerCreated"] === true || value["createdBy"] === "local");
 
-async function confirmed(state: ProofState, id: unknown) {
+async function confirmed(state: ProofState, id: string | undefined) {
   const row = await nodeRow(state, id);
   if (!row) return false;
   const value = body(row);
   const evidence = object(value["evidence"]);
   if (value["fillMode"] === "deterministic") return validSourceEvidence(evidence);
   if (ownerNode(row, value)) return true;
-  return grounded(state, isStatement(value) ? id : value["evidence"]);
+  return grounded(state, isStatement(value) ? id : readNodeId(value, "evidence"));
 }
 
 // A quote can ground a requirement without making the reported words owner-approved.
@@ -845,7 +852,8 @@ const allowsReportedQuote = (value: Row | undefined) =>
 
 const isAgentProposal = (statement: Row) =>
   statement["authorKind"] === "agent" && statement["acceptance"] === "proposed";
-async function storedGroundEdge(state: ProofState, row: Justification, from: unknown) {
+async function storedGroundEdge(state: ProofState, row: Justification, from: string | undefined) {
+  if (from === undefined) return false;
   const statement = await node(state, from);
   return Boolean(
     statement &&
@@ -856,19 +864,19 @@ async function storedGroundEdge(state: ProofState, row: Justification, from: unk
 const linksRequirementInterpretation = async (state: ProofState, value: Row) =>
   value["relationType"] === "has-statement" &&
   value["evidence"] === value["toId"] &&
-  allowsReportedQuote(await node(state, value["fromId"]));
+  allowsReportedQuote(await node(state, readNodeId(value, "fromId")));
 
 async function backed(state: ProofState, row: Justification) {
   const value = body(row);
-  const statementId = value["evidence"];
+  const statementId = readNodeId(value, "evidence");
   if (kind(row) !== "edge") return grounded(state, statementId, undefined, undefined, allowsReportedQuote(value));
-  if (grounds(value)) return storedGroundEdge(state, row, value["fromId"]);
+  if (grounds(value)) return storedGroundEdge(state, row, readNodeId(value, "fromId"));
   if (await linksRequirementInterpretation(state, value))
     return grounded(state, statementId, undefined, undefined, true);
   return (
     (await grounded(state, statementId)) &&
-    (await confirmed(state, value["fromId"])) &&
-    (await confirmed(state, value["toId"]))
+    (await confirmed(state, readNodeId(value, "fromId"))) &&
+    (await confirmed(state, readNodeId(value, "toId")))
   );
 }
 
