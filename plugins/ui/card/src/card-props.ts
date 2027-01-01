@@ -1,5 +1,12 @@
 import type { ReactNode } from "react";
-import { hashHref, record, type UiBadgeVariant, type UiReactComponentProps } from "@madarch/contract-ui";
+import {
+  hashHref,
+  record,
+  type UiBadgeVariant,
+  type UiReactComponentProps,
+  type JsonObject,
+  type JsonValue,
+} from "@madarch/contract-ui";
 
 export interface CardBadgeItem {
   readonly label: string;
@@ -43,15 +50,15 @@ export interface CardProps {
   readonly content?: ReactNode;
 }
 
-const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
+const str = (v: JsonValue | undefined): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
 const STR_KEYS = ["title", "description", "meta", "badge", "emptyMessage", "className"] as const;
 
-function resolvePathHref(raw: Readonly<Record<string, unknown>> | undefined): string | undefined {
+function resolvePathHref(raw: JsonObject | undefined): string | undefined {
   const path = Array.isArray(raw?.path) ? raw.path.filter((p): p is string => typeof p === "string") : [];
   return path.length ? hashHref(...path) : str(raw?.href);
 }
 
-function parseBadge(raw: unknown): CardBadgeItem | undefined {
+function parseBadge(raw: JsonValue | undefined): CardBadgeItem | undefined {
   if (typeof raw === "string" && raw.trim()) return { label: raw.trim() };
   const row = record(raw);
   const label = str(row?.label);
@@ -61,7 +68,7 @@ function parseBadge(raw: unknown): CardBadgeItem | undefined {
   return { label, ...(variant ? { variant } : {}), ...(href ? { href } : {}) };
 }
 
-function pickItemOptionals(row: Readonly<Record<string, unknown>>): Omit<CardListItem, "label"> {
+function pickItemOptionals(row: JsonObject): Omit<CardListItem, "label"> {
   const href = resolvePathHref(row);
   const out: Record<string, string> = href ? { href } : {};
   for (const key of ["meta", "description", "badge", "icon"] as const) {
@@ -71,14 +78,14 @@ function pickItemOptionals(row: Readonly<Record<string, unknown>>): Omit<CardLis
   return out;
 }
 
-function parseItem(raw: unknown): CardListItem | undefined {
+function parseItem(raw: JsonValue | undefined): CardListItem | undefined {
   const row = record(raw);
   const label = str(row?.label);
   if (!row || !label) return undefined;
   return { label, ...pickItemOptionals(row) };
 }
 
-function parseRow(raw: unknown): CardRowItem | undefined {
+function parseRow(raw: JsonValue | undefined): CardRowItem | undefined {
   const row = record(raw);
   const key = str(row?.key);
   if (!row || !key || row.content === undefined) return undefined;
@@ -86,22 +93,25 @@ function parseRow(raw: unknown): CardRowItem | undefined {
   return { key, content: row.content as ReactNode, ...(className ? { className } : {}) };
 }
 
-function parseList<T>(raw: unknown, parse: (item: unknown) => T | undefined): readonly T[] | undefined {
+function parseList<T>(
+  raw: JsonValue | undefined,
+  parse: (item: JsonValue | undefined) => T | undefined,
+): readonly T[] | undefined {
   return Array.isArray(raw) ? raw.map(parse).filter((item): item is T => item !== undefined) : undefined;
 }
 
-function isDomElement(value: unknown): value is HTMLElement {
+function isDomElement(value: JsonValue | undefined): value is HTMLElement {
   return (
     typeof value === "object" &&
     value !== null &&
     "nodeType" in value &&
-    (value as { nodeType: unknown }).nodeType === 1
+    (value as { readonly nodeType: number }).nodeType === 1
   );
 }
 
 function readStrFields(
-  props: Readonly<Record<string, unknown>> | undefined,
-  data: Readonly<Record<string, unknown>> | undefined,
+  props: JsonObject | undefined,
+  data: JsonObject | undefined,
 ): Partial<Record<(typeof STR_KEYS)[number], string>> {
   const out: Partial<Record<(typeof STR_KEYS)[number], string>> = {};
   for (const key of STR_KEYS) {
@@ -111,23 +121,16 @@ function readStrFields(
   return out;
 }
 
-function assignOpt<K extends keyof CardProps>(target: Record<string, unknown>, key: K, val: CardProps[K]): void {
+function assignOpt<K extends keyof CardProps>(target: Record<string, JsonValue>, key: K, val: CardProps[K]): void {
   if (val !== undefined) target[key] = val;
 }
 
-function pickVal(
-  props: Readonly<Record<string, unknown>>,
-  data: Readonly<Record<string, unknown>>,
-  key: string,
-): unknown {
+function pickVal(props: JsonObject, data: JsonObject, key: string): JsonValue | undefined {
   return props[key] ?? data[key];
 }
 
-function readRichFields(
-  props: Readonly<Record<string, unknown>>,
-  data: Readonly<Record<string, unknown>>,
-): Omit<CardProps, (typeof STR_KEYS)[number]> {
-  const out: Record<string, unknown> = {};
+function readRichFields(props: JsonObject, data: JsonObject): Omit<CardProps, (typeof STR_KEYS)[number]> {
+  const out: Partial<CardProps> = {};
   const rawVariant = pickVal(props, data, "variant");
   const variant: CardVariant | undefined =
     typeof rawVariant === "string" && CARD_VARIANTS.has(rawVariant as CardVariant)
