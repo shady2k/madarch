@@ -251,7 +251,11 @@ export const writeSchema = {
 export const typesSchema = {
   type: "object",
   additionalProperties: false,
-  properties: { type: nonEmpty, query: nonEmpty },
+  properties: {
+    type: nonEmpty,
+    types: { type: "array", minItems: 1, items: nonEmpty },
+    query: nonEmpty,
+  },
 } as const;
 
 export const operationSchemas = [

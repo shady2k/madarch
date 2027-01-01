@@ -205,11 +205,13 @@ void test("use-case.schema and software-system.schema publish their own guides",
     ],
     async (api) => {
       const invoke = entityCalls(api);
-      const result = await runCli(["invoke", useCaseSchema.name, "{}"], {
+      const result = await runCli(["invoke", useCaseSchema.name, "{}", "--json"], {
         operations: { list: () => [useCaseSchema.name], describe: () => undefined, invoke: api.invoke },
       });
       assert.equal(result.exitCode, 0);
-      const pilot = graphRow.parse(result.output);
+      const envelope = result.output as { ok: true; data: unknown };
+      assert.equal(envelope.ok, true);
+      const pilot = graphRow.parse(envelope.data);
       const system = await invoke(systemSchema, {});
       assert.ok(pilot.authoringGuide);
       const guide = readAuthoringGuide(pilot.authoringGuide);

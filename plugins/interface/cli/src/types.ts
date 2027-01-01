@@ -6,7 +6,12 @@ export interface CliObservability {
   logs: ExtensionPoint<(entry: { message: string; fields: Readonly<Record<string, unknown>> }) => void>;
   metric(name: string): number;
 }
-export type CliResult = Readonly<{ exitCode: number; format?: "text"; output: unknown }>;
+export type CliResult = Readonly<{
+  exitCode: number;
+  format?: "text";
+  stream?: "stdout" | "stderr";
+  output: unknown;
+}>;
 export interface CliRuntime {
   readonly locale?: "en" | "ru";
   readonly health?: () => CliHealth;

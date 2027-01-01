@@ -559,14 +559,20 @@ void test("types discovers enabled empty kinds and shares compact details across
     await kernel.use(operations, async (ops) => {
       const client = clientFor(ops, grant());
       const cli = (args: string[]) => runCli(args, { operations: client });
-      assert.deepEqual((await cli(["ls", "--json"])).output, { types: [{ type: "task", title: "Example task" }] });
+      assert.deepEqual((await cli(["ls", "--json"])).output, {
+        ok: true,
+        data: { types: [{ type: "task", title: "Example task" }] },
+      });
       assert.deepEqual((await cli(["types", "--query", "WK", "--json"])).output, {
-        types: [{ type: "task", title: "Example task" }],
-        next: "madarch types task --json",
+        ok: true,
+        data: {
+          types: [{ type: "task", title: "Example task" }],
+          next: "madarch types task --json",
+        },
       });
       const result = await cli(["types", "task", "--json"]);
       assert.equal(result.exitCode, 0);
-      const detail = graphTypesResult.parse(result.output);
+      const detail = graphTypesResult.parse((result.output as { ok: true; data: unknown }).data);
       assert.ok("fields" in detail);
       const typed = graphOperationsClient(client);
       assert.deepEqual(await typed.types({ type: "task" }), detail);
