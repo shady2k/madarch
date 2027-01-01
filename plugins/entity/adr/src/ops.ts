@@ -90,8 +90,8 @@ function adrListFilter(input: Partial<AdrListInput>) {
   ];
   return items.length ? { op: "and" as const, items } : undefined;
 }
-async function listEntities(rt: EntityRuntime, raw: unknown, ctx: OperationContext) {
-  const input = withPage(raw as Partial<AdrListInput> & Record<string, unknown>);
+async function listEntities(rt: EntityRuntime, raw: Partial<AdrListInput>, ctx: OperationContext) {
+  const input = withPage(raw);
   const access = checkedScope(rt, ctx);
   const types = ctx.principal.types;
   if (types && !types.includes("*") && !types.includes("adr")) return { items: [], total: 0 };
@@ -142,7 +142,7 @@ const listOp = (rt: EntityRuntime): OperationSpec => ({
     },
     fields: { context: "markdown", decision: "markdown", consequences: "markdown" },
   },
-  handler: (raw, ctx) => listEntities(rt, raw, ctx),
+  handler: (raw, ctx) => listEntities(rt, raw as Partial<AdrListInput>, ctx),
 });
 const searchOp = (rt: EntityRuntime): OperationSpec => ({
   name: "adr.search",

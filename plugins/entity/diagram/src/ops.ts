@@ -71,8 +71,8 @@ function getOp(rt: EntityRuntime): OperationSpec {
     },
   };
 }
-async function listEntities(rt: EntityRuntime, raw: unknown, ctx: OperationContext) {
-  const input = withPage(raw as Partial<DiagramListInput> & Record<string, unknown>);
+async function listEntities(rt: EntityRuntime, raw: Partial<DiagramListInput>, ctx: OperationContext) {
+  const input = withPage(raw);
   const access = checkedScope(rt, ctx);
   const types = ctx.principal.types;
   if (types && !types.includes("*") && !types.includes("diagram")) return { items: [], total: 0 };
@@ -123,7 +123,7 @@ function listOp(rt: EntityRuntime): OperationSpec {
       },
       fields: { description: "markdown", content: "mermaid" },
     },
-    handler: (raw, ctx) => listEntities(rt, raw, ctx),
+    handler: (raw, ctx) => listEntities(rt, raw as Partial<DiagramListInput>, ctx),
   };
 }
 function searchOp(rt: EntityRuntime): OperationSpec {
