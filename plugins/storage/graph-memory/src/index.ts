@@ -1,3 +1,4 @@
+import { isEventError, projectEventPresentation, type EventPresentation } from "@madarch/contract-event-log";
 import type { Plugin } from "@madarch/plugin-api";
 import {
   graphRow,
@@ -8,7 +9,11 @@ import {
 } from "@madarch/contract-graph";
 type EventEntry = NonNullable<Parameters<GraphTransaction["record"]>[2]>[number];
 type Progress = { runId: string; processed: number; total: number };
-type EventRecord = EventEntry & { readonly seq: number; readonly progress?: Progress };
+type EventRecord = EventEntry & {
+  readonly seq: number;
+  readonly progress?: Progress;
+  readonly presentation?: EventPresentation;
+};
 type EventQuery = Parameters<NonNullable<GraphStorage["listEvents"]>>[1];
 const MAX_BIGINT = 9223372036854775807n;
 function findStart(all: readonly EventRecord[], before: bigint | undefined): number {
@@ -24,22 +29,14 @@ function findStart(all: readonly EventRecord[], before: bigint | undefined): num
 }
 const CHUNK = "fill.chunk.completed";
 type Payload = Partial<Progress> & {
-  mode?: string;
-  outcome?: string;
   operation?: string;
   producerId?: string;
 };
 const eventPayload = (e: EventRecord) => e.payload as Payload | undefined;
 const isReceipt = (e: EventRecord) => e.topic === "operation.receipt";
-const receiptOutcome = (e: EventRecord) =>
-  isReceipt(e) ? e.summary?.toLowerCase().match(/\(([a-z_]+)\)$/)?.[1] : undefined;
-function outcome(e: EventRecord): NonNullable<EventQuery["outcome"]> {
-  const result = eventPayload(e)?.outcome || receiptOutcome(e);
-  if (!result) return e.topic === CHUNK || /\.(queued|started)$/.test(e.topic) ? "in-progress" : "success";
-  if (["failed", "denied", "rolled_back", "error"].includes(result)) return "error";
-  return ["committed", "success", "succeeded", "completed"].includes(result) ? "success" : "in-progress";
-}
-const isRead = (e: EventRecord) => isReceipt(e) && eventPayload(e)?.mode === "read";
+const presentationOf = (event: EventRecord) => event.presentation ?? projectEventPresentation(event);
+const isError = (event: EventRecord) => isEventError(presentationOf(event).result);
+const isRead = (event: EventRecord) => presentationOf(event).operation === "read";
 const isSystemReceipt = (e: Parameters<typeof isRead>[0]) =>
   e.topic === "operation.receipt" && e.audit?.via === "system";
 const isRunEvent = (e: EventRecord) => Boolean(e.audit?.runId ?? eventPayload(e)?.runId);
@@ -54,10 +51,10 @@ const isTechnical = (e: EventRecord) =>
 const matchesChanges = (e: EventRecord, latest: ReadonlySet<number>) =>
   !isRead(e) &&
   !isGraphWriteReceipt(e) &&
-  ((!isSystemReceipt(e) && !isInitialization(e)) || outcome(e) === "error") &&
+  ((!isSystemReceipt(e) && !isInitialization(e)) || isError(e)) &&
   latestOrRegular(e, latest);
 function matchesCategory(e: EventRecord, category: EventQuery["category"], latest: ReadonlySet<number>) {
-  if (category === "errors") return outcome(e) === "error";
+  if (category === "errors") return isError(e);
   if (category === "technical") return isTechnical(e) || e.topic === CHUNK;
   if (category !== "changes") return category === "runs" ? isRunEvent(e) : true;
   return matchesChanges(e, latest);
@@ -72,9 +69,12 @@ function okMeta(e: EventRecord, q: EventQuery) {
     (!q.via || e.audit?.via === q.via)
   );
 }
+const matchesCodes = (e: EventRecord, q: EventQuery) =>
+  (!q.outcome || presentationOf(e).result === q.outcome) &&
+  (!q.operation || presentationOf(e).operation === q.operation);
 const okRunAndOutcome = (e: EventRecord, q: EventQuery) =>
   (!q.runId || [e.entityId, e.audit?.runId, eventPayload(e)?.runId, e.progress?.runId].includes(q.runId)) &&
-  (!q.outcome || outcome(e) === q.outcome);
+  matchesCodes(e, q);
 function collectPayloadText(value: unknown, out: string[]): void {
   if (value === undefined || value === null) return;
   if (typeof value === "string") {
@@ -319,7 +319,7 @@ function createMemoryStorage(seed?: MemoryGraphSeed): GraphStorage {
         mergeInto(receipts, scope.graphId, pRecs);
         if (pEvs.length) {
           const b = events.get(scope.graphId) ?? (events.set(scope.graphId, []).get(scope.graphId) as EventRecord[]);
-          for (const e of pEvs) b.push({ ...e, seq: ++seq });
+          for (const e of pEvs) b.push({ ...e, seq: ++seq, presentation: projectEventPresentation(e) });
         }
         return { outcome: "committed" };
       } finally {

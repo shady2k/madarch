@@ -1,3 +1,4 @@
+import type { AuditRunResult, AuditTarget } from "@madarch/contract-audit";
 export { defineOperation, type OperationImplementation, type TypedOperation } from "./typed.ts";
 export * from "./authoring-guide.ts";
 export { listOperations, operationListSchema } from "./discovery.ts";
@@ -84,6 +85,8 @@ export interface OperationContext {
   readonly opaque: unknown;
   readonly audit?: Audit;
   readonly eventId?: string;
+  readonly journalTarget?: (target: AuditTarget) => void;
+  readonly journalRun?: (run: AuditRunResult) => void;
   readonly can?: (permission: string) => boolean;
   readonly canPlanEntityWrite?: (type: string, action: EntityWriteAction) => boolean;
   /** Resolve a registered write primitive without dispatching a nested operation. */

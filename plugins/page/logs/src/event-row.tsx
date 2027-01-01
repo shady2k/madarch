@@ -1,14 +1,19 @@
 import type { automationRuleListOperation } from "@madarch/contract-automation";
 import { isJsonValue, nonEmptyString as nonEmpty, type JsonValue } from "@madarch/contract-object";
 import type { eventsCatalogOperation } from "@madarch/contract-graph/operations";
-import type { EventPurpose } from "@madarch/contract-event-log";
+import {
+  eventResultCodes,
+  isEventError,
+  projectEventPresentation,
+  type EventPresentation,
+  type EventPurpose,
+} from "@madarch/contract-event-log";
 import type { Audit } from "@madarch/contract-audit";
 import {
   localization,
   lookupLabel,
   lookupMetadataTitle,
   lookupRecordTitle,
-  missingLabel,
   type Dictionaries,
 } from "@madarch/contract-i18n";
 import {
@@ -23,7 +28,7 @@ import {
   type UiPresentation,
 } from "@madarch/contract-ui";
 import { parseReceipt } from "./receipt.ts";
-import { actorKindLabel, outcomeLabel, viaLabel, t } from "./messages.ts";
+import { actorKindLabel, operationLabel, resultLabel, viaLabel, t } from "./messages.ts";
 import { edgeOf, isRelation } from "./names.ts";
 
 type Seq = number | string;
@@ -38,6 +43,7 @@ export type EventItem = {
   progress?: object | undefined;
   audit?: Audit;
   purpose?: EventPurpose;
+  presentation?: EventPresentation;
   workspaceId?: string;
 } & Partial<Record<"entityType" | "entityId" | "actor" | "summary", string>>;
 function hasEventIdentity(
@@ -110,14 +116,6 @@ export function parseEventCatalog(catalog: Awaited<ReturnType<typeof eventsCatal
   });
   return Object.fromEntries(entries);
 }
-const badgeVariant = (topic: string): UiBadgeVariant => {
-  if (topic.endsWith(".deleted") || topic.endsWith(".revoked")) return "attention";
-  if (topic.endsWith(".created")) return "code";
-  if (topic.endsWith(".updated")) return "arch";
-  if (topic.endsWith(".supported")) return "proc";
-  return "neutral";
-};
-const ERROR_OUTCOMES = new Set(["failed", "denied", "rolled_back", "error"]);
 const SYSTEM_ACTORS: Readonly<Record<string, () => string>> = {
   local: () => t("actor-local"),
   system: () => t("actor-kind-system"),
@@ -125,14 +123,6 @@ const SYSTEM_ACTORS: Readonly<Record<string, () => string>> = {
   "anonymous-http": () => t("actor-anonymous-http"),
   "unknown-token": () => t("actor-unknown-token"),
 };
-function operationTitle(ctx: UiComponentContext, opName: string): string {
-  const op = ctx.operations.find((o) => o.name === opName);
-  const namespace = `operation.${opName}`;
-  const label = lookupMetadataTitle(namespace, opName, op?.locales);
-  if (label) return label;
-  missingLabel(namespace, opName, "title");
-  return t("operation-historical");
-}
 function localizedEntityLabel(
   owner: string,
   entityType: string,
@@ -239,10 +229,41 @@ function eventRecordTitle(id: string, raw: string | undefined, names?: Names) {
 }
 const automationRunTitle = (i: EventItem, automations?: AutomationTitles) =>
   i.entityType === "automation.run" ? localizedRuleTitle(automations, ruleIdOf(i)) : undefined;
-function receiptTitle(ctx: UiComponentContext, i: EventItem, catalog?: EventCatalog) {
-  if (i.topic !== "operation.receipt") return undefined;
-  const operation = parseReceipt(i)?.operation;
-  return operation ? operationTitle(ctx, operation) : topicTitle(i.topic, catalog);
+function receiptObjectTitle(ctx: UiComponentContext, item: EventItem, id: string) {
+  const data = eventRecord(item, id);
+  const type = nonEmpty(data?.type);
+  const label = type ? entityTypeLabel(ctx, type) : undefined;
+  const name = nonEmpty(data?.code) ?? lookupRecordTitle(data?.title, id);
+  return name && label ? `${label} · ${name}` : name;
+}
+function genericReceiptTitle(mode: EventPresentation["operation"], name?: string) {
+  if (mode === "read") return t("receipt-read-title");
+  if (mode === "write" || name === "graph.write") return t("receipt-write-title");
+  return t("receipt-title");
+}
+function visibleReceiptTitle(
+  ctx: UiComponentContext,
+  operation: string | undefined,
+  payload: ReturnType<typeof record>,
+) {
+  return operation && ctx.operations.some((op) => op.name === operation)
+    ? lookupMetadataTitle("page.logs", operation, payload?.title)
+    : undefined;
+}
+function receiptTargetTitle(ctx: UiComponentContext, item: EventItem) {
+  const target = record(record(item.payload)?.target);
+  if (target?.kind === "batch") return t("graph-write-batch");
+  if (target?.kind !== "object" || typeof target.id !== "string") return undefined;
+  return receiptObjectTitle(ctx, item, target.id);
+}
+function receiptTitle(ctx: UiComponentContext, item: EventItem) {
+  if (item.topic !== "operation.receipt") return undefined;
+  const operation = parseReceipt(item)?.operation;
+  return (
+    receiptTargetTitle(ctx, item) ??
+    visibleReceiptTitle(ctx, operation, record(item.payload)) ??
+    genericReceiptTitle(presentationFor(item).operation, operation)
+  );
 }
 function isDomainEntityEvent(i: EventItem): boolean {
   if (i.topic === "operation.receipt" || i.topic.startsWith("auth.") || i.topic === "fill.chunk.completed") {
@@ -261,9 +282,9 @@ function entityTitle(
   catalog?: EventCatalog,
   automations?: AutomationTitles,
 ) {
-  if (i.topic.startsWith("auth.")) return topicTitle(i.topic, catalog);
+  if (i.presentation?.family === "access") return topicTitle(i.topic, catalog);
   return (
-    receiptTitle(ctx, i, catalog) ??
+    receiptTitle(ctx, i) ??
     edgeTitle(ctx, i, catalog) ??
     automationRunTitle(i, automations) ??
     recordOrTopicTitle(i, names, catalog)
@@ -304,31 +325,19 @@ function relationEndpoints(ctx: UiComponentContext, item: EventItem, names?: Nam
   };
   return { from: endpoint(edge.fromId), to: endpoint(edge.toId) };
 }
-function badgeFor(
-  item: EventItem,
-  catalog?: EventCatalog,
-): { label: string; variant: UiBadgeVariant; status: boolean } {
-  const receipt = parseReceipt(item);
-  const variant: UiBadgeVariant =
-    (receipt?.outcome && ERROR_OUTCOMES.has(receipt.outcome)) || item.topic.startsWith("auth.")
-      ? "attention"
-      : badgeVariant(item.topic);
+const presentationFor = (item: EventItem) => item.presentation ?? projectEventPresentation(item);
+function badgeFor(item: EventItem, catalog?: EventCatalog) {
+  const variant = toneFor(presentationFor(item).result);
   return { label: topicTitle(item.topic, catalog), variant, status: true };
 }
-const SUCCESS_OUTCOMES = new Set(["committed", "success", "succeeded", "completed"]);
-export function resultTone(): Record<string, string> {
-  return Object.fromEntries<string>([
-    ...[...ERROR_OUTCOMES].map((key) => [outcomeLabel(key), "attention"] as const),
-    ...[...SUCCESS_OUTCOMES].map((key) => [outcomeLabel(key), "code"] as const),
-    [t("result-unauthorized"), "attention"],
-    [t("result-deleted"), "attention"],
-    [t("result-revoked"), "attention"],
-    [t("result-created"), "code"],
-    [t("result-write"), "code"],
-    [t("result-updated"), "arch"],
-    [t("result-started"), "proc"],
-    [t("mode-read"), "neutral"],
-  ]);
+function toneFor(code: EventPresentation["result"]): UiBadgeVariant {
+  if (isEventError(code)) return "attention";
+  if (code === "success" || code === "completed") return "code";
+  if (code === "running" || code === "queued") return "arch";
+  return code === "partial" ? "key" : "neutral";
+}
+export function resultTone(): Record<string, UiBadgeVariant> {
+  return Object.fromEntries(eventResultCodes.map((code) => [resultLabel(code), toneFor(code)]));
 }
 function namedActor(actor: NonNullable<NonNullable<EventItem["audit"]>["actor"]>) {
   if (actor.name && actor.name !== actor.kind && actor.name !== actor.id) {
@@ -376,36 +385,6 @@ function formatTime(iso: string) {
         .replace(/\./g, "")
     : iso;
 }
-function explicitOutcome(item: EventItem) {
-  return parseReceipt(item)?.outcome ?? nonEmpty(record(item.payload)?.outcome);
-}
-const TOPIC_RESULTS: Readonly<Record<string, () => string>> = {
-  created: () => t("result-created"),
-  updated: () => t("result-updated"),
-  deleted: () => t("result-deleted"),
-  supported: () => t("result-write"),
-  revoked: () => t("result-revoked"),
-  queued: () => t("result-started"),
-  started: () => t("result-started"),
-};
-function receiptResult(item: EventItem): string | undefined {
-  if (item.topic !== "operation.receipt") return undefined;
-  const raw = explicitOutcome(item);
-  if (!raw) return undefined;
-  if (!SUCCESS_OUTCOMES.has(raw)) return outcomeLabel(raw);
-  return record(item.payload)?.mode === "read" ? t("mode-read") : t("result-write");
-}
-function eventResult(item: EventItem) {
-  if (item.topic.startsWith("auth.")) return t("result-unauthorized");
-  const receipt = receiptResult(item);
-  if (receipt) return receipt;
-  const raw = explicitOutcome(item);
-  if (raw) return outcomeLabel(raw);
-  if (item.topic === "fill.chunk.completed") return t("result-started");
-  const suffix = item.topic.split(".").at(-1) ?? "";
-  const result = Object.hasOwn(TOPIC_RESULTS, suffix) ? TOPIC_RESULTS[suffix] : undefined;
-  return result ? result() : t("result-success");
-}
 function fillProgress(item: EventItem) {
   const chunk = item.topic === "fill.chunk.completed";
   const payload = record(item.payload);
@@ -447,10 +426,9 @@ function durationLabel(ms: number | undefined) {
 }
 function operationTiming(item: EventItem) {
   const payload = item.topic === "operation.receipt" ? record(item.payload) : undefined;
-  const { durationMs, mode: rawMode } = payload ?? {};
+  const { durationMs } = payload ?? {};
   const duration = payload && durationLabel(typeof durationMs === "number" ? durationMs : undefined);
-  const mode = rawMode === "read" ? t("mode-read") : rawMode === "write" ? t("mode-write") : undefined;
-  return { mode, duration };
+  return { duration };
 }
 function authSubtitle(item: EventItem): string | undefined {
   const payload = record(item.payload);
@@ -466,6 +444,7 @@ export function toFeedItem(
   automations?: AutomationTitles,
 ) {
   const { chunk, runId, counters } = fillProgress(item);
+  const presentation = presentationFor(item);
   const title = chunk ? t("fill-progress-title") : entityTitle(ctx, item, names, catalog, automations);
   const tag = item.topic.startsWith("auth.")
     ? authSubtitle(item)
@@ -482,7 +461,8 @@ export function toFeedItem(
     title,
     occurredAt: item.occurredAt,
     time: formatTime(item.occurredAt),
-    result: eventResult(item),
+    result: resultLabel(presentation.result),
+    operation: operationLabel(presentation.operation),
     badge: badgeFor(item, catalog),
     href: entityHref(ctx, item),
     runHref: runEventHref(item),
@@ -499,23 +479,12 @@ export function eventRecordLabel({ code, title }: Pick<FeedItem, "code" | "title
   return code && code !== title ? `${code} · ${title}` : title;
 }
 
-function formatDomainActionHeading(action: string, type: string | undefined, title: string): string {
-  return type ? t("domain-heading-typed", { action, type, title }) : t("domain-heading-plain", { action, title });
-}
-function domainHeading(item: FeedItem): string | undefined {
+export const eventHeading = (item: FeedItem): string => {
   if (item.systemInit) {
     return item.tag
       ? t("system-init-typed", { type: item.tag, title: item.title })
       : t("system-init-heading", { title: item.title });
   }
-  if (!item.domain) return undefined;
-  const action = item.badge.label || item.result;
-  const subject = eventRecordLabel(item);
-  return action && subject && subject !== action ? formatDomainActionHeading(action, item.tag, subject) : undefined;
-}
-export const eventHeading = (item: FeedItem): string => {
-  const domain = domainHeading(item);
-  if (domain) return domain;
   const { code, tag, title } = item;
   return code && tag ? `${tag} · ${code}` : (code ?? title);
 };

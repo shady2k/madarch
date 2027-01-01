@@ -1,3 +1,4 @@
+import type { AuditRunResult, AuditTarget } from "@madarch/contract-audit";
 import type { Audit, Via } from "@madarch/contract-audit";
 import type { Logger, Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import * as O from "@madarch/contract-operations";
@@ -322,6 +323,17 @@ const contextFeatures = new Map<string, { plan?: true; write?: "always" | "web";
 const allowsWriteContext = (write: "always" | "web" | undefined, via: Via | undefined) =>
   write === "always" || (write === "web" && via === "web");
 
+function journalCallbacks(journal: JournalContext) {
+  return {
+    journalTarget: (target: AuditTarget) => {
+      journal.target = target;
+    },
+    journalRun: (run: AuditRunResult) => {
+      journal.run = run;
+    },
+  };
+}
+
 function operationContext(
   ic: InvokeCtx,
   access: A.HostAccess,
@@ -346,6 +358,7 @@ function operationContext(
     audit,
     eventPurpose: purpose,
     eventId,
+    ...journalCallbacks(journal),
     invoke,
     can: (permission: string) => (check(), !ic.client && !scope && access.permissions.includes(permission)),
     ...(features?.plan && { canPlanEntityWrite: planEntityWrite(ic, access, check) }),

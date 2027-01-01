@@ -207,8 +207,8 @@ async function checkEventCollection(invoke: InvokeFn) {
   const el = await mountView(EventsView, "events", invoke, { limit: 2 });
   assert.ok(el.textContent.includes("Ship events v2"));
   assert.deepEqual(
-    [...el.querySelectorAll("thead th")].slice(0, 6).map((header) => header.textContent.trim()),
-    ["Date and time", "Event", "Result", "Author", "Source", "Duration"],
+    [...el.querySelectorAll("thead th")].map((header) => header.textContent.trim()),
+    ["Date and time", "Event", "Operation", "Result", "Executor", "On behalf of", "Source", "Duration"],
   );
   assert.equal(el.querySelectorAll('[data-testid="collection-day"]').length, 0);
   await actClick(el, "Load more");

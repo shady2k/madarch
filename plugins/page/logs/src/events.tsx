@@ -123,6 +123,7 @@ const fields = () =>
     [
       ["time", t("column-time")],
       ["event", t("column-event")],
+      ["operation", t("column-operation")],
       ["result", t("column-result")],
       ["author", t("column-author")],
       ["causedBy", t("column-caused-by")],
@@ -198,12 +199,22 @@ const sortRows = (rows: readonly Record<string, string>[], settings: ViewSpec) =
     return (left < right ? -1 : 1) * sign;
   });
 };
-const DEFAULT_EVENT_COLUMNS = ["time", "event", "result", "author", "causedBy", "via", "duration"] as const;
+const DEFAULT_EVENT_COLUMNS = [
+  "time",
+  "event",
+  "operation",
+  "result",
+  "author",
+  "causedBy",
+  "via",
+  "duration",
+] as const;
 function eventDataView(settings: ViewSpec): NonNullable<UiCollectionViewProps["data"]["view"]> {
   return {
     display: "table",
     density: "normal",
     ...settings,
+    ...(settings.display === "board" && !settings.groupBy && { groupBy: "result" }),
     columns: settings.columns?.length ? settings.columns : [...DEFAULT_EVENT_COLUMNS],
   };
 }
@@ -246,18 +257,19 @@ function eventIntent(input: {
 
 function eventPresentation(): Partial<UiCollectionViewProps> {
   return {
-    mobileColumns: ["time", "result", "author", "causedBy", "via", "duration"],
+    mobileColumns: ["time", "result", "operation", "author", "causedBy", "via", "duration"],
     mobileHeaderColumns: ["time", "result"],
     mobileFooterColumns: ["duration"],
     mobileLabeledRows: true,
     columnWidths: {
-      time: "13%",
-      event: "20%",
-      result: "11%",
-      author: "23.5%",
-      causedBy: "12%",
-      via: "8.5%",
-      duration: "12%",
+      time: "12%",
+      event: "26%",
+      operation: "10%",
+      result: "9%",
+      author: "13%",
+      causedBy: "11%",
+      via: "8%",
+      duration: "11%",
     },
     badgeColumns: ["result"],
     statusIcons: false,
@@ -273,6 +285,7 @@ function eventTableRows(entries: readonly FeedItem[], settings: ViewSpec) {
       occurredAt: item.occurredAt,
       time: item.time,
       event: eventHeading(item),
+      operation: item.operation,
       result: item.result,
       author: item.author,
       causedBy: item.causedBy,

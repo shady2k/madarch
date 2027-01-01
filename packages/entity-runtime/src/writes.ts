@@ -279,6 +279,7 @@ export const writeHandler =
       const plan = await relationPlan(rt, a, s, p, hit?.id);
       const snap = await readByIds(rt.graph, a.scope, writeIds(p, plan), a.signal);
       p = await ensureWriteIdentifier(rt, a, s, p, prefix, hit, snap);
+      c.journalTarget?.({ kind: "object", entityType: s.prefix, id: hit?.id ?? p.id });
       return applyPreparedWrite(
         rt,
         a,

@@ -1,3 +1,4 @@
+import type { EventOperationCode, EventPresentation, EventResultCode } from "@madarch/contract-event-log";
 export { proposedStatementName } from "./statement-name.ts";
 import type { GraphObservation } from "./graph-observation.ts";
 import type { EventLogEntry, EventPurpose } from "@madarch/contract-event-log";
@@ -131,7 +132,8 @@ interface GraphEventQuery {
   readonly entityId?: string | undefined;
   readonly search?: string | undefined;
   readonly category?: "changes" | "runs" | "errors" | "technical" | "all" | undefined;
-  readonly outcome?: "success" | "error" | "in-progress" | undefined;
+  readonly outcome?: EventResultCode | undefined;
+  readonly operation?: EventOperationCode | undefined;
   readonly runId?: string | undefined;
   readonly actor?: string | undefined;
   readonly via?: string | undefined;
@@ -153,6 +155,7 @@ export interface GraphEntityEventPayload {
 }
 interface GraphEventRecord extends GraphEventEntry {
   readonly seq: number;
+  readonly presentation?: EventPresentation;
 }
 interface GraphEventPage {
   readonly items: readonly GraphEventRecord[];
