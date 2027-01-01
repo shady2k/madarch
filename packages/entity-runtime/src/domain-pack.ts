@@ -136,17 +136,24 @@ const fieldFlags = z.object({
   translatable: z.literal(true, { error: ".translatable: must be true" }).optional(),
   technical: z.literal(true, { error: ".technical: must be true" }).optional(),
 });
-function validateFieldFlags(raw: Parameters<typeof fieldFlags.safeParse>[0], label: string): void {
-  const parsed = fieldFlags.safeParse(raw);
-  if (!parsed.success) throw new Error(`Invalid domain pack ${label}${parsed.error.issues[0]?.message ?? ""}`);
-}
-
-function validateFieldStructure(fieldName: string, raw: unknown, id: string): void {
+const fieldStructure = z.looseObject(
+  {
+    type: z.string({ error: ".type: must be a non-empty string" }).refine((value) => value.trim().length > 0, {
+      error: ".type: must be a non-empty string",
+    }),
+    ...fieldFlags.shape,
+  },
+  { error: ": must be an object" },
+);
+function validateFieldStructure(
+  fieldName: string,
+  raw: Parameters<typeof fieldStructure.safeParse>[0],
+  id: string,
+): void {
   const label = `entity "${id}" schema.fields.${fieldName}`;
-  if (!isObj(raw)) throw new Error(`Invalid domain pack ${label}: must be an object`);
-  readNonEmptyString(raw["type"], `${label}.type`);
-  validateFieldFlags(raw, label);
-  if (raw["values"] !== undefined) assertNonEmptyStringArray(raw["values"], `${label}.values`);
+  const field = fieldStructure.safeParse(raw);
+  if (!field.success) throw new Error(`Invalid domain pack ${label}${field.error.issues[0]?.message ?? ""}`);
+  if (field.data["values"] !== undefined) assertNonEmptyStringArray(field.data["values"], `${label}.values`);
 }
 
 function validateSchemaIdentity(raw: Record<string, unknown>, id: string): void {
@@ -179,11 +186,12 @@ function validateSchemaOptions(raw: Record<string, unknown>, id: string): void {
   validateSchemaFlags(raw, `Invalid domain pack entity "${id}": schema`);
 }
 
-function validateRelationsObject(raw: unknown, id: string): void {
-  const ok = isObj(raw) && Array.isArray(raw["out"]) && Array.isArray(raw["in"]);
-  if (!ok) {
+const relationDirections = z.object({ out: nonBlankTexts, in: nonBlankTexts });
+function validateRelationsObject(raw: Parameters<typeof relationDirections.safeParse>[0], id: string): void {
+  if (!isObj(raw) || !Array.isArray(raw["out"]) || !Array.isArray(raw["in"])) {
     throw new Error(`Invalid domain pack entity "${id}": schema.relations must have "out" and "in" arrays`);
   }
+  if (!relationDirections.safeParse(raw).success) throw new Error("Invalid relations");
 }
 
 function validateFieldsObject(raw: unknown, id: string): void {

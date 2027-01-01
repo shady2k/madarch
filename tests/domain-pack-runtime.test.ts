@@ -167,6 +167,21 @@ it("validates field flags without coercion and reports the first invalid flag", 
   expect(() => parseFlags({ technical: null })).toThrow(/\.technical: must be true/);
 });
 
+it("validates field declarations and both relation direction lists", () => {
+  const yaml = fs.readFileSync(PILOT_YAML, "utf8");
+  const spec = parseDomainPackYaml(yaml);
+  const entity = spec.entities[0];
+  if (!entity) throw new Error("Missing pilot entity");
+  const check = (patch: object) =>
+    parseDomainPackYaml(yaml, () => ({ ...spec, entities: [{ ...entity, schema: { ...entity.schema, ...patch } }] }));
+  expect(() => check({ fields: { title: [] } })).toThrow(/schema\.fields\.title: must be an object/);
+  expect(() => check({ fields: { title: { type: " ", nullable: "true" } } })).toThrow(
+    /title\.type: must be a non-empty string/,
+  );
+  expect(() => check({ relations: { out: [] } })).toThrow(/schema\.relations must have "out" and "in" arrays/);
+  expect(() => check({ relations: { out: [1], in: [] } })).toThrow(/Invalid relations/);
+});
+
 describe("domain pack configuration", () => {
   it("resolves configured domain packs from MADARCH_DOMAIN_PACKS", () => {
     expect(resolveConfiguredDomainPacks({})).toEqual([]);
