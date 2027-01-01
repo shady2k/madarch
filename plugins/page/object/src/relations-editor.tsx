@@ -1,16 +1,16 @@
 import { supportsCollectionAction } from "@madarch/contract-ui";
 import { useMemo, useState, type ReactElement } from "react";
 import {
-  createRequestId,
-  invokeFormWrite,
   record,
   targetHref,
   type UiRelation,
   type UiAlertProps,
+  type UiButtonProps,
   type UiComponentContext,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import type { LoadedObjectModel } from "./model.ts";
+import { usePendingWrite, usePendingWriteStore, type PendingWriteStore } from "./pending-write.ts";
 import { AddRelationControls } from "./relation-add.tsx";
 import { allowedRelationsFor, parseEditSchema } from "./schema-edit.ts";
 
@@ -56,26 +56,31 @@ function parseEdges(raw: unknown, targetKey: "fromId" | "toId", relations: reado
   });
 }
 
-function useUnlinkAction(context: UiComponentContext, prefix: string, onChanged: () => void) {
+function useUnlinkAction(
+  context: UiComponentContext,
+  loaded: LoadedObjectModel,
+  store: PendingWriteStore,
+  onChanged: () => void,
+) {
+  const scope = JSON.stringify(["relation.unlink", loaded.prefix, loaded.model.ref.id]);
+  const write = usePendingWrite(store, scope, context);
   const [error, setError] = useState<string | null>(null);
-  const unlink = async (edge: EdgeRow) => {
-    setError(null);
-    const input = {
-      relationType: edge.relationType,
-      fromId: edge.fromId,
-      toId: edge.toId,
-    };
-    const outcome = await invokeFormWrite(() =>
-      context.invoke(
-        "graph.write",
-        { key: createRequestId(), writes: [{ type: prefix, action: "relation.unlink", input }] },
-        context.signal,
-      ),
+  const unlink = async (edge?: EdgeRow) => {
+    const outcome = await write.submit(
+      edge && {
+        draft: undefined,
+        prepare: () => ({
+          type: loaded.prefix,
+          action: "relation.unlink",
+          input: { relationType: edge.relationType, fromId: edge.fromId, toId: edge.toId },
+        }),
+      },
     );
+    if (!outcome) return;
+    setError(outcome === "committed" || outcome === "unknown" ? null : t("relation-failed"));
     if (outcome === "committed") onChanged();
-    else setError(t("relation-failed"));
   };
-  return { error, unlink };
+  return { error, unlink, pending: write.pending, unknown: write.unknown };
 }
 
 function useEditorRelations(loaded: LoadedObjectModel) {
@@ -105,36 +110,78 @@ function relationActionAvailability(
   return { canLink: allowed.length > 0 && can("relation.link"), canUnlink: can("relation.unlink") };
 }
 
-export function RelationsEditor(p: {
-  readonly context: UiComponentContext;
-  readonly loaded: LoadedObjectModel;
-  readonly onChanged: () => void;
-}): ReactElement | null {
-  const { context, loaded, onChanged } = p;
-  const { outEdges, inEdges, schema, allowedOutTypes } = useEditorRelations(loaded);
-  const { canLink, canUnlink } = relationActionAvailability(context, loaded.binding, allowedOutTypes);
-  const { error, unlink } = useUnlinkAction(context, loaded.prefix, onChanged);
-  const [Relations, Alert] = [context.component("ui.relations"), context.component<UiAlertProps>("ui.alert")];
-  if (!outEdges.length && !inEdges.length && !canLink) return null;
+function unlinkFeedback(context: UiComponentContext, action: ReturnType<typeof useUnlinkAction>) {
+  const Alert = context.component<UiAlertProps>("ui.alert");
+  if (!action.unknown) return action.error ? <Alert variant="problem">{action.error}</Alert> : null;
+  const Button = context.component<UiButtonProps>("ui.button");
   return (
-    <div className="flex flex-col gap-3">
-      {error ? <Alert variant="problem">{error}</Alert> : null}
+    <div className="flex flex-wrap items-center gap-2">
+      <Alert variant="warning">{t("update-unknown")}</Alert>
+      <Button
+        type="button"
+        size="sm"
+        onClick={() => {
+          void action.unlink();
+        }}
+      >
+        {t("retry-save")}
+      </Button>
+    </div>
+  );
+}
+
+function unlinkControls(
+  context: UiComponentContext,
+  owner: string,
+  { outEdges, inEdges }: ReturnType<typeof useEditorRelations>,
+  canUnlink: boolean,
+  action: ReturnType<typeof useUnlinkAction>,
+) {
+  const Relations = context.component("ui.relations");
+  return (
+    <>
+      {unlinkFeedback(context, action)}
       <Relations
         bindings={context.props?.relations}
-        owner={loaded.binding.owner}
+        owner={owner}
         outgoingEdges={outEdges}
         incomingEdges={inEdges}
         hideEmpty
         outgoingTitle={t("outgoing")}
         incomingTitle={t("incoming")}
-        canUnlink={canUnlink}
-        onUnlink={(edge: EdgeRow) => void unlink(edge)}
+        canUnlink={canUnlink && !action.pending}
+        onUnlink={(edge: EdgeRow) => {
+          if (!action.pending) void action.unlink(edge);
+        }}
         unlinkLabel={t("delete")}
       />
+    </>
+  );
+}
+
+export function RelationsEditor(p: {
+  readonly context: UiComponentContext;
+  readonly loaded: LoadedObjectModel;
+  readonly onChanged: () => void;
+  readonly pendingRelations?: PendingWriteStore | undefined;
+}): ReactElement | null {
+  const { context, loaded, onChanged } = p;
+  const relations = useEditorRelations(loaded);
+  const { outEdges, inEdges, schema, allowedOutTypes } = relations;
+  const { canLink, canUnlink } = relationActionAvailability(context, loaded.binding, allowedOutTypes);
+  const local = usePendingWriteStore();
+  const store = p.pendingRelations ?? local;
+  const action = useUnlinkAction(context, loaded, store, onChanged);
+  if (!outEdges.length && !inEdges.length && !canLink && !action.pending && !action.error) return null;
+  return (
+    <div className="flex flex-col gap-3">
+      {unlinkControls(context, loaded.binding.owner, relations, canUnlink, action)}
       {canLink ? (
         <AddRelationControls
+          key={JSON.stringify([loaded.prefix, loaded.model.ref.id])}
           context={context}
           loaded={loaded}
+          pendingRelations={store}
           types={allowedOutTypes}
           endpoints={schema.relationsEndpoints}
           ordered={schema.orderedRelations}

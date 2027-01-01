@@ -1,7 +1,5 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type ReactElement, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
 import {
-  createRequestId,
-  invokeFormWrite,
   record,
   type UiAlertProps,
   type UiButtonProps,
@@ -24,92 +22,13 @@ import {
   type ParsedEditSchema,
 } from "./schema-edit.ts";
 
-interface PendingEditEnvelope {
-  readonly operation: "graph.write";
-  readonly idempotencyKey: string;
-  readonly body: Readonly<{
-    readonly key: string;
-    readonly writes: readonly Readonly<{
-      readonly type: string;
-      readonly action: "update";
-      readonly input: Readonly<{
-        readonly id: string;
-        readonly expectedVersion: number;
-        readonly patch: Readonly<Record<string, unknown>>;
-      }>;
-      readonly fragments: readonly unknown[];
-    }>[];
-  }>;
-}
+import { createWriteEnvelope, usePendingWrite, usePendingWriteStore, type PendingWriteStore } from "./pending-write.ts";
 
-interface StoredPendingEdit {
-  readonly envelope: PendingEditEnvelope;
-  readonly draft: Readonly<Record<string, string>>;
-  readonly status: "inflight" | "unknown";
-}
-
-export interface PendingEditStore {
-  readonly get: (key: string) => StoredPendingEdit | undefined;
-  readonly set: (key: string, next: StoredPendingEdit | null) => void;
-  readonly subscribe: (listener: () => void) => () => void;
-}
-
-function createPendingEditStore(): PendingEditStore {
-  const map = new Map<string, StoredPendingEdit>();
-  const listeners = new Set<() => void>();
-  return {
-    get: (key) => map.get(key),
-    set: (key, next) => {
-      if (next) map.set(key, next);
-      else map.delete(key);
-      for (const listener of listeners) listener();
-    },
-    subscribe: (listener) => {
-      listeners.add(listener);
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-  };
-}
+type EditDraft = Readonly<Record<string, string>>;
+export type PendingEditStore = PendingWriteStore<EditDraft>;
 
 export function usePendingEditStore(): PendingEditStore {
-  const ref = useRef<PendingEditStore | null>(null);
-  ref.current ??= createPendingEditStore();
-  return ref.current;
-}
-
-function freezePatch(patch: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
-  const out: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(patch)) {
-    out[key] = Array.isArray(value) ? Object.freeze([...(value as readonly unknown[])]) : value;
-  }
-  return Object.freeze(out);
-}
-
-function freezeWriteBody(
-  key: string,
-  type: string,
-  id: string,
-  expectedVersion: number,
-  patch: Readonly<Record<string, unknown>>,
-  fragments: readonly unknown[],
-): PendingEditEnvelope {
-  return Object.freeze({
-    operation: "graph.write",
-    idempotencyKey: key,
-    body: Object.freeze({
-      key,
-      writes: Object.freeze([
-        Object.freeze({
-          type,
-          action: "update",
-          input: Object.freeze({ id, expectedVersion, patch: freezePatch(patch) }),
-          fragments: Object.freeze([...fragments]),
-        }),
-      ]),
-    }),
-  });
+  return usePendingWriteStore<EditDraft>();
 }
 
 async function readPatchFragments(
@@ -133,120 +52,62 @@ export async function writeObjectPatch(
   expectedVersion: number,
   patch: ReturnType<typeof buildPatch>,
 ) {
-  const fragments = await readPatchFragments(ctx, id, patch);
-  const envelope = freezeWriteBody(createRequestId(), type, id, expectedVersion, patch, fragments);
+  const write = await preparePatch(ctx, type, id, expectedVersion, patch);
+  const envelope = createWriteEnvelope(write);
   return ctx.invoke(envelope.operation, envelope.body, ctx.signal);
 }
 
-function editStoreKey(loaded: LoadedObjectModel): string {
-  return `${loaded.prefix}:${loaded.model.ref.id}`;
+async function preparePatch(
+  ctx: UiComponentContext,
+  type: string,
+  id: string,
+  expectedVersion: number,
+  patch: ReturnType<typeof buildPatch>,
+) {
+  const fragments = await readPatchFragments(ctx, id, patch);
+  return { type, action: "update" as const, input: { id, expectedVersion, patch }, fragments };
 }
 
 function editFailureMessage(outcome: string): string {
   return outcome === "conflict" || outcome === "rolled_back" ? t("update-conflict") : t("update-failed");
 }
 
-function usePendingEdit(store: PendingEditStore, loaded: LoadedObjectModel, schema: ParsedEditSchema) {
-  const storeKey = editStoreKey(loaded);
-  const stored = useSyncExternalStore(
-    store.subscribe,
-    () => store.get(storeKey),
-    () => undefined,
-  );
+function useEditDraft(store: PendingEditStore, storeKey: string, loaded: LoadedObjectModel, schema: ParsedEditSchema) {
+  const storedDraft = store.get(storeKey)?.draft;
   const originalRef = useRef(loaded.rawEntity);
   const [draft, setDraft] = useState<Record<string, string>>(() =>
-    stored ? { ...stored.draft } : buildInitialDraft(schema, originalRef.current),
+    storedDraft ? { ...storedDraft } : buildInitialDraft(schema, originalRef.current),
   );
   useEffect(() => {
     if (store.get(storeKey) || loaded.rawEntity === originalRef.current) return;
     originalRef.current = loaded.rawEntity;
     setDraft(buildInitialDraft(schema, loaded.rawEntity));
   }, [store, storeKey, loaded.rawEntity, loaded.model.revision]);
-  return { storeKey, stored, originalRef, draft, setDraft };
+
+  return { draft, setDraft, originalRef };
 }
 
-async function executePendingWrite(
-  store: PendingEditStore,
-  ctx: UiComponentContext,
-  storeKey: string,
-  entry: StoredPendingEdit,
-  onSaved: () => void,
-  setError: (msg: string | null) => void,
+function submitNewEdit(
+  p: {
+    readonly ctx: UiComponentContext;
+    readonly loaded: LoadedObjectModel;
+    readonly schema: ParsedEditSchema;
+    readonly original: Readonly<Record<string, unknown>>;
+    readonly draft: EditDraft;
+    readonly setError: (msg: string) => void;
+  },
+  submit: ReturnType<typeof usePendingWrite<EditDraft>>["submit"],
 ) {
-  store.set(storeKey, entry);
-  setError(null);
-  const outcome = await invokeFormWrite(() => ctx.invoke(entry.envelope.operation, entry.envelope.body, ctx.signal));
-  if (outcome === "unknown") {
-    store.set(storeKey, { ...entry, status: "unknown" });
-    return;
-  }
-  store.set(storeKey, null);
-  if (outcome === "committed") onSaved();
-  else setError(editFailureMessage(outcome));
-}
-
-async function buildPendingEnvelope(
-  ctx: UiComponentContext,
-  loaded: LoadedObjectModel,
-  patch: ReturnType<typeof buildPatch>,
-): Promise<PendingEditEnvelope> {
-  const fragments = await readPatchFragments(ctx, loaded.model.ref.id, patch);
-  return freezeWriteBody(
-    createRequestId(),
-    loaded.prefix,
-    loaded.model.ref.id,
-    loaded.model.revision,
-    patch,
-    fragments,
-  );
-}
-
-async function tryBuildPendingEnvelope(
-  ctx: UiComponentContext,
-  loaded: LoadedObjectModel,
-  patch: ReturnType<typeof buildPatch>,
-  setError: (msg: string | null) => void,
-): Promise<PendingEditEnvelope | null> {
-  try {
-    return await buildPendingEnvelope(ctx, loaded, patch);
-  } catch {
-    setError(t("update-failed"));
-    return null;
-  }
-}
-
-async function submitPendingWrite(
-  store: PendingEditStore,
-  ctx: UiComponentContext,
-  storeKey: string,
-  loaded: LoadedObjectModel,
-  schema: ParsedEditSchema,
-  original: Readonly<Record<string, unknown>>,
-  draft: Readonly<Record<string, string>>,
-  onSaved: () => void,
-  setError: (msg: string | null) => void,
-) {
-  const active = store.get(storeKey);
-  if (active?.status === "inflight") return;
-  if (active) {
-    await executePendingWrite(store, ctx, storeKey, { ...active, status: "inflight" }, onSaved, setError);
-    return;
-  }
-  const patch = buildPatch(schema, original, draft);
+  const patch = buildPatch(p.schema, p.original, p.draft);
   if (!Object.keys(patch).length) {
-    setError(t("no-changes"));
+    p.setError(t("no-changes"));
     return;
   }
-  const envelope = await tryBuildPendingEnvelope(ctx, loaded, patch, setError);
-  if (!envelope) return;
-  await executePendingWrite(
-    store,
-    ctx,
-    storeKey,
-    { envelope, draft: { ...draft }, status: "inflight" },
-    onSaved,
-    setError,
-  );
+  const { prefix, model } = p.loaded;
+  return submit({
+    prepare: () => preparePatch(p.ctx, prefix, model.ref.id, model.revision, patch),
+    draft: { ...p.draft },
+  });
 }
 
 function useEditState(
@@ -257,26 +118,30 @@ function useEditState(
   onSaved: () => void,
   onNewIntent?: () => void,
 ) {
-  const p = usePendingEdit(store, loaded, schema);
+  const { prefix, model } = loaded;
+  const storeKey = JSON.stringify(["update", prefix, model.ref.id]);
+  const write = usePendingWrite(store, storeKey, ctx);
+  const { draft, setDraft, originalRef } = useEditDraft(store, storeKey, loaded, schema);
   const [error, setError] = useState<string | null>(null);
-  const busy = p.stored?.status === "inflight";
-  const unknown = p.stored?.status === "unknown";
-  const resetPending = () => {
-    if (store.get(p.storeKey)?.status === "inflight") return;
-    store.set(p.storeKey, null);
-    setError(null);
-    onNewIntent?.();
+  const submit = async () => {
+    const outcome = write.unknown
+      ? await write.submit()
+      : await submitNewEdit({ ctx, loaded, schema, original: originalRef.current, draft, setError }, write.submit);
+    if (!outcome) return;
+    setError(outcome === "unknown" || outcome === "committed" ? null : editFailureMessage(outcome));
+    if (outcome === "committed") onSaved();
   };
-  const submit = () =>
-    submitPendingWrite(store, ctx, p.storeKey, loaded, schema, p.originalRef.current, p.draft, onSaved, setError);
   return {
-    draft: p.stored ? p.stored.draft : p.draft,
-    setDraft: p.setDraft,
-    busy,
-    unknown,
+    ...write,
+    draft: write.pending?.draft ?? draft,
+    setDraft,
     error,
     submit,
-    resetPending,
+    resetPending: () => {
+      write.discard();
+      setError(null);
+      onNewIntent?.();
+    },
   };
 }
 

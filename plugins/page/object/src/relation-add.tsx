@@ -1,7 +1,5 @@
 import { useEffect, useState, type Dispatch, type ReactElement, type SetStateAction } from "react";
 import {
-  createRequestId,
-  invokeFormWrite,
   record,
   type UiAlertProps,
   type UiButtonProps,
@@ -14,6 +12,7 @@ import {
 } from "@madarch/contract-ui";
 import { relationLabel, t } from "./messages.ts";
 import type { LoadedObjectModel } from "./model.ts";
+import { usePendingWrite, type PendingWriteStore } from "./pending-write.ts";
 import type { RelationEndpointMap } from "./schema-edit.ts";
 
 interface TargetOption {
@@ -202,48 +201,25 @@ export function useTargetOptions(
   };
 }
 
-function useLinkAction(p: {
-  readonly context: UiComponentContext;
-  readonly prefix: string;
-  readonly entityId: string;
-  readonly onLinked: () => void;
-}) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const link = async (relType: string, targetId: string, detail?: { order: number; note: string }) => {
-    if (!relType || !targetId.trim() || busy) return;
-    setBusy(true);
-    setError(null);
-    const input = {
-      relationType: relType,
-      fromId: p.entityId,
-      toId: targetId.trim(),
-      ...detail,
-    };
-    const outcome = await invokeFormWrite(() =>
-      p.context.invoke(
-        "graph.write",
-        { key: createRequestId(), writes: [{ type: p.prefix, action: "relation.link", input }] },
-        p.context.signal,
-      ),
-    );
-    setBusy(false);
-    if (outcome === "committed") p.onLinked();
-    else setError(t("relation-failed"));
-  };
-  return { busy, error, link };
-}
-
 interface AddRelationBoxProps {
   readonly context: UiComponentContext;
   readonly loaded: LoadedObjectModel;
-  readonly prefix: string;
   readonly entityId: string;
   readonly types: readonly string[];
   readonly endpoints: RelationEndpointMap;
   readonly ordered: readonly string[];
-  readonly onLinked: () => void;
+  readonly onLink: (input?: LinkInput) => void;
+  readonly error: string | null;
+  readonly busy: boolean;
+  readonly unknown: boolean;
   readonly onCancel: () => void;
+}
+
+interface LinkInput {
+  readonly relationType: string;
+  readonly toId: string;
+  readonly order?: number;
+  readonly note?: string;
 }
 
 interface RelationDraft {
@@ -473,18 +449,16 @@ function RelationTypeChoice(p: {
 
 function AddRelationActions(p: {
   readonly context: UiComponentContext;
-  readonly draft: RelationDraft;
-  readonly busy: boolean;
-  readonly invalidOrder: boolean;
+  readonly disabled: boolean;
+  readonly label: string;
   readonly onAdd: () => void;
   readonly onCancel: () => void;
 }): ReactElement {
   const Button = p.context.component<UiButtonProps>("ui.button");
-  const disabled = p.busy || p.invalidOrder || p.draft.targets.loading || !p.draft.selectedTarget.trim();
   return (
     <>
-      <Button type="button" size="sm" disabled={disabled} onClick={p.onAdd}>
-        {t("add-relation")}
+      <Button type="button" size="sm" disabled={p.disabled} onClick={p.onAdd}>
+        {p.label}
       </Button>
       <Button type="button" variant="outline" size="sm" onClick={p.onCancel}>
         {t("cancel")}
@@ -534,32 +508,53 @@ function AddRelationBox(p: AddRelationBoxProps): ReactElement {
   const [order, setOrder] = useState("");
   const [note, setNote] = useState("");
   const ordered = p.ordered.includes(draft.activeRelType);
-  const { busy, error, link } = useLinkAction(p);
+
   const Picker = p.context.hasReactComponent?.("ui.record-picker")
     ? p.context.component<UiRecordPickerProps>("ui.record-picker")
     : undefined;
   const items = pickerItemsOf(draft.targets.options);
   const Alert = p.context.component<UiAlertProps>("ui.alert");
+  const pending = p.busy || p.unknown;
+  const action = linkAction(p, draft, ordered, order, note);
   return (
     <div className="flex flex-wrap items-center gap-2">
-      {error ? <Alert variant="problem">{error}</Alert> : null}
-      <RelationTypeChoice context={p.context} types={p.types} loaded={p.loaded} draft={draft} />
-      <RelationTargetField context={p.context} draft={draft} Picker={Picker} items={items} />
-      {ordered ? (
-        <OrderedRelationFields context={p.context} order={order} note={note} setOrder={setOrder} setNote={setNote} />
-      ) : null}
-      <AddRelationActions
-        context={p.context}
-        draft={draft}
-        busy={busy}
-        invalidOrder={ordered && (!Number.isSafeInteger(Number(order)) || Number(order) < 1)}
-        onAdd={() => {
-          void link(draft.activeRelType, draft.selectedTarget, ordered ? { order: Number(order), note } : undefined);
-        }}
-        onCancel={p.onCancel}
-      />
+      {p.error ? <Alert variant="problem">{p.error}</Alert> : null}
+      {p.unknown ? <Alert variant="warning">{t("update-unknown")}</Alert> : null}
+      <div className={pending ? "hidden" : "contents"}>
+        <RelationTypeChoice context={p.context} types={p.types} loaded={p.loaded} draft={draft} />
+        <RelationTargetField context={p.context} draft={draft} Picker={Picker} items={items} />
+        {ordered ? (
+          <OrderedRelationFields context={p.context} order={order} note={note} setOrder={setOrder} setNote={setNote} />
+        ) : null}
+      </div>
+      <AddRelationActions context={p.context} {...action} onCancel={p.onCancel} />
     </div>
   );
+}
+
+function linkAction(p: AddRelationBoxProps, draft: RelationDraft, ordered: boolean, order: string, note: string) {
+  const toId = draft.selectedTarget.trim();
+  const invalid = invalidLink(draft, ordered, order);
+  return {
+    disabled: p.busy || (!p.unknown && invalid),
+    label: linkSubmitLabel(p.busy, p.unknown),
+    onAdd: () => {
+      const input = p.unknown
+        ? undefined
+        : { relationType: draft.activeRelType, toId, ...(ordered ? { order: Number(order), note } : {}) };
+      p.onLink(input);
+    },
+  };
+}
+
+function invalidLink(draft: RelationDraft, ordered: boolean, order: string): boolean {
+  const invalidOrder = ordered && (!Number.isSafeInteger(Number(order)) || Number(order) < 1);
+  return !draft.activeRelType || !draft.selectedTarget.trim() || draft.targets.loading || invalidOrder;
+}
+
+function linkSubmitLabel(busy: boolean, unknown: boolean) {
+  if (busy) return t("saving");
+  return t(unknown ? "retry-save" : "add-relation");
 }
 
 function AddRelationTrigger(p: { readonly context: UiComponentContext; readonly onClick: () => void }): ReactElement {
@@ -571,40 +566,63 @@ function AddRelationTrigger(p: { readonly context: UiComponentContext; readonly 
   );
 }
 
-export function AddRelationControls(p: {
+interface AddRelationControlsProps {
   readonly context: UiComponentContext;
   readonly loaded: LoadedObjectModel;
   readonly types: readonly string[];
   readonly endpoints: RelationEndpointMap;
   readonly ordered: readonly string[];
   readonly onChanged: () => void;
-}): ReactElement {
-  const [adding, setAdding] = useState(false);
-  if (!adding) {
-    return (
-      <AddRelationTrigger
-        context={p.context}
-        onClick={() => {
-          setAdding(true);
-        }}
-      />
+  readonly pendingRelations: PendingWriteStore;
+}
+
+function useLinkAction(p: AddRelationControlsProps) {
+  const { context, loaded } = p;
+  const entityId = loaded.model.ref.id;
+  const scope = JSON.stringify(["relation.link", loaded.prefix, entityId]);
+  const write = usePendingWrite(p.pendingRelations, scope, context);
+  const [adding, setAdding] = useState(Boolean(write.pending));
+  const [error, setError] = useState<string | null>(null);
+  const submit = async (input?: LinkInput) => {
+    const outcome = await write.submit(
+      input && {
+        draft: undefined,
+        prepare: () => ({
+          type: loaded.prefix,
+          action: "relation.link",
+          input: { ...input, fromId: entityId },
+        }),
+      },
     );
-  }
+    if (!outcome) return;
+    setError(outcome === "committed" || outcome === "unknown" ? null : t("relation-failed"));
+    if (outcome === "committed") {
+      setAdding(false);
+      p.onChanged();
+    }
+  };
+  return { ...write, adding, setAdding, error, submit };
+}
+
+export function AddRelationControls(p: AddRelationControlsProps): ReactElement {
+  const action = useLinkAction(p);
+  const open = () => {
+    action.setAdding(true);
+  };
+  const close = () => {
+    action.setAdding(false);
+  };
+  if (!action.adding) return <AddRelationTrigger context={p.context} onClick={open} />;
   return (
     <AddRelationBox
-      context={p.context}
-      loaded={p.loaded}
-      prefix={p.loaded.prefix}
+      {...p}
       entityId={p.loaded.model.ref.id}
-      types={p.types}
-      endpoints={p.endpoints}
-      ordered={p.ordered}
-      onCancel={() => {
-        setAdding(false);
-      }}
-      onLinked={() => {
-        setAdding(false);
-        p.onChanged();
+      error={action.error}
+      busy={action.busy}
+      unknown={action.unknown}
+      onCancel={close}
+      onLink={(input) => {
+        void action.submit(input);
       }}
     />
   );

@@ -15,12 +15,14 @@ import { t } from "./messages.ts";
 import type { LoadedObjectModel } from "./model.ts";
 import { ObjectEditForm, type PendingEditStore } from "./object-edit.tsx";
 import { TranslationEditForm } from "./translation-edit.tsx";
+import type { PendingWriteStore } from "./pending-write.ts";
 import { RelationsEditor } from "./relations-editor.tsx";
 import { returnHref } from "./return-href.ts";
 
 export interface ObjectEditActions {
   readonly loaded: LoadedObjectModel;
   readonly pendingEdits?: PendingEditStore;
+  readonly pendingRelations?: PendingWriteStore;
   readonly canEdit: boolean;
   readonly canEditObject: boolean;
   readonly canWriteTranslation: boolean;
@@ -233,5 +235,12 @@ export function EmbeddedRelationsEditor({
   readonly actions?: ObjectEditActions;
 }): ReactElement | null {
   if (!actions || !context.hasReactComponent?.("ui.relations")) return null;
-  return <RelationsEditor context={context} loaded={actions.loaded} onChanged={actions.onChanged} />;
+  return (
+    <RelationsEditor
+      context={context}
+      loaded={actions.loaded}
+      pendingRelations={actions.pendingRelations}
+      onChanged={actions.onChanged}
+    />
+  );
 }
