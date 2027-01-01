@@ -1,5 +1,5 @@
 import type { RegisteredEntityDefinition } from "./index.ts";
-import { BLOCK_GROUNDING_DEPENDENCY, checkGroundingPolicy } from "./grounding.ts";
+import { BLOCK_GROUNDING_DEPENDENCY, checkGroundingPolicy, isEntityPublished } from "./grounding.ts";
 import { describeDependencies } from "./schema.ts";
 
 export function groundingSchema({ fields, grounding, statuses }: RegisteredEntityDefinition) {
@@ -25,61 +25,114 @@ function targets(definition: RegisteredEntityDefinition) {
   ]);
 }
 
-function assertReachable(
-  publication: import("./grounding.ts").PublicationPolicy | undefined,
-  fields: ReturnType<typeof groundingSchema>["fields"],
-) {
-  if (publication && !publication.defaultPublished) {
-    const values = fields[publication.field ?? "status"]?.values;
-    if (!publication.values.length || (values && !publication.values.some((value) => values.includes(value)))) {
-      throw new Error("Published state is unreachable");
-    }
-  }
-}
-
-function checkPublication(definition: RegisteredEntityDefinition) {
-  const { grounding, fields } = groundingSchema(definition);
-  assertReachable(grounding?.publication, fields);
-  checkGroundingPolicy({ fields, ...(grounding && { grounding }), prefix: definition.prefix });
-}
-
 function checkDefinition(definition: RegisteredEntityDefinition, report: (message: string) => void) {
   if (definition.grounding && !definition.relations.out.includes(BLOCK_GROUNDING_DEPENDENCY.relation)) {
     report("Schema declares grounding but relations.out is missing has-statement");
   }
   try {
-    checkPublication(definition);
+    const { grounding, fields } = groundingSchema(definition);
+    checkGroundingPolicy({ fields, ...(grounding && { grounding }), prefix: definition.prefix });
   } catch (error) {
     report(error instanceof Error ? error.message : String(error));
   }
 }
 
+type Phase = "create" | "fill" | "published";
+type Model = ReturnType<typeof lifecycle>;
+
+function publicationValues(policy: ReturnType<typeof groundingSchema>, field: string) {
+  return policy.fields[field]?.values ?? policy.grounding?.publication?.values ?? ["active"];
+}
+
+function hasPublicationValue(policy: ReturnType<typeof groundingSchema>) {
+  const field = policy.grounding?.publication?.field ?? "status";
+  const values = publicationValues(policy, field);
+  return isEntityPublished(policy, {}) || values.some((value) => isEntityPublished(policy, { [field]: value }));
+}
+
+function lifecycle(definition: RegisteredEntityDefinition) {
+  const policy = groundingSchema(definition);
+  const rules = policy.grounding?.requiredRelations ?? [];
+  const canPublish = hasPublicationValue(policy);
+  return {
+    definition,
+    dependencies: describeDependencies(definition).dependencies,
+    rules,
+    canPublish,
+    expectsPublication:
+      canPublish ||
+      Boolean(policy.grounding?.publication) ||
+      rules.some(({ requiredFor }) => requiredFor.includes("active")),
+  };
+}
+
+const phases = ["create", "fill", "published"] as const;
+type Reached = Record<Phase, Set<string>>;
+
+function relationReady(rule: Model["rules"][number], phase: "active" | "fill", reached: Reached): boolean {
+  if (!rule.requiredFor.includes(phase) || rule.count < 1) return true;
+  const candidates = rule.requirePublished ? reached.published : reached.create;
+  return rule.targets.some(
+    (target) =>
+      candidates.has(target) && (rule.targetContext?.[target] ?? []).every((step) => reached.create.has(step.target)),
+  );
+}
+
+function phaseReady(model: Model, phase: Phase, reached: Reached): boolean {
+  const dependenciesReady = (fillOnly: boolean) =>
+    model.dependencies.every(
+      ({ targets, requiredForFillOnly }) =>
+        requiredForFillOnly !== fillOnly || targets.some((target) => reached.create.has(target)),
+    );
+  if (phase === "create") return dependenciesReady(false);
+  if (!reached.create.has(model.definition.prefix)) return false;
+  if (phase === "fill")
+    return dependenciesReady(true) && model.rules.every((rule) => relationReady(rule, "fill", reached));
+  return model.canPublish && model.rules.every((rule) => relationReady(rule, "active", reached));
+}
+
+function advance(model: Model, reached: Reached): boolean {
+  let changed = false;
+  const { prefix } = model.definition;
+  for (const phase of phases) {
+    if (reached[phase].has(prefix) || !phaseReady(model, phase, reached)) continue;
+    reached[phase].add(prefix);
+    changed = true;
+  }
+  return changed;
+}
+
+// Unpublished targets can satisfy plain links, but cannot bootstrap a cycle
+// of rules that explicitly require a published target.
+function reachability(models: readonly Model[]): Reached {
+  const reached: Reached = { create: new Set(), fill: new Set(), published: new Set() };
+  let changed: boolean;
+  do {
+    changed = false;
+    for (const model of models) if (advance(model, reached)) changed = true;
+  } while (changed);
+  return reached;
+}
+
 export function entityModelViolations(definitions: readonly RegisteredEntityDefinition[]) {
   const issues: { prefix: string; message: string }[] = [];
-  const indexed = new Map(definitions.map((definition) => [definition.prefix, definition]));
-  const path = new Set<string>();
-  const visited = new Set<string>();
-  function visit(definition: RegisteredEntityDefinition) {
+  const indexed = new Set(definitions.map(({ prefix }) => prefix));
+  const models = definitions.map(lifecycle);
+  const reached = reachability(models);
+  for (const model of models) {
+    const { definition, expectsPublication } = model;
     const { prefix } = definition;
-    const report = (message: string) => {
-      issues.push({ prefix, message });
-    };
-    if (path.has(prefix)) {
-      report(`Dependency cycle: ${[...path, prefix].join(" -> ")}`);
-      return;
-    }
-    if (visited.has(prefix)) return;
-    path.add(prefix);
+    const report = (message: string) => issues.push({ prefix, message });
     checkDefinition(definition, report);
     for (const target of targets(definition)) {
-      const next = indexed.get(target);
-      if (!next) report(`Unknown target: ${target}`);
-      else visit(next);
+      if (!indexed.has(target)) report(`Unknown target: ${target}`);
     }
-    path.delete(prefix);
-    visited.add(prefix);
+    if (!reached.create.has(prefix)) report("Create state is unreachable (Dependency cycle or unsatisfied identity)");
+    else {
+      if (!reached.fill.has(prefix)) report("Fill prerequisites are unreachable");
+      if (expectsPublication && !reached.published.has(prefix)) report("Published state is unreachable");
+    }
   }
-  definitions.forEach(visit);
   return issues;
 }
 
