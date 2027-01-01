@@ -29,8 +29,10 @@ import {
 } from "./grounding.ts";
 import { isVisible, orderedIntent, place } from "./placement.ts";
 type Cond = NonNullable<Parameters<G.Graph["apply"]>[4]>;
-type Over = Extract<Cond, { overlay: unknown }>;
-type Guard = Exclude<Cond, { ordered: G.OrderedEdge } | Over>;
+type Guard = Extract<Cond, { readonly expectedVersion: number }>;
+type Over = Exclude<Cond, Guard | { readonly ordered: G.OrderedEdge }>;
+type PatchGuard = Extract<Guard, { readonly observedVersion: number | undefined }>;
+type RevokeGuard = Exclude<Guard, PatchGuard>;
 type Rec = Record<string, unknown>;
 type Ov = { entityId: string; locale: string; revision: number; sourceVersion: number; fields: Rec };
 type Action = G.SupportChange | (J & { action: "upsert" });
@@ -647,7 +649,7 @@ function events(sc: G.Scope, req: string, prior: readonly J[], rows: readonly J[
 }
 const current = (r: J | undefined, at: number) =>
   r && !r.revokedAt && isVisible(r, at) && kindOf(r) === "node" ? body(r) : undefined;
-const patchVersionOk = (g: Extract<Guard, { patch: unknown }>, v: Rec | undefined) =>
+const patchVersionOk = (g: PatchGuard, v: Rec | undefined) =>
   g.expectedVersion === 0
     ? !v && g.observedVersion === 0
     : v?.version === g.expectedVersion && g.observedVersion === g.expectedVersion;
@@ -658,7 +660,7 @@ async function guard(tx: Tx, g: Guard, prior: J[], cs: Action[]) {
   if (![v.entityType === g.entityType, v.id === g.id].every(Boolean)) return "version" as const;
   return revokeEntity(tx, g, prior, cs);
 }
-async function revokeEntity(tx: Tx, g: Exclude<Guard, { patch: unknown }>, prior: J[], cs: Action[]) {
+async function revokeEntity(tx: Tx, g: RevokeGuard, prior: J[], cs: Action[]) {
   const revokedAt = new Date().toISOString();
   if (g.ownedEdge) {
     const edges = await ownedEdges(tx, g.id, revokedAt, g.ownedEdge);
@@ -668,12 +670,7 @@ async function revokeEntity(tx: Tx, g: Exclude<Guard, { patch: unknown }>, prior
   } else if ((await tx.hasLiveEdges?.(g.id, revokedAt)) !== false) return "relations" as const;
   return void cs.push({ action: "revoke", id: `node:${g.id}`, revokedAt });
 }
-async function ownedEdges(
-  tx: Tx,
-  id: string,
-  at: string,
-  owned: NonNullable<Exclude<Guard, { patch: unknown }>["ownedEdge"]>,
-) {
+async function ownedEdges(tx: Tx, id: string, at: string, owned: NonNullable<RevokeGuard["ownedEdge"]>) {
   const edges = await tx.liveEdges?.(id, at);
   const endpoint = owned.side === "from" ? "fromId" : "toId";
   if (
