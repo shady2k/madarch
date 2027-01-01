@@ -122,6 +122,18 @@ const test = (name: string, run: (f: Fixture) => Promise<void>) =>
       await f.kernel.stop();
     }
   });
+void test("rejects a statement write when one fragment reference is malformed", async ({ upsert }) => {
+  await assert.rejects(
+    upsert("invalid-refs", {
+      fragmentRefs: JSON.stringify([
+        { targetId: source, surface: "Source", occurrence: 0 },
+        { targetId: source, surface: "Invalid", occurrence: -1 },
+      ]),
+    }),
+    { code: "statement_fragment_refs_invalid" },
+  );
+});
+
 void test("rewrites the same key and keeps the three judgments independent", async ({
   upsert,
   get,

@@ -1,6 +1,14 @@
 import type { Graph, Query, Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationDescriptor } from "@madarch/contract-operations";
-import { enrichEdgeLabel, isEntityPublished, readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
+import {
+  enrichEdgeLabel,
+  fragmentReferenceEntry,
+  isEntityPublished,
+  readSnapshot,
+  type Edge,
+  type FragmentReferenceEntry,
+  type Node,
+} from "@madarch/entity-runtime";
 import { schema } from "./schema.ts";
 export type Data = Readonly<Record<string, unknown>>;
 export const object = (v: unknown): v is Data => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -428,43 +436,21 @@ const readableGroundTargetIds = (
       .map((e) => e.toId),
   );
 
-function decodeRefsJson(raw: unknown): unknown {
-  if (typeof raw !== "string") return raw;
+const statementFragmentRefs = fragmentReferenceEntry.array();
+
+function parseFragmentRefsJson(raw: string) {
   try {
-    return JSON.parse(raw) as unknown;
+    return statementFragmentRefs.safeParse(JSON.parse(raw) as unknown);
   } catch {
     return undefined;
   }
 }
 
-const isValidOcc = (occ: unknown): boolean =>
-  occ === undefined || (typeof occ === "number" && Number.isSafeInteger(occ) && occ >= 0);
-
-function parseOneRawRef(item: unknown): { targetId: string; surface: string; occurrence?: number } | undefined {
-  if (!object(item) || !nonBlank(item["targetId"]) || !nonBlank(item["surface"]) || !isValidOcc(item["occurrence"])) {
-    return undefined;
-  }
-  const occ = item["occurrence"];
-  return {
-    targetId: item["targetId"].trim(),
-    surface: item["surface"].trim(),
-    ...(typeof occ === "number" ? { occurrence: occ } : {}),
-  };
-}
-
-export function parseRawFragmentRefs(
-  raw: unknown,
-): { targetId: string; surface: string; occurrence?: number }[] | undefined {
-  if (raw === undefined || raw === null || raw === "") return [];
-  const arr = decodeRefsJson(raw);
-  if (!Array.isArray(arr)) return undefined;
-  const out: { targetId: string; surface: string; occurrence?: number }[] = [];
-  for (const item of arr) {
-    const parsed = parseOneRawRef(item);
-    if (!parsed) return undefined;
-    out.push(parsed);
-  }
-  return out;
+export function readStatementFragmentRefs(fields: Data): FragmentReferenceEntry[] | undefined {
+  const raw = fields["fragmentRefs"];
+  if (raw == null || raw === "") return [];
+  const result = typeof raw === "string" ? parseFragmentRefsJson(raw) : statementFragmentRefs.safeParse(raw);
+  return result?.success ? result.data : undefined;
 }
 
 const publicationNames = (nodes: readonly Node[]) => [
@@ -491,14 +477,14 @@ const isSafeFragmentRefTarget = (
   Boolean(target && canRead(allowed, target) && isEntityPublished(publicationSchemaFor(descriptors, target), target));
 
 export async function redactFragmentRefsOnNodes(a: Access, nodes: readonly Data[]): Promise<Data[]> {
-  const targetIds = nodes.flatMap((n) => (parseRawFragmentRefs(n["fragmentRefs"]) ?? []).map((r) => r.targetId));
+  const targetIds = nodes.flatMap((n) => (readStatementFragmentRefs(n) ?? []).map((r) => r.targetId));
   if (!targetIds.length) return [...nodes];
   const targets = await sourceNodes(a, targetIds);
   const descriptors = a.context.describeWorkspaceReads?.(publicationNames([...targets.values()])) ?? [];
   const allowed = new Set(descriptors.map((d) => d.name));
   return nodes.map((n) => {
     if (!Object.hasOwn(n, "fragmentRefs") || n["fragmentRefs"] == null) return n;
-    const refs = parseRawFragmentRefs(n["fragmentRefs"]);
+    const refs = readStatementFragmentRefs(n);
     if (!refs) return { ...n, fragmentRefs: null };
     const safe = refs.filter((r) => isSafeFragmentRefTarget(allowed, descriptors, targets.get(r.targetId)));
     return { ...n, fragmentRefs: safe.length ? JSON.stringify(safe) : null };

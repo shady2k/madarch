@@ -5,7 +5,7 @@ import {
   canRead,
   visibleTypes,
   object,
-  parseRawFragmentRefs,
+  readStatementFragmentRefs,
   record,
   snapshot,
   sourceNodes,
@@ -128,7 +128,7 @@ async function updateWithExpectedApproval(a: Access, i: Data) {
 }
 async function checkFragmentRefsAccess(a: Access, fields: Data) {
   if (!Object.hasOwn(fields, "fragmentRefs") || fields["fragmentRefs"] == null) return;
-  const refs = parseRawFragmentRefs(fields["fragmentRefs"]);
+  const refs = readStatementFragmentRefs(fields);
   if (!refs) throw new PublicOperationError("statement_fragment_refs_invalid");
   if (!refs.length) return;
   const targetIds = [...new Set(refs.map((r) => r.targetId))];
