@@ -167,6 +167,18 @@ async function seedLegacyTracker(id: string, stamp: string) {
   });
 }
 
+const legacyTrackerTypes = [
+  "task",
+  "defect",
+  "milestone",
+  "product",
+  "person",
+  "glossary-term",
+  "requirement",
+  "feature",
+  "goal",
+];
+
 void test("versioned developer workspace opens Tracker views after migration", { timeout: 40_000 }, async () => {
   const id = `legacy-tracker-${crypto.randomUUID()}`;
   const stamp = new Date().toISOString();
@@ -185,18 +197,7 @@ void test("versioned developer workspace opens Tracker views after migration", {
     const graph = graphOperationsClient({
       invoke: (name, input) => server.invoke(name, graphRow.parse(input)),
     });
-    const types = [
-      "task",
-      "defect",
-      "milestone",
-      "product",
-      "person",
-      "glossary-term",
-      "requirement",
-      "feature",
-      "goal",
-    ];
-    for (const type of types) {
+    for (const type of legacyTrackerTypes) {
       const detail = await graph.types({ type });
       assert.ok("type" in detail, `${type} is unavailable`);
     }
