@@ -2,7 +2,24 @@
 
 ALX-5770: A `quote` is an immutable record of what an agent reports a person said, not a verified transcript. `author` and `context` (include the date, when known) are reported by the client; `captureVia` and `reportedBy` come from the call audit. A future chat integration must supply its own trusted message binding rather than treating free-text context as one.
 
-Submit these ordered entries in one `graph.write` request with a batch `key`:
+For a single draft requirement, send the same JSON to `madarch_write` in MCP or to `madarch write --stdin`:
+
+```sh
+madarch write --stdin --json <<'JSON'
+{
+  "key": "saved-receipt",
+  "create": {
+    "type": "requirement",
+    "input": { "statement": "After saving, show a receipt.", "status": "draft" },
+    "grounding": { "kind": "quote", "text": "I need a receipt when I save.", "author": "Reporter", "context": "Interview" }
+  }
+}
+JSON
+```
+
+Omit `input.identifier` to allocate the next workspace code for types with an `idPrefix`. The result labeled `entity` identifies the new record. To reuse a quote, set `grounding` to `{ "kind": "quote-ref", "id": "<quote-id>" }`. A verified file or document excerpt instead takes `kind: "citation"`, the existing source node `id`, and its `source`, `path`, `commitSha`, `lineStart`, `lineEnd`, and `digest`. `create.field` is only needed to disambiguate multiple populated groundable text fields. Use a batch for multiple fragments or for updates.
+
+For advanced changes, submit these ordered entries in one `graph.write` request with a batch `key`:
 
 | `type`        | `action`        | Input and label                                                                                                                                                         |
 | ------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

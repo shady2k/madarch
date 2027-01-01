@@ -45,8 +45,23 @@ function scalar(types: unknown[], value: unknown): SafeJson | undefined {
   const kind = typeof value;
   return types.includes(kind) && ["string", "boolean", "number"].includes(kind) ? redactAuditValue(value) : undefined;
 }
+function matchesRequired(branch: unknown, value: unknown): boolean {
+  const required = get(branch, "required");
+  if (!Array.isArray(required)) return true;
+  const fields = object(value);
+  const properties = get(branch, "properties");
+  return (
+    fields !== undefined &&
+    required.every((key) => {
+      if (typeof key !== "string" || !Object.hasOwn(fields, key)) return false;
+      const choices = get(get(properties, key), "enum");
+      return !Array.isArray(choices) || choices.includes(fields[key]);
+    })
+  );
+}
 function alternatives(branches: unknown[], value: unknown, depth: number, context: Projection) {
   const choices = branches
+    .filter((branch) => matchesRequired(branch, value))
     .map((branch) => project(branch, value, depth + 1, context))
     .filter((item) => item !== undefined);
   return choices.length === 1 ? choices[0] : undefined;

@@ -35,7 +35,7 @@ export async function listTools(ops: McpOperations) {
     [...operationNames].map(async ([name, operation]) => {
       const descriptor = await ops.describe(operation);
       const schema = descriptor?.inputSchema;
-      if (!descriptor || !schema || !("type" in schema) || schema.type !== "object") return undefined;
+      if (!descriptor || !schema || (!("anyOf" in schema) && schema.type !== "object")) return undefined;
       return { name, description: descriptor.description, inputSchema: { ...schema, type: "object" as const } };
     }),
   );

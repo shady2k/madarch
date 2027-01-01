@@ -55,24 +55,44 @@ export function addGraphCommands(program: Command, invoke: Invoke): void {
   addText(command, invoke);
   addBatchGet(program, invoke);
 }
+type WriteOptions = { key?: string; writes?: string; stdin?: boolean; dryRun?: boolean; json?: boolean };
+
+function writeEnvelope(value: unknown, { key, stdin, dryRun }: WriteOptions) {
+  const preview = dryRun ? { dryRun: true } : {};
+  if (Array.isArray(value)) {
+    if (!key) throw new InvalidArgumentError("--key is required when passing a JSON array of writes");
+    return { key, writes: value as unknown[], ...preview };
+  }
+  if (!stdin || value === null || typeof value !== "object")
+    throw new InvalidArgumentError("--writes requires a JSON array; --stdin accepts a graph.write object or an array");
+  if (key !== undefined) throw new InvalidArgumentError("Supply key in the JSON object, not as --key");
+  return { ...value, ...preview };
+}
+
+async function readWriteInput(options: WriteOptions) {
+  const { stdin, writes } = options;
+  if (Boolean(stdin) === (writes !== undefined))
+    throw new InvalidArgumentError("Supply exactly one of --stdin and --writes");
+  let value: unknown;
+  try {
+    value = JSON.parse(stdin ? await Bun.stdin.text() : (writes ?? ""));
+  } catch {
+    throw new InvalidArgumentError(`${stdin ? "--stdin" : "--writes"} must contain valid JSON`);
+  }
+  return writeEnvelope(value, options);
+}
+
 function addWriteCommand(command: (name: string, description: string) => Command, invoke: Invoke) {
-  command("write", "Validate or atomically apply typed graph changes")
-    .requiredOption("--key <key>", "Idempotency key for the entire batch")
-    .requiredOption("--writes <json>", "JSON array of {type, action, input} entries")
-    .option("--dry-run", "Check the complete batch and roll it back")
+  command("write", "Create one grounded entity or atomically apply a batch")
+    .option("--key <key>", "Idempotency key for a JSON array of writes")
+    .option("--writes <json>", "JSON array of {type, action, input} entries")
+    .option("--stdin", "Read a graph.write JSON object or array from standard input")
+    .option("--dry-run", "Validate and plan without committing")
     .addHelpText(
       "after",
-      '\nExample: madarch write --key capture-1 --dry-run --writes \'[{"type":"quote","action":"create","input":{"text":"Example","author":"Reporter","context":"Interview"}}]\' --json',
+      `\nExamples:\n  madarch write --stdin --json < change.json\n  madarch write --key capture-1 --dry-run --writes '[{"type":"quote","action":"create","input":{"text":"Example","author":"Reporter","context":"Interview"}}]' --json`,
     )
-    .action(({ key, writes, dryRun, json }: { key: string; writes: string; dryRun?: boolean; json?: boolean }) => {
-      let entries: unknown;
-      try {
-        entries = JSON.parse(writes);
-      } catch {
-        throw new InvalidArgumentError("--writes must be valid JSON");
-      }
-      return invoke("graph.write", { key, writes: entries, ...(dryRun && { dryRun }) }, !!json);
-    });
+    .action(async (options: WriteOptions) => invoke("graph.write", await readWriteInput(options), !!options.json));
 }
 function addText(command: (name: string, description: string) => Command, invoke: Invoke) {
   command("text", "Read a graph text field")
