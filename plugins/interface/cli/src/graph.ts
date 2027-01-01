@@ -455,6 +455,9 @@ function formatReceiptProblem(problem: Row): string[] {
   return lines;
 }
 function formatWriteReceipt(row: Row): string {
+  if (row.outcome === "unknown") {
+    return "outcome\tunknown\nWrite outcome is unknown; it may have already been committed.\nNext: check current graph state before retrying the write.";
+  }
   const lines = [
     `outcome\t${cell(row.outcome)}`,
     ...(row.written !== undefined ? [`written\t${cell(row.written)}`] : []),
@@ -476,7 +479,10 @@ function formatContinuation(value: GraphValue | undefined): string {
 }
 
 function formatRows(row: Row): string {
-  if (typeof row.outcome === "string" && (Array.isArray(row.results) || Array.isArray(row.problems) || row.dryRun === true)) {
+  if (
+    typeof row.outcome === "string" &&
+    (row.outcome === "unknown" || Array.isArray(row.results) || Array.isArray(row.problems) || row.dryRun === true)
+  ) {
     return formatWriteReceipt(row);
   }
   return Object.entries(row)

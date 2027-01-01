@@ -217,6 +217,12 @@ void test("write rolled_back and unknown exit non-zero with structured error env
     assert.equal(unknownWrite.exitCode, 1);
     assert.equal((unknownWrite.output as Envelope).error?.code, "write_unknown");
 
+    const unknownText = await cli(["write", "--key", "unknown-key", "--writes", payload]);
+    assert.equal(unknownText.exitCode, 1);
+    assert.equal(unknownText.stream, "stderr");
+    assert.match(String(unknownText.output), /outcome\tunknown/);
+    assert.match(String(unknownText.output), /Next: check current graph state before retrying/);
+
     const validDry = await cli(["write", "--key", "valid-dry", "--dry-run", "--writes", payload, "--json"]);
     assert.equal(validDry.exitCode, 0);
     assert.equal((validDry.output as Envelope).ok, true);
