@@ -1,4 +1,5 @@
 import type { OperationSchema } from "@madarch/contract-operations";
+import { record, string } from "./schema.ts";
 
 export const text = { type: "string" } as const;
 export const nonBlank = { ...text, pattern: "\\S" } as const;
@@ -55,10 +56,10 @@ export const updateInput = (fields: Readonly<Record<string, OperationSchema>>) =
     "patch",
   ]);
 
-type CreateData = Readonly<Record<string, unknown>> & { requestId: string; id?: string };
 export function unpackCreate(raw: unknown) {
-  const data = raw as CreateData;
-  return { requestId: data.requestId, id: data.id, data };
+  const data = record(raw);
+  const { requestId, id } = data;
+  return { requestId: string(requestId), id: id === undefined ? undefined : string(id), data };
 }
 
 export function withPage<T extends { limit?: number; offset?: number }>(input: T) {
