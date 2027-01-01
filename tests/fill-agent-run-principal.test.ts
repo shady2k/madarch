@@ -1,3 +1,6 @@
+import type { GraphRow, GraphValue } from "../packages/contracts/graph/src/index.ts";
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
+import { fillRun } from "../test-support/fill-test-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { Ai, AiOpenInput } from "../packages/contracts/ai/src/index.ts";
@@ -43,7 +46,7 @@ const agentProducer: FillProducer = {
 };
 const fakeOps: Operations = {
   list: () => ["graph.search"],
-  describe: (name) => (name === "graph.search" ? { name, owner: "g", description: "s" } : undefined),
+  describe: (name) => (name === graphOperation.search.name ? { name, owner: "g", description: "s" } : undefined),
   invoke: () => Promise.resolve({ items: [] }),
 };
 const makeRp = (): RunPrincipal => ({
@@ -64,7 +67,7 @@ const makeRunOp = (capture: (i: AiOpenInput) => void) => {
     ai: makeAi(capture),
     readTools: [{ name: "graph.search", description: "s", mode: "read" }],
   });
-  const runOp = buildFillProvider(svc).operations.find((o) => o.name === "fill.run");
+  const runOp = buildFillProvider(svc).operations.find((o) => o.name === fillRun.name);
   assert.ok(runOp);
   return runOp;
 };
@@ -108,7 +111,7 @@ void test("fill.run rejects agent producer before ai.open() when scoped binding 
   assert.equal(out.value.status, "failed");
 });
 
-const kindSchemas: Record<string, unknown> = {
+const kindSchemas: GraphRow = {
   "repository.schema": { keyEdge: undefined },
   "directory.schema": { keyEdge: { relationType: "code.directory-repository", target: "repository", optional: true } },
   "file.schema": {
@@ -136,7 +139,7 @@ const kindOps: Operations = {
     "symbol.upsert",
   ],
   describe: (name) => {
-    if (name === "graph.search") return { name, owner: "g", description: "s" };
+    if (name === graphOperation.search.name) return { name, owner: "g", description: "s" };
     const [owner, action] = name.split(".");
     if (owner && action === "upsert") return { name, owner, entityKind: `code.${owner}`, description: name };
     return owner && action === "schema" ? { name, owner, description: name } : undefined;
@@ -172,7 +175,7 @@ const makeKindRunOp = (onSession: (c: CapturedKinds) => void) => {
     ai: makeAi(() => undefined),
     readTools: [{ name: "graph.search", description: "s", mode: "read" }],
   });
-  const runOp = buildFillProvider(svc).operations.find((o) => o.name === "fill.run");
+  const runOp = buildFillProvider(svc).operations.find((o) => o.name === fillRun.name);
   assert.ok(runOp);
   return runOp;
 };
@@ -191,19 +194,13 @@ void test("ALX-5452: agent session receives single effective kinds set with tran
   const out = (await runOp.handler(
     { source: { kind: "git-repo", path: "." }, producers: ["agent"], kinds: ["code.symbol"] },
     ctx,
-  )) as { value: { status: string; problems: unknown[] } };
+  )) as { value: { status: string; problems: GraphValue[] } };
   assert.equal(out.value.status, "completed", JSON.stringify(out.value.problems));
   assert.equal(captured.length, 1);
   assert.deepEqual(
     captured.flatMap((c) => c.inputKinds),
     ["code.repository", "code.file", "code.symbol"],
   );
-  assert.deepEqual(
-    captured.flatMap((c) => c.allowed).sort(),
-    ["code.file", "code.repository", "code.symbol"],
-  );
-  assert.deepEqual(
-    captured.flatMap((c) => c.schemas).sort(),
-    ["code.file", "code.repository", "code.symbol"],
-  );
+  assert.deepEqual(captured.flatMap((c) => c.allowed).sort(), ["code.file", "code.repository", "code.symbol"]);
+  assert.deepEqual(captured.flatMap((c) => c.schemas).sort(), ["code.file", "code.repository", "code.symbol"]);
 });

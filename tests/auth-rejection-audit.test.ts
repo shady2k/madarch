@@ -1,3 +1,4 @@
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "bun:test";
 import type { Auth, TokenRejection } from "../packages/contracts/auth/src/index.ts";
@@ -55,7 +56,7 @@ test("known rejected token appends auth.token.rejected without the credential", 
   assert.equal(entry.workspaceId, "ws-1");
   assert.equal(entry.entityType, "auth.client");
   assert.equal(entry.entityId, "client-7");
-  const payload = entry.payload as Record<string, unknown>;
+  const payload = graphRow.parse(entry.payload);
   assert.equal(payload.clientId, "client-7");
   assert.equal(payload.clientName, "Laptop CLI");
   assert.equal(payload.reason, "revoked");
@@ -102,13 +103,13 @@ test("repeated anonymous 401 requests are rate-limited per source and aggregated
   );
   for (let i = 0; i < 5; i += 1) await auditUnauthorized(request("/api/operations"), undefined, audit);
   assert.equal(entries.length, 1);
-  assert.equal((entries[0]?.payload as Record<string, unknown>).count, 1);
+  assert.equal(graphRow.parse(entries[0]?.payload).count, 1);
   await auditUnauthorized(request("/api/tokens"), undefined, audit);
   assert.equal(entries.length, 2);
   now += 60_001;
   await auditUnauthorized(request("/api/operations"), undefined, audit);
   assert.equal(entries.length, 3);
-  assert.equal((entries[2]?.payload as Record<string, unknown>).count, 5);
+  assert.equal(graphRow.parse(entries[2]?.payload).count, 5);
 });
 
 test("rejected token and event log append contracts declare English and Russian locales", () => {
