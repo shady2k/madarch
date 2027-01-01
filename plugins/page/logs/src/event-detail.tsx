@@ -354,8 +354,8 @@ function identityRows(event: EventItem, context: UiComponentContext, item: FeedI
   return rows;
 }
 
-function stringField(values: Record<string, unknown>, key: string): string | undefined {
-  const value = values[key];
+function stringField(values: object, key: string): string | undefined {
+  const value = record(values)?.[key];
   return typeof value === "string" ? value : undefined;
 }
 
