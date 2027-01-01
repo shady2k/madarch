@@ -366,7 +366,10 @@ void test("scheduled delivery dispatch requires exactly the rule id and revision
 const makeWorkerCtx = (signal: AbortSignal) => ({
   get: () => undefined,
   provide: () => () => undefined,
-  effect: (fn: () => unknown) => (void fn(), () => undefined),
+  effect: (fn: Parameters<import("../packages/plugin-api/src/index.ts").PluginContext["effect"]>[0]) => (
+    void fn(),
+    () => undefined
+  ),
   log: { log: () => undefined },
   withSpan: <T>(_n: string, fn: () => T | Promise<T>) => Promise.resolve(fn()),
   signal,

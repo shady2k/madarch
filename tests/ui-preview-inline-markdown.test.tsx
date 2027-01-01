@@ -2,13 +2,17 @@ import { afterEach, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, createElement, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import type { UiComponentContext, UiInlineContentProps, UiReactComponent } from "../packages/contracts/ui/src/index.ts";
+import type {
+  UiComponentContext,
+  UiInlineContentProps,
+  UiReactComponentProps,
+} from "../packages/contracts/ui/src/index.ts";
 import Card from "../plugins/ui/card/src/browser.tsx";
 import InlineContent from "../plugins/ui/inline-content/src/browser.tsx";
 import Table from "../plugins/ui/table/src/browser.tsx";
 
 if (typeof document === "undefined") GlobalRegistrator.register();
-(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const roots: Root[] = [];
 
 afterEach(() => {
@@ -20,8 +24,8 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-function makeContext(withInline: boolean, props?: Record<string, unknown>): UiComponentContext {
-  const registry: Record<string, UiReactComponent> = {
+function makeContext(withInline: boolean, props?: UiComponentContext["props"]): UiComponentContext {
+  const registry: Record<string, (p: UiReactComponentProps<object>) => ReactElement | null> = {
     "ui.badge": (p) =>
       createElement("span", { "data-badge": "" }, (p.props as { children?: ReactElement } | undefined)?.children),
     "ui.button": (p) => {
@@ -31,7 +35,12 @@ function makeContext(withInline: boolean, props?: Record<string, unknown>): UiCo
         : createElement("button", { type: "button", className: bp.className }, bp.children);
     },
     "ui.icon": () => createElement("span", { "data-icon": "" }),
-    ...(withInline ? { "ui.inline-content": InlineContent as UiReactComponent } : {}),
+    ...(withInline
+      ? {
+          "ui.inline-content": (p: UiReactComponentProps<object>) =>
+            InlineContent(p as UiReactComponentProps<UiInlineContentProps>),
+        }
+      : {}),
   };
   const ctx: UiComponentContext = {
     instanceId: "preview-md",
@@ -42,11 +51,10 @@ function makeContext(withInline: boolean, props?: Record<string, unknown>): UiCo
     renderBlock: () => document.createElement("div"),
     renderComponent: () => Promise.resolve(document.createElement("div")),
     hasReactComponent: (id) => Object.hasOwn(registry, id),
-    component: ((id: string) => {
+    component: (id: string) => {
       const comp = registry[id];
-      return (p: Record<string, unknown>) =>
-        comp ? comp({ context: ctx, props: p as UiInlineContentProps } as never) : null;
-    }) as UiComponentContext["component"],
+      return (p: object) => comp?.({ context: ctx, props: p }) ?? null;
+    },
     ...(props ? { props } : {}),
   };
   return ctx;

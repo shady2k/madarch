@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { installLocalization, localization, type Localization } from "../packages/contracts/i18n/src/index.ts";
+import type { JsonValue } from "../packages/contracts/object/src/index.ts";
 import { redactAuditValue } from "../packages/operation-scope/src/redact.ts";
 import { formatEventJson } from "../plugins/page/logs/src/json-format.ts";
 import { receiptResponseDetail } from "../plugins/page/logs/src/messages.ts";
@@ -61,7 +62,7 @@ void test("formatEventJson handles deeply nested, padded, malformed, and primiti
 void test("formatEventJson preserves prototype-named keys as data without polluting prototypes", () => {
   const protoPayload = JSON.parse('{"constructor":"demo","prototype":true,"__proto__":null}') as Record<
     string,
-    unknown
+    JsonValue
   >;
   const protoOut = formatEventJson(protoPayload);
   assert.equal(protoOut.formatted, JSON.stringify(protoPayload, null, 2));
@@ -78,8 +79,8 @@ void test("formatEventJson preserves prototype-named keys as data without pollut
   assert.equal(expanded.raw, JSON.stringify(nestedWithProto, null, 2));
   const reparsed = JSON.parse(expanded.formatted) as {
     ok: boolean;
-    list: Record<string, unknown>[];
-    nested: Record<string, unknown>;
+    list: Record<string, JsonValue>[];
+    nested: Record<string, JsonValue>;
   };
   assert.equal(reparsed.ok, true);
   assert.equal(reparsed.nested["constructor"], "demo");
@@ -89,7 +90,7 @@ void test("formatEventJson preserves prototype-named keys as data without pollut
   assert.equal(reparsed.list[0]?.["constructor"], "item");
   assert.ok(reparsed.list[0]);
   assert.equal(Object.hasOwn(reparsed.list[0], "__proto__"), true);
-  assert.equal(({} as Record<string, unknown>).polluted, undefined);
+  assert.equal("polluted" in {}, false);
 });
 
 void test("formatEventJson caps nested string and container depth without stack overflow or quadratic growth", () => {
