@@ -3364,7 +3364,6 @@ tests/entity-relation-regressions.test.ts	strict-typing/unknown	dc0ec398c88d1719
 tests/entity-relation-rules.test.ts	strict-typing/unknown	587e1998a68d824a23e9afc8
 tests/entity-relation-rules.test.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 tests/entity-relation-rules.test.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
-tests/entity-runtime-apply.test.ts	strict-typing/double-cast	bde00248fc65a856ca44f574
 tests/entity-scale-regression.test.ts	strict-typing/string-operation-filter	6c992130cb22fc79ea586eef
 tests/entity-scale-regression.test.ts	strict-typing/unknown	1aaf930213045f8ecb70670d
 tests/entity-scale-regression.test.ts	strict-typing/unknown	3a3265abe3ecd9af085d0a15
