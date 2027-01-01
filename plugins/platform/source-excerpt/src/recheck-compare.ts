@@ -1,5 +1,5 @@
 import { evidenceLines, type SourceFile, type SourceProvider, type SourceSnapshot } from "@madarch/contract-source";
-import type { OperationContext, Operations } from "@madarch/contract-operations";
+import { defineOperation, type OperationContext, type Operations } from "@madarch/contract-operations";
 import type { RecheckInput } from "./recheck-input.ts";
 import { validExcerptPath } from "./input.ts";
 
@@ -10,32 +10,32 @@ type Evidence = {
   commitSha: string | undefined;
   digest: string | undefined;
 };
-type Edge = { id: string; note: string | undefined; evidence: Evidence };
+type Edge = { sourceId: string; id: string; note: string | undefined; evidence: Evidence };
 type Check = {
   edgeId: string;
   outcome: "unchanged" | "changed" | "missing" | "unavailable";
   digest?: string;
   reason?: string;
 };
-export const object = (v: unknown): v is object => typeof v === "object" && v !== null && !Array.isArray(v);
-function matchesSource(raw: object, sourceId: string): boolean {
-  return (
-    !("redacted" in raw && raw.redacted) &&
-    "relationType" in raw &&
-    raw.relationType === "grounded-in" &&
-    "toId" in raw &&
-    raw.toId === sourceId
-  );
+type RawResult = Awaited<ReturnType<Operations["invoke"]>>;
+export const object = (v: RawResult): v is object => typeof v === "object" && v !== null && !Array.isArray(v);
+export function sourceIdOf(raw: object): string | undefined {
+  if ("redacted" in raw && raw.redacted) return undefined;
+  if (!("relationType" in raw) || raw.relationType !== "grounded-in") return undefined;
+  return "toId" in raw && typeof raw.toId === "string" ? raw.toId : undefined;
 }
-function edgeOf(raw: object, sourceId: string): Edge | undefined {
-  if (!matchesSource(raw, sourceId)) return undefined;
+export function edgeNote(raw: object): string | undefined {
+  const note = "note" in raw ? raw.note : undefined;
+  return typeof note === "string" ? note : undefined;
+}
+function edgeOf(raw: object): Edge | undefined {
+  const sourceId = sourceIdOf(raw);
   const id = "id" in raw ? raw.id : undefined;
   const evidence = "evidence" in raw ? raw.evidence : undefined;
-  if (typeof id !== "string" || !object(evidence)) return undefined;
-  const note = "note" in raw ? raw.note : undefined;
-  return { id, note: typeof note === "string" ? note : undefined, evidence: evidenceOf(evidence) };
+  if (sourceId === undefined || typeof id !== "string" || !object(evidence)) return undefined;
+  return { sourceId, id, note: edgeNote(raw), evidence: evidenceOf(evidence) };
 }
-function evidenceOf(raw: object): Evidence {
+export function evidenceOf(raw: object): Evidence {
   const path = "path" in raw ? raw.path : undefined;
   const commitSha = "commitSha" in raw ? raw.commitSha : undefined;
   const digest = "digest" in raw ? raw.digest : undefined;
@@ -54,43 +54,48 @@ function evidenceBounds(raw: object) {
     lineEnd: typeof lineEnd === "number" ? lineEnd : undefined,
   };
 }
-function collectOutgoing(item: object, sourceId: string, out: Edge[]): void {
+function collectOutgoing(item: object, out: Edge[]): void {
   if (!("outgoing" in item) || !Array.isArray(item.outgoing)) return;
   for (const raw of item.outgoing) {
     if (!object(raw)) continue;
-    const edge = edgeOf(raw, sourceId);
+    const edge = edgeOf(raw);
     if (edge) out.push(edge);
   }
 }
-function edgesOf(result: unknown, sourceId: string): Edge[] {
+function edgesOf(result: RawResult): Edge[] {
   const items = object(result) && "items" in result ? result.items : undefined;
   if (!Array.isArray(items)) return [];
   const out: Edge[] = [];
   for (const item of items) {
-    if (object(item)) collectOutgoing(item, sourceId, out);
+    if (object(item)) collectOutgoing(item, out);
   }
   return out;
 }
-function entityPath(file: unknown): string {
+function entityPath(file: RawResult): string | undefined {
   const entity = object(file) && "entity" in file ? file.entity : undefined;
   const path = object(entity) && "path" in entity ? entity.path : undefined;
-  if (typeof path !== "string" || !validExcerptPath(path)) throw new Error("Forbidden");
-  return path;
+  return typeof path === "string" ? path : undefined;
 }
-function sourceRestricted(deps: unknown): boolean {
+function sourceRestricted(deps: RawResult): boolean {
   const source = object(deps) && "source" in deps ? deps.source : undefined;
   return object(source) && "restricted" in source && Boolean(source.restricted);
 }
+export const getFilePath = defineOperation<{ id: string }, string | undefined>("file.get", entityPath);
+const dependents = defineOperation<
+  { sourceId: string },
+  { readonly restricted: boolean; readonly edges: readonly Edge[] }
+>("statement.dependents", (raw) => ({ restricted: sourceRestricted(raw), edges: edgesOf(raw) }));
+
 export async function authorized(ops: Operations, r: RecheckInput, context: OperationContext) {
-  const names = ["file.get", "statement.dependents"];
+  const names = [getFilePath.name, dependents.name];
   const readable = context.describeWorkspaceReads?.(names);
   if (!names.every((name) => readable?.some((entry) => entry.name === name))) throw new Error("Forbidden");
-  const [file, deps] = await Promise.all([
-    ops.invoke("file.get", { id: r.sourceId }, context.signal),
-    ops.invoke("statement.dependents", { sourceId: r.sourceId }, context.signal),
+  const [path, deps] = await Promise.all([
+    getFilePath.call(ops, { id: r.sourceId }, context.signal),
+    dependents.call(ops, { sourceId: r.sourceId }, context.signal),
   ]);
-  if (sourceRestricted(deps)) throw new Error("Forbidden");
-  return { path: entityPath(file), edges: edgesOf(deps, r.sourceId) };
+  if (deps.restricted || path === undefined || !validExcerptPath(path)) throw new Error("Forbidden");
+  return { path, edges: deps.edges.filter((edge) => edge.sourceId === r.sourceId) };
 }
 async function sha256(text: string): Promise<string> {
   const bytes = new TextEncoder().encode(text);

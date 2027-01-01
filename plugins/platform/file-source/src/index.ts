@@ -1,6 +1,7 @@
 import type { Plugin } from "@madarch/plugin-api";
 import { gitSource, type SourceSelection, type SourceSnapshot } from "@madarch/contract-source";
 import {
+  defineOperation,
   operationRegistry,
   operations,
   type OperationContext,
@@ -31,17 +32,57 @@ export interface FileSourceOptions {
   readonly resolveRepository?: FileSourceRepositoryResolver;
 }
 
-type Edge = { readonly redacted?: boolean; readonly relationType?: string; readonly toId?: string };
-type FileEntity = {
-  readonly path?: unknown;
-  readonly form?: unknown;
-  readonly bytes?: unknown;
-  readonly language?: unknown;
-};
-type FileDetail = { readonly entity?: FileEntity; readonly outgoing?: readonly Edge[] };
-type RepoDetail = {
-  readonly entity?: { readonly name?: unknown; readonly url?: unknown; readonly tree_snapshot?: unknown };
-};
+type RawResult = Awaited<ReturnType<Operations["invoke"]>>;
+type RawInput = Parameters<Operations["invoke"]>[1];
+const object = (value: RawResult): value is object =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const array = (value: RawResult): value is readonly RawResult[] => Array.isArray(value);
+
+function entity(detail: RawResult): object | undefined {
+  return object(detail) && "entity" in detail && object(detail.entity) ? detail.entity : undefined;
+}
+function decodeRepository(detail: RawResult) {
+  const row = entity(detail);
+  if (!row) return undefined;
+  return {
+    revision: stringOrNull("tree_snapshot" in row ? row.tree_snapshot : undefined),
+    repository: {
+      name: stringOrNull("name" in row ? row.name : undefined),
+      url: stringOrNull("url" in row ? row.url : undefined),
+    },
+  };
+}
+const getRepository = defineOperation<{ id: string }, ReturnType<typeof decodeRepository>>(
+  "repository.get",
+  decodeRepository,
+);
+
+function isRepositoryEdge(edge: RawResult): edge is object {
+  return (
+    object(edge) &&
+    !("redacted" in edge && edge.redacted) &&
+    "relationType" in edge &&
+    edge.relationType === "code.file-repository"
+  );
+}
+function repositoryIdFrom(detail: RawResult): string | undefined {
+  if (!object(detail) || !("outgoing" in detail) || !array(detail.outgoing)) return undefined;
+  const edge = detail.outgoing.find(isRepositoryEdge);
+  return edge && "toId" in edge && typeof edge.toId === "string" && edge.toId ? edge.toId : undefined;
+}
+function decodeFile(detail: RawResult) {
+  const row = entity(detail);
+  if (!row || !("path" in row) || !isSafeRelativePath(row.path)) return undefined;
+  return {
+    path: row.path,
+    repositoryId: repositoryIdFrom(detail),
+    form: stringOrNull("form" in row ? row.form : undefined),
+    bytes: numberOrNull("bytes" in row ? row.bytes : undefined),
+    language: stringOrNull("language" in row ? row.language : undefined),
+  };
+}
+const getFile = defineOperation<{ id: string }, ReturnType<typeof decodeFile>>("file.get", decodeFile);
+
 type ResolvedCard = {
   readonly status: "ok";
   readonly path: string;
@@ -56,35 +97,38 @@ const ALLOWED_KEYS = new Set(["id", "lineStart", "lineEnd", "columnStart"]);
 const REVISION_RE = /^[0-9a-f]{7,40}$/i;
 const FULL_SHA_RE = /^[0-9a-f]{40}$/i;
 
-function positiveInt(value: unknown, field: string): number {
+function positiveInt(value: RawInput, field: string): number {
   if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) throw new Error(`Invalid ${field}`);
   return value;
 }
 
-function optionalPositiveInt(value: unknown, field: string): number | undefined {
+function optionalPositiveInt(value: RawInput, field: string): number | undefined {
   return value === undefined ? undefined : positiveInt(value, field);
 }
 
-function assertRecord(raw: unknown): Record<string, unknown> {
-  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("Invalid input");
-  const record = raw as Record<string, unknown>;
-  for (const key of Object.keys(record)) {
+function assertRecord(raw: RawInput): object {
+  if (!object(raw)) throw new Error("Invalid input");
+  for (const key of Object.keys(raw)) {
     if (!ALLOWED_KEYS.has(key)) throw new Error(`Unexpected input field: ${key}`);
   }
-  return record;
+  return raw;
 }
 
-function parseInput(raw: unknown): FileSourceRequest {
-  const record = assertRecord(raw);
-  if (typeof record.id !== "string" || !record.id.trim()) throw new Error("Invalid id");
-  const lineStart = optionalPositiveInt(record.lineStart, "lineStart") ?? 1;
-  const lineEnd = optionalPositiveInt(record.lineEnd, "lineEnd");
-  const columnStart = optionalPositiveInt(record.columnStart, "columnStart");
+function pageInput(record: object): FileSourcePageInput {
+  const lineStart = optionalPositiveInt("lineStart" in record ? record.lineStart : undefined, "lineStart") ?? 1;
+  const lineEnd = optionalPositiveInt("lineEnd" in record ? record.lineEnd : undefined, "lineEnd");
+  const columnStart = optionalPositiveInt("columnStart" in record ? record.columnStart : undefined, "columnStart");
   if (lineEnd !== undefined && lineEnd < lineStart) throw new Error("Invalid line range");
-  return { id: record.id.trim(), lineStart, lineEnd, columnStart };
+  return { lineStart, lineEnd, columnStart };
+}
+function parseInput(raw: RawInput): FileSourceRequest {
+  const record = assertRecord(raw);
+  const id = "id" in record ? record.id : undefined;
+  if (typeof id !== "string" || !id.trim()) throw new Error("Invalid id");
+  return { id: id.trim(), ...pageInput(record) };
 }
 
-function isSafeRelativePath(value: unknown): value is string {
+function isSafeRelativePath(value: RawResult): value is string {
   if (typeof value !== "string" || !value.length || value.includes("\0") || value.startsWith("/")) return false;
   return value.split("/").every((part) => part.length > 0 && part !== "." && part !== "..");
 }
@@ -93,13 +137,13 @@ function matchingCommit(sha: string | null, revision: string): boolean {
   return typeof sha === "string" && FULL_SHA_RE.test(sha) && sha.toLowerCase().startsWith(revision.toLowerCase());
 }
 
-const stringOrNull = (value: unknown): string | null =>
+const stringOrNull = (value: RawResult): string | null =>
   typeof value === "string" && value.trim() ? value.trim() : null;
 function safeNonNegative(value: number): number | null {
   return Number.isSafeInteger(value) && value >= 0 ? value : null;
 }
 
-function numberOrNull(value: unknown): number | null {
+function numberOrNull(value: RawResult): number | null {
   if (typeof value === "number") return safeNonNegative(value);
   if (typeof value === "bigint") return value >= 0n ? safeNonNegative(Number(value)) : null;
   if (typeof value === "string" && /^[0-9]+$/.test(value.trim())) return safeNonNegative(Number(value.trim()));
@@ -107,35 +151,21 @@ function numberOrNull(value: unknown): number | null {
 }
 
 async function readRepoRevision(ops: Operations, repositoryId: string, signal: AbortSignal) {
-  const repository = (await ops.invoke("repository.get", { id: repositoryId }, signal)) as RepoDetail | null;
-  if (!repository?.entity) throw new Error("Forbidden");
-  const revision = stringOrNull(repository.entity.tree_snapshot);
+  const repository = await getRepository.call(ops, { id: repositoryId }, signal);
+  if (!repository) throw new Error("Forbidden");
+  const { revision } = repository;
   if (!revision || !REVISION_RE.test(revision)) return null;
-  return {
-    revision,
-    repository: { name: stringOrNull(repository.entity.name), url: stringOrNull(repository.entity.url) },
-  };
+  return { ...repository, revision };
 }
 
 async function resolveCard(ops: Operations, id: string, signal: AbortSignal) {
-  const file = (await ops.invoke("file.get", { id }, signal)) as FileDetail | null;
-  if (!file?.entity || !isSafeRelativePath(file.entity.path)) {
-    return { status: "missing" as const, id, reason: "file_not_found" as const };
-  }
-  const path = file.entity.path;
-  const repoEdge = file.outgoing?.find((edge) => !edge.redacted && edge.relationType === "code.file-repository");
-  if (!repoEdge?.toId) return { status: "missing" as const, id, path, reason: "repository_missing" as const };
-  const repository = await readRepoRevision(ops, repoEdge.toId, signal);
+  const file = await getFile.call(ops, { id }, signal);
+  if (!file) return { status: "missing" as const, id, reason: "file_not_found" as const };
+  const { repositoryId, path, ...metadata } = file;
+  if (!repositoryId) return { status: "missing" as const, id, path, reason: "repository_missing" as const };
+  const repository = await readRepoRevision(ops, repositoryId, signal);
   if (!repository) return { status: "missing" as const, id, path, reason: "revision_missing" as const };
-  return {
-    status: "ok" as const,
-    path,
-    revision: repository.revision,
-    form: stringOrNull(file.entity.form),
-    bytes: numberOrNull(file.entity.bytes),
-    language: stringOrNull(file.entity.language),
-    repository: repository.repository,
-  };
+  return { status: "ok" as const, path, ...metadata, ...repository };
 }
 
 async function readSnapshot(
@@ -223,10 +253,10 @@ function formatSnapshotResult(request: FileSourceRequest, card: ResolvedCard, sn
 async function handleRead(
   ops: Operations,
   resolver: FileSourceRepositoryResolver | undefined,
-  input: unknown,
+  input: RawInput,
   context: OperationContext,
 ) {
-  const names = ["file.get", "repository.get"];
+  const names = [getFile.name, getRepository.name];
   const readable = context.describeWorkspaceReads?.(names);
   if (!names.every((name) => readable?.some((entry) => entry.name === name))) throw new Error("Forbidden");
   const request = parseInput(input);
@@ -252,12 +282,11 @@ function fileSourceProvider(ops: Operations, options: FileSourceOptions): Operat
         ...(options.entityKind ? { entityKind: options.entityKind } : {}),
         mode: "read",
         inputSchema: fileSourceReadSchema,
-        validate: (input: unknown) => {
+        validate: (input) => {
           parseInput(input);
           return true;
         },
-        handler: (input: unknown, context: OperationContext) =>
-          handleRead(ops, options.resolveRepository, input, context),
+        handler: (input, context) => handleRead(ops, options.resolveRepository, input, context),
       },
     ],
   };
