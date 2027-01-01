@@ -4,9 +4,11 @@ import "./dom.ts";
 import { act, createElement, useMemo } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import { eventsListInput, graphOperation } from "../packages/contracts/graph/src/operations.ts";
+import { eventFeedContext } from "../test-support/event-feed-context.ts";
 import { useEventFeed } from "../plugins/page/logs/src/feed-data.ts";
 
-(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const roots: Root[] = [];
 afterEach(() => {
   for (const root of roots.splice(0))
@@ -28,10 +30,10 @@ const row = (seq: number) => ({
 });
 type Row = ReturnType<typeof row>;
 type Entry = { readonly row: Row; readonly commit: number };
-type Input = { limit?: number; cursor?: string; afterSnapshot?: string };
+type Input = Pick<ReturnType<typeof eventsListInput.parse>, "limit" | "cursor" | "afterSnapshot">;
 type Hook = ReturnType<typeof useEventFeed>;
 type Hooks = {
-  listener: ((payload: unknown) => void) | undefined;
+  listener: (() => void) | undefined;
   ready: ((source: "snapshot" | "stream") => void) | undefined;
 };
 function pageOf(entries: readonly Entry[], input: Input, snapshot: string) {
@@ -45,21 +47,17 @@ function pageOf(entries: readonly Entry[], input: Input, snapshot: string) {
   return { items, snapshot, ...(slice.length > limit && last ? { cursor: last.seq } : {}) };
 }
 function makeCtx(entries: Entry[], calls: Input[], hooks: Hooks, clock: { epoch: number }): UiComponentContext {
-  return {
-    signal: new AbortController().signal,
+  return eventFeedContext({
     operations: [],
-    subscribeEvent: (
-      _topic: string,
-      _version: string,
-      onEvent: (payload: unknown) => void,
-      onReady?: (source: "snapshot" | "stream") => void,
-    ) => {
-      hooks.listener = onEvent;
+    subscribeEvent: (_topic, _version, onEvent, onReady) => {
+      hooks.listener = () => {
+        onEvent({});
+      };
       hooks.ready = onReady;
       return () => undefined;
     },
-    invoke: (_op: string, input: unknown) => {
-      const parsed = input as Input;
+    invoke: (_op, input) => {
+      const parsed = eventsListInput.parse(input);
       calls.push(parsed);
       const snapshot = `${String(clock.epoch)}:${String(clock.epoch + 1)}:`;
       const visible = entries.filter((entry) => entry.commit > 0 && entry.commit <= clock.epoch);
@@ -67,7 +65,7 @@ function makeCtx(entries: Entry[], calls: Input[], hooks: Hooks, clock: { epoch:
       const fresh = after === undefined ? visible : visible.filter((entry) => entry.commit > after);
       return Promise.resolve(pageOf(fresh, parsed, snapshot));
     },
-  } as unknown as UiComponentContext;
+  });
 }
 function Probe({ ctx, latest }: { ctx: UiComponentContext; latest: { current?: Hook } }) {
   const names = useMemo(() => ({ current: new Map<string, string>() }), []);
@@ -102,7 +100,7 @@ async function mountSnapshots(initial: readonly Entry[]) {
   };
   const emit = async () => {
     await act(async () => {
-      hooks.listener?.({});
+      hooks.listener?.();
       await tick();
     });
   };
@@ -145,31 +143,26 @@ test("snapshot boundary returns a late commit below newer pages while paused", a
   assert.equal(h.calls.at(-1)?.afterSnapshot, "3:4:");
 });
 
-type SearchInput = Input & { search?: string };
 function makeSearchCtx(calls: Input[], hooks: Hooks, state: { committed: boolean }): UiComponentContext {
-  return {
-    signal: new AbortController().signal,
-    operations: [{ name: "graph.search" }],
-    subscribeEvent: (
-      _topic: string,
-      _version: string,
-      onEvent: (payload: unknown) => void,
-      onReady?: (source: "snapshot" | "stream") => void,
-    ) => {
-      hooks.listener = onEvent;
+  return eventFeedContext({
+    operations: [{ name: graphOperation.search.name, owner: "graph", description: "Search" }],
+    subscribeEvent: (_topic, _version, onEvent, onReady) => {
+      hooks.listener = () => {
+        onEvent({});
+      };
       hooks.ready = onReady;
       return () => undefined;
     },
-    invoke: (op: string, input: unknown) => {
-      if (op === "graph.search") return Promise.resolve({ items: [{ id: "alias-y" }] });
-      const parsed = input as SearchInput;
+    invoke: (op, input) => {
+      if (op === graphOperation.search.name) return Promise.resolve({ items: [{ id: "alias-y" }] });
+      const parsed = eventsListInput.parse(input);
       calls.push(parsed);
       const alias = parsed.search === "alias-y";
       const snapshot = alias ? "5:9:5,6" : "5:9:5";
       const visible = Boolean(state.committed && alias && parsed.afterSnapshot?.includes(",6"));
       return Promise.resolve({ items: visible ? [row(2)] : [], snapshot });
     },
-  } as unknown as UiComponentContext;
+  });
 }
 async function mountSearch() {
   const calls: Input[] = [];
@@ -191,7 +184,7 @@ async function mountSearch() {
   };
   const emit = async () => {
     await act(async () => {
-      hooks.listener?.({});
+      hooks.listener?.();
       await tick();
     });
   };
