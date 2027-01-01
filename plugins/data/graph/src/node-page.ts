@@ -4,7 +4,6 @@ import {
   compareNodeSortValue,
   nodeListFilter,
   nodeListRelations,
-  toNodeSortString,
   type GraphStorage,
   type GraphValue,
   type Justification as J,
@@ -71,7 +70,8 @@ export function validateNodeListQuery(q: NodeListQuery): number {
 }
 
 type FilterLeaf = Extract<NodeListFilter, { field: string }>;
-const toStr = (v: FilterLeaf["value"]): string => toNodeSortString(v);
+const toStr = (v: FilterLeaf["value"]): string =>
+  typeof v === "string" ? v : typeof v === "number" || typeof v === "boolean" ? String(v) : "";
 
 const isEmptyVal = (v: GraphValue | undefined): boolean =>
   v === undefined || v === null || v === "" || (isGraphArray(v) && v.length === 0);

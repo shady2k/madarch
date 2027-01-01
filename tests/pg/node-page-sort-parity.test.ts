@@ -199,5 +199,17 @@ void test("memory and postgres produce identical node pages across sort directio
       );
       await collectPages(svc, sc, base, limit, EXPECTED_DEFAULT_ORDER, `${name} default`);
     }
+    await collectPages(
+      svc,
+      sc,
+      {
+        ...base,
+        where: { label: "1e-7" },
+        filter: { op: "contains", field: "label", value: 1e-7 },
+      },
+      10,
+      ["n-sci-str"],
+      `${name} contains 1e-7`,
+    );
   });
 });
