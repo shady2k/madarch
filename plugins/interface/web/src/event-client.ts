@@ -47,9 +47,11 @@ export function bindEvents(source: EventSource): void {
   });
 }
 
-function decodeFrame(raw: string): Partial<DomainFrame> | null {
+function decodeFrame(raw: string): (Partial<DomainFrame> & Pick<DomainFrame, "payload">) | null {
   try {
-    return JSON.parse(raw) as Partial<DomainFrame> | null;
+    const frame = JSON.parse(raw) as Partial<DomainFrame> | null;
+    if (frame?.payload === undefined) return null;
+    return { ...frame, payload: frame.payload };
   } catch {
     return null;
   }
