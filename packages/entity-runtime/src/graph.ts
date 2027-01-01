@@ -1,4 +1,12 @@
-import type { ApplyOutcome, Change, Graph, NodeListQuery, Query, Scope } from "@madarch/contract-graph";
+import {
+  graphBatchItems,
+  type ApplyOutcome,
+  type Change,
+  type Graph,
+  type NodeListQuery,
+  type Query,
+  type Scope,
+} from "@madarch/contract-graph";
 import type { OperationContext } from "@madarch/contract-operations";
 import type { IdPrefixOverrides } from "./id-prefix.ts";
 export type RecordData = Readonly<Record<string, unknown>>;
@@ -139,10 +147,11 @@ export const load = async (rt: Runtime, ctx: OperationContext, filter?: string |
 };
 const unknown = Object.freeze({ outcome: "unknown" as const });
 type Receipt = Omit<ApplyOutcome, "value"> & { value?: ApplyOutcome["value"] & { changedCount?: number } };
-function chunkReceipt(items: unknown): Receipt {
-  if (!Array.isArray(items)) return unknown;
-  const changedCount = items.filter((item: unknown) => isRecord(item) && item["changed"] === true).length;
-  return { outcome: "committed", value: { entity: items, changedCount } };
+function chunkReceipt(items: NonNullable<ApplyOutcome["value"]>["entity"]): Receipt {
+  const parsed = graphBatchItems.safeParse(items);
+  if (!parsed.success) return unknown;
+  const changedCount = parsed.data.filter((item) => item.changed).length;
+  return { outcome: "committed", value: { entity: parsed.data, changedCount } };
 }
 function singleReceipt(value: ApplyOutcome["value"], update: boolean): Receipt {
   const outcome = "committed" as const;

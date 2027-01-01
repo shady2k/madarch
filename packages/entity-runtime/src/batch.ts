@@ -1,4 +1,4 @@
-import type { Change, Graph } from "@madarch/contract-graph";
+import type { Change, Graph, GraphBatchItem } from "@madarch/contract-graph";
 import { batchSnapshot, fold, safeApply, type Access, type RecordData, type Snapshot } from "./graph.ts";
 import { closed, nonBlank, integerInput } from "./input-schema.ts";
 import { record, string } from "./schema.ts";
@@ -56,7 +56,7 @@ function progressOf(input: RecordData): Progress {
 }
 interface BatchPlanEntry {
   readonly changes: readonly Change[];
-  readonly item: { readonly id: string; readonly changed: boolean };
+  readonly item: GraphBatchItem;
 }
 export interface Prepared<T> extends BatchPlanEntry {
   readonly value: T;
