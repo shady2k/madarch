@@ -203,19 +203,27 @@ function validateSchemaOptions(raw: z.output<typeof rawSchemaOptions>, id: strin
   validateSchemaFlags(raw, `Invalid domain pack entity "${id}": schema`);
 }
 
+const rawList = z.array(z.unknown());
+const rawRelationDirections = z.object({ out: rawList, in: rawList });
 const relationDirections = z.object({ out: nonBlankTexts, in: nonBlankTexts });
-function validateRelationsObject(raw: Parameters<typeof relationDirections.safeParse>[0], id: string): void {
-  if (!isObj(raw) || !Array.isArray(raw["out"]) || !Array.isArray(raw["in"])) {
+function validateRelationsObject(raw: Parameters<typeof rawRelationDirections.safeParse>[0], id: string): void {
+  const directions = rawRelationDirections.safeParse(raw);
+  if (!directions.success) {
     throw new Error(`Invalid domain pack entity "${id}": schema.relations must have "out" and "in" arrays`);
   }
-  if (!relationDirections.safeParse(raw).success) throw new Error("Invalid relations");
+  if (!relationDirections.safeParse(directions.data).success) throw new Error("Invalid relations");
 }
 
-function validateFieldsObject(raw: unknown, id: string): void {
-  if (!isObj(raw) || Object.keys(raw).length === 0) {
+const packObject = z.custom<object>(isObj);
+const fieldEntries = z.array(z.tuple([z.string(), z.unknown()])).min(1);
+const rawFieldMap = packObject.transform((fields) => Object.entries(fields)).pipe(fieldEntries);
+
+function validateFieldsObject(raw: Parameters<typeof rawFieldMap.safeParse>[0], id: string): void {
+  const fields = rawFieldMap.safeParse(raw);
+  if (!fields.success) {
     throw new Error(`Invalid domain pack entity "${id}": schema.fields must be a non-empty object`);
   }
-  for (const [fieldName, fieldDef] of Object.entries(raw)) {
+  for (const [fieldName, fieldDef] of fields.data) {
     validateFieldStructure(fieldName, fieldDef, id);
   }
 }
@@ -243,7 +251,6 @@ function validateSchemaStructure(raw: object, id: string): void {
   }
 }
 
-const packObject = z.custom<object>(isObj);
 const entityEntryFields = z.object({
   id: z.unknown().optional(),
   legacyId: z.unknown().optional(),

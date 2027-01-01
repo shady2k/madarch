@@ -218,6 +218,7 @@ it("validates field declarations and both relation direction lists", () => {
   if (!entity) throw new Error("Missing pilot entity");
   const check = (patch: object) =>
     parseDomainPackYaml(yaml, () => ({ ...spec, entities: [{ ...entity, schema: { ...entity.schema, ...patch } }] }));
+  expect(() => check({ fields: {} })).toThrow(/schema\.fields must be a non-empty object/);
   expect(() => check({ fields: { title: [] } })).toThrow(/schema\.fields\.title: must be an object/);
   expect(() => check({ fields: { title: { type: " ", nullable: "true" } } })).toThrow(
     /title\.type: must be a non-empty string/,
