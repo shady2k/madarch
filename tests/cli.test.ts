@@ -120,10 +120,13 @@ void test("empty registry and CLI are ready without graph or db and log diagnost
   await kernel.start();
   await kernel.use(operations, async (ops) => {
     const run = (args: string[]) => runCli(args, { ...makeDiag(() => kernel), operations: ops });
-    const st = await run([]);
+    const st = await run(["--json"]);
     assert.equal(st.exitCode, 0);
-    assert.deepEqual(st.output, { live: true, ready: true, metrics: { "activation.cleanup_failure": 0 } });
-    assert.deepEqual(await run(["list"]), { exitCode: 0, output: { operations: [] } });
+    assert.deepEqual(st.output, {
+      ok: true,
+      data: { live: true, ready: true, metrics: { "activation.cleanup_failure": 0 } },
+    });
+    assert.deepEqual(await run(["list", "--json"]), { exitCode: 0, output: { ok: true, data: { operations: [] } } });
     assert.equal((await run(["describe", "graph.read"])).exitCode, 1);
     assert.equal((await run(["invoke", "graph.read", "{}"])).exitCode, 1);
     assert.equal((await run(["unknown"])).exitCode, 1);
@@ -142,9 +145,12 @@ void test("diagnostics stay usable when a mandatory service is missing", async (
   await kernel.start();
   assert.deepEqual(kernel.health(), { live: true, ready: false });
   const diag = { health: () => kernel.health(), observability: kernel.observability };
-  const st = await runCli(["status"], diag);
+  const st = await runCli(["status", "--json"], diag);
   assert.equal(st.exitCode, 0);
-  assert.deepEqual(st.output, { live: true, ready: false, metrics: { "activation.cleanup_failure": 0 } });
+  assert.deepEqual(st.output, {
+    ok: true,
+    data: { live: true, ready: false, metrics: { "activation.cleanup_failure": 0 } },
+  });
   assert.equal((await runCli(["--help"], diag)).exitCode, 0);
   assert.equal((await runCli(["list"], diag)).exitCode, 1);
   assert.equal((await runCli(["describe", "echo.read"], diag)).exitCode, 1);
@@ -158,35 +164,38 @@ void test("CLI runs arbitrary provider strictly through operations and handles e
   await kernel.start();
   await kernel.use(operations, async (ops) => {
     const run = (args: string[]) => runCli(args, { ...makeDiag(() => kernel), operations: ops });
-    assert.deepEqual(await run(["list", "--type", "echo", "--mode", "read", "--query", "text", "--limit", "1"]), {
+    assert.deepEqual(await run(["list", "--type", "echo", "--mode", "read", "--query", "text", "--limit", "1", "--json"]), {
       exitCode: 0,
-      output: { operations: ["echo.read"] },
+      output: { ok: true, data: { operations: ["echo.read"] } },
     });
-    assert.deepEqual(await run(["describe", "echo.read"]), {
+    assert.deepEqual(await run(["describe", "echo.read", "--json"]), {
       exitCode: 0,
       output: {
-        name: "echo.read",
-        owner: "echo",
-        description: "Echo text",
-        locales: { en: { title: "Echo text" }, ru: { title: "Эхо текста" } },
-        mode: "read",
-        inputSchema: {
-          type: "object",
-          additionalProperties: false,
-          required: ["text"],
-          properties: { text: { type: "string" } },
+        ok: true,
+        data: {
+          name: "echo.read",
+          owner: "echo",
+          description: "Echo text",
+          locales: { en: { title: "Echo text" }, ru: { title: "Эхо текста" } },
+          mode: "read",
+          inputSchema: {
+            type: "object",
+            additionalProperties: false,
+            required: ["text"],
+            properties: { text: { type: "string" } },
+          },
+          inputFields: { required: ["text"], optional: [], allowed: ["text"] },
         },
-        inputFields: { required: ["text"], optional: [], allowed: ["text"] },
       },
     });
-    assert.deepEqual(await run(["invoke", "echo.read", '{"text":"hi"}']), {
+    assert.deepEqual(await run(["invoke", "echo.read", '{"text":"hi"}', "--json"]), {
       exitCode: 0,
-      output: { echoed: "hi" },
+      output: { ok: true, data: { echoed: "hi" } },
     });
-    assert.equal((await run(["invoke", "echo.read", "{bad"])).exitCode, 1);
+    assert.equal((await run(["invoke", "echo.read", "{bad", "--json"])).exitCode, 1);
     h.revoke();
-    assert.deepEqual(await run(["list"]), { exitCode: 0, output: { operations: [] } });
-    assert.equal((await run(["invoke", "echo.read", '{"text":"hi"}'])).exitCode, 1);
+    assert.deepEqual(await run(["list", "--json"]), { exitCode: 0, output: { ok: true, data: { operations: [] } } });
+    assert.equal((await run(["invoke", "echo.read", '{"text":"hi"}', "--json"])).exitCode, 1);
   });
   await kernel.stop();
 });
@@ -242,20 +251,37 @@ cliTest("entrypoint explains how to connect without starting a second kernel", (
   assert.doesNotMatch(help.stdout, /graph\.|apply-evidence/);
 });
 
-cliTest("offline status reports the local build and selected server without starting a kernel", () => {
-  const status = runClientProcess(["status", "--api-url", "http://127.0.0.1:1"]);
-  assert.equal(status.status, 1);
+cliTest("offline status reports readable text by default and envelope with --json", () => {
+  const statusText = runClientProcess(["status", "--api-url", "http://127.0.0.1:1"]);
+  assert.equal(statusText.status, 1);
+  assert.equal(statusText.stdout, "");
+  assert.match(statusText.stderr, /origin\thttp:\/\/127\.0\.0\.1:1/);
+  assert.match(statusText.stderr, /live\tfalse/);
+  assert.doesNotMatch(statusText.stderr, /[{}]/);
+
+  const statusJson = runClientProcess(["status", "--api-url", "http://127.0.0.1:1", "--json"]);
+  assert.equal(statusJson.status, 1);
   const version = runClientProcess(["--version"]);
   assert.equal(version.status, 0, version.stderr);
-  assert.deepEqual(JSON.parse(status.stdout), {
-    origin: "http://127.0.0.1:1",
-    version: version.stdout.trim(),
-    serverBuildSha: null,
-    live: false,
-    ready: false,
-    workspaceId: null,
-    authorization: "not_connected",
-    nextAction: "Check the server URL or start a local server with madarch serve.",
+  assert.deepEqual(JSON.parse(statusJson.stdout), {
+    ok: false,
+    error: {
+      code: "not_live",
+      message: "Server is not live.",
+      field: "/",
+      reason: "Server is not live.",
+      nextAction: "Check the server URL or start a local server with madarch serve.",
+      details: {
+        origin: "http://127.0.0.1:1",
+        version: version.stdout.trim(),
+        serverBuildSha: null,
+        live: false,
+        ready: false,
+        workspaceId: null,
+        authorization: "not_connected",
+        nextAction: "Check the server URL or start a local server with madarch serve.",
+      },
+    },
   });
 });
 
@@ -269,14 +295,19 @@ void test("CLI returns structured validation issues and fixes", async () => {
     },
   ] as const;
   const error = new PublicOperationError("validation", 'Invalid input: missing required field "requestId"', issues);
-  const result = await runCli(["invoke", "use-case.create", "{}"], {
+  const result = await runCli(["invoke", "use-case.create", "{}", "--json"], {
     operations: { list: () => ["use-case.create"], describe: () => undefined, invoke: () => Promise.reject(error) },
   });
   assert.equal(result.exitCode, 1);
-  const output = result.output as { error: string; issues: readonly { path: string; fix: string }[] };
-  assert.equal(output.error, 'Invalid input: missing required field "requestId"');
-  const first = output.issues[0];
+  const output = result.output as {
+    ok: false;
+    error: { code: string; message: string; problems: readonly { field: string; nextAction: string }[] };
+  };
+  assert.equal(output.ok, false);
+  assert.equal(output.error.code, "validation");
+  assert.equal(output.error.message, 'Invalid input: missing required field "requestId"');
+  const first = output.error.problems[0];
   assert.ok(first);
-  assert.equal(first.path, "$.requestId");
-  assert.equal(first.fix, 'add the required field "requestId"');
+  assert.equal(first.field, "$.requestId");
+  assert.equal(first.nextAction, 'add the required field "requestId"');
 });

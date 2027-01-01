@@ -14,7 +14,7 @@ const edge = z.object({
   fromId: string,
   toId: string,
   relationType: string,
-  neighbor: node.pick({ type: true, title: true }).optional(),
+  neighbor: node.pick({ type: true, title: true }).extend({ id: string.optional() }).optional(),
   note: string.optional(),
   evidence: evidence.optional(),
 });
@@ -41,27 +41,35 @@ const typeDetail = z.object({
   prerequisites: prerequisite.array(),
   relations: relation.array(),
 });
+const compactTypeDetail = typeDetail.extend({
+  title: string,
+  idPrefix: string.optional(),
+  fields: z
+    .object({
+      name: string,
+      type: string,
+      required: z.boolean(),
+      generatedOnCreate: z.literal(true).optional(),
+      nullable: z.literal(true).optional(),
+      values: string.array().optional(),
+    })
+    .array(),
+  writeExample: graphGroundedWriteInput.optional(),
+  examples: z.object({ cli: string }).optional(),
+});
+const typeUnavailable = z.object({
+  status: z.literal("unavailable"),
+});
 const types = z.union([
   z.object({ types: typeEntry.array(), next: string.optional() }),
-  typeDetail.extend({
-    title: string,
-    idPrefix: string.optional(),
-    fields: z
-      .object({
-        name: string,
-        type: string,
-        required: z.boolean(),
-        generatedOnCreate: z.literal(true).optional(),
-        nullable: z.literal(true).optional(),
-        values: string.array().optional(),
-      })
-      .array(),
-    writeExample: graphGroundedWriteInput.optional(),
-    examples: z.object({ cli: string }).optional(),
-  }),
+  compactTypeDetail,
   typeDetail.extend({ schema: jsonObject }),
+  typeUnavailable,
   z.object({
-    status: z.literal("unavailable"),
+    results: z
+      .union([compactTypeDetail, typeDetail.extend({ schema: jsonObject }), typeUnavailable.extend({ type: string })])
+      .array(),
+    next: string.optional(),
   }),
 ]);
 const search = z.union([
