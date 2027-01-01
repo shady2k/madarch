@@ -413,6 +413,12 @@ export function verifyDomainPackArtifact(
   });
 }
 
+const compiledPack = z.unknown().transform(verifyDomainPackArtifact);
+
+export function parseDomainPackArtifactJson(source: string): CompiledDomainPackArtifact {
+  return compiledPack.parse(JSON.parse(source) as unknown);
+}
+
 export type DefineEntityFn = (schema: EntitySchema & { readonly deletable?: true; readonly batching?: false }) => {
   readonly token: ServiceToken<OperationProvider>;
   readonly kind: string;

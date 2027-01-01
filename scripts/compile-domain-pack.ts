@@ -2,8 +2,8 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   compileDomainPack,
+  parseDomainPackArtifactJson,
   parseDomainPackYaml,
-  verifyDomainPackArtifact,
 } from "../packages/entity-runtime/src/index.ts";
 
 function usage(): never {
@@ -24,7 +24,7 @@ const serialized = `${JSON.stringify(compiled, null, 2)}\n`;
 
 if (checkOnly) {
   const existingRaw = fs.readFileSync(outPath, "utf8");
-  const existing = verifyDomainPackArtifact(JSON.parse(existingRaw) as unknown);
+  const existing = parseDomainPackArtifactJson(existingRaw);
   if (existing.digest !== compiled.digest) {
     console.error(
       `Domain pack artifact out of date: ${outPath} (expected ${compiled.digest}, found ${existing.digest})`,

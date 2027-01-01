@@ -2483,7 +2483,6 @@ scripts/check-legacy-inventory.ts	strict-typing/unknown	290fcb7f7758b4d6f0fec870
 scripts/check-legacy-inventory.ts	strict-typing/unknown	32e35372f36418a439d60be0
 scripts/check-legacy-inventory.ts	strict-typing/unknown	702baa0f7ecdec2990dc8a38
 scripts/check-legacy-inventory.ts	strict-typing/unknown	e86b30eff5e71881e0696398
-scripts/compile-domain-pack.ts	strict-typing/unknown	a269d279b0a33926fa96a725
 test-support/alx-5525-ui-stubs.tsx	strict-typing/double-cast	5cb17f311b8517e3f0e44623
 test-support/alx-5525-ui-stubs.tsx	strict-typing/unknown	5b2d6c2125c01e4cdb98ab4e
 test-support/alx-5525-ui-stubs.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
@@ -3245,9 +3244,6 @@ tests/diagram-frame-modes.test.ts	strict-typing/double-cast	03b256d86de0fa97201c
 tests/diagram-frame-modes.test.ts	strict-typing/unknown	3258f342ab5e848ff88b1cea
 tests/diagram-frame-modes.test.ts	strict-typing/unknown	b387bf51650ad4aeba466ff6
 tests/diagram-frame-modes.test.ts	strict-typing/unknown	dcfda8411e38636e70506824
-tests/domain-pack-runtime.test.ts	strict-typing/unknown	32fbc7f25d568668970a3c79
-tests/domain-pack-runtime.test.ts	strict-typing/unknown	74c332662dae8fa771c7eb5c
-tests/domain-pack-runtime.test.ts	strict-typing/unknown	e028b4655abd4e6697a93f46
 tests/domain-sse.test.ts	strict-typing/double-cast	a762580e63ad8e7ca34daff6
 tests/domain-sse.test.ts	strict-typing/unknown	30031ae980ad4cfffb673b66
 tests/domain-sse.test.ts	strict-typing/unknown	30031ae980ad4cfffb673b66

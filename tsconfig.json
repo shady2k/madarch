@@ -24,6 +24,7 @@
     "gates",
     "tests",
     "tools/doop-sync/verify-screens.ts",
-    "scripts/install-cli.ts"
+    "scripts/install-cli.ts",
+    "scripts/compile-domain-pack.ts"
   ]
 }
