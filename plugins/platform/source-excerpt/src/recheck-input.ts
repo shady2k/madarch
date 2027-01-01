@@ -1,3 +1,5 @@
+import type { OperationSpec } from "@madarch/contract-operations";
+
 const KEYS = new Set(["sourceId", "requestId", "commitSha", "reason"]);
 
 export type RecheckInput = {
@@ -6,7 +8,7 @@ export type RecheckInput = {
   commitSha?: string;
   reason?: string;
 };
-export function recheckInput(input: unknown): RecheckInput {
+export function recheckInput(input: Parameters<OperationSpec["handler"]>[0]): RecheckInput {
   if (typeof input !== "object" || input === null || Array.isArray(input)) throw new Error("Invalid input");
   const extra = Object.keys(input).find((key) => !KEYS.has(key));
   if (extra) throw new Error(`Unknown field: ${extra}`);
