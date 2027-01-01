@@ -11,6 +11,7 @@ import {
   compileDomainPack,
   DOMAIN_PACK_FORMAT,
   entityExtensions,
+  parseDomainPackArtifactJson,
   parseDomainPackYaml,
   verifyDomainPackArtifact,
   type CompiledDomainPackArtifact,
@@ -20,6 +21,10 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 const ROOT = path.resolve(import.meta.dir, "..");
 const PILOT_YAML = path.join(ROOT, "catalog/packs/pilot-sandbox/pack.yaml");
 const PILOT_ARTIFACT = path.join(ROOT, "catalog/packs/pilot-sandbox/pack.artifact.json");
+
+function readPilotArtifact(): CompiledDomainPackArtifact {
+  return parseDomainPackArtifactJson(fs.readFileSync(PILOT_ARTIFACT, "utf8"));
+}
 
 const pilotCreate = defineOperation<{ requestId: string; title: string; summary: string }, { outcome: string }>(
   "pilot-entry.create",
@@ -89,12 +94,12 @@ describe("declarative domain pack runtime", () => {
     expect(spec.id).toBe("pilot-sandbox");
     expect(spec.entities.length).toBe(1);
     const compiled = compileDomainPack(spec);
-    const verified = verifyDomainPackArtifact(JSON.parse(fs.readFileSync(PILOT_ARTIFACT, "utf8")) as unknown);
+    const verified = readPilotArtifact();
     expect(verified.digest).toBe(compiled.digest);
   });
 
   it("rejects tampered artifacts and invalid YAML specs", () => {
-    const artifact = JSON.parse(fs.readFileSync(PILOT_ARTIFACT, "utf8")) as Record<string, unknown>;
+    const artifact = readPilotArtifact();
     expect(() => verifyDomainPackArtifact({ ...artifact, version: "9.9.9" })).toThrow(/digest mismatch/i);
     expect(() => verifyDomainPackArtifact({ ...artifact, digest: "not-a-sha256" })).toThrow(/malformed sha256/i);
     expect(() => parseDomainPackYaml("format: wrong/v0\nid: bad\nversion: 1.0.0\nentities: []")).toThrow(/format/i);
@@ -106,19 +111,18 @@ describe("declarative domain pack runtime", () => {
   it("rejects declarations missing required structural fields such as kind before compilation", () => {
     const withoutKind = fs.readFileSync(PILOT_YAML, "utf8").replace(/^\s*kind:.*\n/m, "");
     expect(() => parseDomainPackYaml(withoutKind)).toThrow(/schema\.kind/i);
-    const artifact = JSON.parse(fs.readFileSync(PILOT_ARTIFACT, "utf8")) as {
-      entities: [{ schema: Record<string, unknown> }];
-    };
-    const brokenSchema = { ...artifact.entities[0].schema };
-    delete brokenSchema["kind"];
-    expect(() =>
+    const artifact = readPilotArtifact();
+    const entity = artifact.entities[0];
+    if (!entity) throw new Error("Missing pilot entity");
+    const broken = { ...entity.schema, kind: " " };
+    const compileMalformed = () =>
       compileDomainPack({
         format: DOMAIN_PACK_FORMAT,
-        id: "pilot-sandbox",
-        version: "1.0.0",
-        entities: [{ id: "pilot-entry", schema: brokenSchema as never }],
-      }),
-    ).toThrow(/schema\.kind/i);
+        id: artifact.id,
+        version: artifact.version,
+        entities: [{ id: entity.id, schema: broken }],
+      });
+    expect(compileMalformed).toThrow(/schema\.kind/i);
   });
 });
 

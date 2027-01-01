@@ -155,6 +155,7 @@ import {
   compileDomainPack,
   DOMAIN_PACK_FORMAT,
   loadDomainPackWith,
+  parseDomainPackArtifactJson,
   parseDomainPackYaml,
   verifyDomainPackArtifact,
   type CompiledDomainPackArtifact,
@@ -166,6 +167,7 @@ import {
 export {
   compileDomainPack,
   DOMAIN_PACK_FORMAT,
+  parseDomainPackArtifactJson,
   parseDomainPackYaml,
   verifyDomainPackArtifact,
   type CompiledDomainPackArtifact,
