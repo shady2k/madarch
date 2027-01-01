@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { gitConnection } from "../plugins/source/git/src/connection.ts";
 
-function rejectsWithCode(run: () => unknown, code: string): void {
+function rejectsWithCode(run: () => string, code: string): void {
   assert.throws(run, (error: Error & { code?: string }) => {
     assert.equal(error.code, code);
     return true;

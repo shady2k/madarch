@@ -104,7 +104,7 @@ export function useTabStates(scope: number, enabled: boolean, activeKey: string 
   return { tabState, tabStates, setTabState, setTabStateFor, clearTabState };
 }
 
-export function useWorkspaceExtra<T extends Readonly<Record<string, unknown>>>(fields: T): T {
+export function useWorkspaceExtra<T extends object>(fields: T): T {
   const vals = Object.values(fields);
   return useMemo(() => fields, vals);
 }
@@ -124,7 +124,7 @@ export function useAllowedPages(
   }, [slots, pagesVersion, language, operations, current]);
 }
 
-function parseNavigationSnapshot(raw: unknown): UiNavigationSnapshot | undefined {
+function parseNavigationSnapshot(raw: Awaited<ReturnType<typeof invoke>>): UiNavigationSnapshot | undefined {
   const value = record(raw);
   if (typeof value?.workspaceId !== "string" || typeof value.principalId !== "string") return undefined;
   try {

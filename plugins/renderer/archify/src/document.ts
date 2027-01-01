@@ -1,4 +1,6 @@
+import type { JsonValue } from "@madarch/contract-object";
 import type { ErdDocument, GraphEdgeData, GraphNodeData } from "@madarch/contract-renderer";
+import { normalizeArchifyText, truncateArchifyText } from "./normalize.ts";
 
 function safeId(raw: string, index: number): string {
   const clean = raw.replace(/[^A-Za-z0-9_-]/g, "_");
@@ -16,28 +18,34 @@ function buildSubtitle(nodeCount: number, edgeCount: number, locale: "en" | "ru"
   return `${String(nodeCount)} ${nWord} · ${String(edgeCount)} ${eWord}`;
 }
 
+function architectureComponent(node: GraphNodeData, id: string, index: number, cols: number) {
+  const rawLabel = normalizeArchifyText(node.label || node.id);
+  const label = truncateArchifyText(rawLabel, Math.floor((200 + 8) / 6.6));
+  const sublabel = truncateArchifyText(node.title ?? node.kind, Math.floor((200 - 8) / 3.6));
+  return {
+    id,
+    type: index === 0 ? "cloud" : "backend",
+    label,
+    sublabel,
+    ...(label !== rawLabel && rawLabel.length > 0 ? { explanation: rawLabel.slice(0, 1200) } : {}),
+    pos: [(index % cols) * 280, Math.floor(index / cols) * 140],
+    size: [200, 64],
+  };
+}
+
 export function buildArchitectureDocument(
   nodes: readonly GraphNodeData[],
   edges: readonly GraphEdgeData[],
   title = "Architecture",
   language?: string,
-): Record<string, unknown> {
+): Readonly<Record<string, JsonValue>> {
   const locale = archifyLocale(language);
   const idMap = new Map<string, string>();
   const cols = Math.max(1, Math.ceil(Math.sqrt(nodes.length)));
   const components = nodes.map((node, index) => {
     const id = safeId(node.id, index);
     idMap.set(node.id, id);
-    const col = index % cols;
-    const row = Math.floor(index / cols);
-    return {
-      id,
-      type: index === 0 ? "cloud" : "backend",
-      label: node.label || node.id,
-      sublabel: node.title ?? node.kind,
-      pos: [col * 280, row * 140],
-      size: [200, 64],
-    };
+    return architectureComponent(node, id, index, cols);
   });
   const connections = edges.flatMap((edge, index) => {
     const from = idMap.get(edge.from);
@@ -54,7 +62,7 @@ export function buildArchitectureDocument(
   };
 }
 
-export function buildErdDocument(erd: ErdDocument, language?: string): Record<string, unknown> {
+export function buildErdDocument(erd: ErdDocument, language?: string): Readonly<Record<string, JsonValue>> {
   const locale = archifyLocale(language);
   const cols = Math.max(1, Math.ceil(Math.sqrt(erd.entities.length)));
   return {

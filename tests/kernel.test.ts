@@ -229,3 +229,48 @@ void test("cleanup failure does not skip other resources", async () => {
   await kernel.stop();
   assert.equal(cleaned, 1);
 });
+
+void test("admission rejects a startup set before any plugin setup", async () => {
+  let setups = 0;
+  const one = plugin("one", () => {
+    setups++;
+  });
+  const kernel = createKernel({
+    plugins: [one],
+    grants: allow([one]),
+    admissionValidators: [
+      (ids) => {
+        if (ids.includes("one") && !ids.includes("two")) throw new Error("Missing companion");
+      },
+    ],
+  });
+  try {
+    await assert.rejects(kernel.start(), /Missing companion/);
+    assert.equal(setups, 0);
+  } finally {
+    await kernel.stop();
+  }
+});
+
+void test("kernel rejects an invalid selection without retiring the live set", async () => {
+  const one = plugin("one", () => {});
+  const two = plugin("two", () => {});
+  const kernel = createKernel({
+    plugins: [one, two],
+    grants: allow([one, two]),
+    admissionValidators: [
+      (ids) => {
+        if (ids.includes("one") && !ids.includes("two")) throw new Error("Missing companion");
+      },
+    ],
+  });
+  try {
+    await kernel.start();
+    assert.throws(() => {
+      kernel.validateSelection(["one"]);
+    }, /Missing companion/);
+    assert.equal(kernel.health().ready, true);
+  } finally {
+    await kernel.stop();
+  }
+});

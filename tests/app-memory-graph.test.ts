@@ -1,9 +1,25 @@
+import { z } from "zod";
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
+import { defineEntityTestOperation, entityTestOperations } from "../test-support/entity-test-operations.ts";
 import assert from "node:assert/strict";
 import { serveTest } from "./cli-timeout.ts";
 
 import { callApp, withAppServer, type AppCommand } from "../test-support/app-server.ts";
 
-const GRAPH_READS = ["graph.schema", "graph.search", "graph.show", "graph.text", "events.list", "events.catalog"];
+const documentList = entityTestOperations("document").list;
+const devSeed = defineEntityTestOperation("dev.seed", graphRow);
+
+const GRAPH_READS = [
+  "graph.schema",
+  "graph.search",
+  "graph.show",
+  "graph.neighbors",
+  "graph.batch_get",
+  "graph.text",
+  "events.list",
+  "events.catalog",
+];
 
 const DEV_READS = ["task.read", "adr.read", "diagram.read", "component.read", "service.read", "dev.read"];
 const DEV_ACCESS = JSON.stringify({
@@ -58,15 +74,15 @@ function runApp(args: AppCommand, extra: Record<string, string>) {
 }
 
 serveTest("app memory graph mode keeps default empty start and fails closed without host grants", async () => {
-  assert.deepEqual(await runApp(["list"], {}), { status: 0, output: [] });
-  assert.deepEqual(await runApp(["list"], { MADARCH_GRAPH: "memory" }), { status: 0, output: [] });
+  assert.deepEqual(await runApp(["list"], {}), { status: 0, output: { operations: [] } });
+  assert.deepEqual(await runApp(["list"], { MADARCH_GRAPH: "memory" }), { status: 0, output: { operations: [] } });
   assert.deepEqual(await runApp(["describe", "graph.read"], { MADARCH_GRAPH: "memory" }), {
     status: 1,
     output: { error: "Operation not found" },
   });
   assert.deepEqual(await runApp(["list"], { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: "{invalid" }), {
     status: 0,
-    output: [],
+    output: { operations: [] },
   });
 });
 
@@ -83,7 +99,7 @@ serveTest("app memory graph mode enforces per-permission visibility on graph and
   });
   assert.deepEqual(await runApp(["list"], { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: readOnly }), {
     status: 0,
-    output: ["graph.read", "graph.counts", "graph.nodes", ...GRAPH_READS],
+    output: { operations: ["graph.read", "graph.counts", "graph.nodes", ...GRAPH_READS].sort() },
   });
   assert.deepEqual(
     await runApp(["describe", "graph.apply"], { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: readOnly }),
@@ -102,9 +118,9 @@ serveTest("app memory graph mode runs list, describe, and invoke with explicit h
     permissions: ["graph.read", "graph.apply"],
   });
   const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: full };
-  assert.deepEqual(await runApp(["list"], env), {
+  assert.deepEqual(await runApp(["list", "--limit", "100"], env), {
     status: 0,
-    output: ["graph.read", "graph.counts", "graph.nodes", "graph.apply", ...GRAPH_READS],
+    output: { operations: ["graph.read", "graph.counts", "graph.nodes", "graph.apply", ...GRAPH_READS].sort() },
   });
   const described = await runApp(["describe", "graph.read"], env);
   assert.equal(described.status, 0);
@@ -124,9 +140,9 @@ serveTest(
   "app memory graph mode defaults to clean product-management template with the permitted entities and 0 demo records",
   async () => {
     const env = { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: PM_ACCESS };
-    const listed = await runApp(["list"], env);
+    const listed = await runApp(["list", "--limit", "100"], env);
     assert.equal(listed.status, 0);
-    const ops = listed.output as string[];
+    const { operations: ops } = listed.output as { operations: string[] };
     const expected = [
       ...PM_ENTITIES.map((kind) => `${kind}.list`),
       "template.describe",
@@ -135,12 +151,12 @@ serveTest(
       "template.configure",
     ];
     for (const name of expected) assert.ok(ops.includes(name), `expected ${name}`);
-    assert.ok(!ops.includes("document.list"), "document.list must not be active in product-management template");
-    assert.ok(!ops.includes("dev.seed"), "dev.seed must not be active in product-management template");
+    assert.ok(!ops.includes(documentList.name), "document.list must not be active in product-management template");
+    assert.ok(!ops.includes(devSeed.name), "dev.seed must not be active in product-management template");
     for (const op of ["task.list", "requirement.list", "component.list"]) {
       const res = await runApp(["invoke", op, "{}"], env);
       assert.equal(res.status, 0);
-      assert.deepEqual((res.output as { items: unknown[] }).items, []);
+      assert.deepEqual(z.object({ items: graphRow.array() }).parse(res.output).items, []);
     }
   },
 );
@@ -152,13 +168,13 @@ serveTest("app memory graph mode supports explicit dev-workspace template and MA
     MADARCH_SEED: "dev-workspace",
     MADARCH_HOST_ACCESS: DEV_ACCESS,
   };
-  const listed = await runApp(["list"], env);
+  const listed = await runApp(["list", "--limit", "100"], env);
   assert.equal(listed.status, 0);
-  const ops = listed.output as string[];
+  const { operations: ops } = listed.output as { operations: string[] };
   for (const name of ["task.list", "adr.list", "diagram.list", "component.list", "dev.preset"]) {
     assert.ok(ops.includes(name), `expected ${name} in operations list`);
   }
-  assert.ok(!ops.includes("dev.seed"), "dev.seed must require dev.write");
+  assert.ok(!ops.includes(devSeed.name), "dev.seed must require dev.write");
   assert.equal((await runApp(["invoke", "dev.seed", '{"requestId":"denied"}'], env)).status, 1);
   const tasks = await runApp(["invoke", "task.list", "{}"], env);
   assert.equal(tasks.status, 0);
@@ -201,12 +217,14 @@ serveTest("graph.counts publishes an executable CLI example", async () => {
       permissions: ["graph.read", "task.read"],
     }),
   };
-  const listed = await runApp(["list"], env);
+  const listed = await runApp(["list", "--limit", "100"], env);
   assert.equal(listed.status, 0);
-  assert.ok((listed.output as string[]).includes("graph.counts"));
+  assert.ok((listed.output as string[]).includes(graphOperation.counts.name));
   const described = await runApp(["describe", "graph.counts"], env);
   assert.equal(described.status, 0);
-  const { inputDescription, inputExample } = described.output as { inputDescription: string; inputExample: unknown };
+  const { inputDescription, inputExample } = z
+    .object({ inputDescription: z.string(), inputExample: z.object({ collections: z.string().array() }) })
+    .parse(described.output);
   assert.match(inputDescription, /collections/);
   assert.deepEqual(inputExample, { collections: ["task.list"] });
   assert.deepEqual(await runApp(["invoke", "graph.counts", JSON.stringify(inputExample)], env), {

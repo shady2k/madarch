@@ -80,7 +80,10 @@ export interface PluginContext {
   logs?: ExtensionPoint<
     (entry: Readonly<{ message: string; fields: Readonly<Record<string, unknown>> }>) => void | Promise<void>
   >;
-  withSpan: <T>(name: string, fn: () => T | Promise<T>) => Promise<T>;
+  currentSpan?: () =>
+    | Readonly<{ traceId: string; spanId: string; parentSpanId?: string; readonly requestId?: string }>
+    | undefined;
+  withSpan: <T>(name: string, fn: () => T | Promise<T>, meta?: Readonly<{ requestId?: string }>) => Promise<T>;
   signal: AbortSignal;
 }
 export interface Plugin {
@@ -101,9 +104,17 @@ export function contractReference(ref: unknown): Capability {
   if (!isReleaseVersion(version)) throw new Error(`Invalid capability version: ${name}`);
   return parseRefExtensions(name, version, extensions);
 }
-function contractRefs(refs: unknown, id: string, field: string): readonly Capability[] {
+type ApiValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly ApiValue[]
+  | { readonly [key: string]: ApiValue };
+function contractRefs(refs: readonly Capability[], id: string, field: string): readonly Capability[] {
   if (!Array.isArray(refs)) throw new Error(`Invalid manifest field: ${id}.${field}`);
-  return Object.freeze(refs.map((ref: unknown) => Object.freeze(contractReference(ref))));
+  return Object.freeze(refs.map((ref) => Object.freeze(contractReference(ref))));
 }
 export function snapshotManifest({ id, version, requires, optional, provides }: PluginManifest): PluginManifest {
   if (!isReleaseVersion(version)) throw new Error(`Invalid plugin version: ${id} (expected major.minor.patch)`);
@@ -115,13 +126,13 @@ export function snapshotManifest({ id, version, requires, optional, provides }: 
     provides: contractRefs(provides, id, "provides"),
   });
 }
-function readMember(value: unknown, key: string): unknown {
+function readMember(value: ApiValue, key: string): ApiValue {
   if (value === null || (typeof value !== "object" && typeof value !== "function")) return undefined;
-  return Reflect.get(value, key);
+  return Reflect.get(value, key) as ApiValue;
 }
 export function requireMethods<T>(token: ServiceToken<T>, value: T): void {
   for (const method of token.contract?.requiredMethods ?? []) {
-    const member = method.split(".").reduce<unknown>(readMember, value);
+    const member = method.split(".").reduce<ApiValue>(readMember, value as ApiValue);
     if (typeof member !== "function") throw new Error(`Incomplete service: ${token.name}.${method}`);
   }
 }

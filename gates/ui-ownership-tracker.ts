@@ -1,7 +1,7 @@
 import path from "node:path";
 import ts from "typescript";
 import { knownStrings } from "./fill-values.ts";
-import { lineOf, resolveSpec } from "./scan.ts";
+import { lineOf, resolveSpec, type JsonObject } from "./scan.ts";
 import type { Report } from "./ui-ownership-assets.ts";
 const entityDir = /^plugins\/entity\//;
 const objectPage = /^plugins\/page\/object\//;
@@ -76,7 +76,7 @@ function fromUiContract(type: ts.Type): boolean {
 const importCall = (callee: ts.Expression): boolean =>
   callee.kind === ts.SyntaxKind.ImportKeyword || callee.getText() === "require";
 
-export function checkTrackerManifest(file: string, pkg: Record<string, unknown>, report: Report): void {
+export function checkTrackerManifest(file: string, pkg: JsonObject, report: Report): void {
   for (const field of ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"]) {
     const deps = pkg[field];
     if (!deps || typeof deps !== "object") continue;

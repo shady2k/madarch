@@ -12,5 +12,11 @@
   "rel-has-statement:forward": "Имеет утверждение",
   "rel-has-statement:inverse": "В блоке",
   "space": "Сущности",
-  "title": "Блок"
+  "title": "Блок",
+  "field-embedSourceId-purpose": "Идентификатор встроенного источника.",
+  "field-embedSourceKind-purpose": "Тип встроенного источника.",
+  "field-embedViewId-purpose": "Идентификатор встроенного представления.",
+  "field-embedViewKind-purpose": "Тип встроенного представления.",
+  "field-name-purpose": "Внутреннее имя блока.",
+  "field-title-purpose": "Отображаемый заголовок блока."
 }

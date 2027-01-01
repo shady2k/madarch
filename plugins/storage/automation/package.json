@@ -25,6 +25,16 @@
         "name": "storage",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Хранилище автоматизаций",
+        "description": "Хранилище «Хранилище автоматизаций»."
+      },
+      "en": {
+        "title": "Automation",
+        "description": "Storage plugin for automation."
+      }
+    }
   }
 }

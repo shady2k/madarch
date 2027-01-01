@@ -1,3 +1,7 @@
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
+import type { UiComponentContext, UiSidebarProps } from "../packages/contracts/ui/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -14,6 +18,8 @@ import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+const unroutedList = defineEntityTestOperation("unrouted.list", graphRow);
 
 const makeOp = (name: string, space: string, label: string): OperationDescriptor => ({
   name,
@@ -55,7 +61,7 @@ function makeSlots() {
   ]);
 }
 
-const catalogPages = (catalog: unknown = PM.views.catalog) => [
+const catalogPages = (catalog = PM.views.catalog) => [
   {
     pageId: "catalog",
     href: "#catalog",
@@ -76,20 +82,25 @@ function routeFixture(ops: readonly OperationDescriptor[], counts: Readonly<Reco
     entityKind: "fixture.query",
     objectRole: "rows",
   } as const;
-  const allOps = [...ops, queryList, queryRows, { name: "graph.counts", owner: "graph", description: "Counts" }];
+  const allOps = [
+    ...ops,
+    queryList,
+    queryRows,
+    { name: graphOperation.counts.name, owner: "graph", description: "Counts" },
+  ];
   const items = ops
-    .filter(({ name }) => name !== "unrouted.list")
+    .filter(({ name }) => name !== unroutedList.name)
     .map(({ name }) => ({ id: name, sourceOperation: name }));
-  const invoke = (op: string) => Promise.resolve(op === "graph.counts" ? counts : { items });
+  const invoke = (op: string) => Promise.resolve(op === graphOperation.counts.name ? counts : { items });
   return { allOps, invoke };
 }
 
 async function mountSidebar(
   ops: readonly OperationDescriptor[],
   lang: "ru" | "en",
-  props: Record<string, unknown> = {},
+  props: UiSidebarProps = {},
   counts: Readonly<Record<string, number>> = Object.fromEntries(ops.map((op) => [op.name, 1])),
-  pages = catalogPages(),
+  pages: NonNullable<UiComponentContext["pages"]> = catalogPages(),
 ) {
   const prev = localization();
   const prevLang = document.documentElement.lang;
@@ -102,7 +113,7 @@ async function mountSidebar(
   let el: HTMLElement | undefined;
   await SharedReact.act(async () => {
     el = await slots.renderComponent(
-      { componentId: "nav.sidebar", instanceId: "nav-group-test", props },
+      { componentId: "nav.sidebar", instanceId: "nav-group-test", props: { ...props } },
       allOps,
       invoke,
       new AbortController().signal,
@@ -304,7 +315,7 @@ void test("an explicitly pinned zero-count type stays visible without a badge", 
   const key = "madarch.sidebar.pins";
   localStorage.setItem(key, JSON.stringify(["milestone.list", "unrouted.list"]));
   const mounted = await mountSidebar(
-    [makeOp("milestone.list", "Entities", "Milestones"), makeOp("unrouted.list", "Internal", "Unrouted")],
+    [makeOp("milestone.list", "Entities", "Milestones"), makeOp(unroutedList.name, "Internal", "Unrouted")],
     "en",
     {},
     { "milestone.list": 0, "unrouted.list": 2 },

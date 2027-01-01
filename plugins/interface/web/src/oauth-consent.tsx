@@ -9,6 +9,7 @@ import {
   type UiFormProps,
   type UiInputProps,
   type UiPageHeaderProps,
+  type UiPageLoadingProps,
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { useConsentRun, useConsentState } from "./oauth-consent-client.ts";
@@ -197,15 +198,24 @@ function ConsentView({
 }
 
 function LoadingConsent({
+  context,
   error,
   toastAvailable,
 }: {
+  readonly context: UiComponentContext;
   readonly error: string | undefined;
   readonly toastAvailable?: boolean;
 }): ReactElement {
+  const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
   return (
-    <main className="oauth-consent mx-auto flex w-full max-w-[var(--prose)] flex-col gap-2 p-6">
-      {error && !toastAvailable ? <p role="alert">{errorText(error)}</p> : <p role="status">{t("loading")}</p>}
+    <main className="oauth-consent relative mx-auto flex w-full max-w-[var(--prose)] flex-col gap-2 p-6">
+      {error ? (
+        toastAvailable ? null : (
+          <p role="alert">{errorText(error)}</p>
+        )
+      ) : (
+        <PageLoading label={t("loading")} variant="strip" />
+      )}
     </main>
   );
 }
@@ -235,7 +245,7 @@ function OAuthConsentApp({
   useEffect(() => {
     if (state.error && toastAvailable) showToast({ variant: "alert", message: errorText(state.error) });
   }, [state.error, toastAvailable]);
-  if (!state.data) return <LoadingConsent error={state.error} toastAvailable={toastAvailable} />;
+  if (!state.data) return <LoadingConsent context={context} error={state.error} toastAvailable={toastAvailable} />;
   return (
     <ConsentView
       context={context}
@@ -368,12 +378,17 @@ function OwnerBrandMark(): ReactElement {
   );
 }
 
-function OwnerLoginLoading({ label }: { readonly label: string }): ReactElement {
+function OwnerLoginLoading({
+  context,
+  label,
+}: {
+  readonly context: UiComponentContext;
+  readonly label: string;
+}): ReactElement {
+  const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
   return (
     <div role="status" data-testid="owner-login-loading" className="owner-login-loading">
-      <div className="page-loading-strip" aria-hidden="true">
-        <div data-state="indeterminate" />
-      </div>
+      <PageLoading label={label} variant="strip" />
       <span className="sr-only">{label}</span>
     </div>
   );
@@ -392,7 +407,7 @@ function OwnerLoginButton({
   return (
     <div className={OWNER_PANEL_WIDTH}>
       {loading ? (
-        <OwnerLoginLoading label={t("loading")} />
+        <OwnerLoginLoading context={context} label={t("loading")} />
       ) : (
         <Button type="button" size="lg" fullWidth onClick={onClick}>
           {t("oauth-login-submit")}
@@ -443,6 +458,22 @@ function OwnerLoginSubmit({ context }: { readonly context: UiComponentContext })
   );
 }
 
+function submitOwnerSecret(
+  secret: string,
+  loading: boolean,
+  setError: (msg: string | undefined) => void,
+  onLogin: (secret: string) => void,
+): void {
+  if (loading) return;
+  const value = secret.trim();
+  if (!value) {
+    setError(t("owner-login-secret-required"));
+    return;
+  }
+  setError(undefined);
+  onLogin(value);
+}
+
 function OwnerLoginForm({
   context,
   loading,
@@ -466,19 +497,16 @@ function OwnerLoginForm({
       className={`${OWNER_PANEL_WIDTH} owner-login-form`}
       onSubmit={(event) => {
         event.preventDefault();
-        if (loading) return;
-        const value = secret.trim();
-        if (!value) {
-          setError(t("owner-login-secret-required"));
-          return;
-        }
-        setError(undefined);
-        onLogin(value);
+        submitOwnerSecret(secret, loading, setError, onLogin);
       }}
     >
       <OwnerLoginField context={context} value={secret} error={error} loading={loading} onValue={change} />
       <Actions className="owner-login-actions">
-        {loading ? <OwnerLoginLoading label={t("loading")} /> : <OwnerLoginSubmit context={context} />}
+        {loading ? (
+          <OwnerLoginLoading context={context} label={t("loading")} />
+        ) : (
+          <OwnerLoginSubmit context={context} />
+        )}
       </Actions>
     </Form>
   );

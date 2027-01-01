@@ -4,6 +4,7 @@ import {
   operations,
   type OperationContext,
   type OperationProvider,
+  type Operations,
 } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
@@ -19,9 +20,11 @@ export const resolveScope = (context: OperationContext): Scope => ({
   revision: context.revision,
 });
 
-export async function withOperations(
-  entities: readonly (readonly [string, ServiceToken<OperationProvider>, Plugin])[],
-  run: (invoke: <T = unknown>(name: string, input: unknown) => Promise<T>) => Promise<void>,
+type EntityFixtures = readonly (readonly [string, ServiceToken<OperationProvider>, Plugin])[];
+
+export async function withOperationsApi(
+  entities: EntityFixtures,
+  run: (api: Operations) => Promise<void>,
   items?: readonly Justification[],
 ): Promise<void> {
   const host = createTestHost(
@@ -46,9 +49,7 @@ export async function withOperations(
   });
   await kernel.start();
   try {
-    await run(
-      <T>(name: string, input: unknown) => kernel.use(operations, (api) => api.invoke(name, input)) as Promise<T>,
-    );
+    await kernel.use(operations, run);
   } finally {
     await kernel.stop();
   }
