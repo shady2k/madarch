@@ -1,3 +1,6 @@
+import { entityDetailWithEdgesReply } from "../test-support/entity-test-operations.ts";
+import type { EntityCall } from "../test-support/entity-test-operations.ts";
+import { entityRegressionCalls, entityRegressionOps } from "../test-support/entity-regression-operations.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { graph, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
@@ -16,9 +19,6 @@ const resolveScope = (ctx: OperationContext) => ({
   subject: ctx.principal.id,
   revision: ctx.revision,
 });
-
-type EdgeRow = Edge & { label?: string };
-type Detail = { entity: { id: string }; outgoing: EdgeRow[]; incoming: EdgeRow[] };
 
 void it("enrichEdgeLabel uses title, falls back to name, and preserves explicit label", () => {
   const base: Edge = { id: "e1", relationType: "grounded-in", fromId: "a", toId: "b", active: true };
@@ -61,22 +61,21 @@ async function bootSymbolFile() {
     },
   });
   await kernel.start();
-  const call = <T>(name: string, input: unknown) =>
-    kernel.use(operations, (ops) => ops.invoke(name, input)) as Promise<T>;
+  const call = entityRegressionCalls(kernel);
   return { kernel, call };
 }
 
-async function seedSymbolFile(call: <T>(name: string, input: unknown) => Promise<T>) {
-  const repo = await call<{ value: { entity: { id: string } } }>("repository.create", {
+async function seedSymbolFile(call: EntityCall) {
+  const repo = await call(entityRegressionOps.create("repository.create"), {
     name: "madarch",
     requestId: "r-repo",
   });
-  const file = await call<{ value: { entity: { id: string } } }>("file.create", {
+  const file = await call(entityRegressionOps.create("file.create"), {
     path: "src/source-step.ts",
     ownerId: repo.value.entity.id,
     requestId: "r-file",
   });
-  const sym = await call<{ value: { entity: { id: string } } }>("symbol.create", {
+  const sym = await call(entityRegressionOps.create("symbol.create"), {
     name: "SourceStep",
     ownerId: file.value.entity.id,
     requestId: "r-sym",
@@ -84,13 +83,9 @@ async function seedSymbolFile(call: <T>(name: string, input: unknown) => Promise
   return { fileId: file.value.entity.id, symId: sym.value.entity.id };
 }
 
-async function getSymbolAs(
-  kernel: ReturnType<typeof createKernel>,
-  symId: string,
-  types: readonly string[],
-): Promise<Detail> {
-  return (await kernel.use(entitySymbol, async (provider) => {
-    const getOp = provider.operations.find((op) => op.name === "symbol.get");
+async function getSymbolAs(kernel: ReturnType<typeof createKernel>, symId: string, types: readonly string[]) {
+  return kernel.use(entitySymbol, async (provider) => {
+    const getOp = provider.operations.find((op) => op.name === entityRegressionOps.detail("symbol.get").name);
     assert.ok(getOp);
     const ctx = {
       principal: { id: "alice", types },
@@ -99,16 +94,19 @@ async function getSymbolAs(
       opaque: undefined,
       signal: new AbortController().signal,
     };
-    return getOp.handler({ id: symId }, ctx);
-  })) as Detail;
+    return entityDetailWithEdgesReply.parse(await getOp.handler({ id: symId }, ctx));
+  });
 }
 
 void it("entity-runtime get enriches outgoing and incoming edges with peer titles and respects principal types", async () => {
   const { kernel, call } = await bootSymbolFile();
   try {
     const { fileId, symId } = await seedSymbolFile(call);
-    assert.equal((await call<Detail>("symbol.get", { id: symId })).outgoing[0]?.label, "src/source-step.ts");
-    assert.equal((await call<Detail>("file.get", { id: fileId })).incoming[0]?.label, "SourceStep");
+    assert.equal(
+      (await call(entityRegressionOps.detail("symbol.get"), { id: symId })).outgoing[0]?.label,
+      "src/source-step.ts",
+    );
+    assert.equal((await call(entityRegressionOps.detail("file.get"), { id: fileId })).incoming[0]?.label, "SourceStep");
     assert.deepEqual((await getSymbolAs(kernel, symId, ["symbol"])).outgoing, []);
   } finally {
     await kernel.stop();
