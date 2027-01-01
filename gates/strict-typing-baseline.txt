@@ -1458,8 +1458,6 @@ tests/alx-5703-deterministic-fill.test.ts	strict-typing/unknown	acd312714ce309ac
 tests/alx-5725-workspace-management.test.ts	strict-typing/unknown	4675a129051da422893830fe
 tests/alx-5725-workspace-management.test.ts	strict-typing/unknown	643ae024ef7d88d40b1a753e
 tests/alx-5725-workspace-management.test.ts	strict-typing/unknown	643ae024ef7d88d40b1a753e
-tests/alx-5741-ux-regressions.test.tsx	strict-typing/string-operation-filter	6e72806b12b52017459756e7
-tests/alx-5741-ux-regressions.test.tsx	strict-typing/string-operation-filter	9984dd65018c0a351e5d6975
 tests/alx-5747-type-relation-group.test.tsx	strict-typing/unknown	36968a96c091cc09cac352af
 tests/alx-5747-type-relation-group.test.tsx	strict-typing/unknown	36968a96c091cc09cac352af
 tests/alx-5747-type-relation-group.test.tsx	strict-typing/unknown	f35ba3e14a21fcffd5feb6e2
@@ -1939,7 +1937,6 @@ tests/ui-platform.test.ts	strict-typing/unknown	4e74097629079a1e74286f05
 tests/ui-plugin-composition.test.ts	strict-typing/string-operation-filter	3f361926918d1647238a712f
 tests/ui-plugin-directory-selection.test.tsx	strict-typing/unknown	3cb3a2903d0d4fc3fe80afa6
 tests/ui-plugin-directory.test.tsx	strict-typing/unknown	5b2d6c2125c01e4cdb98ab4e
-tests/ui-query-navigation.test.ts	strict-typing/string-operation-filter	121638cab9da2cea87b183bd
 tests/ui-relation-labels.test.ts	strict-typing/unknown	0fcc791b4fa623417fe6dd3d
 tests/ui-relation-labels.test.ts	strict-typing/unknown	ac6d4c1ac064ca7e353940fb
 tests/ui-shell-version.test.ts	strict-typing/unknown	d852a7b3e24acd249c36f66a
