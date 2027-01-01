@@ -11,3 +11,10 @@ test("create input checks request and optional entity identifiers without replac
     assert.throws(() => unpackCreate(input), /Expected (object|string)/);
   }
 });
+
+test("create input checks nested JSON fields without replacing optional properties", () => {
+  const data = { requestId: " request-1 ", evidence: { source: "fixture", lines: [2, 3] }, title: undefined };
+  assert.equal(unpackCreate(data).requestId, data.requestId);
+  assert.equal(unpackCreate(data).data, data);
+  assert.throws(() => unpackCreate({ ...data, evidence: { source: new Date(0) } }), /JSON fields/);
+});
