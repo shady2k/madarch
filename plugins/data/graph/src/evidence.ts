@@ -76,20 +76,28 @@ const isStatement = isStmt;
 
 // Undefined means absent; null means the item supplied an invalid targetRef.
 type TargetRef = string | null | undefined;
+type FragmentStep = string | null | undefined;
 
-function referenceItems(value: unknown): readonly TargetRef[] | undefined {
+function readFieldItems<T>(value: unknown, project: (item: Row) => T): readonly T[] | undefined {
   if (value == null) return [];
   try {
     const data: unknown = typeof value === "string" ? JSON.parse(value) : value;
-    if (!Array.isArray(data)) return undefined;
-    return Array.from(data, (item): TargetRef => {
-      const ref = object(item)["targetRef"];
-      if (ref === undefined) return undefined;
-      return typeof ref === "string" && ref.trim() ? ref : null;
-    });
+    return Array.isArray(data) ? Array.from(data, (item) => project(object(item))) : undefined;
   } catch {
     return undefined;
   }
+}
+
+function targetRefOf(item: Row): TargetRef {
+  const ref = item["targetRef"];
+  if (ref === undefined) return undefined;
+  return typeof ref === "string" && ref.trim() ? ref : null;
+}
+
+function fragmentStepOf(item: Row, key = "id", missing?: null): FragmentStep {
+  const step = item[key];
+  if (step === undefined) return missing;
+  return step === null || typeof step === "string" ? step : undefined;
 }
 
 type Rules = NonNullable<ReturnType<NodeWritePolicy>>;
@@ -249,27 +257,29 @@ async function relationGaps(
 const freshFragment = (value: Row, field: string) =>
   isStatement(value) && value["fragmentField"] === field && value["freshness"] === "fresh";
 async function verifiedFragmentSteps(state: ProofState, id: string, field: string) {
-  const steps = new Set<unknown>();
+  const steps = new Set<string | null>();
   for (const edge of await proofEdges(state, id)) {
     const target = relationTarget(state, edge, id, "has-statement");
     if (!target || !(await grounded(state, target))) continue;
     const statement = await node(state, target);
-    if (statement && freshFragment(statement, field)) steps.add(statement["fragmentStepId"] ?? null);
+    if (!statement || !freshFragment(statement, field)) continue;
+    const step = fragmentStepOf(statement, "fragmentStepId", null);
+    if (step !== undefined) steps.add(step);
   }
   return steps;
 }
 
-function fragmentFix(id: string, field: string, step: unknown): string {
+function fragmentFix(id: string, field: string, step: FragmentStep): string {
   const target = typeof step === "string" ? `${field} step ${step}` : field;
   return `Read the current version and fragment digests for ${id}, then use graph.write to bind a source-grounded statement to ${target}.`;
 }
 
 async function fragmentGaps(state: ProofState, id: string, field: string, value: Row): Promise<WriteGap[]> {
   const verified = await verifiedFragmentSteps(state, id, field);
-  const items = referenceItems(value[field]) ?? [];
-  const steps = items.length ? items.map((item) => object(item)["id"]) : [null];
+  const items = readFieldItems(value[field], fragmentStepOf) ?? [];
+  const steps = items.length ? items : [null];
   return steps
-    .filter((step) => !verified.has(step))
+    .filter((step) => step === undefined || !verified.has(step))
     .map((step) => ({
       code: "unverified_evidence",
       entityId: id,
@@ -499,7 +509,7 @@ async function referenceGaps(
   if (!rules || typeof id !== "string") return [];
   const gaps: WriteGap[] = [];
   for (const field of rules.referenceFields) {
-    const items = referenceItems(value[field]);
+    const items = readFieldItems(value[field], targetRefOf);
     if (items) gaps.push(...(await fieldGaps(state, id, field, items, rules)));
     else gaps.push(invalidReference(id, field, "Supply a valid array of diagram entries."));
   }
