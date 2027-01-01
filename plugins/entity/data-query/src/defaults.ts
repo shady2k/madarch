@@ -205,6 +205,7 @@ export function createEnsureDefaultsOp(
 ): OperationSpec {
   return {
     name: "data-query.ensure-defaults",
+    eventPurpose: "system-initialization",
     description: "Idempotently create default queries and saved views for active entity sources",
     locales: {
       en: { title: "Initialize default queries and views" },

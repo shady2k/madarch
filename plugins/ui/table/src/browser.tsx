@@ -13,11 +13,13 @@ import {
   type TableRowActions,
 } from "./table-config.ts";
 import {
+  collectionRowClick,
   MobileRecordList,
   RecordOpenButton,
   renderBadgeOrText,
   renderInlineText,
   RowActions,
+  rowHighlight,
   RowSwitch,
 } from "./table-views.tsx";
 import { Fragment, useMemo, useSyncExternalStore, type ReactElement } from "react";
@@ -270,15 +272,13 @@ function columnSizingClass(column: string, colIdx: number, primary: string | und
 
 function TableDataRow({ context, row, columns, hasActions, controls, ...opt }: TableRowProps): ReactElement {
   const primary = primaryColumn(columns, opt);
+  const onClick = collectionRowClick(controls);
   const pad =
     opt.density === "compact"
       ? "px-2 py-1 align-middle text-secondary md:px-3"
       : "px-2 py-2 align-middle text-secondary md:px-3";
   return (
-    <tr
-      data-testid={controls?.testId}
-      className="transition-colors hover:bg-[var(--surface-hover)] focus-within:bg-[var(--surface-hover)]"
-    >
+    <tr data-testid={controls?.testId} onClick={onClick} className={cn(rowHighlight, onClick && "cursor-pointer")}>
       {columns.map((column, colIdx) => (
         <td
           key={column}
