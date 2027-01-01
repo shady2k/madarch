@@ -45,7 +45,7 @@ export type NodeWritePolicy = (node: Row) =>
       referenceFields: readonly string[];
       requiredReferenceFields?: readonly string[];
       allowedReferenceTargets?: Readonly<Record<string, readonly string[]>>;
-      registeredTarget: (type: unknown) => boolean;
+      registeredTarget: (type: string) => boolean;
       requiredRelations: readonly {
         relation: string;
         targets: readonly string[];
@@ -99,13 +99,14 @@ function allowedTargetFix(allowed: readonly string[] | undefined): string {
 
 function targetTypeGap(id: string, field: string, path: string, target: Row | undefined, rules: Rules) {
   const allowed = rules.allowedReferenceTargets?.[field];
-  if (!target || !rules.registeredTarget(target["entityType"]))
+  const type = target?.["entityType"];
+  if (typeof type !== "string" || !rules.registeredTarget(type))
     return invalidReference(id, path, allowedTargetFix(allowed));
-  if (allowed && !allowed.some((type) => type === target["entityType"]))
+  if (allowed && !allowed.includes(type))
     return invalidReference(
       id,
       path,
-      `Entity type "${String(target["entityType"])}" is not allowed for ${field}. ${allowedTargetFix(allowed)}`,
+      `Entity type "${type}" is not allowed for ${field}. ${allowedTargetFix(allowed)}`,
     );
   return undefined;
 }

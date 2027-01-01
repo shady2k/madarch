@@ -83,6 +83,30 @@ const memTx = (rows: readonly Justification[]): GraphTransaction => {
   } as unknown as GraphTransaction;
 };
 
+test("graph reference policy only receives string target types", async () => {
+  const owner = nodeRow("owner-1", "role", { items: [{ targetRef: "target-1" }] });
+  const seen: string[] = [];
+  const policy: NodeWritePolicy = () => ({
+    referenceFields: ["items"],
+    requiredRelations: [],
+    registeredTarget: (type) => {
+      seen.push(type);
+      return true;
+    },
+  });
+  const malformed = nodeRow("target-1", "role", { entityType: 42 });
+  const gaps = await validateReferences(memTx([malformed]), [owner], policy);
+  assert.deepEqual(
+    gaps.map(({ code, field }) => ({ code, field })),
+    [{ code: "invalid_target_ref", field: "items[0].targetRef" }],
+  );
+  assert.deepEqual(seen, []);
+
+  const valid = nodeRow("target-1", "role");
+  assert.deepEqual(await validateReferences(memTx([valid]), [owner], policy), []);
+  assert.deepEqual(seen, ["role"]);
+});
+
 const agentAudit = {
   actor: { id: "agent-1", kind: "agent" },
   effectivePrincipal: { id: "agent-1", kind: "agent", scope: { permissions: [] } },
