@@ -144,19 +144,19 @@ test("reconciles rows on the first graph.counts.live snapshot after SSE reconnec
   harness.setRows(["Acceptance Flight"]);
   harness.emit("101", 1);
   await flush();
-  assert.deepEqual(harness.counts(), { rowCalls: 1, tabStateCalls: 0 });
-  assert.equal(container.textContent, "");
+  assert.deepEqual(harness.counts(), { rowCalls: 2, tabStateCalls: 0 });
+  assert.equal(container.textContent, "Acceptance Flight");
 
   act(() => {
     root.render(<Harness context={harness.makeContext()} />);
   });
   harness.emit("101", 1);
   await flush();
-  assert.deepEqual(harness.counts(), { rowCalls: 1, tabStateCalls: 0 });
+  assert.deepEqual(harness.counts(), { rowCalls: 2, tabStateCalls: 0 });
 
   harness.setRows(["Acceptance Flight", "Second Case"]);
   harness.emit("102", 2);
   await flush();
-  assert.deepEqual(harness.counts(), { rowCalls: 2, tabStateCalls: 0 });
+  assert.deepEqual(harness.counts(), { rowCalls: 3, tabStateCalls: 0 });
   assert.equal(container.textContent, "Acceptance Flight,Second Case");
 });

@@ -29,9 +29,12 @@ export const SCOPED_CHECKS: readonly ScopedCheck[] = [
   },
 ];
 
-export function selectScopedChecks(files: readonly string[]): ScopedCheck[] {
+export function selectScopedChecks(files: readonly string[], only?: readonly string[]): ScopedCheck[] {
   const normalized = files.map((file) => file.replace(/\\/g, "/").replace(/^\.\//, ""));
-  return SCOPED_CHECKS.filter((check) => normalized.some((file) => check.matches(file)));
+  const allowed = only?.length ? new Set(only) : undefined;
+  return SCOPED_CHECKS.filter(
+    (check) => (!allowed || allowed.has(check.id)) && normalized.some((file) => check.matches(file)),
+  );
 }
 
 function changedFilesFromGit(base: string): string[] {
@@ -58,25 +61,27 @@ function parseArgs(argv: readonly string[]) {
       "dry-run": { type: "boolean", default: false },
       base: { type: "string" },
       files: { type: "string" },
+      only: { type: "string" },
       help: { type: "boolean", short: "h", default: false },
     },
     strict: true,
   });
   if (values.help) {
-    console.log("Usage: bun scripts/check-scoped.ts [--base <ref>] [--files <a,b>] [--dry-run]");
+    console.log("Usage: bun scripts/check-scoped.ts [--base <ref>] [--files <a,b>] [--only <id,...>] [--dry-run]");
     process.exit(0);
   }
   return {
     dryRun: values["dry-run"],
     base: values.base ?? (process.env.MADARCH_BASE_SHA?.trim() || "origin/main"),
     files: values.files === undefined ? undefined : parseFilesList(values.files),
+    only: values.only === undefined ? undefined : parseFilesList(values.only),
   };
 }
 
 if (import.meta.main) {
-  const { dryRun, base, files } = parseArgs(process.argv.slice(2));
+  const { dryRun, base, files, only } = parseArgs(process.argv.slice(2));
   const changed = files ?? changedFilesFromGit(base);
-  const selected = selectScopedChecks(changed);
+  const selected = selectScopedChecks(changed, only);
   if (!selected.length) {
     console.log("No heavy scoped checks triggered.");
     process.exit(0);

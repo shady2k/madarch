@@ -146,10 +146,17 @@ async function runNegativePolicyChecks(api: Operations): Promise<void> {
 
 async function runEnsureDefaultsCheck(api: Operations, setMode: (next: HostMode) => void): Promise<void> {
   setMode("system");
-  if (!api.describe("data-query.ensure-defaults")) return;
+  assert.ok(api.describe("data-query.ensure-defaults"), "data-query.ensure-defaults must be registered");
+  const before = eventsListSchema.parse(await api.invoke("events.list", { limit: 200 }));
+  assert.equal(before.items.length, 0, "fresh graph changes feed must start empty");
   const first = (await api.invoke("data-query.ensure-defaults", {})) as { queries: readonly { created: boolean }[] };
   assert.ok(first.queries.length > 0, "expected default queries to be initialized");
   const afterFirst = eventsListSchema.parse(await api.invoke("events.list", { limit: 200 }));
+  const systemReceipts = afterFirst.items.filter(
+    (item) =>
+      item["topic"] === "operation.receipt" && (item["audit"] as { via?: string } | undefined)?.via === "system",
+  );
+  assert.equal(systemReceipts.length, 0, "system operation receipts must stay out of changes feed");
   const second = (await api.invoke("data-query.ensure-defaults", {})) as { queries: readonly { created: boolean }[] };
   assert.ok(
     second.queries.every((q) => !q.created),
@@ -160,20 +167,36 @@ async function runEnsureDefaultsCheck(api: Operations, setMode: (next: HostMode)
 }
 
 void test(
-  "full apps/madarch registry contract executes types writeExamples, enforces policies, and keeps ensure-defaults clean",
+  "full apps/madarch registry contract executes types writeExamples and enforces policies",
   { timeout: 15_000 },
   async () => {
-    let mode: HostMode = "cli";
+    const mode: HostMode = "cli";
     const kernel = buildKernel(() => mode);
     await kernel.start();
     try {
       await kernel.use(operations, async (api) => {
         await runWriteExamples(api);
         await runNegativePolicyChecks(api);
-        await runEnsureDefaultsCheck(api, (next) => {
-          mode = next;
-        });
       });
+    } finally {
+      await kernel.stop();
+    }
+  },
+);
+
+void test(
+  "fresh graph ensure-defaults keeps system receipts out of changes and is idempotent",
+  { timeout: 15_000 },
+  async () => {
+    let mode: HostMode = "system";
+    const kernel = buildKernel(() => mode);
+    await kernel.start();
+    try {
+      await kernel.use(operations, (api) =>
+        runEnsureDefaultsCheck(api, (next) => {
+          mode = next;
+        }),
+      );
     } finally {
       await kernel.stop();
     }
