@@ -49,7 +49,7 @@ export const schema = {
     linkable: true,
   },
   relations: {
-    out: ["partOf", "hasPart", "ownedBy", "relatesTo"],
+    out: ["has-statement", "partOf", "hasPart", "ownedBy", "relatesTo"],
     in: ["hasGoal", "delivers", "owns", "documents", "relatesTo", "appliesTo"],
   },
   presentation: {

@@ -8,5 +8,7 @@
   "space": "Entities",
   "title": "External system",
   "field-description-purpose": "Role of the external system and how it integrates.",
-  "field-name-purpose": "Name of the external system."
+  "field-name-purpose": "Name of the external system.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

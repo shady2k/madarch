@@ -8,6 +8,7 @@ entities:
     legacyId: pilot.entry
     schema:
       dag: root
+      sources: [madarch.internal.entity-catalog]
       prefix: pilot-entry
       catalogId: pack.pilot-sandbox.pilot-entry
       kind: pilot.entry

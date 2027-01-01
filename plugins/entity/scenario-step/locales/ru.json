@@ -18,5 +18,7 @@
   "field-asynchronous-purpose": "Признак асинхронного выполнения шага.",
   "field-name-purpose": "Название шага сценария.",
   "field-order-purpose": "Порядковый номер шага.",
-  "field-stepMessage-purpose": "Сообщение или вызов на данном шаге."
+  "field-stepMessage-purpose": "Сообщение или вызов на данном шаге.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

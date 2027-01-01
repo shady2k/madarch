@@ -163,6 +163,7 @@ export function resolveComposition(
   // Do not let activateRequiredDependencies mask an explicit request to disable a required plugin dependency.
   const validationActive = new Set([...active].filter((id) => !blocked.has(id)));
   validateRemaining(protectedIds, validationActive, new Set([...blocked, ...removed]), before, graph, policy);
+  policy.validateSelection?.(active);
   return {
     enable: [...next],
     disable: [...removed],

@@ -10,6 +10,7 @@
       "legacyId": "pilot.entry",
       "schema": {
         "dag": "root",
+        "sources": ["madarch.internal.entity-catalog"],
         "prefix": "pilot-entry",
         "catalogId": "pack.pilot-sandbox.pilot-entry",
         "kind": "pilot.entry",
@@ -54,5 +55,5 @@
       }
     }
   ],
-  "digest": "4d5f8aa695e131447f4a6e7114a8e6b1d40711186024def2c244648b0ab6368b"
+  "digest": "74a52f8bf7c9a9c766de89fd0a35d4c4d8b6a4a55091f41c4f3c84885b47d663"
 }

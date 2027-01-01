@@ -34,5 +34,7 @@
   "field-identifier-purpose": "Unique code of the glossary term.",
   "field-name-purpose": "Canonical term name.",
   "field-status-purpose": "Approval status of the term definition.",
-  "field-synonyms-purpose": "Alternative names or aliases for the term."
+  "field-synonyms-purpose": "Alternative names or aliases for the term.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

@@ -45,7 +45,7 @@ export const schema = {
         labels: { en: ["Release in repository", "Has release"], ru: ["Выпуск в репозитории", "Содержит выпуск"] },
       },
     ],
-    out: ["contains", "hasDistributionArtifact", "ops.release-repository"],
+    out: ["has-statement", "contains", "hasDistributionArtifact", "ops.release-repository"],
     in: ["deploysRelease", "contains"],
   },
   presentation: {

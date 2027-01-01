@@ -37,5 +37,7 @@
   "field-name-purpose": "Short name of the goal.",
   "field-status-purpose": "Current progress status of the goal.",
   "field-summary-purpose": "Brief explanation of the intended outcome.",
-  "field-target-purpose": "Target numeric or qualitative threshold to achieve."
+  "field-target-purpose": "Target numeric or qualitative threshold to achieve.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

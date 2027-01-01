@@ -33,6 +33,11 @@
       }
     ],
     "plugins": [
+      "feature",
+      "goal",
+      "organization",
+      "product",
+      "team",
       "graph",
       "source.git",
       "source.worktree",

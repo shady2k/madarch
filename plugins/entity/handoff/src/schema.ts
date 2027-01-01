@@ -40,7 +40,7 @@ export const schema = {
   key: ["title"],
   relations: {
     acyclic: ["partOf"],
-    out: ["references", "partOf", "dependsOn"],
+    out: ["has-statement", "references", "partOf", "dependsOn"],
     in: ["documents", "references"],
   },
   presentation: {

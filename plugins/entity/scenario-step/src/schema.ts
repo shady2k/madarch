@@ -45,7 +45,7 @@ export const schema = {
         },
       },
     ],
-    out: ["scenario-step-scenario"],
+    out: ["has-statement", "scenario-step-scenario"],
     in: [],
   },
   presentation: {

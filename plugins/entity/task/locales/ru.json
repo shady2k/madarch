@@ -59,5 +59,7 @@
   "field-summary-purpose": "Краткая суть задачи.",
   "field-tags-purpose": "Теги для группировки и поиска задач.",
   "field-title-purpose": "Заголовок задачи.",
-  "field-tracker-purpose": "Внешний трекер задач."
+  "field-tracker-purpose": "Внешний трекер задач.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

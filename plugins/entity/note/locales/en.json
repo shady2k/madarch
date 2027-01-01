@@ -18,5 +18,7 @@
   "title": "Note",
   "field-body-purpose": "Full text content of the note.",
   "field-tags-purpose": "Topic labels for organizing notes.",
-  "field-title-purpose": "Short title of the note."
+  "field-title-purpose": "Short title of the note.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

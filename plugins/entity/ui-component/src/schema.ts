@@ -42,7 +42,7 @@ export const schema = {
         labels: { en: ["Realises", "Realised by"], ru: ["Реализует", "Реализуется"] },
       },
     ] as const,
-    out: ["realises", "documents", "dependsOn"],
+    out: ["has-statement", "realises", "documents", "dependsOn"],
     in: ["usesComponent", "documents", "refines", "dependsOn"],
   },
   presentation: {

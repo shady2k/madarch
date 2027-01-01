@@ -9,6 +9,7 @@ import type {
 export interface PluginPolicy {
   readonly required?: ReadonlyMap<string, NonNullable<WorkspacePlugin["requiredReason"]>>;
   readonly defaults?: ReadonlySet<string>;
+  readonly validateSelection?: (active: ReadonlySet<string>) => void;
   /** A storage provider can replace another only when the runtime says it is ready to serve data. */
   readonly storageReady?: (pluginId: string, contract: ContractRef) => boolean;
 }

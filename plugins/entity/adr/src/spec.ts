@@ -138,6 +138,7 @@ export const ADR_TYPE_RULE = Object.freeze({
   relations: RELATION_RULES,
   presentation: Object.freeze({ version: "1.0.0" as const, bodyFields: BODY_FIELDS, acceptsBlocks: true }),
   grounding: Object.freeze({
+    publication: { field: ADR_FIELD_KEYS.status, values: ["accepted"] satisfies readonly AdrStatus[] },
     blocks: Object.freeze([
       Object.freeze({ field: "context", kind: "field" as const }),
       Object.freeze({ field: "decision", kind: "field" as const }),
@@ -210,7 +211,7 @@ function toAdrListItem(adr: AdrEntity): AdrListItem {
     summary: typeof view["summary"] === "string" ? view["summary"] : null,
     createdBy: typeof view["createdBy"] === "string" ? view["createdBy"] : null,
   };
-  if ("confirmation" in view && view["confirmation"] !== undefined) {
+  if (Object.hasOwn(view, "confirmation") && Reflect.get(view, "confirmation") !== undefined) {
     Object.assign(out, { confirmation: view["confirmation"] });
   } else {
     Reflect.deleteProperty(out, "confirmation");

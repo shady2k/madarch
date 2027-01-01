@@ -61,5 +61,7 @@
   "field-status-purpose": "Статус жизненного цикла решения.",
   "field-summary-purpose": "Краткое резюме решения.",
   "field-tags-purpose": "Теги для группировки и фильтрации решений.",
-  "field-title-purpose": "Короткий заголовок решения."
+  "field-title-purpose": "Короткий заголовок решения.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

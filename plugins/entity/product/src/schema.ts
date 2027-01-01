@@ -51,7 +51,7 @@ export const schema = {
         labels: { en: ["Has system", "System of"], ru: ["Содержит систему", "Входит в продукт"] },
       },
     ],
-    out: ["hasGoal", "hasSystem", "ownedBy", "hasPart", "relatesTo"],
+    out: ["has-statement", "hasGoal", "hasSystem", "ownedBy", "hasPart", "relatesTo"],
     in: ["partOf", "owns", "documents", "relatesTo", "milestone-product", "appliesTo", "affects", "known-issue-scope"],
   },
   presentation: {

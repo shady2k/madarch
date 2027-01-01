@@ -32,5 +32,7 @@
   "field-summary-purpose": "Brief summary of changes introduced by the PR.",
   "field-targetBranch-purpose": "Destination branch to merge into.",
   "field-title-purpose": "Short title of the pull request.",
-  "field-url-purpose": "Direct web URL to the pull request."
+  "field-url-purpose": "Direct web URL to the pull request.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

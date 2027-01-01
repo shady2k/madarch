@@ -20,5 +20,7 @@
   "field-skillVersion-purpose": "Версия описания навыка.",
   "field-source-purpose": "Источник происхождения навыка.",
   "field-status-purpose": "Текущий статус навыка.",
-  "field-summary-purpose": "Краткое описание возможностей навыка."
+  "field-summary-purpose": "Краткое описание возможностей навыка.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

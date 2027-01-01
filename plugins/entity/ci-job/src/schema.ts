@@ -43,7 +43,7 @@ export const schema = {
         labels: { en: ["Job in workflow", "Has CI job"], ru: ["Задача в процессе CI", "Содержит задачу CI"] },
       },
     ],
-    out: ["code.ci-job-workflow"],
+    out: ["has-statement", "code.ci-job-workflow"],
     in: [],
   },
   presentation: {

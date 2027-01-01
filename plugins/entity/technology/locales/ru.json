@@ -12,5 +12,7 @@
   "title": "Технология",
   "field-name-purpose": "Название технологии или инструмента.",
   "field-purpose-purpose": "Назначение технологии в стеке.",
-  "field-techVersion-purpose": "Используемая версия технологии."
+  "field-techVersion-purpose": "Используемая версия технологии.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

@@ -20,5 +20,7 @@
   "field-goals-purpose": "Key outcomes the persona wants to achieve.",
   "field-name-purpose": "Name of the user persona.",
   "field-pains-purpose": "Frustrations and obstacles the persona faces.",
-  "field-summary-purpose": "Brief profile overview of the persona."
+  "field-summary-purpose": "Brief profile overview of the persona.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }
