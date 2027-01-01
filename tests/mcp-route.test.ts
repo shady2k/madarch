@@ -1,14 +1,13 @@
 import { z } from "zod";
 import { graphValue, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
-import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
 import { listTools, invokeTool } from "../plugins/interface/mcp/src/tools.ts";
 import { textSchema } from "../packages/graph-query/src/graph-query.operation-schemas.ts";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { auth, authStore, type AuthGrant, type AuthStore } from "../packages/contracts/auth/src/index.ts";
 import { mcp } from "../packages/contracts/mcp/src/index.ts";
-import { operations, type OperationProvider, type OperationSpec } from "../packages/contracts/operations/src/index.ts";
+import { defineOperation, operations, type OperationProvider, type OperationSpec } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { authOperations, createLocalAuth } from "../plugins/auth/local/src/index.ts";
@@ -19,12 +18,16 @@ import { createWeb } from "../plugins/interface/web/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 
-const taskList = defineEntityTestOperation("task.list", z.object({ items: z.array(z.string()) }));
-const taskCreate = defineEntityTestOperation("task.create", z.object({ id: z.string() }));
-const adrList = defineEntityTestOperation("adr.list", z.object({ items: z.array(z.string()) }));
-const softwareList = defineEntityTestOperation("software-system.list", z.object({ items: z.array(z.string()) }));
-const repositoryList = defineEntityTestOperation("repository.list", z.object({ items: z.array(z.string()) }));
-const mismatchList = defineEntityTestOperation("mismatch.list", z.literal("ok"));
+const listReply = z.object({ items: z.array(z.string()) });
+type ListReply = z.infer<typeof listReply>;
+const taskList = defineOperation<GraphRow, ListReply>("task.list", (raw) => listReply.parse(raw));
+const taskCreate = defineOperation<GraphRow, { id: string }>("task.create", (raw) =>
+  z.object({ id: z.string() }).parse(raw),
+);
+const adrList = defineOperation<GraphRow, ListReply>("adr.list", (raw) => listReply.parse(raw));
+const softwareList = defineOperation<GraphRow, ListReply>("software-system.list", (raw) => listReply.parse(raw));
+const repositoryList = defineOperation<GraphRow, ListReply>("repository.list", (raw) => listReply.parse(raw));
+const mismatchList = defineOperation<GraphRow, "ok">("mismatch.list", (raw) => z.literal("ok").parse(raw));
 
 const TOKEN = `client.${"a".repeat(43)}`;
 const TOKEN_HASH = createHash("sha256").update(TOKEN).digest("hex");
