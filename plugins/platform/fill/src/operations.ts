@@ -11,32 +11,43 @@ import {
   runConfiguredSchema,
 } from "./fill.operation-schemas.ts";
 import type { createFillService } from "./orchestrator.ts";
-type Rec = Record<string, unknown>;
-const isRec = (v: unknown): v is Rec => typeof v === "object" && v !== null && !Array.isArray(v);
+type RawInput = Parameters<O.OperationSpec["handler"]>[0];
+const isRec = (v: RawInput): v is object => typeof v === "object" && v !== null && !Array.isArray(v);
 const bad = (k: string): never => {
   throw new Error(`Invalid ${k}`);
 };
-const cStr = (v: unknown, k: string) => (typeof v === "string" && v.trim() ? v.trim() : bad(k));
-const cList = (v: unknown, k: string) =>
-  Array.isArray(v) && v.every((i) => typeof i === "string" && i.trim()) ? (v as string[]).map((i) => i.trim()) : bad(k);
-const cPos = (v: unknown, k: string) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : bad(k));
-const pick = <T>(o: Rec, ks: readonly string[], fn: (v: unknown, k: string) => T) =>
-  Object.fromEntries(ks.flatMap((k) => (o[k] === undefined ? [] : [[k, fn(o[k], k)]]))) as Record<string, T>;
-const cMap = (v: unknown, k: string): Readonly<Record<string, string>> => {
-  if (!Array.isArray(v)) bad(k);
+const cStr = (v: RawInput, k: string) => (typeof v === "string" && v.trim() ? v.trim() : bad(k));
+const cList = (v: RawInput, k: string) => (Array.isArray(v) ? v.map((item) => cStr(item, k)) : bad(k));
+const cPos = (v: RawInput, k: string) => (typeof v === "number" && Number.isInteger(v) && v > 0 ? v : bad(k));
+function pick<K extends string, T>(o: object, keys: readonly K[], parse: (v: RawInput, k: K) => T) {
+  const picked: Partial<Record<K, T>> = {};
+  for (const key of keys) {
+    const value: RawInput = Reflect.get(o, key);
+    if (value !== undefined) picked[key] = parse(value, key);
+  }
+  return picked;
+}
+function assignment(entry: RawInput): readonly [string, string] {
+  if (!isRec(entry)) return bad("assignments");
+  return [
+    cStr("kind" in entry ? entry.kind : undefined, "assignments"),
+    cStr("producerId" in entry ? entry.producerId : undefined, "assignments"),
+  ];
+}
+function parseAssignments(raw: object): { assignments?: Readonly<Record<string, string>> } {
+  const assignments = "assignments" in raw ? raw.assignments : undefined;
+  if (assignments === undefined) return {};
+  if (!Array.isArray(assignments)) return bad("assignments");
   const out: Record<string, string> = {};
-  for (const item of v as unknown[]) {
-    if (!isRec(item)) return bad(k);
-    const entry = item;
-    const kind = cStr(entry.kind, k);
-    const producerId = cStr(entry.producerId, k);
-    if (out[kind] !== undefined) bad(k);
+  for (const entry of assignments) {
+    const [kind, producerId] = assignment(entry);
+    if (out[kind] !== undefined) return bad("assignments");
     out[kind] = producerId;
   }
-  return out;
-};
+  return { assignments: out };
+}
 const parsePlan = (
-  i: unknown,
+  r: object | undefined,
   sourceRoot?: string,
 ): {
   producers?: readonly string[];
@@ -44,17 +55,15 @@ const parsePlan = (
   assignments?: Readonly<Record<string, string>>;
   source?: F.FillSource;
 } => {
-  if (i === undefined) return {};
-  if (!isRec(i)) bad("input");
-  const r = i as Rec;
+  if (r === undefined) return {};
   return {
     ...pick(r, ["producers", "kinds"], cList),
-    ...(r.assignments !== undefined ? { assignments: cMap(r.assignments, "assignments") } : {}),
-    ...(r.source !== undefined ? { source: parseSource(r.source, sourceRoot) } : {}),
+    ...parseAssignments(r),
+    ...("source" in r && r.source !== undefined ? { source: parseSource(r.source, sourceRoot) } : {}),
   };
 };
-function parseSource(source: unknown, root?: string): F.FillSource {
-  if (!isRec(source) || source.id === undefined) return sourceInput(source, root, cStr, cList);
+function parseSource(source: RawInput, root?: string): F.FillSource {
+  if (!isRec(source) || !("id" in source) || source.id === undefined) return sourceInput(source, root);
   return {
     kind: "git-repo",
     path: "",
@@ -63,16 +72,15 @@ function parseSource(source: unknown, root?: string): F.FillSource {
     ...pick(source, ["include", "exclude"], cList),
   };
 }
-const parseRun = (i: unknown, sourceRoot?: string) => {
-  if (!isRec(i) || (i.budget !== undefined && !isRec(i.budget))) bad("input");
-  const r = i as Rec;
-  const b = isRec(r.budget)
-    ? (pick(r.budget, ["maxTurns", "maxTokens", "timeoutMs"], cPos) as F.FillBudget)
-    : undefined;
+const parseRun = (r: object, sourceRoot?: string): Omit<F.FillRunInput, "scope"> => {
+  const budget = "budget" in r ? r.budget : undefined;
+  if (budget !== undefined && !isRec(budget)) return bad("input");
+  const b: F.FillBudget | undefined =
+    budget === undefined ? undefined : pick(budget, ["maxTurns", "maxTokens", "timeoutMs"], cPos);
   return {
-    source: parseSource(r.source, sourceRoot),
+    source: parseSource("source" in r ? r.source : undefined, sourceRoot),
     ...pick(r, ["producers", "kinds"], cList),
-    ...(r.assignments !== undefined ? { assignments: cMap(r.assignments, "assignments") } : {}),
+    ...parseAssignments(r),
     ...(b ? { budget: b } : {}),
     ...pick(r, ["requestId", "validFrom", "verifiedAt"], cStr),
   };
@@ -86,7 +94,19 @@ const dispatch: O.OperationDispatch = {
     forward: [["producers"], ["kinds"], ["assignments"]],
     problemPath: ["blockedByAi"],
     hint: "ai-unavailable-hint",
-    action: { label: "ai-unavailable-action", href: "#settings?section=plugins" },
+    readyPath: ["aiAvailable"],
+    details: {
+      operation: "ai.settings.policy.get",
+      label: "ai-available",
+      fields: [
+        { label: "ai-profile", path: ["profileId"] },
+        { label: "ai-model", path: ["model"] },
+      ],
+    },
+    readyActionLabel: "ai-configure",
+    loadingHint: "ai-checking",
+    errorHint: "ai-check-error",
+    action: { label: "ai-unavailable-action", href: "#settings?section=ai-agent" },
   },
   fields: [
     { path: ["source", "revision"], label: "source", type: "string" },
@@ -108,6 +128,7 @@ const dispatch: O.OperationDispatch = {
   locales: {
     en: {
       source: "Git revision (optional)",
+      "source-placeholder": "Branch, tag, or commit hash",
       kinds: "Entity types",
       producers: "Fill mode",
       "producers-deterministic": "Deterministic (0 tokens)",
@@ -121,12 +142,18 @@ const dispatch: O.OperationDispatch = {
       "budget-timeout-ms": "AI timeout (ms)",
       "budget-timeout-ms-hint":
         "Optional positive timeout in milliseconds; leave empty to use the server AI budget defaults.",
-      "ai-unavailable-hint":
-        "AI mode is selected, but no AI profile is configured. Set MADARCH_AI_PROFILES and MADARCH_AI_POLICIES for the madarch server, or run the fill through an external agent (CLI/MCP).",
-      "ai-unavailable-action": "Open settings",
+      "ai-unavailable-hint": "Configure and enable an AI agent to run this mode.",
+      "ai-unavailable-action": "Go to Settings → AI agent",
+      "ai-available": "AI agent is ready",
+      "ai-profile": "Profile",
+      "ai-model": "Model",
+      "ai-configure": "Configure",
+      "ai-checking": "Checking AI agent settings…",
+      "ai-check-error": "Could not check the AI agent settings.",
     },
     ru: {
       source: "Ревизия Git (необязательно)",
+      "source-placeholder": "Ветка, тег или хеш коммита",
       kinds: "Типы сущностей",
       producers: "Режим заполнения",
       "producers-deterministic": "Детерминированно (0 токенов)",
@@ -142,9 +169,14 @@ const dispatch: O.OperationDispatch = {
       "budget-timeout-ms": "Таймаут ИИ (мс)",
       "budget-timeout-ms-hint":
         "Необязательный положительный таймаут в миллисекундах; оставьте пустым, чтобы использовать бюджет ИИ по умолчанию.",
-      "ai-unavailable-hint":
-        "Выбран режим с ИИ, но AI-профиль не настроен. Укажите MADARCH_AI_PROFILES и MADARCH_AI_POLICIES для сервера madarch или запустите заполнение через внешний агент (CLI/MCP).",
-      "ai-unavailable-action": "Открыть настройки",
+      "ai-unavailable-hint": "Настройте и включите ИИ-агента, чтобы запустить заполнение в этом режиме.",
+      "ai-unavailable-action": "Перейти в Настройки → ИИ-агент",
+      "ai-available": "ИИ-агент готов к запуску",
+      "ai-profile": "Профиль",
+      "ai-model": "Модель",
+      "ai-configure": "Настроить",
+      "ai-checking": "Проверяем настройки ИИ-агента…",
+      "ai-check-error": "Не удалось проверить настройки ИИ-агента.",
     },
   },
 };
@@ -152,13 +184,12 @@ const scopeOf = (c: O.OperationContext) =>
   !c.workspaceId || !c.principal.id || !c.revision
     ? bad("Forbidden")
     : { graphId: c.workspaceId, subject: c.principal.id, revision: c.revision };
-type RdFn = (r: unknown, c: O.OperationContext) => unknown;
-const rd = (
+const rd = <Out extends object>(
   name: string,
   description: string,
   locales: O.OperationLocales,
   inputSchema: O.OperationSchema,
-  h: RdFn,
+  h: (...args: Parameters<O.OperationSpec["handler"]>) => Out | Promise<Out>,
   optionalInput?: true,
 ) =>
   Object.freeze<O.OperationSpec>({
@@ -196,13 +227,15 @@ function buildRunOp(
         : runSchema,
     ...(connected ? { dispatch } : {}),
     validate: (input) => {
+      if (!isRec(input)) return bad("input");
       parseRun(input, sourceRoot);
       return true;
     },
     inputDescription: "{ source: { revision?, include?, exclude? }, producers?, kinds?, budget? }",
     inputExample: connected ? { source: { id: "connected-source-id" } } : { source: { path: "/path/to/source" } },
     async handler(r, c) {
-      const inp = { ...(parseRun(r, sourceRoot) as Parameters<F.FillService["run"]>[0]), scope: scopeOf(c) };
+      if (!isRec(r)) return bad("input");
+      const inp = { ...parseRun(r, sourceRoot), scope: scopeOf(c) };
       const rep = await svc.runWithPrincipal(inp, c.signal, c.runPrincipal, c.scopedInvoke ?? c.invoke);
       return Object.freeze({ outcome: rep.outcome, value: rep });
     },
@@ -215,6 +248,7 @@ function buildPlanOp(svc: ReturnType<typeof createFillService>, sourceRoot?: str
     FILL_LOC.plan,
     planSchema,
     (r, c) => {
+      if (r !== undefined && !isRec(r)) return bad("input");
       const p = parsePlan(r, sourceRoot);
       return svc.planAsync(
         p.producers,

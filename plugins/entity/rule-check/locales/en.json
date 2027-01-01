@@ -13,5 +13,10 @@
   "value-error": "Error",
   "value-failed": "Failed",
   "value-passed": "Passed",
-  "value-skipped": "Skipped"
+  "value-skipped": "Skipped",
+  "field-checkedAt-purpose": "Timestamp when the rule check ran.",
+  "field-checkerRevision-purpose": "Version or commit of the checker that ran.",
+  "field-details-purpose": "Diagnostic output and evidence from the check.",
+  "field-outcome-purpose": "Pass, fail, or warning result of the check.",
+  "field-ruleVersion-purpose": "Version of the rule evaluated during the check."
 }

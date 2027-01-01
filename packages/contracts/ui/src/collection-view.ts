@@ -1,3 +1,4 @@
+import type { ReactNode } from "./runtime.ts";
 import type {
   JsonValue,
   ObjectRef,
@@ -45,7 +46,7 @@ export interface UiCollectionRowControls {
   readonly actions?: readonly UiRowAction[];
   readonly href?: string;
   readonly onOpen?: () => void;
-  readonly subtitle?: string;
+  readonly subtitle?: import("react").ReactNode;
   readonly testId?: string;
 }
 
@@ -76,6 +77,9 @@ export interface UiCollectionViewProps {
     readonly labelField: string;
     readonly keyField?: string;
     readonly typeField?: string;
+    readonly rulesField?: string;
+    readonly purposeField?: string;
+    readonly hintField?: string;
     readonly copyField?: string;
     readonly testId?: string;
   };
@@ -83,12 +87,20 @@ export interface UiCollectionViewProps {
   readonly views: readonly { readonly ref: ObjectRef; readonly title: string; readonly isDefault?: boolean }[];
   readonly active?: ObjectRef;
   readonly fields: readonly RowFieldMeta[];
+  readonly searchPlaceholder?: string;
   readonly state: { readonly search: string; readonly offset: number; readonly limit: number; readonly busy: boolean };
   readonly allowed: readonly UiIntent["kind"][];
   readonly onIntent: (event: UiIntent) => void;
   readonly rowControls?: (row: Readonly<Record<string, JsonValue>>) => UiCollectionRowControls | undefined;
   readonly mobileColumns?: readonly string[];
-  readonly filterPanel?: unknown;
+  /** Optional mobile card layout: columns shown on the top row above the primary title. */
+  readonly mobileHeaderColumns?: readonly string[];
+  /** Optional mobile card layout: trailing columns shown on their own bottom row. */
+  readonly mobileFooterColumns?: readonly string[];
+  /** Optional mobile card layout: render secondary/middle columns as stacked labeled rows preserving `—`. */
+  readonly mobileLabeledRows?: boolean;
+  readonly columnWidths?: Readonly<Record<string, string>>;
+  readonly filterPanel?: ReactNode;
   readonly statusIcons?: boolean;
   readonly showStatusLabels?: boolean;
   readonly columnsOnly?: boolean;
@@ -101,13 +113,36 @@ export interface UiCollectionViewProps {
   readonly empty?: {
     readonly title: string;
     readonly description?: string;
+    readonly action?: ReactNode | { readonly label: string; readonly href?: string; readonly onClick?: () => void };
     readonly reset?: () => void;
     readonly testId?: string;
   };
+  /** Use a full-width summary list with metadata and actions alongside the title. */
+  readonly summaryList?: boolean;
   readonly compact?: boolean;
-  readonly viewActions?: unknown;
+  readonly viewActions?: ReactNode;
   readonly showSingleView?: boolean;
   readonly hideChrome?: boolean;
+  /** Hide the view-description line under the view tabs. */
+  readonly hideViewDescription?: boolean;
+  /** Built-in live stream mode: `none` renders no controls, `live`/`paused` render the toggle. */
+  readonly liveStream?: "none" | "live" | "paused";
+  readonly "live-stream"?: "none" | "live" | "paused";
+  /** Built-in new-events buffer bar visibility mode. */
+  readonly liveBuffer?: "none" | "paused" | "scroll";
+  readonly "live-buffer"?: "none" | "paused" | "scroll";
+  readonly liveLabelLive?: string;
+  readonly "live-label-live"?: string;
+  readonly liveLabelPaused?: string;
+  readonly "live-label-paused"?: string;
+  readonly liveBufferCount?: number;
+  readonly "live-buffer-count"?: number;
+  readonly liveBufferMessage?: string;
+  readonly "live-buffer-message"?: string;
+  readonly liveBufferAction?: string;
+  readonly "live-buffer-action"?: string;
+  readonly onLiveModeChange?: (mode: "live" | "paused") => void;
+  readonly onLiveFlush?: () => void;
 }
 
 export interface UiViewDescriptionProps {
@@ -126,7 +161,8 @@ export interface UiViewSelectorProps {
   readonly views: readonly { readonly ref: ObjectRef; readonly title: string; readonly isDefault?: boolean }[];
   readonly active?: ObjectRef;
   readonly description?: UiViewDescriptionProps;
-  readonly actions?: unknown;
+  readonly hideDefaultBadge?: boolean;
+  readonly actions?: ReactNode;
   readonly showSingleView?: boolean;
   readonly canSave: boolean;
   readonly canAbout: boolean;
@@ -140,12 +176,16 @@ export type UiViewToolPanel = "filters" | "sort" | "group" | "columns" | "view";
 
 export interface UiViewToolsProps {
   readonly search: string;
+  readonly searchPlaceholder?: string;
   readonly shownCount: number;
   readonly totalCount: number;
   readonly activePanel?: UiViewToolPanel | null;
   readonly hasFilters?: boolean;
   readonly hasSort?: boolean;
   readonly hasGroup?: boolean;
+  readonly display?: ViewDisplayMode;
+  readonly onDisplayChange?: (mode: ViewDisplayMode) => void;
+  readonly actions?: ReactNode;
   readonly onSearch: (text: string) => void;
   readonly onTogglePanel: (panel: UiViewToolPanel) => void;
 }

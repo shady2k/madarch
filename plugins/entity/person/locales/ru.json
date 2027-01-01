@@ -1,4 +1,6 @@
 {
+  "rel-owned-by:inverse": "Входящая: Принадлежит",
+  "rel-owned-by:forward": "Принадлежит",
   "assignee-unlinked": "Исполнитель не связан с карточкой.",
   "description": "Роли и зоны ответственности",
   "field-contacts": "Контакты",
@@ -48,5 +50,13 @@
   "space": "Сущности",
   "task-progress": "Выполнено {{done}} из {{total}} задач",
   "tasks-unavailable": "Задачи недоступны.",
-  "title": "Человек"
+  "title": "Человек",
+  "field-contacts-purpose": "Дополнительные контактные данные.",
+  "field-email-purpose": "Основной адрес электронной почты.",
+  "field-handle-purpose": "Никнейм или логин.",
+  "field-identity-purpose": "Связанный идентификатор профиля.",
+  "field-name-purpose": "Имя и фамилия человека.",
+  "field-responsibility-purpose": "Зона ответственности.",
+  "field-role-purpose": "Роль или должность.",
+  "field-uid-purpose": "Уникальный идентификатор в каталоге."
 }

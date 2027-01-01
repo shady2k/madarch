@@ -1,3 +1,5 @@
+import type { RawWorkspaceRecord } from "@madarch/contract-workspace-state";
+
 const DEFAULT_CONTENT_LANGUAGE = "en";
 
 const GRANDFATHERED = [
@@ -71,7 +73,7 @@ function formatLangTag(groups: Record<string, string | undefined>): string {
   return [lang.toLowerCase(), ...formatSubtags(groups)].join("-");
 }
 
-function normalizeContentLanguage(value: unknown): string {
+function normalizeContentLanguage(value: string): string {
   if (typeof value !== "string") throw new Error("Invalid contentLanguage");
   const trimmed = value.trim();
   if (!trimmed || /\s/.test(trimmed)) throw new Error("Invalid contentLanguage");
@@ -83,15 +85,15 @@ function normalizeContentLanguage(value: unknown): string {
   return formatLangTag(match.groups);
 }
 
-export function parseOptionalContentLanguage(value: unknown): string | undefined {
+export function parseOptionalContentLanguage(value: RawWorkspaceRecord["contentLanguage"]): string | undefined {
   return value === undefined ? undefined : normalizeContentLanguage(value);
 }
 
-export function readStrictContentLanguage(value: unknown): string {
+export function readStrictContentLanguage(value: RawWorkspaceRecord["contentLanguage"]): string {
   return value === undefined ? DEFAULT_CONTENT_LANGUAGE : normalizeContentLanguage(value);
 }
 
-export function readContentLanguage(value: unknown): string {
+export function readContentLanguage(value: RawWorkspaceRecord["contentLanguage"]): string {
   if (value === undefined) return DEFAULT_CONTENT_LANGUAGE;
   try {
     return normalizeContentLanguage(value);
@@ -135,7 +137,7 @@ export function normalizeTranslationLanguagesLenient(value: readonly string[], s
 
 const DEFAULT_TIME_ZONE = "UTC";
 
-function normalizeTimeZoneValue(value: unknown): string {
+function normalizeTimeZoneValue(value: string): string {
   if (typeof value !== "string") throw new Error("Invalid timeZone");
   const trimmed = value.trim();
   if (!trimmed || /\s/.test(trimmed)) throw new Error("Invalid timeZone");
@@ -146,15 +148,15 @@ function normalizeTimeZoneValue(value: unknown): string {
   }
 }
 
-export function parseOptionalTimeZone(value: unknown): string | undefined {
+export function parseOptionalTimeZone(value: RawWorkspaceRecord["timeZone"]): string | undefined {
   return value === undefined ? undefined : normalizeTimeZoneValue(value);
 }
 
-export function readStrictTimeZone(value: unknown): string {
+export function readStrictTimeZone(value: RawWorkspaceRecord["timeZone"]): string {
   return value === undefined ? DEFAULT_TIME_ZONE : normalizeTimeZoneValue(value);
 }
 
-export function readTimeZone(value: unknown): string {
+export function readTimeZone(value: RawWorkspaceRecord["timeZone"]): string {
   if (value === undefined) return DEFAULT_TIME_ZONE;
   try {
     return normalizeTimeZoneValue(value);

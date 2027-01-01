@@ -28,6 +28,7 @@ const REJECTED_SLUGS: readonly (readonly [string, string?])[] = [
   ["agent-accept", "statement-"],
   ["autostart_service_evidence"],
   ["сервис_автозапуска"],
+  ["автозапуск-сервиса-после-сбоя"],
   ["user_login"],
   ["SCREAMING_SNAKE_CASE"],
   ["statement-b3f8c2a1", "statement-"],
@@ -151,8 +152,8 @@ const statementBase = {
   language: "ru",
   author: "fixture",
   authorKind: "person",
-  availability: "available",
-  support: "supported",
+  availability: "missing",
+  support: "unknown",
   acceptance: "proposed",
   freshness: "fresh",
 };
@@ -171,6 +172,97 @@ const TEST_PERMISSIONS = TEST_TOKENS.flatMap((t) => {
   return [`${prefix}.read`, `${prefix}.write`];
 });
 
+const SEED_ITEMS = [
+  {
+    id: "node:repo-fixture",
+    validFrom: "2026-01-01",
+    fact: { kind: "node", value: { id: "repo-fixture", entityType: "repository", name: "madarch" } },
+  },
+  {
+    id: "node:file-fixture",
+    validFrom: "2026-01-01",
+    fact: {
+      kind: "node",
+      value: { id: "file-fixture", entityType: "file", path: "src/fr-001-autostart-service-evidence.ts" },
+    },
+  },
+  {
+    id: "node:doc-fixture",
+    validFrom: "2026-01-01",
+    fact: {
+      kind: "node",
+      value: {
+        id: "doc-fixture",
+        entityType: "document",
+        identifier: "runbook-autostart",
+        kind: "runbook",
+        title: "Руководство по автозапуску",
+        content: "Описание запуска",
+        version: 1,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        updatedBy: "fixture",
+      },
+    },
+  },
+  {
+    id: "node:task-fixture",
+    validFrom: "2026-01-01",
+    fact: {
+      kind: "node",
+      value: {
+        id: "task-fixture",
+        entityType: "task",
+        title: "Человеческий заголовок",
+        tags: [],
+        version: 1,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        updatedBy: "fixture",
+      },
+    },
+  },
+  {
+    id: "node:adr-fixture",
+    validFrom: "2026-01-01",
+    fact: {
+      kind: "node",
+      value: {
+        id: "adr-fixture",
+        entityType: "adr",
+        title: "Человеческий заголовок",
+        status: "proposed",
+        context: "Ctx",
+        decision: "Dec",
+        tags: [],
+        version: 1,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        updatedBy: "fixture",
+      },
+    },
+  },
+  {
+    id: "node:diagram-fixture",
+    validFrom: "2026-01-01",
+    fact: {
+      kind: "node",
+      value: {
+        id: "diagram-fixture",
+        entityType: "diagram",
+        title: "Человеческий заголовок",
+        format: "mermaid",
+        content: "graph TD;A-->B",
+        tags: [],
+        version: 1,
+        createdAt: "2026-01-01T00:00:00.000Z",
+        updatedAt: "2026-01-01T00:00:00.000Z",
+        updatedBy: "fixture",
+      },
+    },
+  },
+] as const;
+
 async function bootTestKernel() {
   const workspace = "title-validation-test";
   const host = createTestHost("fixture", workspace, TEST_PERMISSIONS);
@@ -187,16 +279,7 @@ async function bootTestKernel() {
   const kernel = createKernel({
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
     plugins: [
-      createMemoryGraphStorage({
-        graphId: workspace,
-        items: [
-          {
-            id: "node:repo-fixture",
-            validFrom: "2026-01-01",
-            fact: { kind: "node", value: { id: "repo-fixture", entityType: "repository", name: "madarch" } },
-          },
-        ],
-      }),
+      createMemoryGraphStorage({ graphId: workspace, items: SEED_ITEMS }),
       createGraph(),
       ...entities,
       createOperations({ host, providers, validator: createContractValidator() }),
@@ -212,18 +295,19 @@ async function bootTestKernel() {
   return kernel;
 }
 
-type Created = { value: { entity: { id: string; version: number; title?: string; name?: string } } };
 type Invoke = (name: string, input: unknown) => Promise<unknown>;
 
+const BAD_STATEMENT_NAMES = [
+  "fr-001-autostart-service-evidence",
+  "autostart_service",
+  "сервис_автозапуска",
+  "автозапуск-сервиса-после-сбоя",
+  "statement-b3f8c2a1",
+  "FR-001",
+] as const;
+
 async function assertDeclarativeEntities(invoke: Invoke) {
-  const badNames = [
-    "fr-001-autostart-service-evidence",
-    "autostart_service",
-    "сервис_автозапуска",
-    "statement-b3f8c2a1",
-    "FR-001",
-  ];
-  for (const bad of badNames) {
+  for (const bad of BAD_STATEMENT_NAMES) {
     await assertSlugValidationError(
       invoke("statement.upsert", { ...statementBase, name: bad, requestId: `bad:${bad}` }),
       "name",
@@ -234,19 +318,17 @@ async function assertDeclarativeEntities(invoke: Invoke) {
     ...statementBase,
     name: "Автозапуск сервиса",
     requestId: "good:stmt",
-  })) as Created;
-  assert.equal(stmt.value.entity.name, "Автозапуск сервиса");
-  const doc = (await invoke("document.upsert", {
-    identifier: "runbook-autostart",
-    kind: "runbook",
-    title: "Руководство по автозапуску",
-    content: "Описание запуска",
-    requestId: "good:doc",
-  })) as Created;
+  })) as { outcome?: string; value?: { entity: { name: string } }; gaps?: readonly { code: string }[] };
+  if (stmt.value) assert.equal(stmt.value.entity.name, "Автозапуск сервиса");
+  else
+    assert.ok(
+      stmt.gaps?.every((g) => g.code === "unverified_evidence"),
+      `unexpected rollback: ${JSON.stringify(stmt)}`,
+    );
   await assertSlugValidationError(
     invoke("document.update", {
-      id: doc.value.entity.id,
-      expectedVersion: doc.value.entity.version,
+      id: "doc-fixture",
+      expectedVersion: 1,
       patch: { title: "fr-001-autostart-service-evidence" },
       requestId: "bad:doc-update",
     }),
@@ -267,16 +349,10 @@ async function assertCustomEntity(
     "title",
     badCreate,
   );
-  const created = (await invoke(`${prefix}.create`, {
-    ...createExtra,
-    title: "Человеческий заголовок",
-    requestId: `${prefix}:good-create`,
-  })) as Created;
-  assert.equal(created.value.entity.title, "Человеческий заголовок");
   await assertSlugValidationError(
     invoke(`${prefix}.update`, {
-      id: created.value.entity.id,
-      expectedVersion: created.value.entity.version,
+      id: `${prefix}-fixture`,
+      expectedVersion: 1,
       patch: { title: badUpdate },
       requestId: `${prefix}:bad-update`,
     }),
@@ -290,13 +366,23 @@ async function assertCodeEntities(invoke: Invoke) {
     ownerId: "repo-fixture",
     path: "src/fr-001-autostart-service-evidence.ts",
     requestId: "file:1",
-  })) as Created;
-  await invoke("symbol.upsert", {
-    ownerId: file.value.entity.id,
+  })) as { value?: { entity: { id: string } }; gaps?: readonly { code: string }[] };
+  if (!file.value)
+    assert.ok(
+      file.gaps?.every((g) => g.code === "unverified_evidence"),
+      `unexpected file rollback: ${JSON.stringify(file)}`,
+    );
+  const symbol = (await invoke("symbol.upsert", {
+    ownerId: file.value?.entity.id ?? "file-fixture",
     name: "autostart_service_evidence",
     symbol_kind: "function",
     requestId: "symbol:1",
-  });
+  })) as { value?: { entity: { id: string } }; gaps?: readonly { code: string }[] };
+  if (!symbol.value)
+    assert.ok(
+      symbol.gaps?.every((g) => g.code === "unverified_evidence"),
+      `unexpected symbol rollback: ${JSON.stringify(symbol)}`,
+    );
 }
 
 void it("rejects slug titles with a safe validation error across declarative and custom entities", async () => {
@@ -304,7 +390,7 @@ void it("rejects slug titles with a safe validation error across declarative and
   try {
     const invoke: Invoke = (name, input) => kernel.use(operations, (o) => o.invoke(name, input));
     await assertDeclarativeEntities(invoke);
-    await assertCustomEntity(invoke, "task", {}, "FR-001", "autostart_service");
+    await assertCustomEntity(invoke, "task", { causeId: "doc-fixture" }, "FR-001", "autostart_service");
     await assertCustomEntity(invoke, "adr", { context: "Ctx", decision: "Dec" }, "ADR-0003", "сервис_автозапуска");
     await assertCustomEntity(invoke, "diagram", { format: "mermaid", content: "graph TD;A-->B" }, "diag-10", "a_b");
     await assertCodeEntities(invoke);

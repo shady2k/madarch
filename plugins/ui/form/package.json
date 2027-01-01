@@ -11,6 +11,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui-form"
+    "id": "ui-form",
+    "locales": {
+      "ru": {
+        "title": "Форма",
+        "description": "Компонент интерфейса «Форма»."
+      },
+      "en": {
+        "title": "Form",
+        "description": "Interface component for form."
+      }
+    }
   }
 }

@@ -1,12 +1,15 @@
 import { useEffect, useState } from "react";
 import { localization } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
-import { record, showToast, type UiComponentContext } from "@madarch/contract-ui";
+import { showToast, type UiComponentContext, jsonObject, type JsonObject, type JsonValue } from "@madarch/contract-ui";
+
+type Json = JsonValue | undefined;
 
 export interface SourceTypeOption {
   readonly id: string;
-  readonly displayNames: unknown;
-  readonly locationLabels: unknown;
+  readonly displayNames: Json;
+  readonly locationLabels: Json;
+  readonly supportsRemote?: boolean;
 }
 
 export interface SourceTypesState {
@@ -14,26 +17,31 @@ export interface SourceTypesState {
   readonly failed: boolean;
 }
 
-const text = (value: unknown) => (typeof value === "string" ? value : "");
+const text = (value: Json) => (typeof value === "string" ? value : "");
 
-export function localized(value: unknown): string {
-  const labels = record(value);
+export function localized(value: Json): string {
+  const labels = jsonObject(value);
   const lang = localization()?.language().split("-")[0] ?? "en";
   return text(labels?.[lang] ?? labels?.en);
 }
 
-function parseType(raw: Record<string, unknown>): SourceTypeOption | undefined {
+function parseType(raw: JsonObject): SourceTypeOption | undefined {
   const id = text(raw.id);
   if (!id) return undefined;
-  return { id, displayNames: record(raw.displayNames), locationLabels: record(raw.locationLabels) };
+  return {
+    id,
+    displayNames: jsonObject(raw.displayNames),
+    locationLabels: jsonObject(raw.locationLabels),
+    ...(typeof raw.supportsRemote === "boolean" ? { supportsRemote: raw.supportsRemote } : {}),
+  };
 }
 
 function parseTypes(value: unknown): readonly SourceTypeOption[] {
-  const items = record(value)?.items;
+  const items = jsonObject(value as Json)?.items;
   return Array.isArray(items)
     ? items
-        .map(record)
-        .filter((item): item is Record<string, unknown> => item !== undefined)
+        .map(jsonObject)
+        .filter((item): item is JsonObject => item !== undefined)
         .flatMap((item) => parseType(item) ?? [])
     : [];
 }

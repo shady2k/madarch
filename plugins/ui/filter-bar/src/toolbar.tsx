@@ -1,5 +1,6 @@
-import { useState, type ReactElement } from "react";
+import { useId, useState, type ReactElement } from "react";
 import {
+  cn,
   type UiButtonProps,
   type UiComponentContext,
   type UiInputChangeEvent,
@@ -91,23 +92,34 @@ function ToggleToolbar({ context, placeholder, query, onQueryChange }: Collapsib
   const Input = context.component<UiInputProps>("ui.input");
   const Button = context.component<UiButtonProps>("ui.button");
   const meta = readToggleMeta(context.props);
+  const label = strProp(context.props, "searchLabel");
+  const help = strProp(context.props, "searchHelp");
+  const descriptionId = useId();
   return (
-    <div className="ui-filter-bar my-4 flex flex-wrap items-center gap-2">
-      <div className="min-w-0 max-w-md flex-1">
+    <div className={cn("ui-filter-bar mt-4 flex flex-col gap-1", help ? "mb-2" : "mb-4")}>
+      {label ? <span className="text-small font-medium text-ink">{label}</span> : null}
+      <div className="flex flex-wrap items-center gap-2">
         <Input
+          className="min-w-0 max-w-md flex-1"
           type="search"
-          aria-label={placeholder}
+          aria-label={label || placeholder}
+          {...(help ? { "aria-describedby": descriptionId } : {})}
           placeholder={placeholder}
           value={query}
           onChange={onQueryChange}
         />
+        <CountSpan label={meta.countLabel} />
+        <div className="ml-auto">
+          <Button type="button" variant="outline" size="sm" aria-pressed={meta.active} onClick={meta.onToggleFilter}>
+            {meta.buttonText}
+          </Button>
+        </div>
       </div>
-      <CountSpan label={meta.countLabel} />
-      <div className="ml-auto">
-        <Button type="button" variant="outline" size="sm" aria-pressed={meta.active} onClick={meta.onToggleFilter}>
-          {meta.buttonText}
-        </Button>
-      </div>
+      {help ? (
+        <p id={descriptionId} className="m-0 text-small text-secondary">
+          {help}
+        </p>
+      ) : null}
     </div>
   );
 }

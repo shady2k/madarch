@@ -3,17 +3,19 @@ import { createContractValidator } from "@madarch/plugin-contract-validator";
 import { platformEvents } from "@madarch/contract-queue";
 import { operations } from "@madarch/contract-operations";
 import { mcp } from "@madarch/contract-mcp";
-import { auth } from "@madarch/contract-auth";
+import { auth, pairingResolved } from "@madarch/contract-auth";
+import { eventLog } from "@madarch/contract-event-log";
 import { uiInputStamp } from "./web-input-stamp.ts";
 import { createKernel } from "@madarch/kernel";
 import { uiExtensions, type UiModule } from "@madarch/contract-ui";
 import { localizationAssets } from "@madarch/contract-localization";
 import { createI18n } from "@madarch/plugin-i18n";
 import { createOperations } from "@madarch/plugin-operations";
+import { archifyBridgeHash } from "@madarch/plugin-archify";
 import { createWeb } from "@madarch/plugin-web";
 import { buildShaOption } from "./build-info-macro.ts" with { type: "macro" };
 import { readHost, type Host as AppHost } from "./host.ts";
-import { workspaceUiPlugins } from "./web-plugins.ts";
+import { workspaceUiContribution, workspaceUiPlugins } from "./web-plugins.ts";
 
 type Host = Parameters<typeof createWeb>[0];
 type WebKernel = Pick<ReturnType<typeof createKernel>, "health" | "manifests"> &
@@ -31,31 +33,33 @@ function browserSubscriptions(plugins: ReturnType<typeof workspaceUiPlugins>["pl
   );
 }
 
-function workspaceWeb(
-  host: Pick<
-    Host,
-    | "health"
-    | "plugins"
-    | "prebuilt"
-    | "buildSha"
-    | "subscribeAccess"
-    | "subscribePlugins"
-    | "isUiSlotEnabled"
-    | "pairingIdentity"
-    | "ownerScope"
-    | "mcpScope"
-    | "isMcpEnabled"
-    | "eventWorkspace"
-    | "eventSubscriptions"
-  > &
-    ReturnType<typeof pairingOptions>,
-  mcp: boolean,
-) {
+type WorkspaceHost = Pick<
+  Host,
+  | "health"
+  | "plugins"
+  | "prebuilt"
+  | "buildSha"
+  | "subscribeAccess"
+  | "subscribePlugins"
+  | "uiContribution"
+  | "isUiSlotEnabled"
+  | "pairingIdentity"
+  | "ownerScope"
+  | "mcpScope"
+  | "isMcpEnabled"
+  | "eventWorkspace"
+  | "eventSubscriptions"
+> &
+  ReturnType<typeof pairingOptions>;
+
+function workspaceWeb(host: WorkspaceHost, mcp: boolean) {
   const { plugins, slots, grants } = workspaceUiPlugins();
   const webPlugin = createWeb(
     {
       ...COMPILED_BUILD_SHA,
       ...host,
+      auditAuthLog: mcp,
+      sandboxScriptHashes: [archifyBridgeHash],
       eventSubscriptions: browserSubscriptions(plugins),
       compileEventPayload: createContractValidator().compile,
       ...(host.prebuilt ? {} : { uiInputStamp }),
@@ -69,15 +73,37 @@ function workspaceWeb(
     true,
     mcp,
   );
-  return { plugins: [...plugins, createI18n(), webPlugin], slots, grants: localizationGrants(grants, mcp) };
+  return {
+    plugins: [...plugins, createI18n(), webPlugin],
+    slots,
+    grants: localizationGrants(grants, mcp, browserSubscriptions(plugins)),
+  };
 }
 
-function localizationGrants(grants: ReturnType<typeof workspaceUiPlugins>["grants"], mcpEnabled = false) {
-  const mcpTokens = mcpEnabled ? [auth, mcp] : [auth];
+function localizationGrants(
+  grants: ReturnType<typeof workspaceUiPlugins>["grants"],
+  mcpEnabled = false,
+  subscriptions: ReturnType<typeof browserSubscriptions> = [],
+) {
+  const mcpTokens = mcpEnabled ? [auth, mcp, eventLog] : [auth];
   return {
     ...grants,
     i18n: { provide: [localizationAssets] },
-    web: { ...grants.web, read: [...grants.web.read, localizationAssets, platformEvents, ...mcpTokens] },
+    web: {
+      ...grants.web,
+      read: [
+        ...grants.web.read,
+        localizationAssets,
+        {
+          ...platformEvents,
+          extensions: [
+            ...subscriptions.map(({ extension }) => extension),
+            { slot: "event.subscription", id: pairingResolved.id, eventVersion: pairingResolved.eventVersion },
+          ],
+        },
+        ...mcpTokens,
+      ],
+    },
   };
 }
 
@@ -113,7 +139,11 @@ export async function collectPrebuiltUi(): Promise<void> {
 function workspaceScope(access: AppHost | undefined) {
   const current = access?.current();
   if (!current?.workspaceId || !current.revision || current.signal.aborted) return undefined;
-  return { workspaceId: current.workspaceId, revision: current.revision };
+  return {
+    workspaceId: current.workspaceId,
+    revision: current.revision,
+    ...(current.principal.id ? { ownerId: current.principal.id } : {}),
+  };
 }
 
 export const webForServe = (
@@ -125,6 +155,7 @@ export const webForServe = (
   access?: AppHost,
   mcp = false,
   isMcpEnabled?: Host["isMcpEnabled"],
+  activeTemplate?: () => string | undefined,
 ) => {
   if (!serve) return undefined;
   const host = {
@@ -144,6 +175,7 @@ export const webForServe = (
           },
         }
       : {}),
+    uiContribution: (item: UiModule) => workspaceUiContribution(item, activeTemplate?.()),
     ...(isUiSlotEnabled ? { isUiSlotEnabled } : {}),
     ...(isMcpEnabled ? { isMcpEnabled } : {}),
     ...(mcp ? { mcpScope: () => workspaceScope(access) } : {}),

@@ -1,8 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { graph } from "../packages/contracts/graph/src/index.ts";
-import { operations, scopedOperations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
-import { entityId } from "../packages/entity-runtime/src/index.ts";
+import { graph, graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import {
+  defineOperation,
+  operations,
+  scopedOperations,
+  type OperationContext,
+} from "../packages/contracts/operations/src/index.ts";
+import { entityExtensions, entityId } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createEntityStatement, entityStatement } from "../plugins/entity/statement/src/index.ts";
@@ -12,6 +17,13 @@ import { createPostgresGraphStorage } from "../plugins/storage/graph/src/index.t
 import { createPostgres } from "../plugins/storage/postgres/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 import { createTestHost } from "./dev-workspace-graph.ts";
+import {
+  statementEntity,
+  statementKernelCalls,
+  statementOperations as statements,
+  type StatementCaller,
+  type StatementInput,
+} from "../test-support/statement-operations.ts";
 
 const pgUrl = process.env["MADARCH_TEST_PG_URL"];
 const draft = {
@@ -27,17 +39,30 @@ const draft = {
   acceptance: "proposed",
   freshness: "fresh",
 };
-type Value = { entity: { id: string; version: number } };
-const resolveScope = ({ principal, workspaceId, revision }: OperationContext) => ({
+const resolveStatement = defineOperation<StatementInput, GraphRow>("statement.resolve", (raw) => graphRow.parse(raw));
+const deleteStatement = defineOperation<StatementInput, GraphRow>("statement.delete", (raw) => graphRow.parse(raw));
+const ownerAudit = {
+  actor: { kind: "user" as const, id: "fixture", name: "Fixture Owner" },
+  via: "web" as const,
+  effectivePrincipal: {
+    id: "fixture",
+    revision: "r1",
+    scope: { permissions: ["statement.read", "statement.write", "workspace.owner"] },
+  },
+};
+const resolveScope = ({ principal, workspaceId, revision, audit }: OperationContext) => ({
   graphId: workspaceId,
   subject: principal.id,
   revision,
+  audit: audit ?? ownerAudit,
 });
-type Invoke = (name: string, input: unknown) => Promise<unknown>;
-type Seed = (kind: "node" | "edge", value: Record<string, unknown>) => Promise<void>;
-async function withStatements(run: (invoke: Invoke, seed: Seed, scoped: Invoke, revoke: () => void) => Promise<void>) {
+type ScopedUpdate = (input: StatementInput) => Promise<GraphRow>;
+type Seed = (kind: "node" | "edge", value: GraphRow) => Promise<void>;
+async function withStatements(
+  run: (invoke: StatementCaller, seed: Seed, scoped: ScopedUpdate, revoke: () => void) => Promise<void>,
+) {
   const graphId = `statement-${crypto.randomUUID()}`;
-  const host = createTestHost("fixture", graphId, ["statement.read", "statement.write"]);
+  const host = createTestHost("fixture", graphId, ["statement.read", "statement.write", "workspace.owner"]);
   const registry = createOperations({
     host,
     validator: createContractValidator(),
@@ -52,13 +77,17 @@ async function withStatements(run: (invoke: Invoke, seed: Seed, scoped: Invoke, 
   const grants = Object.fromEntries(
     plugins.map(({ manifest: m }) => [m.id, { read: m.requires, provide: m.provides }]),
   );
-  const kernel = createKernel({ plugins, grants });
+  const kernel = createKernel({
+    plugins,
+    grants,
+    inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
+  });
   await kernel.start();
   try {
-    const invoke: Invoke = (name, input) => kernel.use(operations, (o) => o.invoke(`statement.${name}`, input));
+    const invoke = statementKernelCalls((run) => kernel.use(operations, run));
     const seed: Seed = (kind, value) =>
       kernel.use(graph, async (g) => {
-        const scope = { graphId, subject: "fixture", revision: "r1" };
+        const scope = { graphId, subject: "fixture", revision: "r1", audit: ownerAudit };
         const result = await g.apply(scope, crypto.randomUUID(), [{ kind, value }], new AbortController().signal);
         assert.equal(result.outcome, "committed");
       });
@@ -68,42 +97,73 @@ async function withStatements(run: (invoke: Invoke, seed: Seed, scoped: Invoke, 
   }
 }
 
-function scopedWriter(kernel: ReturnType<typeof createKernel>, workspaceId: string): Invoke {
+function scopedWriter(kernel: ReturnType<typeof createKernel>, workspaceId: string): ScopedUpdate {
   const binding = { workspaceId, principalId: "fixture", runId: "run-1" };
   const runPrincipal = {
     ...binding,
     automationId: "rule-1",
     expiresAt: new Date(Date.now() + 60_000).toISOString(),
-    allowedOperations: ["statement.update"],
-    writeOperations: ["statement.update"],
+    allowedOperations: [statements.update.name],
+    writeOperations: [statements.update.name],
   };
-  return (name, input) =>
-    kernel.use(scopedOperations, (api) =>
-      api.invoke(
-        { ...binding, ruleId: "rule-1", runPrincipal },
-        ["statement.write"],
-        `statement.${name}`,
-        input,
-        new AbortController().signal,
-        () => undefined,
+  return (input) =>
+    kernel.use(scopedOperations, async (api) =>
+      graphRow.parse(
+        await api.invoke(
+          { ...binding, ruleId: "rule-1", runPrincipal },
+          ["statement.write"],
+          statements.update.name,
+          input,
+          new AbortController().signal,
+          () => undefined,
+        ),
       ),
     );
 }
 
+async function readStatement(invoke: StatementCaller, id: string) {
+  const detail = await invoke(statements.get, { id });
+  assert.ok(detail);
+  return statementEntity(detail);
+}
+
+void test("statement fragment addresses are optional and round-trip independently of display metadata", () =>
+  withStatements(async (invoke) => {
+    const legacy = await invoke(statements.upsert, { ...draft, requestId: "legacy" });
+    const fields = { fragmentField: "steps", fragmentStepId: "stable-step" };
+    const addressed = await invoke(statements.upsert, {
+      ...draft,
+      ...fields,
+      name: "addressed",
+      requestId: "addressed",
+    });
+    const read = (id: string) => readStatement(invoke, id);
+    assert.equal((await read(legacy.value.entity.id))["fragmentField"] ?? null, null);
+    const id = addressed.value.entity.id;
+    await invoke(statements.update, { id, requestId: "rename", patch: { section: "Renamed", order: 2 } });
+    const entity = await read(id);
+    assert.equal(entity["fragmentField"], fields.fragmentField);
+    assert.equal(entity["fragmentStepId"], fields.fragmentStepId);
+  }));
+
 void test("statement identity is independent of the legacy page", () =>
   withStatements(async (invoke) => {
-    const first = (await invoke("upsert", { ...draft, requestId: "one" })) as { value: Value };
-    const second = (await invoke("upsert", { ...draft, page: "adr", requestId: "two" })) as { value: Value };
+    const first = await invoke(statements.upsert, { ...draft, requestId: "one" });
+    const second = await invoke(statements.upsert, { ...draft, page: "adr", requestId: "two" });
     assert.equal(first.value.entity.id, second.value.entity.id);
-    assert.deepEqual(await invoke("resolve", { name: draft.name }), { entity: second.value.entity });
+    const resolved = statementEntity(await invoke(resolveStatement, { name: draft.name }));
+    assert.equal(resolved.id, second.value.entity.id);
+    assert.equal(resolved.page, "adr");
   }));
 
 void test("an existing legacy name never acquires a second identity", () =>
   withStatements(async (invoke, seed) => {
     const id = await entityId("statement", ["archived", "legacy", null]);
     await seed("node", { ...draft, id, entityType: "statement", name: "legacy", page: "archived" });
-    await assert.rejects(invoke("upsert", { ...draft, name: "legacy", requestId: "duplicate" }), /operation failed/i);
-    const list = (await invoke("list", {})) as { total: number };
+    await assert.rejects(invoke(statements.upsert, { ...draft, name: "legacy", requestId: "duplicate" }), {
+      code: "statement_legacy_name",
+    });
+    const list = await invoke(statements.list, {});
     assert.equal(list.total, 1);
   }));
 
@@ -111,9 +171,9 @@ void test("statement delete requires the current version and no live relations, 
   withStatements(async (invoke, seed) => {
     const {
       value: { entity },
-    } = (await invoke("upsert", { ...draft, requestId: "create" })) as { value: Value };
+    } = await invoke(statements.upsert, { ...draft, requestId: "create" });
     const remove = (expectedVersion: number) =>
-      invoke("delete", { id: entity.id, expectedVersion, requestId: `delete:${String(expectedVersion)}` });
+      invoke(deleteStatement, { id: entity.id, expectedVersion, requestId: `delete:${String(expectedVersion)}` });
     assert.deepEqual(await remove(entity.version + 1), { outcome: "rolled_back", conflict: "version" });
     const edge = { id: "hidden-edge", relationType: "has-statement", fromId: "hidden-block", toId: entity.id };
     await seed("node", { id: edge.fromId, entityType: "block", version: 1 });
@@ -121,32 +181,51 @@ void test("statement delete requires the current version and no live relations, 
     assert.deepEqual(await remove(entity.version), { outcome: "rolled_back", conflict: "relations" });
     await seed("edge", { ...edge, version: 2, active: false });
     assert.deepEqual(await remove(entity.version), { outcome: "committed" });
-    assert.equal(await invoke("get", { id: entity.id }), null);
+    assert.equal(await invoke(statements.get, { id: entity.id }), null);
   }));
 
+async function seedDocAndGround(invoke: StatementCaller, seed: Seed, stmtId: string) {
+  const text = "Shared statement source excerpt";
+  const ev = { source: "repo", path: "README.md", commitSha: "abc1234", lineStart: 1, lineEnd: 1 };
+  const digest = Array.from(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text))),
+    (b) => b.toString(16).padStart(2, "0"),
+  ).join("");
+  await seed("node", { id: "doc-src", entityType: "document", fillMode: "deterministic", content: text, evidence: ev });
+  const linked = await invoke(statements.link, {
+    requestId: `ground-${stmtId}`,
+    relationType: "grounded-in",
+    fromId: stmtId,
+    toId: "doc-src",
+    evidence: { ...ev, digest },
+  });
+  assert.equal(linked.outcome, "committed");
+}
+
 void test("only the authorized participant can accept the exact version", () =>
-  withStatements(async (invoke, _seed, scoped, revoke) => {
+  withStatements(async (invoke, seed, scoped, revoke) => {
     const {
       value: { entity },
-    } = (await invoke("upsert", { ...draft, requestId: "create" })) as { value: Value };
+    } = await invoke(statements.upsert, { ...draft, requestId: "create" });
+    await seedDocAndGround(invoke, seed, entity.id);
     const review = {
       id: entity.id,
       expectedVersion: entity.version,
       patch: { acceptance: "accepted" },
       requestId: "review",
     };
-    const read = () => invoke("get", { id: entity.id }) as Promise<{ entity: { acceptance: string } }>;
-    await assert.rejects(scoped("update", review), /operation failed/i);
-    assert.equal((await read()).entity.acceptance, "proposed");
+    const read = () => readStatement(invoke, entity.id);
+    await assert.rejects(scoped(review), { code: "agent_changes_must_be_proposed" });
+    assert.equal((await read()).acceptance, "proposed");
     const edit = { ...review, requestId: "edit", patch: { text: "New wording" } };
-    assert.equal(((await invoke("update", edit)) as { outcome: string }).outcome, "committed");
-    assert.deepEqual(await invoke("update", review), { outcome: "rolled_back", conflict: "version" });
+    assert.equal((await invoke(statements.update, edit)).outcome, "committed");
+    assert.deepEqual(await invoke(statements.update, review), { outcome: "rolled_back", conflict: "version" });
     const current = { ...review, expectedVersion: entity.version + 1, requestId: "review-current" };
-    assert.equal(((await invoke("update", current)) as { outcome: string }).outcome, "committed");
-    assert.equal((await read()).entity.acceptance, "accepted");
+    assert.equal((await invoke(statements.update, current)).outcome, "committed");
+    assert.equal((await read()).acceptance, "accepted");
     revoke();
     await assert.rejects(read(), /operation not found/i);
-    await assert.rejects(invoke("update", current), /operation not found/i);
+    await assert.rejects(invoke(statements.update, current), /operation not found/i);
   }));
 
 void test("page reads distinguish accepted facts, proposals, and stale facts on the server", () =>
@@ -155,13 +234,13 @@ void test("page reads distinguish accepted facts, proposals, and stale facts on 
     await seed("node", { ...draft, id: "suggestion", entityType: "statement" });
     await seed("node", { ...draft, id: "old", entityType: "statement", acceptance: "accepted", freshness: "stale" });
     const select = async (acceptance: string, freshness?: string) => {
-      const result = await invoke("page", {
+      const result = await invoke(statements.page, {
         page: "home",
         acceptance,
         ...(freshness === undefined ? {} : { freshness }),
         includeRelations: false,
       });
-      return (result as { items: Value[] }).items.map(({ entity }) => entity.id);
+      return result.items.map((item) => statementEntity(item).id);
     };
     assert.deepEqual(await select("accepted", "fresh"), ["current"]);
     assert.deepEqual(await select("proposed"), ["suggestion"]);
@@ -177,28 +256,36 @@ for (const [label, delegated, patch, expectedVersion] of [
   ["acceptance with version zero", false, { acceptance: "accepted" }, 0],
 ] as const) {
   void test(`rejects ${label} and preserves the accepted statement`, () =>
-    withStatements(async (invoke, _seed, scoped) => {
+    withStatements(async (invoke, seed, scoped) => {
       const {
         value: { entity },
-      } = (await invoke("upsert", { ...draft, requestId: "create" })) as { value: Value };
-      const accepted = await invoke("update", {
+      } = await invoke(statements.upsert, { ...draft, requestId: "create" });
+      await seedDocAndGround(invoke, seed, entity.id);
+      const accepted = await invoke(statements.update, {
         id: entity.id,
         expectedVersion: entity.version,
         patch: { acceptance: "accepted" },
         requestId: "accept",
       });
-      assert.equal((accepted as { outcome: string }).outcome, "committed");
-      const read = () => invoke("get", { id: entity.id });
+      assert.equal(accepted.outcome, "committed");
+      const read = () => invoke(statements.get, { id: entity.id });
       const before = await read();
-      const update = delegated ? scoped : invoke;
+      const update = delegated ? scoped : (input: StatementInput) => invoke(statements.update, input);
       await assert.rejects(
-        update("update", {
+        update({
           id: entity.id,
           patch,
           ...(expectedVersion === undefined ? {} : { expectedVersion }),
           requestId: "try",
         }),
-        expectedVersion === 0 ? /Invalid input/ : /operation failed/i,
+        {
+          code:
+            expectedVersion === 0
+              ? "validation"
+              : expectedVersion === undefined
+                ? "statement_review_version_required"
+                : "agent_changes_must_be_proposed",
+        },
       );
       assert.deepEqual(await read(), before);
     }));

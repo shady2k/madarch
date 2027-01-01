@@ -13,5 +13,8 @@
   "rel-test-result-test:forward": "Результат теста",
   "rel-test-result-test:inverse": "Имеет результат теста",
   "space": "Сущности",
-  "title": "Результат теста"
+  "title": "Результат теста",
+  "field-duration-purpose": "Длительность выполнения теста.",
+  "field-executedAt-purpose": "Дата и время запуска теста.",
+  "field-outcome-purpose": "Результат выполнения теста."
 }

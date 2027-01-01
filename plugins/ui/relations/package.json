@@ -12,6 +12,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui.relations"
+    "id": "ui.relations",
+    "locales": {
+      "ru": {
+        "title": "Связи",
+        "description": "Компонент интерфейса «Связи»."
+      },
+      "en": {
+        "title": "Relations",
+        "description": "Interface component for relations."
+      }
+    }
   }
 }

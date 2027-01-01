@@ -1,4 +1,6 @@
 {
+  "rel-verifies:inverse": "Проверяется",
+  "rel-verifies:forward": "Проверяет",
   "description": "Машиночитаемое описание интерфейса между системами",
   "field-apiVersion": "Версия API",
   "field-format": "Формат",
@@ -7,9 +9,9 @@
   "field-title": "Название",
   "menu": "Контракты",
   "rel-code.contract-repository:forward": "Контракт в репозитории",
-  "rel-code.contract-repository:inverse": "Входящая: Контракт в репозитории",
+  "rel-code.contract-repository:inverse": "Содержит контракт",
   "rel-code.operation-contract:forward": "Операция в контракте",
-  "rel-code.operation-contract:inverse": "Входящая: Операция в контракте",
+  "rel-code.operation-contract:inverse": "Содержит операцию",
   "rel-consumesApi:forward": "Потребляет API",
   "rel-consumesApi:inverse": "Используется в",
   "rel-contains:forward": "Содержит",
@@ -23,5 +25,10 @@
   "rel-providesApi:forward": "Предоставляет API",
   "rel-providesApi:inverse": "Предоставляется",
   "space": "Сущности",
-  "title": "Контракт"
+  "title": "Контракт",
+  "field-apiVersion-purpose": "Версия API, описываемого контрактом.",
+  "field-format-purpose": "Формат спецификации (например, OpenAPI, AsyncAPI, Protobuf).",
+  "field-path-purpose": "Путь к файлу контракта в репозитории.",
+  "field-specVersion-purpose": "Версия используемого стандарта спецификации.",
+  "field-title-purpose": "Заголовок контракта."
 }

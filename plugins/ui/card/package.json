@@ -18,6 +18,16 @@
         "name": "ui.card",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Карточка",
+        "description": "Компонент интерфейса «Карточка»."
+      },
+      "en": {
+        "title": "Card",
+        "description": "Interface component for card."
+      }
+    }
   }
 }

@@ -1,5 +1,6 @@
 import type { GraphCallContext, OperationCatalog } from "./call.ts";
 import { canonicalLocale, isInt, isObj, isStr, overlayFromOutcome, parseOverlay, parseSource } from "./owner-codec.ts";
+import type { FieldInput, WriteInput } from "./owner-parse.ts";
 import { settingsOf } from "./owner-settings.ts";
 import type {
   EntityTextRecord,
@@ -9,7 +10,8 @@ import type {
   TranslationWriteResult,
 } from "./record-types.ts";
 
-type Rec = Record<string, unknown>;
+type ReadRequest = ReturnType<typeof import("./owner-parse.ts").parseRead>;
+type OwnerRequest = ReadRequest | Readonly<Record<string, never>> | WriteInput;
 const NOT_FOUND = "Operation not found";
 const READ = ".translation.read";
 const WRITE = ".translation.write";
@@ -23,12 +25,12 @@ function prefixList(context?: GraphCallContext): string[] {
 function invokeFor(context?: GraphCallContext, catalog?: OperationCatalog) {
   if (context?.invoke) return context.invoke;
   if (!catalog) throw new Error(NOT_FOUND);
-  return (name: string, input: unknown, signal?: AbortSignal) => catalog.invoke(name, input, signal);
+  return (name: string, input: OwnerRequest, signal?: AbortSignal) => catalog.invoke(name, input, signal);
 }
-const invokeChecked = (name: string, input: unknown, context?: GraphCallContext, catalog?: OperationCatalog) =>
+const invokeChecked = (name: string, input: OwnerRequest, context?: GraphCallContext, catalog?: OperationCatalog) =>
   invokeFor(context, catalog)(name, input, context?.signal);
 
-async function attemptRead(prefix: string, input: Rec, context?: GraphCallContext, catalog?: OperationCatalog) {
+async function attemptRead(prefix: string, input: ReadRequest, context?: GraphCallContext, catalog?: OperationCatalog) {
   try {
     return { value: await invokeChecked(`${prefix}${READ}`, input, context, catalog) };
   } catch (error) {
@@ -36,7 +38,7 @@ async function attemptRead(prefix: string, input: Rec, context?: GraphCallContex
     return { error };
   }
 }
-async function invokeRead(input: Rec, context?: GraphCallContext, catalog?: OperationCatalog) {
+async function invokeRead(input: ReadRequest, context?: GraphCallContext, catalog?: OperationCatalog) {
   let last: Error | undefined;
   let ok = false;
   for (const prefix of prefixList(context)) {
@@ -73,8 +75,8 @@ async function readTranslations(
   return parseOverlay(found.value, entityId, lang);
 }
 
-function writeFields(input: TranslationWriteInput): Rec {
-  const entries = Object.entries(input.fields).map(([field, entry]): [string, Rec] => [
+function writeFields(input: TranslationWriteInput): Record<string, FieldInput> {
+  const entries = Object.entries(input.fields).map(([field, entry]): [string, FieldInput] => [
     field,
     {
       value: entry.value,
@@ -90,38 +92,31 @@ function sourceVersionOf(input: TranslationWriteInput, context?: GraphCallContex
   if (context?.sourceVersion !== undefined && isInt(context.sourceVersion) && context.sourceVersion >= 1)
     return context.sourceVersion;
   const versions = Object.values(input.fields).map((entry) => entry.sourceVersion);
-  if (versions.length === 0 || !versions.every((version) => version === versions[0]))
+  const first = versions[0];
+  if (first === undefined || !versions.every((version) => version === first))
     throw new Error("Missing expected source version");
-  return versions[0] as number;
+  return first;
 }
-function committedRevision(value: Record<string, unknown>): number | undefined {
-  const wrapped = value["value"];
-  if (!isObj(wrapped)) return undefined;
-  const entity = wrapped["entity"];
-  if (!isObj(entity)) return undefined;
-  const revision = entity["revision"];
-  return isInt(revision) ? revision : undefined;
-}
-function rolledBack(value: Record<string, unknown>, entityId: string, lang: string): TranslationWriteResult {
-  const conflict = value["conflict"];
-  if (conflict === "overlay") {
-    const current = overlayFromOutcome(value["value"], entityId, lang);
-    if (!current) return { applied: false, reason: "unknown" };
-    return { applied: false, reason: "overlay", current };
-  }
-  return { applied: false, reason: isStr(conflict) ? conflict : "rejected" };
+function committedOutcome(value: object): TranslationWriteResult {
+  const wrapped = "value" in value ? value.value : undefined;
+  const entity = isObj(wrapped) ? wrapped["entity"] : undefined;
+  const revision = isObj(entity) ? entity["revision"] : undefined;
+  if (!isInt(revision)) throw new Error("Invalid owner overlay outcome");
+  return { applied: true, revision };
 }
 function mapOutcome(value: unknown, entityId: string, lang: string): TranslationWriteResult {
   if (!isObj(value)) return { applied: false, reason: "unknown" };
   const outcome = value["outcome"];
-  if (outcome === "committed") {
-    const revision = committedRevision(value);
-    if (revision === undefined) throw new Error("Invalid owner overlay outcome");
-    return { applied: true, revision };
-  }
+  if (outcome === "committed") return committedOutcome(value);
   if (outcome !== "rolled_back") return { applied: false, reason: "unknown" };
-  return rolledBack(value, entityId, lang);
+  const conflict = value["conflict"];
+  if (conflict === "overlay") {
+    const current = overlayFromOutcome(value["value"], entityId, lang);
+    return current ? { applied: false, reason: "overlay", current } : { applied: false, reason: "unknown" };
+  }
+  return { applied: false, reason: isStr(conflict) ? conflict : "rejected" };
 }
+
 function requestIdOf(input: TranslationWriteInput, context?: GraphCallContext): string {
   return input.requestId ? input.requestId : context && context.requestId ? context.requestId : crypto.randomUUID();
 }

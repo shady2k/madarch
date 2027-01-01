@@ -1,6 +1,6 @@
 import { MAX_JSON_DEPTH, jsonValueDefinitions, jsonValueRef } from "@madarch/plugin-api";
 
-const payloadDepth = MAX_JSON_DEPTH - 1;
+export const payloadDepth = MAX_JSON_DEPTH - 1;
 const nonBlank = { type: "string", pattern: "\\S" } as const;
 
 export const emptySchema = {
