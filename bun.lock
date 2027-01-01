@@ -882,6 +882,7 @@
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
+        "zod": "4.6.7",
       },
     },
     "plugins/entity/release": {
