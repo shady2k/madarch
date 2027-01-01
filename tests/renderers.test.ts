@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { graphValue } from "../packages/contracts/graph/src/index.ts";
+import { graphOperationsClient } from "../packages/contracts/graph/src/operations.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -111,7 +114,9 @@ void test("likec4 plugin layouts raw DSL, graph nodes with self-edge warning, an
     const reg = await getRegistry(kernel);
     const raw = await reg.render({ format: "likec4", surface: "card", source: C4_SOURCE });
     assert.equal(raw.status, "ok");
-    assert.ok((raw.model as { views?: Record<string, unknown> }).views?.["index"]);
+    assert.ok(raw.model && typeof raw.model === "object" && "views" in raw.model);
+    const views = raw.model.views;
+    assert.ok(views && typeof views === "object" && "index" in views && views.index);
     const fromGraph = await reg.render({
       format: "likec4",
       surface: "markdown",
@@ -184,10 +189,12 @@ async function seedGraph(kernel: ReturnType<typeof makeGraphRendererKernel>): Pr
     { kind: "edge", value: { id: "api-db", fromId: "api", toId: "db", relationType: "reads" } },
   ];
   const changes = facts.map((fact) => ({
-    kind: "support",
+    kind: "support" as const,
     value: { id: fact.value.id, fact, validFrom: "2026-01-01T00:00:00Z" },
   }));
-  const outcome = await kernel.use(operations, (ops) => ops.invoke("graph.apply", { requestId: "seed", changes }));
+  const outcome = await kernel.use(operations, (ops) =>
+    graphOperationsClient(ops).apply({ requestId: "seed", changes }),
+  );
   assert.deepEqual(outcome, { outcome: "committed" });
 }
 
@@ -197,14 +204,11 @@ void test("renders persisted graph nodes and relations returned by the scoped gr
   try {
     await seedGraph(kernel);
     const result = await kernel.use(operations, (ops) =>
-      ops.invoke("graph.show", { id: "api", depth: 1, include: [] }),
+      graphOperationsClient(ops).show({ id: "api", depth: 1, include: [] }),
     );
-    const { traversal } = result as {
-      traversal: {
-        nodes: { id: string; type: string; title: string }[];
-        edges: { fromId: string; toId: string; relationType: string }[];
-      };
-    };
+    assert.equal(result.status, "found");
+    const { traversal } = result;
+    assert.ok(traversal);
     const nodes = traversal.nodes.map(({ id, type, title }) => ({ id, kind: type, label: title }));
     const edges = traversal.edges.map(({ fromId, toId, relationType }) => ({
       from: fromId,
@@ -310,6 +314,15 @@ function compiledArchifyProbeSource(cwd: string): string {
   `;
 }
 
+const compiledArchifyProbeResult = z.object({
+  archStatus: z.string(),
+  archSvg: z.boolean(),
+  erdStatus: z.string(),
+  erdSvg: z.boolean(),
+  archDiag: graphValue.array(),
+  erdDiag: graphValue.array(),
+});
+
 void test(
   "archify renders architecture and ERD from a compiled binary without vendor dir on disk",
   {
@@ -331,14 +344,7 @@ void test(
         encoding: "utf8",
         timeout: 60_000,
       });
-      const result = JSON.parse(out.trim()) as {
-        archStatus: string;
-        archSvg: boolean;
-        erdStatus: string;
-        erdSvg: boolean;
-        archDiag: unknown[];
-        erdDiag: unknown[];
-      };
+      const result = compiledArchifyProbeResult.parse(JSON.parse(out.trim()));
       assert.equal(result.archStatus, "ok", JSON.stringify(result.archDiag));
       assert.equal(result.archSvg, true);
       assert.equal(result.erdStatus, "ok", JSON.stringify(result.erdDiag));
