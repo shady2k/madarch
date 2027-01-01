@@ -1,4 +1,4 @@
-import type { UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
+import type { JsonValue, UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
 import type { ReactElement } from "react";
 import { t } from "./messages.ts";
 import { ChartEmpty, ChartShell, ChartTitle } from "./frame.tsx";
@@ -47,7 +47,7 @@ export function SparkFigure({
 }
 export function SparklineChart({ context, props }: UiReactComponentProps): ReactElement {
   const title = strProp(props, "title", t("chart"));
-  const values = parseValues(props?.values ?? context.data);
+  const values = parseValues((props?.values ?? context.data) as JsonValue | undefined);
   if (values.length === 0)
     return (
       <ChartShell>

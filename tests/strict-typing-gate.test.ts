@@ -161,3 +161,15 @@ test("rejects top-type union aliases and arbitrary double casts", () => {
     "strict-typing/double-cast",
   ]);
 });
+
+test("rejects unvalidated parse* passthrough and fake catch callbacks", () => {
+  expect(
+    findings(`
+      function parseLabel(value: unknown) { return value; }
+      function parseStrict(value: unknown): string | undefined { return typeof value === "string" ? value : undefined; }
+      const fake = { catch(cb: (value: string) => void) { cb("x"); } };
+      fake.catch((error: unknown) => String(error));
+      void Promise.resolve().catch((error: unknown) => String(error));
+    `),
+  ).toEqual(["strict-typing/unknown", "strict-typing/unknown"]);
+});

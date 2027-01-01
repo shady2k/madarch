@@ -181,17 +181,24 @@ function isDirectParameterType(node: ts.TypeNode): ts.ParameterDeclaration | und
   return ts.isParameter(current.parent) && current.parent.type === current ? current.parent : undefined;
 }
 
-function isPromiseRejectHandler(call: ts.CallExpression, fn: ts.Expression): boolean {
-  if (!ts.isPropertyAccessExpression(call.expression)) return false;
+function isLibPromiseMethod(callee: ts.PropertyAccessExpression, checker: ts.TypeChecker): boolean {
+  const method = callee.name.text;
+  if (method !== "catch" && method !== "then") return false;
+  const declarations = checker.getSymbolAtLocation(callee.name)?.declarations;
+  return Boolean(declarations?.length && declarations.every((d) => d.getSourceFile().hasNoDefaultLib));
+}
+
+function isPromiseRejectHandler(call: ts.CallExpression, fn: ts.Expression, checker: ts.TypeChecker): boolean {
+  if (!ts.isPropertyAccessExpression(call.expression) || !isLibPromiseMethod(call.expression, checker)) return false;
   const method = call.expression.name.text;
   return (method === "catch" && call.arguments[0] === fn) || (method === "then" && call.arguments[1] === fn);
 }
 
-function isCatchErrorParameter(param: ts.ParameterDeclaration): boolean {
+function isCatchErrorParameter(param: ts.ParameterDeclaration, checker: ts.TypeChecker): boolean {
   const fn = param.parent;
   const isCallback = ts.isArrowFunction(fn) || ts.isFunctionExpression(fn);
   if (!isCallback || fn.parameters[0] !== param) return false;
-  return ts.isCallExpression(fn.parent) && isPromiseRejectHandler(fn.parent, fn);
+  return ts.isCallExpression(fn.parent) && isPromiseRejectHandler(fn.parent, fn, checker);
 }
 
 function isCatchVariable(node: ts.TypeNode): boolean {
@@ -221,23 +228,39 @@ function isSignatureWithPredicate(fn: ts.Node): boolean {
   );
 }
 
-function isValidatorOrTransportParam(param: ts.ParameterDeclaration): boolean {
-  const fn = param.parent;
-  const name = declarationName(fn) ?? ownerName(fn.parent);
-  return isSignatureWithPredicate(fn) || (name !== undefined && VALIDATOR_OR_TRANSPORT.test(name));
+const TRANSPORT_NAMES = /^(?:invoke|Invoke|readEntityList|safeArgsFor)$/;
+
+function returnsConcreteType(fn: ts.Node, checker: ts.TypeChecker): boolean {
+  if (!ts.isFunctionLike(fn) && !ts.isFunctionTypeNode(fn) && !ts.isMethodSignature(fn)) return false;
+  if (!fn.type) return false;
+  const returnType = checker.getTypeAtLocation(fn.type);
+  return !hasUnsafeType(returnType, checker, fn);
 }
 
-function isAllowedUnknownBoundary(node: ts.TypeNode): boolean {
+function isSdkTransportSignature(fn: ts.Node, name: string | undefined): boolean {
+  if (!name || !TRANSPORT_NAMES.test(name)) return false;
+  return ts.isFunctionTypeNode(fn) || ts.isMethodSignature(fn) || ts.isTypeAliasDeclaration(fn.parent);
+}
+
+function isValidatorOrTransportParam(param: ts.ParameterDeclaration, checker: ts.TypeChecker): boolean {
+  const fn = param.parent;
+  if (isSignatureWithPredicate(fn)) return true;
+  const name = declarationName(fn) ?? ownerName(fn.parent);
+  if (isSdkTransportSignature(fn, name)) return true;
+  return name !== undefined && VALIDATOR_OR_TRANSPORT.test(name) && returnsConcreteType(fn, checker);
+}
+
+function isAllowedUnknownBoundary(node: ts.TypeNode, checker: ts.TypeChecker): boolean {
   if (isCatchVariable(node)) return true;
   const param = isDirectParameterType(node);
-  return param !== undefined && (isCatchErrorParameter(param) || isValidatorOrTransportParam(param));
+  return param !== undefined && (isCatchErrorParameter(param, checker) || isValidatorOrTransportParam(param, checker));
 }
 
 function isUnsafeUnknown(node: ts.Node, checker: ts.TypeChecker): boolean {
   if (ts.isUnionTypeNode(node)) return isTopTypeUnion(node, checker);
   if (node.kind !== ts.SyntaxKind.UnknownKeyword) return false;
   const type = node as ts.KeywordTypeNode;
-  return !isAllowedUnknownBoundary(type) && !isValidatedInput(type, checker);
+  return !isAllowedUnknownBoundary(type, checker) && !isValidatedInput(type, checker);
 }
 
 export function strictTypingRule(node: ts.Node, checker: ts.TypeChecker): StrictTypingRule | undefined {
