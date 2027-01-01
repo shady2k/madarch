@@ -6,7 +6,12 @@ import {
   type UiPresentation,
   type UiRelationSourceMap,
 } from "@madarch/contract-ui";
-import { operationRegistry, type OperationContext, type OperationDescriptor } from "@madarch/contract-operations";
+import {
+  isEntityCollection,
+  operationRegistry,
+  type OperationContext,
+  type OperationDescriptor,
+} from "@madarch/contract-operations";
 import type { Plugin } from "@madarch/plugin-api";
 import { catalogDependenciesInput } from "./catalog-dependencies.operation-schemas.ts";
 import { presetViews } from "./entities.ts";
@@ -802,10 +807,6 @@ function extractEndpoints(
   ];
 }
 
-function isEntityCollection(op: OperationDescriptor): boolean {
-  return op.collection !== undefined && (op.entityType !== undefined || op.entityKind !== undefined);
-}
-
 export function descriptorsToDependencyTypes(
   descriptors: readonly OperationDescriptor[],
   config: CatalogPresetConfig,
@@ -830,60 +831,15 @@ export function descriptorsToDependencyTypes(
   });
 }
 
-const MAX_SCHEMA_CACHE_SNAPSHOTS = 8;
-
-type SchemaSnapshot = Map<string, CatalogRelations | undefined>;
-
-function createSchemaCache() {
-  const snapshots = new Map<string, SchemaSnapshot>();
-  return {
-    getSnapshot(key: string): SchemaSnapshot {
-      let snapshot = snapshots.get(key);
-      if (snapshot) return snapshot;
-      if (snapshots.size >= MAX_SCHEMA_CACHE_SNAPSHOTS) {
-        const oldest = snapshots.keys().next().value;
-        if (oldest !== undefined) snapshots.delete(oldest);
-      }
-      snapshot = new Map();
-      snapshots.set(key, snapshot);
-      return snapshot;
-    },
-  };
-}
-
-async function loadSchemasByOp(
-  context: Pick<OperationContext, "workspaceId" | "revision" | "signal" | "invoke">,
-  readableNames: ReadonlySet<string>,
-  listOps: readonly OperationDescriptor[],
-  cache: ReturnType<typeof createSchemaCache>,
-): Promise<Map<string, CatalogRelations | undefined>> {
+function schemasFromDescriptors(
+  descriptors: readonly OperationDescriptor[],
+): Map<string, CatalogRelations | undefined> {
   const schemasByOp = new Map<string, CatalogRelations | undefined>();
-  const invoke = context.invoke;
-  if (!invoke) return schemasByOp;
-  const snapshot = cache.getSnapshot(`${context.workspaceId}\0${context.revision}`);
-  const missing: OperationDescriptor[] = [];
-  for (const op of listOps) {
-    const schemaOp = op.collection?.schemaOperation;
-    if (!schemaOp || !readableNames.has(schemaOp)) continue;
-    if (snapshot.has(schemaOp)) {
-      schemasByOp.set(op.name, snapshot.get(schemaOp));
-    } else {
-      missing.push(op);
+  for (const op of descriptors) {
+    if (isEntityCollection(op) && op.entitySchema !== undefined) {
+      schemasByOp.set(op.name, decodeCatalogRelations(op.entitySchema));
     }
   }
-  await Promise.all(
-    missing.map(async (op) => {
-      const schemaOp = op.collection?.schemaOperation;
-      if (!schemaOp) return;
-      try {
-        const parsed = decodeCatalogRelations(await invoke(schemaOp, {}, context.signal));
-        snapshot.set(schemaOp, parsed);
-        schemasByOp.set(op.name, parsed);
-      } catch {
-        // Skip individual schema failures without breaking the full diagram.
-      }
-    }),
-  );
   return schemasByOp;
 }
 
@@ -919,23 +875,23 @@ function readCatalogOptions(options: ReturnType<typeof record>): CatalogDependen
   };
 }
 
+function runCatalogDependencies(input: unknown, context: OperationContext, getTemplate: () => string | undefined) {
+  const options = record(input);
+  if (input != null && !options) throw new Error("Invalid catalog options: expected object");
+  const payload = readCatalogOptions(options);
+  const locale = payload.locale === "en" ? "en" : "ru";
+  const descriptors = context.describeWorkspaceReads?.(undefined, undefined, { includeEntitySchemas: true }) ?? [];
+  const schemasByOp = schemasFromDescriptors(descriptors);
+  const catalogConfig: CatalogPresetConfig = presetViews(getTemplate())?.catalog ?? {};
+  return buildCatalogDependencyDiagram(
+    descriptorsToDependencyTypes(descriptors, catalogConfig, locale, schemasByOp),
+    payload,
+  );
+}
+
 export function buildCatalogDependenciesHandler(getTemplate: () => string | undefined) {
-  const cache = createSchemaCache();
-  return async (input: unknown, context: OperationContext) => {
-    const options = record(input);
-    if (input != null && !options) throw new Error("Invalid catalog options: expected object");
-    const payload = readCatalogOptions(options);
-    const locale = payload.locale === "en" ? "en" : "ru";
-    const descriptors = context.describeWorkspaceReads?.() ?? [];
-    const readableNames = new Set(descriptors.map((op) => op.name));
-    const listOps = descriptors.filter(isEntityCollection);
-    const schemasByOp = await loadSchemasByOp(context, readableNames, listOps, cache);
-    const catalogConfig: CatalogPresetConfig = presetViews(getTemplate())?.catalog ?? {};
-    return buildCatalogDependencyDiagram(
-      descriptorsToDependencyTypes(descriptors, catalogConfig, locale, schemasByOp),
-      payload,
-    );
-  };
+  return (input: unknown, context: OperationContext) =>
+    Promise.resolve().then(() => runCatalogDependencies(input, context, getTemplate));
 }
 
 export const catalogDependenciesGrants = {

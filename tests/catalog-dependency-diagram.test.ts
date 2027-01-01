@@ -5,13 +5,29 @@ import { graphValue } from "../packages/contracts/graph/src/index.ts";
 import {
   buildCatalogDependenciesHandler,
   buildCatalogDependencyDiagram,
+  catalogDependenciesGrants,
+  createCatalogDependenciesPlugin,
   decodeCatalogRelations,
   descriptorsToDependencyTypes,
   formatGroupLabel,
   type CatalogDependencyTypeInput,
 } from "../apps/madarch/src/catalog-dependencies.ts";
 import { catalogDependenciesInput } from "../apps/madarch/src/catalog-dependencies.operation-schemas.ts";
-import type { OperationContext, OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
+import {
+  operationRegistry,
+  operations,
+  scopedOperations,
+  type EntitySchemaMetadata,
+  type OperationContext,
+  type OperationDescriptor,
+  type OperationProvider,
+  type RuleAuthority,
+} from "../packages/contracts/operations/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { emptySchema } from "../plugins/platform/workspace/src/workspace.operation-schemas.ts";
 import { parseEndpoints } from "../plugins/page/catalog/src/dependency-diagram.ts";
 
 function makeType(
@@ -223,54 +239,93 @@ void test("catalog schema resolves canonical relation labels for every diagram e
   }
 });
 
-void test("operation handler uses caller context and caches schemas per workspace revision", async () => {
-  const descriptors = sampleHandlerDescriptors();
-  const calls: string[] = [];
+void test("operation handler reads describeWorkspaceReads once with includeEntitySchemas and never invokes schema ops", async () => {
+  const invokeCalls: string[] = [];
+  const describeCalls: unknown[] = [];
+  const descriptors = sampleHandlerDescriptors().map((op) =>
+    op.name === "svc.inventory" ? { ...op, entitySchema: { relations: { endpoints: {} } } } : op,
+  );
   const handler = buildCatalogDependenciesHandler(() => undefined);
-  const makeCtx = (revision: string): OperationContext => ({
+  const context: OperationContext = {
     principal: { id: "u1" },
     workspaceId: "ws-1",
-    revision,
+    revision: "rev-1",
     opaque: {},
     signal: new AbortController().signal,
-    describeWorkspaceReads: () => descriptors,
-    invoke: (name) => {
-      calls.push(name);
-      return Promise.resolve({ relations: { endpoints: {} } });
+    describeWorkspaceReads: (names, kind, options) => {
+      describeCalls.push([names, kind, options]);
+      return descriptors;
     },
-  });
+    invoke: (name) => {
+      invokeCalls.push(name);
+      return Promise.reject(new Error(`Unexpected invoke: ${name}`));
+    },
+  };
 
-  await assert.rejects(() => handler({ locale: "fr" }, makeCtx("rev-1")), /Invalid catalog option: locale/);
-  await assert.rejects(
-    () => handler({ visiblePrefixes: [1] }, makeCtx("rev-1")),
-    /Invalid catalog option: visiblePrefixes/,
+  await assert.rejects(() => handler({ locale: "fr" }, context), /Invalid catalog option: locale/);
+  await assert.rejects(() => handler({ visiblePrefixes: [1] }, context), /Invalid catalog option: visiblePrefixes/);
+  assert.equal(describeCalls.length, 0);
+  assert.deepEqual(invokeCalls, []);
+
+  await handler({ scope: "", expandedGroups: [], locale: "ru" }, context);
+  await handler({ scope: "", expandedGroups: ["space:code"], locale: "ru" }, context);
+  assert.deepEqual(describeCalls, [
+    [undefined, undefined, { includeEntitySchemas: true }],
+    [undefined, undefined, { includeEntitySchemas: true }],
+  ]);
+  assert.deepEqual(invokeCalls, []);
+});
+
+void test("catalog schema projection keeps visible nodes for denied schemas and surfaces projection errors", async () => {
+  const handler = buildCatalogDependenciesHandler(() => undefined);
+  const descriptors = sampleHandlerDescriptors().map((op) =>
+    op.name === "svc.inventory"
+      ? { ...op, entitySchema: { relations: { endpoints: { uses: [["code.svc"], ["code.secret"]] } } } }
+      : op,
   );
-  assert.deepEqual(calls, []);
-
-  await handler({ scope: "", expandedGroups: [], locale: "ru" }, makeCtx("rev-1"));
-  await handler({ scope: "", expandedGroups: ["space:code"], locale: "ru" }, makeCtx("rev-1"));
-  assert.deepEqual(calls, ["svc.schema"]);
-
-  await handler({ scope: "", expandedGroups: [], locale: "ru" }, makeCtx("rev-2"));
-  assert.deepEqual(calls, ["svc.schema", "svc.schema"]);
+  const base = {
+    principal: { id: "u1" },
+    workspaceId: "ws-1",
+    revision: "1",
+    opaque: {},
+    signal: new AbortController().signal,
+  };
+  const ok = await handler(
+    { scope: "space:code", locale: "en" },
+    { ...base, describeWorkspaceReads: () => descriptors },
+  );
+  assert.deepEqual(ok.nodes.map((n) => n.id).sort(), ["type:secret", "type:svc"]);
+  assert.deepEqual(
+    ok.edges.map((e) => e.relationIds),
+    [["uses"]],
+  );
+  const broken = () => {
+    throw new Error("Missing entity schema metadata for svc.schema");
+  };
+  await assert.rejects(
+    () => handler({ scope: "space:code", locale: "ru" }, { ...base, describeWorkspaceReads: broken }),
+    /Missing entity schema metadata for svc\.schema/,
+  );
 });
 
 void test("catalog schema reads skip malformed endpoint tuples and retain localized relations", async () => {
   const handler = buildCatalogDependenciesHandler(() => undefined);
+  const schema = {
+    relations: {
+      endpoints: { malformed: [["svc"], ["secret"], ["other"]] },
+      exact: [{ relation: "references", to: "secret", labels: { en: ["References"], ru: ["Ссылается"] } }],
+    },
+  } as unknown as EntitySchemaMetadata;
+  const descriptors = sampleHandlerDescriptors().map((op) =>
+    op.name === "svc.inventory" ? { ...op, entitySchema: schema } : op,
+  );
   const context: OperationContext = {
     principal: { id: "reader" },
     workspaceId: "fixture",
     revision: "1",
     opaque: {},
     signal: new AbortController().signal,
-    describeWorkspaceReads: sampleHandlerDescriptors,
-    invoke: () =>
-      Promise.resolve({
-        relations: {
-          endpoints: { malformed: [["svc"], ["secret"], ["other"]] },
-          exact: [{ relation: "references", to: "secret", labels: { en: ["References"], ru: ["Ссылается"] } }],
-        },
-      }),
+    describeWorkspaceReads: () => descriptors,
   };
   for (const [locale, label] of [
     ["en", "References"],
@@ -339,4 +394,351 @@ void test("no client or server pagination: large graph is returned completely in
   assert.equal(result.edges.length, 24);
   const mermaid = result.engines.find((e) => e.id === "mermaid")?.source ?? "";
   assert.equal((mermaid.match(/-->/g) ?? []).length, 24);
+});
+
+function makeScopedListOp(owner: string, withEntityTypeOnList: boolean) {
+  return {
+    name: `${owner}.list`,
+    description: `List ${owner}`,
+    locales: { en: { title: `List ${owner}` }, ru: { title: `Список ${owner}` } },
+    permission: `${owner}.read`,
+    mode: "read" as const,
+    inputSchema: emptySchema,
+    entityKind: `code.${owner}`,
+    ...(withEntityTypeOnList && { entityType: owner }),
+    collection: { label: owner, space: "code", columns: [], schemaOperation: `${owner}.schema` },
+    handler: () => Promise.resolve({ items: [] }),
+  };
+}
+
+function makeScopedProvider(
+  owner: string,
+  target: string,
+  relation: string,
+  withEntityTypeOnList: boolean,
+  schemaCalls: string[],
+  schemaPermission = `${owner}.read`,
+  entitySchema?: () => EntitySchemaMetadata,
+): OperationProvider {
+  const defaultSchema = (): EntitySchemaMetadata => ({
+    relations: { endpoints: { [relation]: [[`code.${owner}`], [`code.${target}`]] } },
+  });
+  return {
+    owner,
+    prefix: owner,
+    operations: [
+      makeScopedListOp(owner, withEntityTypeOnList),
+      {
+        name: `${owner}.schema`,
+        description: `${owner} schema`,
+        locales: { en: { title: `${owner} schema` }, ru: { title: `Схема ${owner}` } },
+        permission: schemaPermission,
+        mode: "read",
+        inputSchema: emptySchema,
+        entityType: owner,
+        entitySchema: entitySchema ?? defaultSchema,
+        handler: () => {
+          schemaCalls.push(`${owner}.schema`);
+          return Promise.resolve((entitySchema ?? defaultSchema)());
+        },
+      },
+    ],
+  };
+}
+
+function makeScopedAuth(
+  allowedOperations: readonly string[],
+  entityTypes: readonly string[] = ["diagram"],
+): RuleAuthority {
+  return {
+    ruleId: "rule-1",
+    workspaceId: "ws-1",
+    principalId: "u1",
+    runId: "run-1",
+    runPrincipal: {
+      runId: "run-1",
+      workspaceId: "ws-1",
+      automationId: "rule-1",
+      principalId: "u1",
+      expiresAt: "2028-01-01T00:00:00.000Z",
+      allowedOperations,
+      writeOperations: [],
+      entityTypes,
+    },
+  };
+}
+
+function fixturePlugin(id: string, token: ServiceToken<OperationProvider>, provider: OperationProvider): Plugin {
+  return {
+    manifest: { id, version: "0.1.0", requires: [], provides: [token] },
+    setup: (c) => void c.provide(token, provider),
+  };
+}
+
+const diagramToken: ServiceToken<OperationProvider> = { name: "fixture.diagram", version: "1.0.0" };
+const secretToken: ServiceToken<OperationProvider> = { name: "fixture.secret", version: "1.0.0" };
+
+type ScopedKernelOpts = {
+  schemaCalls: string[];
+  perms: readonly string[];
+  sig: AbortSignal;
+  diagramSchemaPerm?: string;
+  diagramEntitySchema?: () => EntitySchemaMetadata;
+};
+
+const scopedGrants = {
+  "diagram-fixture": { provide: [diagramToken] },
+  "secret-fixture": { provide: [secretToken] },
+  operations: { read: [diagramToken, secretToken], provide: [operations, operationRegistry, scopedOperations] },
+  ...catalogDependenciesGrants,
+};
+
+function createScopedCatalogKernel(o: ScopedKernelOpts) {
+  const access = {
+    principal: { id: "u1" },
+    workspaceId: "ws-1",
+    revision: "1",
+    permissions: o.perms,
+    opaque: {},
+    signal: o.sig,
+  };
+  const host = { current: () => access, subscribe: () => () => {} };
+  const diagram = makeScopedProvider(
+    "diagram",
+    "secret",
+    "describes",
+    false,
+    o.schemaCalls,
+    o.diagramSchemaPerm,
+    o.diagramEntitySchema,
+  );
+  const secret = makeScopedProvider("secret", "diagram", "hides", true, o.schemaCalls);
+  const opsOpts = {
+    host,
+    allowRegistration: true,
+    validator: createContractValidator(),
+    ruleHost: () => host,
+    providers: [
+      { token: diagramToken, owner: "diagram", prefix: "diagram" },
+      { token: secretToken, owner: "secret", prefix: "secret" },
+    ],
+  };
+  return createKernel({
+    plugins: [
+      fixturePlugin("diagram-fixture", diagramToken, diagram),
+      fixturePlugin("secret-fixture", secretToken, secret),
+      createOperations(opsOpts),
+      createCatalogDependenciesPlugin(() => undefined),
+    ],
+    grants: scopedGrants,
+  });
+}
+
+type ScopedInvoker = (
+  ops: readonly string[],
+  types?: readonly string[],
+) => Promise<ReturnType<typeof buildCatalogDependencyDiagram>>;
+
+async function assertScopedMatrix(invoke: ScopedInvoker, schemaCalls: string[]) {
+  const allowed = await invoke(["catalog.dependencies", "diagram.schema"]);
+  assert.deepEqual(allowed.nodes.map((n) => n.id).sort(), ["type:diagram", "type:secret"]);
+  assert.deepEqual(
+    allowed.edges.map((e) => e.relationIds),
+    [["describes"]],
+  );
+  const graphTypesOnly = await invoke(["catalog.dependencies", "graph.types"]);
+  assert.deepEqual(graphTypesOnly.nodes.map((n) => n.id).sort(), ["type:diagram", "type:secret"]);
+  assert.deepEqual(graphTypesOnly.edges, []);
+  const mismatched = await invoke(["catalog.dependencies", "diagram.schema"], ["other"]);
+  assert.deepEqual(
+    mismatched.edges.map((e) => e.relationIds),
+    [["describes"]],
+  );
+  const full = await invoke(["catalog.dependencies", "diagram.schema", "secret.schema"], ["diagram", "secret"]);
+  assert.deepEqual(full.edges.map((e) => e.relationIds).sort(), [["describes"], ["hides"]]);
+  assert.deepEqual(schemaCalls, []);
+}
+
+async function withScopedKernel(o: ScopedKernelOpts, fn: (invoke: ScopedInvoker) => Promise<void>) {
+  const kernel = createScopedCatalogKernel(o);
+  await kernel.start();
+  try {
+    await kernel.use(scopedOperations, (api) =>
+      fn(
+        (ops, types = ["diagram"]) =>
+          api.invoke(
+            makeScopedAuth(ops, types),
+            o.perms,
+            "catalog.dependencies",
+            { scope: "space:code", locale: "en" },
+            o.sig,
+            () => {},
+          ) as Promise<ReturnType<typeof buildCatalogDependencyDiagram>>,
+      ),
+    );
+  } finally {
+    await kernel.stop();
+  }
+}
+
+void test("scoped dispatch matches nested .schema admission without invoking schema handlers", async () => {
+  const schemaCalls: string[] = [];
+  const o = { schemaCalls, perms: ["diagram.read", "secret.read", "graph.read"], sig: new AbortController().signal };
+  await withScopedKernel(o, (invoke) => assertScopedMatrix(invoke, schemaCalls));
+});
+
+void test("scoped dispatch omits edges when host lacks schema permission and surfaces metadata errors", async () => {
+  const schemaCalls: string[] = [];
+  const base = { schemaCalls, perms: ["diagram.read", "secret.read"], sig: new AbortController().signal };
+  await withScopedKernel({ ...base, diagramSchemaPerm: "diagram.schema.read" }, async (invoke) => {
+    const res = await invoke(["catalog.dependencies", "diagram.schema"]);
+    assert.deepEqual(res.nodes.map((n) => n.id).sort(), ["type:diagram", "type:secret"]);
+    assert.deepEqual(res.edges, []);
+    assert.deepEqual(schemaCalls, []);
+  });
+  const broken = () => {
+    throw new Error("schema metadata boom");
+  };
+  await withScopedKernel({ ...base, diagramEntitySchema: broken }, (invoke) =>
+    assert.rejects(() => invoke(["catalog.dependencies", "diagram.schema"]), /Operation failed|schema metadata boom/),
+  );
+});
+
+const untypedToken: ServiceToken<OperationProvider> = { name: "fixture.untyped", version: "1.0.0" };
+const legacyToken: ServiceToken<OperationProvider> = { name: "fixture.legacy", version: "1.0.0" };
+const appSchemaToken: ServiceToken<OperationProvider> = { name: "fixture.appschema", version: "1.0.0" };
+
+function makeMatrixProvider(
+  owner: string,
+  scope: "app" | "workspace",
+  entityKind: string | undefined,
+  calls: string[],
+  meta?: () => EntitySchemaMetadata,
+): OperationProvider {
+  return {
+    owner,
+    prefix: owner,
+    operations: [
+      {
+        name: `${owner}.list`,
+        description: `List ${owner}`,
+        locales: { en: { title: `List ${owner}` }, ru: { title: `Список ${owner}` } },
+        permission: `${owner}.read`,
+        mode: "read",
+        inputSchema: emptySchema,
+        ...(entityKind !== undefined && { entityKind }),
+        collection: { label: owner, space: "code", columns: [], schemaOperation: `${owner}.schema` },
+        handler: () => Promise.resolve({ items: [] }),
+      },
+      {
+        name: `${owner}.schema`,
+        description: `${owner} schema`,
+        locales: { en: { title: `${owner} schema` }, ru: { title: `Схема ${owner}` } },
+        permission: `${owner}.read`,
+        scope,
+        mode: "read",
+        inputSchema: emptySchema,
+        ...(meta !== undefined && { entityType: owner, entitySchema: meta }),
+        handler: () => {
+          calls.push(`${owner}.schema`);
+          return Promise.resolve(meta ? meta() : {});
+        },
+      },
+    ],
+  };
+}
+
+const matrixGrants = {
+  "untyped-fixture": { provide: [untypedToken] },
+  "legacy-fixture": { provide: [legacyToken] },
+  "appschema-fixture": { provide: [appSchemaToken] },
+  operations: {
+    read: [untypedToken, legacyToken, appSchemaToken],
+    provide: [operations, operationRegistry, scopedOperations],
+  },
+  ...catalogDependenciesGrants,
+};
+
+const matrixProviders = [
+  { token: untypedToken, owner: "untyped", prefix: "untyped" },
+  { token: legacyToken, owner: "legacy", prefix: "legacy" },
+  { token: appSchemaToken, owner: "appschema", prefix: "appschema" },
+];
+
+const legacyMatrixMeta = () => ({ relations: { endpoints: { links: [["code.legacy"], ["code.appschema"]] } } });
+
+function matrixFixturePlugins(calls: string[], withLegacyMeta: boolean): Plugin[] {
+  const legacyMeta = withLegacyMeta ? legacyMatrixMeta : undefined;
+  return [
+    fixturePlugin("untyped-fixture", untypedToken, makeMatrixProvider("untyped", "workspace", undefined, calls)),
+    fixturePlugin(
+      "legacy-fixture",
+      legacyToken,
+      makeMatrixProvider("legacy", "workspace", "code.legacy", calls, legacyMeta),
+    ),
+    fixturePlugin("appschema-fixture", appSchemaToken, makeMatrixProvider("appschema", "app", "code.appschema", calls)),
+  ];
+}
+
+function makeProjectionMatrixKernel(
+  calls: string[],
+  perms: readonly string[],
+  sig: AbortSignal,
+  withLegacyMeta: boolean,
+) {
+  const access = {
+    principal: { id: "u1" },
+    workspaceId: "ws-1",
+    revision: "1",
+    permissions: perms,
+    opaque: {},
+    signal: sig,
+  };
+  const host = { current: () => access, subscribe: () => () => {} };
+  const ops = createOperations({
+    host,
+    allowRegistration: true,
+    validator: createContractValidator(),
+    ruleHost: () => host,
+    providers: matrixProviders,
+  });
+  return createKernel({
+    plugins: [...matrixFixturePlugins(calls, withLegacyMeta), ops, createCatalogDependenciesPlugin(() => undefined)],
+    grants: matrixGrants,
+  });
+}
+
+void test("projection matrix: untyped ignored, legacy entityKind keeps node+edge, app schema keeps node without edge, missing metadata throws", async () => {
+  const calls: string[] = [];
+  const perms = ["diagram.read", "untyped.read", "legacy.read", "appschema.read"];
+  const sig = new AbortController().signal;
+  const okKernel = makeProjectionMatrixKernel(calls, perms, sig, true);
+  await okKernel.start();
+  try {
+    await okKernel.use(operations, async (api) => {
+      const res = (await api.invoke("catalog.dependencies", { scope: "space:code", locale: "en" }, sig)) as ReturnType<
+        typeof buildCatalogDependencyDiagram
+      >;
+      assert.deepEqual(res.nodes.map((n) => n.id).sort(), ["type:appschema", "type:legacy"]);
+      assert.deepEqual(
+        res.edges.map((e) => e.relationIds),
+        [["links"]],
+      );
+      assert.deepEqual(calls, []);
+    });
+  } finally {
+    await okKernel.stop();
+  }
+  const missingKernel = makeProjectionMatrixKernel(calls, perms, sig, false);
+  await missingKernel.start();
+  try {
+    await missingKernel.use(operations, (api) =>
+      assert.rejects(
+        () => api.invoke("catalog.dependencies", { scope: "space:code", locale: "en" }, sig),
+        /Operation failed|Missing entity schema metadata/,
+      ),
+    );
+  } finally {
+    await missingKernel.stop();
+  }
 });
