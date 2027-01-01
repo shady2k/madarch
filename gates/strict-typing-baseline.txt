@@ -110,8 +110,6 @@ packages/contracts/storage/src/index.ts	strict-typing/unknown	8a812fc0b04cd1b393
 packages/contracts/storage/src/index.ts	strict-typing/unknown	8a812fc0b04cd1b39355315c
 packages/contracts/ui/src/collection-counts.ts	strict-typing/string-invoke	bf3366e20a413b18bb948ee6
 packages/contracts/ui/src/collection-counts.ts	strict-typing/string-operation-filter	bc312cc934ceeaf20200d892
-packages/contracts/ui/src/components.ts	strict-typing/unknown	5ad2561b7529af2217040687
-packages/contracts/ui/src/components.ts	strict-typing/unknown	5ad2561b7529af2217040687
 packages/contracts/ui/src/components.ts	strict-typing/unknown	ac11667fdac85d9e897e9989
 packages/contracts/ui/src/components.ts	strict-typing/unknown	ac11667fdac85d9e897e9989
 packages/contracts/ui/src/components.ts	strict-typing/unknown	ac11667fdac85d9e897e9989
@@ -637,14 +635,6 @@ plugins/ui/reading-page/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fd
 plugins/ui/reading-route/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/reading-workspace/src/labels.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/reading-workspace/src/labels.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/record-header/src/browser.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/ui/record-header/src/browser.tsx	strict-typing/unknown	30d685837f710e749dab32f5
-plugins/ui/record-header/src/browser.tsx	strict-typing/unknown	5630dfefdfd80e0f53f61c72
-plugins/ui/record-header/src/browser.tsx	strict-typing/unknown	66b256e5e5de10d2cca50b59
-plugins/ui/record-header/src/browser.tsx	strict-typing/unknown	73aecf389b695fe9351dbca1
-plugins/ui/record-header/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/record-header/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/record-header/src/browser.tsx	strict-typing/unknown	cefb434c53a880360cf6b113
 plugins/ui/record-inspector/src/browser.tsx	strict-typing/unknown	7ccf7da4783181fcec6eaf21
 plugins/ui/record-summary/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/record-summary/src/summary-list.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38

@@ -15,22 +15,22 @@ import {
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
-const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
+const str = (value: string | undefined): string | undefined =>
+  typeof value === "string" && value.trim() ? value : undefined;
 
-function toCriteriaEntry(raw: unknown): string | undefined {
+function toCriteriaEntry(raw: string | UiCriteriaItem | null | undefined): string | undefined {
   if (typeof raw === "string") return str(raw);
   if (!raw || typeof raw !== "object") return undefined;
-  const item = raw as Partial<Record<keyof UiCriteriaItem, unknown>>;
-  return str(item.label) ?? str(item.text) ?? str(item.content);
+  return str(raw.label) ?? str(raw.text) ?? str(raw.content);
 }
 
-function criteriaArray(value: unknown): readonly (string | UiCriteriaItem)[] | undefined {
-  return Array.isArray(value) ? (value as readonly (string | UiCriteriaItem)[]) : undefined;
+function isCriteriaArray(value: UiRecordHeaderProps["criteria"]): value is readonly (string | UiCriteriaItem)[] {
+  return Array.isArray(value);
 }
 
 function criteriaList(raw: UiRecordHeaderProps): readonly (string | UiCriteriaItem)[] {
-  const source = criteriaArray(raw.criteriaItems ?? raw.criteria);
-  if (source) return source.filter((entry) => toCriteriaEntry(entry) !== undefined);
+  const source = raw.criteriaItems ?? raw.criteria;
+  if (isCriteriaArray(source)) return source.filter((entry) => toCriteriaEntry(entry) !== undefined);
   if (typeof raw.criteria !== "string") return [];
   return raw.criteria
     .split(/\r?\n/)
@@ -54,7 +54,7 @@ function HeaderTrail({
 }: {
   readonly context: UiComponentContext;
   readonly raw: UiRecordHeaderProps;
-}): unknown {
+}): ReactNode {
   const items = trailItems(raw);
   if (!items.length) return raw.breadcrumbs;
   if (context.hasReactComponent?.("ui.record-trail") === true) {
@@ -80,9 +80,9 @@ function FallbackCriteria({ entries }: { readonly entries: readonly (string | Ui
 function criteriaContent(
   context: UiComponentContext,
   entries: readonly (string | UiCriteriaItem)[],
-  unsupported: unknown,
+  unsupported: ReactNode,
 ): ReactNode {
-  if (!entries.length) return unsupported as ReactNode;
+  if (!entries.length) return unsupported;
   if (context.hasReactComponent?.("ui.criteria-list") === true) {
     const CriteriaList = context.component<UiCriteriaListProps>("ui.criteria-list");
     return <CriteriaList items={entries} />;
@@ -90,8 +90,8 @@ function criteriaContent(
   return <FallbackCriteria entries={entries} />;
 }
 
-function criteriaUnsupported(raw: UiRecordHeaderProps): unknown {
-  if (typeof raw.criteria === "string" || Array.isArray(raw.criteria)) return undefined;
+function criteriaUnsupported(raw: UiRecordHeaderProps): ReactNode {
+  if (typeof raw.criteria === "string" || isCriteriaArray(raw.criteria)) return undefined;
   return raw.criteria;
 }
 
@@ -141,7 +141,7 @@ function headerContentProps(raw: UiRecordHeaderProps) {
   };
 }
 
-function headerProps(raw: UiRecordHeaderProps, breadcrumbs: unknown): UiPageHeaderProps {
+function headerProps(raw: UiRecordHeaderProps, breadcrumbs: ReactNode): UiPageHeaderProps {
   return {
     ...headerDisplayProps(raw),
     ...headerContentProps(raw),
