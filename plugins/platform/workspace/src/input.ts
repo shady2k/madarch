@@ -1,10 +1,16 @@
+import type { OperationSpec } from "@madarch/contract-operations";
 import { parseIdPrefixes, type IdPrefixMap } from "@madarch/contract-workspace-state";
 import { normalizeTranslationLanguages, parseOptionalContentLanguage, parseOptionalTimeZone } from "./language.ts";
 
-const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-const optStr = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+type RawInput = Parameters<OperationSpec["handler"]>[0];
+function isRecord(value: RawInput): value is object {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function optionalText(value: RawInput): string | undefined {
+  return typeof value === "string" ? value.trim() || undefined : undefined;
+}
 
-function parseStringList(value: unknown, field: string): readonly string[] | undefined {
+function parseStringList(value: RawInput, field: string): readonly string[] | undefined {
   if (value === undefined) return undefined;
   if (!Array.isArray(value)) throw new Error(`Invalid ${field}`);
   const out: string[] = [];
@@ -14,82 +20,87 @@ function parseStringList(value: unknown, field: string): readonly string[] | und
   }
   return out;
 }
-function optIdPrefixes(value: unknown): IdPrefixMap | undefined {
+function optIdPrefixes(value: RawInput): IdPrefixMap | undefined {
   return value === undefined ? undefined : parseIdPrefixes(value);
 }
 
 const pick = <K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } =>
   (value === undefined ? {} : { [key]: value }) as { [P in K]?: V };
-const createFields = (input: Record<string, unknown>) => ({
-  ...pick("id", optStr(input.id)),
-  ...pick("template", optStr(input.template)),
-  ...pick("contentLanguage", parseOptionalContentLanguage(input.contentLanguage)),
-  ...pick("timeZone", parseOptionalTimeZone(input.timeZone)),
-  ...pick("plugins", parseStringList(input.plugins, "plugins")),
-  ...pick("translationLanguages", parseStringList(input.translationLanguages, "translationLanguages")),
-  ...pick("idPrefixes", optIdPrefixes(input.idPrefixes)),
-});
-export function parseCreate(input: unknown) {
+
+function settingText(value: RawInput, field: "contentLanguage" | "timeZone"): string | undefined {
+  if (value === undefined || typeof value === "string") return value;
+  throw new Error(`Invalid ${field}`);
+}
+function contentLanguageOf(input: object) {
+  const value = "contentLanguage" in input ? input.contentLanguage : undefined;
+  return parseOptionalContentLanguage(settingText(value, "contentLanguage"));
+}
+function timeZoneOf(input: object) {
+  const value = "timeZone" in input ? input.timeZone : undefined;
+  return parseOptionalTimeZone(settingText(value, "timeZone"));
+}
+function translationLanguagesOf(input: object) {
+  const value = "translationLanguages" in input ? input.translationLanguages : undefined;
+  return parseStringList(value, "translationLanguages");
+}
+function creationOptions(input: object) {
+  return {
+    ...pick("id", "id" in input ? optionalText(input.id) : undefined),
+    ...pick("template", "template" in input ? optionalText(input.template) : undefined),
+    ...pick("contentLanguage", contentLanguageOf(input)),
+    ...pick("timeZone", timeZoneOf(input)),
+    ...pick("plugins", "plugins" in input ? parseStringList(input.plugins, "plugins") : undefined),
+    ...pick("translationLanguages", translationLanguagesOf(input)),
+    ...pick("idPrefixes", "idPrefixes" in input ? optIdPrefixes(input.idPrefixes) : undefined),
+  };
+}
+export function parseCreate(input: RawInput) {
   if (!isRecord(input)) throw new Error("Invalid name");
-  const name = optStr(input.name);
+  const name = "name" in input ? optionalText(input.name) : undefined;
   if (!name) throw new Error("Invalid name");
-  return { name, ...createFields(input) };
+  return { name, ...creationOptions(input) };
 }
 
-export function parseOpen(input: unknown): { readonly workspaceId: string } {
-  const workspaceId = isRecord(input) ? optStr(input.workspaceId) : undefined;
+function checkedWorkspaceId(input: object | undefined): string {
+  const workspaceId = input && "workspaceId" in input ? optionalText(input.workspaceId) : undefined;
   if (!workspaceId) throw new Error("Invalid workspaceId");
-  return { workspaceId };
+  return workspaceId;
 }
-
-export function parseRename(input: unknown): { readonly workspaceId: string; readonly name: string } {
+export function parseOpen(input: RawInput): { readonly workspaceId: string } {
+  return { workspaceId: checkedWorkspaceId(isRecord(input) ? input : undefined) };
+}
+export function parseRename(input: RawInput): { readonly workspaceId: string; readonly name: string } {
   if (!isRecord(input)) throw new Error("Expected object");
-  const workspaceId = optStr(input.workspaceId);
-  if (!workspaceId) throw new Error("Invalid workspaceId");
-  const name = optStr(input.name);
+  const workspaceId = checkedWorkspaceId(input);
+  const name = "name" in input ? optionalText(input.name) : undefined;
   if (!name) throw new Error("Invalid name");
   return { workspaceId, name };
 }
+export const parseDelete = parseOpen;
 
-export function parseDelete(input: unknown): { readonly workspaceId: string } {
-  const workspaceId = isRecord(input) ? optStr(input.workspaceId) : undefined;
-  if (!workspaceId) throw new Error("Invalid workspaceId");
-  return { workspaceId };
-}
-
-export function parseUpdatePlugins(input: unknown) {
+export function parseUpdatePlugins(input: RawInput) {
   if (!isRecord(input)) throw new Error("Expected object");
-  const enable = parseStringList(input.enable, "enable");
-  const disable = parseStringList(input.disable, "disable");
-  const template = optStr(input.template);
-  return { ...(enable ? { enable } : {}), ...(disable ? { disable } : {}), ...(template ? { template } : {}) };
+  const enable = "enable" in input ? parseStringList(input.enable, "enable") : undefined;
+  const disable = "disable" in input ? parseStringList(input.disable, "disable") : undefined;
+  const template = "template" in input ? optionalText(input.template) : undefined;
+  return { ...pick("enable", enable), ...pick("disable", disable), ...pick("template", template) };
 }
 
 const SETTING_KEYS = ["contentLanguage", "translationLanguages", "timeZone", "idPrefixes"];
-const hasUnknownSetting = (input: Record<string, unknown>) =>
-  Object.keys(input).some((key) => !SETTING_KEYS.includes(key));
-const normalizeSettingList = (raw: readonly string[] | undefined) =>
-  raw === undefined ? undefined : normalizeTranslationLanguages(raw, "");
-export function parseUpdateSettings(input: unknown) {
+export function parseUpdateSettings(input: RawInput) {
   if (!isRecord(input)) throw new Error("Expected object");
-  if (hasUnknownSetting(input)) throw new Error("Unexpected settings field");
-  const contentLanguage = parseOptionalContentLanguage(input.contentLanguage);
-  const timeZone = parseOptionalTimeZone(input.timeZone);
-  const translationLanguages = normalizeSettingList(
-    parseStringList(input.translationLanguages, "translationLanguages"),
-  );
-  const idPrefixes = optIdPrefixes(input.idPrefixes);
-  if (
-    contentLanguage === undefined &&
-    translationLanguages === undefined &&
-    timeZone === undefined &&
-    idPrefixes === undefined
-  )
-    throw new Error("Expected at least one setting");
-  return {
+  if (Object.keys(input).some((key) => !SETTING_KEYS.includes(key))) throw new Error("Unexpected settings field");
+  const contentLanguage = contentLanguageOf(input);
+  const timeZone = timeZoneOf(input);
+  const languages = translationLanguagesOf(input);
+  const translationLanguages = languages === undefined ? undefined : normalizeTranslationLanguages(languages, "");
+  const idPrefixes = "idPrefixes" in input ? optIdPrefixes(input.idPrefixes) : undefined;
+  const settings = {
     ...pick("contentLanguage", contentLanguage),
     ...pick("timeZone", timeZone),
     ...pick("translationLanguages", translationLanguages),
     ...pick("idPrefixes", idPrefixes),
   };
+  if (Object.keys(settings).length === 0) throw new Error("Expected at least one setting");
+  return settings;
 }
