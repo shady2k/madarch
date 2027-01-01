@@ -544,11 +544,6 @@ plugins/renderer/likec4/src/xyflow-react.d.ts	strict-typing/unknown	1e178dbc3794
 plugins/storage/graph-memory/src/index.ts	strict-typing/string-operation-filter	e02509f4b28bcd33d2faf364
 plugins/ui/action-binding/src/browser.tsx	strict-typing/unknown	ac11667fdac85d9e897e9989
 plugins/ui/action-binding/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/breadcrumb/src/browser.tsx	strict-typing/unknown	01931d89ab6493e81497fa36
-plugins/ui/breadcrumb/src/browser.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/ui/breadcrumb/src/browser.tsx	strict-typing/unknown	416669c0aed29001620d05dd
-plugins/ui/breadcrumb/src/browser.tsx	strict-typing/unknown	9aba9561eba8ab0262304f24
-plugins/ui/breadcrumb/src/browser.tsx	strict-typing/unknown	ef00bca907ca0f9f8fc4d04f
 plugins/ui/button/src/browser.tsx	strict-typing/unknown	ca943e00bd8ac33169c26e2c
 plugins/ui/button/src/styles.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/charts/src/browser.tsx	strict-typing/unknown	6a1d1e18ce0998bb08fc7aa5
@@ -653,11 +648,6 @@ plugins/ui/record-header/src/browser.tsx	strict-typing/unknown	cefb434c53a880360
 plugins/ui/record-inspector/src/browser.tsx	strict-typing/unknown	7ccf7da4783181fcec6eaf21
 plugins/ui/record-summary/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/record-summary/src/summary-list.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/record-trail/src/browser.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/ui/record-trail/src/browser.tsx	strict-typing/unknown	0e8829e57f414879645e871f
-plugins/ui/record-trail/src/browser.tsx	strict-typing/unknown	2b3ef67f6d9607058eb9b030
-plugins/ui/record-trail/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/record-trail/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/relations/src/browser.tsx	strict-typing/unknown	05f7777ff5cf0f94ce1f6f33
 plugins/ui/relations/src/browser.tsx	strict-typing/unknown	0ed903a47c211d74e8027142
 plugins/ui/relations/src/browser.tsx	strict-typing/unknown	17e42f6beea944d5b1ff46d1
