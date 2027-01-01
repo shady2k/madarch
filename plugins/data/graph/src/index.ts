@@ -9,10 +9,18 @@ import {
   type GraphStorage,
 } from "@madarch/contract-graph";
 import type { Justification as J, Query, Scope } from "@madarch/contract-graph";
-import { batchTranslationProgress, checkScope, listBatchTranslationTargets, write, type Fact } from "./write.ts";
+import { batchTranslationProgress, checkScope, listBatchTranslationTargets, write } from "./write.ts";
 import { atomicGraphStorage } from "./atomic.ts";
 import { queryNodePage } from "./node-page.ts";
-import { bodyOf, extractDeclaredFragments, fragmentDigestWithRefs, isLive } from "./grounding.ts";
+import {
+  bodyOf,
+  extractDeclaredFragments,
+  fragmentDigestWithRefs,
+  isLive,
+  kindOf,
+  obj,
+  type Row,
+} from "./grounding.ts";
 import { isVisible } from "./placement.ts";
 type CursorEntry = {
   readonly scopeKey: string;
@@ -26,7 +34,7 @@ const nonempty = (x: unknown) => isStr(x) && x.length > 0;
 const norm = (v: string, ic?: boolean) => (ic ? v.trim().toLowerCase() : v.trim());
 const badField = (p?: FieldSpec) =>
   !p || !nonempty(p.field) || !isStr(p.value) || !(p.ignoreCase === undefined || typeof p.ignoreCase === "boolean");
-const badFields = (fs: unknown) => fs !== undefined && (!Array.isArray(fs) || fs.some(badField));
+const badFields = (fs: Query["nodeFields"]) => fs !== undefined && (!Array.isArray(fs) || fs.some(badField));
 const unwrap = (i: J): unknown => (/^(node|edge|overlay):/.test(i.id) ? i.fact : i);
 function checkQuery(q: Query) {
   if (q.asOf !== undefined && !Number.isFinite(Date.parse(q.asOf))) throw new Error("Invalid asOf");
@@ -34,11 +42,17 @@ function checkQuery(q: Query) {
   if (q.edgeEndpointId !== undefined && !nonempty(q.edgeEndpointId)) throw new Error("Invalid edgeEndpointId");
   if (badFields(q.nodeFields)) throw new Error("Invalid nodeFields");
 }
-const mNode = (f: Fact, type?: string) => type === undefined || (f?.kind === "node" && f.value?.entityType === type);
-const mEdge = (f: Fact, id?: string) => !id || (f?.kind === "edge" && [f.value?.fromId, f.value?.toId].includes(id));
-const mOne = (v: unknown, p: FieldSpec) => isStr(v) && norm(v, p.ignoreCase) === norm(p.value, p.ignoreCase);
-const mFields = (f: Fact, fs?: Query["nodeFields"]) =>
-  !fs || (f?.kind === "node" && fs.every((p) => mOne(f.value?.[p.field], p)));
+type ReadFact = { kind: string | undefined; value: Row };
+const mNode = (f: ReadFact, type?: string) =>
+  type === undefined || (f.kind === "node" && f.value["entityType"] === type);
+const mEdge = (f: ReadFact, id?: string) =>
+  !id || (f.kind === "edge" && [f.value["fromId"], f.value["toId"]].includes(id));
+const mOne = (row: Row, p: FieldSpec) => {
+  const v = row[p.field];
+  return isStr(v) && norm(v, p.ignoreCase) === norm(p.value, p.ignoreCase);
+};
+const mFields = (f: ReadFact, fs?: Query["nodeFields"]) =>
+  !fs || (f.kind === "node" && fs.every((p) => mOne(f.value, p)));
 function readByIds(st: GraphStorage, sc: Scope, ids: readonly string[], sig: AbortSignal) {
   if (!Array.isArray(ids) || !ids.every(nonempty)) throw new Error("Invalid ids");
   const u = new Set(ids);
@@ -150,11 +164,17 @@ async function readNodePage(
   }
   return rows;
 }
-const matchAll = (f: Fact, q: Query) =>
-  f?.kind !== "overlay" && mNode(f, q.nodeType) && mEdge(f, q.edgeEndpointId) && mFields(f, q.nodeFields);
+const matchAll = (f: ReadFact, q: Query) =>
+  f.kind !== "overlay" && mNode(f, q.nodeType) && mEdge(f, q.edgeEndpointId) && mFields(f, q.nodeFields);
 const bare = (q: Query) =>
   q.idPrefix === undefined && q.nodeType === undefined && q.edgeEndpointId === undefined && q.nodeFields === undefined;
-const matchOverlay = (i: J, q: Query) => (i.fact as Fact)?.kind === "overlay" && q.ids?.includes(i.id) && bare(q);
+const matchOverlay = (i: J, q: Query) => kindOf(i) === "overlay" && q.ids?.includes(i.id) && bare(q);
+
+function readFact(item: J, q: Query): ReadFact {
+  const fact = obj(q.includeJustifications ? item.fact : unwrap(item));
+  const kind = fact["kind"];
+  return { kind: isStr(kind) ? kind : undefined, value: obj(fact["value"]) };
+}
 function runScoped<T>(sc: Scope, sig: AbortSignal, fn: () => Promise<T>): Promise<T> {
   checkScope(sc);
   sig.throwIfAborted();
@@ -164,7 +184,7 @@ const matchesRead = (item: J, q: Query, at: number) =>
   isVisible(item, at) &&
   (q.idPrefix === undefined || item.id.startsWith(q.idPrefix)) &&
   (q.ids === undefined || q.ids.includes(item.id)) &&
-  (matchOverlay(item, q) || matchAll((q.includeJustifications ? item.fact : unwrap(item)) as Fact, q));
+  (matchOverlay(item, q) || matchAll(readFact(item, q), q));
 
 type Cursors = Map<string, CursorEntry>;
 const cursorKey = (sc: Scope, q: Query) =>
