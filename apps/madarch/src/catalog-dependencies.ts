@@ -1,5 +1,6 @@
 import {
   readPresentation,
+  record,
   relationSources,
   resolveRelationLabel,
   type UiPresentation,
@@ -136,14 +137,6 @@ const MERMAID_ESCAPES = new Set([`"`, "#", "<", ">", "[", "]", "{", "}", "(", ")
 const MAX_LABEL = 64;
 const ruPlural = new Intl.PluralRules("ru");
 const enPlural = new Intl.PluralRules("en");
-
-function asRecord(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : undefined;
-}
-
-function asStringList(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
-}
 
 function dictValue(dict: Readonly<Record<string, string>> | undefined, key: string): string | undefined {
   if (!dict || !Object.hasOwn(dict, key)) return undefined;
@@ -737,21 +730,58 @@ function kindSuffix(raw: string): string {
   return parts[parts.length - 1] || raw;
 }
 
+interface CatalogRelations {
+  readonly pairs: readonly Omit<CatalogDependencyEndpointInput, "label" | "direction">[];
+  readonly exact: readonly {
+    readonly id: string;
+    readonly to: string;
+    readonly labels: Readonly<Partial<Record<"en" | "ru", string>>>;
+  }[];
+}
+
+function endpointTypes(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string").map(kindSuffix) : [];
+}
+
+function firstLabel(value: unknown): string | undefined {
+  return Array.isArray(value) && typeof value[0] === "string" ? value[0] : undefined;
+}
+
+function decodeExactRelations(relations: ReturnType<typeof record>): CatalogRelations["exact"] {
+  const value = relations?.exact;
+  if (!Array.isArray(value)) return [];
+  return value.flatMap((raw) => {
+    const edge = record(raw);
+    if (typeof edge?.relation !== "string" || typeof edge.to !== "string") return [];
+    const labels = record(edge.labels);
+    const en = firstLabel(labels?.en);
+    const ru = firstLabel(labels?.ru);
+    return [
+      { id: edge.relation, to: edge.to, labels: { ...(en !== undefined && { en }), ...(ru !== undefined && { ru }) } },
+    ];
+  });
+}
+
+export function decodeCatalogRelations(raw: unknown): CatalogRelations {
+  const relations = record(record(raw)?.relations);
+  const pairs = Object.entries(record(relations?.endpoints) ?? {}).flatMap(([id, pair]) => {
+    if (!Array.isArray(pair) || pair.length !== 2) return [];
+    const from = endpointTypes(pair[0]);
+    const to = endpointTypes(pair[1]);
+    return from.length && to.length ? [{ id, from, to }] : [];
+  });
+  return { pairs, exact: decodeExactRelations(relations) };
+}
+
 function extractEndpoints(
-  schema: Record<string, unknown> | undefined,
+  relations: CatalogRelations | undefined,
   sources: UiRelationSourceMap,
   preset: UiPresentation | undefined,
   owner: string,
   locale: "ru" | "en",
 ): CatalogDependencyEndpointInput[] {
-  const relations = asRecord(schema?.relations);
-  const exact = relations?.exact;
-  const rawEndpoints = asRecord(relations?.endpoints) ?? {};
-  const legacy = Object.entries(rawEndpoints).flatMap(([id, pair]) => {
-    if (!Array.isArray(pair)) return [];
-    const from = asStringList(pair[0]).map(kindSuffix);
-    const to = asStringList(pair[1]).map(kindSuffix);
-    if (!from.length || !to.length) return [];
+  if (!relations) return [];
+  const legacy = relations.pairs.map(({ id, from, to }) => {
     const missing = () => (locale === "ru" ? "Связь" : "Relation");
     const label = resolveRelationLabel(id, (source, key) => dictValue(source.locales[locale], key), {
       owner,
@@ -760,25 +790,15 @@ function extractEndpoints(
       missing,
       ...(from.length === 1 && to.length === 1 && from[0] && to[0] ? { endpoints: [from[0], to[0]] } : {}),
     });
-    return [{ id, label, direction: "forward" as const, from, to }];
+    return { id, label, direction: "forward" as const, from, to };
   });
-  return [...legacy, ...extractExactEndpoints(exact, owner, locale)];
-}
-
-function extractExactEndpoints(exact: unknown, owner: string, locale: "ru" | "en"): CatalogDependencyEndpointInput[] {
-  if (!Array.isArray(exact)) return [];
-  return exact.flatMap((raw: unknown) => {
-    const edge = asRecord(raw);
-    const labels = asRecord(edge?.labels)?.[locale];
-    if (
-      typeof edge?.relation !== "string" ||
-      typeof edge.to !== "string" ||
-      !Array.isArray(labels) ||
-      typeof labels[0] !== "string"
-    )
-      return [];
-    return [{ id: edge.relation, label: labels[0], direction: "forward", from: [owner], to: [edge.to] }];
-  });
+  return [
+    ...legacy,
+    ...relations.exact.flatMap(({ id, to, labels }) => {
+      const label = labels[locale];
+      return label === undefined ? [] : [{ id, label, direction: "forward" as const, from: [owner], to: [to] }];
+    }),
+  ];
 }
 
 function isEntityCollection(op: OperationDescriptor): boolean {
@@ -789,7 +809,7 @@ export function descriptorsToDependencyTypes(
   descriptors: readonly OperationDescriptor[],
   config: CatalogPresetConfig,
   locale: "ru" | "en",
-  schemasByOp: ReadonlyMap<string, Record<string, unknown> | undefined> = new Map(),
+  schemasByOp: ReadonlyMap<string, CatalogRelations | undefined> = new Map(),
 ): CatalogDependencyTypeInput[] {
   const sources = relationSources(descriptors);
   const preset = readPresentation(config.presentation);
@@ -811,7 +831,7 @@ export function descriptorsToDependencyTypes(
 
 const MAX_SCHEMA_CACHE_SNAPSHOTS = 8;
 
-type SchemaSnapshot = Map<string, Record<string, unknown> | undefined>;
+type SchemaSnapshot = Map<string, CatalogRelations | undefined>;
 
 function createSchemaCache() {
   const snapshots = new Map<string, SchemaSnapshot>();
@@ -835,8 +855,8 @@ async function loadSchemasByOp(
   readableNames: ReadonlySet<string>,
   listOps: readonly OperationDescriptor[],
   cache: ReturnType<typeof createSchemaCache>,
-): Promise<Map<string, Record<string, unknown> | undefined>> {
-  const schemasByOp = new Map<string, Record<string, unknown> | undefined>();
+): Promise<Map<string, CatalogRelations | undefined>> {
+  const schemasByOp = new Map<string, CatalogRelations | undefined>();
   const invoke = context.invoke;
   if (!invoke) return schemasByOp;
   const snapshot = cache.getSnapshot(`${context.workspaceId}\0${context.revision}`);
@@ -855,7 +875,7 @@ async function loadSchemasByOp(
       const schemaOp = op.collection?.schemaOperation;
       if (!schemaOp) return;
       try {
-        const parsed = asRecord(await invoke(schemaOp, {}, context.signal));
+        const parsed = decodeCatalogRelations(await invoke(schemaOp, {}, context.signal));
         snapshot.set(schemaOp, parsed);
         schemasByOp.set(op.name, parsed);
       } catch {
