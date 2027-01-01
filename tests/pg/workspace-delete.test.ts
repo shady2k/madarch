@@ -1,3 +1,7 @@
+import assert from "node:assert/strict";
+import { z } from "zod";
+import { startOperations } from "../../test-support/start-flow-operations.ts";
+import { defineEntityTestOperation } from "../../test-support/entity-test-operations.ts";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,6 +19,8 @@ import { restoreWorkspace } from "../../apps/madarch/src/graph-wiring.ts";
 import { readHost } from "../../apps/madarch/src/host.ts";
 import { purgeWorkspaceRowsInTx, type WorkspaceSqlTx } from "../../apps/madarch/src/workspace-cleanup.ts";
 import { NO_ABORT, PG_URL, withStorage } from "./pg-helpers.ts";
+
+const deleteWorkspace = defineEntityTestOperation("workspace.delete", z.object({ outcome: z.string() }));
 
 const purgeAll = async (tx: WorkspaceSqlTx, removedIds: readonly string[]) => {
   for (const id of removedIds) await purgeWorkspaceRowsInTx(tx, id);
@@ -117,23 +123,17 @@ async function runComposeDeletePhase(svc: Storage): Promise<string> {
   try {
     expect(app.kernel.health().ready).toBe(true);
     return await app.kernel.use(operations, async (ops) => {
-      const a = (await ops.invoke("workspace.create", { name: "Alpha" })) as {
-        outcome: string;
-        value?: { id?: string };
-      };
-      const b = (await ops.invoke("workspace.create", { name: "Beta" })) as {
-        outcome: string;
-        value?: { id?: string };
-      };
+      const a = await startOperations.create.call(ops, { name: "Alpha" });
+      const b = await startOperations.create.call(ops, { name: "Beta" });
       expect(a.outcome).toBe("committed");
       expect(b.outcome).toBe("committed");
-      const wsA = a.value?.id ?? "";
-      const wsB = b.value?.id ?? "";
+      const wsA = a.value.id;
+      const wsB = b.value.id;
       expect(wsA).not.toBe("");
       expect(wsB).not.toBe("");
-      await ops.invoke("workspace.open", { workspaceId: wsA });
+      await startOperations.open.call(ops, { workspaceId: wsA });
       await seedScoped(svc, wsA, wsB);
-      const del = (await ops.invoke("workspace.delete", { workspaceId: wsA })) as { outcome: string };
+      const del = await deleteWorkspace.call(ops, { workspaceId: wsA });
       expect(del.outcome).toBe("committed");
       expect(host.current().workspaceId).toBe(wsB);
       const snap = await readSnapshot(svc);
@@ -155,18 +155,12 @@ async function runComposeRestartPhase(svc: Storage, wsB: string): Promise<void> 
     restoreWorkspace(host, app.start.workspace);
     expect(host.current().workspaceId).toBe(wsB);
     await app.kernel.use(operations, async (ops) => {
-      const before = (await ops.invoke("workspace.list", {})) as {
-        activeWorkspaceId: string | null;
-        workspaces: { id: string }[];
-      };
+      const before = await startOperations.list.call(ops, {});
       expect(before.activeWorkspaceId).toBe(wsB);
       expect(before.workspaces.map((w) => w.id)).toEqual([wsB]);
-      const del = (await ops.invoke("workspace.delete", { workspaceId: wsB })) as { outcome: string };
+      const del = await deleteWorkspace.call(ops, { workspaceId: wsB });
       expect(del.outcome).toBe("committed");
-      const after = (await ops.invoke("workspace.list", {})) as {
-        activeWorkspaceId: string | null;
-        workspaces: { id: string }[];
-      };
+      const after = await startOperations.list.call(ops, {});
       expect(after.activeWorkspaceId).toBeNull();
       expect(after.workspaces).toEqual([]);
     });
@@ -241,14 +235,10 @@ async function runRollbackCheck(svc: Storage, store: WorkspaceStore) {
     await tx.query("INSERT INTO madarch_graph_revisions (graph_id, revision) VALUES ($1, 'r-keep')", [ws.id]);
   });
   expect(seed.outcome).toBe("committed");
-  let caught: unknown;
-  try {
-    await store.removeAsync(ws.id, NO_ABORT());
-  } catch (err) {
-    caught = err;
-  }
-  expect(caught).toBeInstanceOf(Error);
-  expect((caught as Error).message).toContain("Simulated cleanup failure");
+  await assert.rejects(() => store.removeAsync(ws.id, NO_ABORT()), {
+    name: "Error",
+    message: /Simulated cleanup failure/,
+  });
   expect(store.list().map((w) => w.id)).toEqual([ws.id]);
   const snap = await readSnapshot(svc);
   expect(snap.settings).toEqual([{ workspace_id: ws.id, is_last: true }]);

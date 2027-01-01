@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { graphRow } from "../../packages/contracts/graph/src/index.ts";
+import { defineEntityTestOperation } from "../../test-support/entity-test-operations.ts";
 import { createContractValidator } from "../../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -18,6 +21,11 @@ import { createOperations } from "../../plugins/platform/operations/src/index.ts
 import { createPostgresAutomationStorage } from "../../plugins/storage/automation/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
 import { NO_ABORT, PG_GRANTS, PG_URL } from "./pg-helpers.ts";
+
+const rule = graphRow.and(z.object({ revision: z.string(), enabled: z.boolean() }));
+const updateRule = defineEntityTestOperation("automation.rule.update", z.object({ value: rule }));
+const readRule = defineEntityTestOperation("automation.rule.get", z.object({ rule }));
+const listRules = defineEntityTestOperation("automation.rule.list", z.object({ items: rule.array() }));
 
 async function verifySchedulePreview(ops: Operations) {
   const input = { cron: "0 9 * * *", timeZone: "Europe/Moscow" };
@@ -67,20 +75,18 @@ async function exerciseCrud(
   const { value } = await createAutomationRule.call(ops, { ...definition, input });
   const { ruleId: id, revision } = value;
   await verifyPersistedRule(kernel, workspaceId, value, input, permissions);
-  const updated = (await ops.invoke("automation.rule.update", { id, revision, ...definition, enabled: false })) as {
-    value: AutomationRule;
-  };
+  const updated = await updateRule.call(ops, { id, revision, ...definition, enabled: false });
   assert.equal(updated.value.enabled, false);
   assert.equal(Object.hasOwn(updated.value, "input"), false);
-  const cleared = (await ops.invoke("automation.rule.update", {
+  const cleared = await updateRule.call(ops, {
     id,
     revision: updated.value.revision,
     ...definition,
     enabled: false,
     input: null,
-  })) as { value: AutomationRule };
+  });
   assert.equal(cleared.value.input, null);
-  assert.deepEqual(await ops.invoke("automation.rule.get", { id }), { rule: cleared.value });
+  assert.deepEqual(await readRule.call(ops, { id }), { rule: cleared.value });
   await verifyDeletion(ops, permissions, id, revision, cleared);
 }
 
@@ -89,18 +95,18 @@ async function verifyDeletion(
   permissions: string[],
   id: string,
   revision: string,
-  cleared: { value: AutomationRule },
+  cleared: Awaited<ReturnType<typeof updateRule.call>>,
 ) {
   await assert.rejects(() => deleteAutomationRule.call(ops, { id, revision }), /Operation failed/);
   permissions.splice(1, 1);
   await assert.rejects(() => deleteAutomationRule.call(ops, { id, revision: cleared.value.revision }));
-  assert.deepEqual(await ops.invoke("automation.rule.list", {}), { items: [cleared.value] });
+  assert.deepEqual(await listRules.call(ops, {}), { items: [cleared.value] });
   permissions.push("automation.write");
   assert.deepEqual(await deleteAutomationRule.call(ops, { id, revision: cleared.value.revision }), {
     outcome: "committed",
     value: { id },
   });
-  assert.deepEqual(await ops.invoke("automation.rule.list", {}), { items: [] });
+  assert.deepEqual(await listRules.call(ops, {}), { items: [] });
 }
 
 void test("automation registry previews schedules, persists rules and rejects invalid writes", async () => {
