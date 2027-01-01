@@ -20,6 +20,64 @@ import {
   type ParsedEditSchema,
 } from "./schema-edit.ts";
 
+interface PendingEditEnvelope {
+  readonly operation: string;
+  readonly idempotencyKey: string;
+  readonly body: Readonly<{
+    readonly id: string;
+    readonly expectedVersion: number;
+    readonly patch: Readonly<Record<string, unknown>>;
+    readonly requestId: string;
+  }>;
+}
+
+function freezePatch(patch: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(patch)) {
+    out[key] = Array.isArray(value) ? Object.freeze([...(value as readonly unknown[])]) : value;
+  }
+  return Object.freeze(out);
+}
+
+function createEditEnvelope(loaded: LoadedObjectModel, patch: Readonly<Record<string, unknown>>): PendingEditEnvelope {
+  const idempotencyKey = createRequestId();
+  return Object.freeze({
+    operation: `${loaded.prefix}.update`,
+    idempotencyKey,
+    body: Object.freeze({
+      id: loaded.model.ref.id,
+      expectedVersion: loaded.model.revision,
+      patch: freezePatch(patch),
+      requestId: idempotencyKey,
+    }),
+  });
+}
+
+function sendEditEnvelope(ctx: UiComponentContext, envelope: PendingEditEnvelope) {
+  return invokeFormWrite(() => ctx.invoke(envelope.operation, envelope.body, ctx.signal));
+}
+
+function nextPendingEnvelope(
+  loaded: LoadedObjectModel,
+  schema: ParsedEditSchema,
+  original: Readonly<Record<string, unknown>>,
+  draft: Readonly<Record<string, string>>,
+): PendingEditEnvelope | null {
+  const patch = buildPatch(schema, original, draft);
+  if (!Object.keys(patch).length) return null;
+  return createEditEnvelope(loaded, patch);
+}
+
+function usePendingEnvelope() {
+  const pendingRef = useRef<PendingEditEnvelope | null>(null);
+  const [pending, setPending] = useState<PendingEditEnvelope | null>(null);
+  const set = (next: PendingEditEnvelope | null) => {
+    pendingRef.current = next;
+    setPending(next);
+  };
+  return { ref: pendingRef, value: pending, set };
+}
+
 function useEditState(
   ctx: UiComponentContext,
   loaded: LoadedObjectModel,
@@ -27,29 +85,35 @@ function useEditState(
   onSaved: () => void,
 ) {
   const original = useRef(loaded.rawEntity).current;
+  const busyRef = useRef(false);
+  const pending = usePendingEnvelope();
   const [draft, setDraft] = useState(() => buildInitialDraft(schema, original));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const resetPending = () => {
+    if (busyRef.current) return;
+    pending.set(null);
+    setError(null);
+  };
   const submit = async () => {
-    const patch = buildPatch(schema, original, draft);
-    if (!Object.keys(patch).length) {
+    if (busyRef.current) return;
+    const envelope = pending.ref.current ?? nextPendingEnvelope(loaded, schema, original, draft);
+    if (!envelope) {
       setError(t("no-changes"));
       return;
     }
+    pending.set(envelope);
+    busyRef.current = true;
     setBusy(true);
     setError(null);
-    const input = {
-      id: loaded.model.ref.id,
-      expectedVersion: loaded.model.revision,
-      patch,
-      requestId: createRequestId(),
-    };
-    const outcome = await invokeFormWrite(() => ctx.invoke(`${loaded.prefix}.update`, input, ctx.signal));
+    const outcome = await sendEditEnvelope(ctx, envelope);
+    busyRef.current = false;
     setBusy(false);
+    if (outcome !== "unknown") pending.set(null);
     if (outcome === "committed") onSaved();
-    else setError(outcome === "rejected" ? t("update-conflict") : t("update-failed"));
+    else if (outcome !== "unknown") setError(t("update-conflict"));
   };
-  return { draft, setDraft, busy, error, submit };
+  return { draft, setDraft, busy, pending: pending.value, error, submit, resetPending };
 }
 
 interface EditFieldsProps {
@@ -59,15 +123,41 @@ interface EditFieldsProps {
   readonly fields: readonly EditableField[];
   readonly draft: Readonly<Record<string, string>>;
   readonly busy: boolean;
+  readonly locked?: boolean;
+  readonly onNewIntent?: () => void;
   readonly onField: (name: string, next: string) => void;
   readonly onCancel: () => void;
 }
 
+function EditActionsRow(p: {
+  readonly context: UiComponentContext;
+  readonly busy: boolean;
+  readonly submitLabel?: string | undefined;
+  readonly onNewIntent?: (() => void) | undefined;
+  readonly onCancel: () => void;
+}): ReactElement {
+  const Button = p.context.component<UiButtonProps>("ui.button");
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Button type="submit" variant="default" size="default" disabled={p.busy}>
+        {p.busy ? t("saving") : (p.submitLabel ?? t("save-changes"))}
+      </Button>
+      {p.onNewIntent ? (
+        <Button type="button" variant="outline" size="default" disabled={p.busy} onClick={p.onNewIntent}>
+          {t("new-intent")}
+        </Button>
+      ) : null}
+      <Button type="button" variant="outline" size="default" onClick={p.onCancel}>
+        {t("cancel")}
+      </Button>
+    </div>
+  );
+}
+
 export function EditFields(p: EditFieldsProps): ReactElement {
-  const [FieldLabel, Button] = [
-    p.context.component<UiFieldLabelProps>("ui.field-label"),
-    p.context.component<UiButtonProps>("ui.button"),
-  ];
+  const FieldLabel = p.context.component<UiFieldLabelProps>("ui.field-label");
+  const locked = Boolean(p.locked);
+  const disabledReason = locked ? t("update-unknown") : null;
   return (
     <div className="flex flex-col gap-3">
       {p.fields.map((field) => (
@@ -78,20 +168,21 @@ export function EditFields(p: EditFieldsProps): ReactElement {
             field={field}
             binding={p.binding}
             value={p.draft[field.name] ?? ""}
+            disabled={p.busy || locked}
+            disabledReason={disabledReason}
             onChange={(next) => {
               p.onField(field.name, next);
             }}
           />
         </FieldLabel>
       ))}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" variant="default" size="default" disabled={p.busy}>
-          {p.busy ? t("saving") : (p.submitLabel ?? t("save-changes"))}
-        </Button>
-        <Button type="button" variant="outline" size="default" onClick={p.onCancel}>
-          {t("cancel")}
-        </Button>
-      </div>
+      <EditActionsRow
+        context={p.context}
+        busy={p.busy}
+        submitLabel={p.submitLabel}
+        onNewIntent={p.onNewIntent}
+        onCancel={p.onCancel}
+      />
     </div>
   );
 }
@@ -106,11 +197,13 @@ function EditFormInner(p: {
   const editable = schema.fields.filter((f) => !f.immutable);
   const s = useEditState(p.context, p.loaded, schema, p.onSaved);
   const [Form, Alert] = [p.context.component<UiFormProps>("ui.form"), p.context.component<UiAlertProps>("ui.alert")];
+  const hasUnknown = s.pending !== null;
   const onField = (name: string, next: string) => {
-    if (!s.busy) s.setDraft((prev) => ({ ...prev, [name]: next }));
+    if (!s.busy && !s.pending) s.setDraft((prev) => ({ ...prev, [name]: next }));
   };
   return (
     <div className="flex flex-col gap-3">
+      {hasUnknown ? <Alert variant="warning">{t("update-unknown")}</Alert> : null}
       {s.error ? <Alert variant="problem">{s.error}</Alert> : null}
       <Form
         onSubmit={(e) => {
@@ -124,6 +217,8 @@ function EditFormInner(p: {
           fields={editable}
           draft={s.draft}
           busy={s.busy}
+          locked={hasUnknown}
+          {...(hasUnknown ? { submitLabel: t("retry-save"), onNewIntent: s.resetPending } : {})}
           onField={onField}
           onCancel={p.onCancel}
         />
