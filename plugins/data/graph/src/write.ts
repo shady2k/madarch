@@ -50,16 +50,20 @@ function canonical(v: unknown): string {
   return `{${es.map(([k, x]) => `${JSON.stringify(k)}:${canonical(x)}`).join(",")}}`;
 }
 const keys = (v: object, ks: string[]) => Object.keys(v).length === ks.length && ks.every((k) => Object.hasOwn(v, k));
-const rev = (a: unknown, v: Rec) => a === "revoke" && date(v.revokedAt) && keys(v, ["id", "revokedAt"]);
-const sup = (a: unknown, v: Rec) => a === "support" && date(v.validFrom) && keys(v, ["id", "fact", "validFrom"]);
+function parseSupportChange(kind: G.Change["kind"], id: string, value: Rec): G.SupportChange {
+  const { revokedAt, validFrom } = value;
+  if (kind === "revoke" && date(revokedAt) && keys(value, ["id", "revokedAt"]))
+    return { action: "revoke", id, revokedAt };
+  if (kind === "support" && date(validFrom) && keys(value, ["id", "fact", "validFrom"]))
+    return { action: "support", id, fact: value.fact, validFrom };
+  throw bad("Invalid justification");
+}
 const upsert = (id: string, fact: unknown) => ({ action: "upsert" as const, id, fact, validFrom: EPOCH });
 function parse({ kind: a, value }: G.Change): Action {
   const v = obj(value);
   if (!text(v.id) || /^overlay:/.test(v.id) || obj(v.fact)["kind"] === "overlay") throw bad("Invalid justification");
   if (a === "node" || a === "edge") return upsert(`${a}:${v.id}`, { kind: a, value });
-  if (rev(a, v)) return { action: "revoke", id: v.id, revokedAt: v.revokedAt as string };
-  if (sup(a, v)) return { action: "support", id: v.id, fact: v.fact, validFrom: v.validFrom as string };
-  throw bad("Invalid justification");
+  return parseSupportChange(a, v.id, v);
 }
 export function checkScope({ graphId, subject, revision }: G.Scope) {
   if (![graphId, subject, revision].every(Boolean)) throw bad("Invalid graph scope");
