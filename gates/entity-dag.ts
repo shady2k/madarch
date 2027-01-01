@@ -1,5 +1,4 @@
 import { BLOCK_GROUNDING_DEPENDENCY, blockGroundingConflict } from "../packages/entity-runtime/src/grounding.ts";
-import { normalizeEntityRelations } from "../packages/entity-runtime/src/entity-relations.ts";
 import { catalogSources } from "../packages/entity-runtime/src/catalog-sources.ts";
 import { compileEntityModel } from "../apps/madarch/src/entities.ts";
 import { BUILTIN_DOMAIN_PACK_ARTIFACTS, loadDomainPackArtifacts } from "../apps/madarch/src/domain-packs.ts";
@@ -349,33 +348,16 @@ export function validateEntityDag(
   checkRequiredBridges(indexed, report);
   declarations.forEach((item) => {
     checkSources(item, report, options?.requireAllSources === true);
-  });
-  const { relation, target } = BLOCK_GROUNDING_DEPENDENCY;
-  const { outgoing } = normalizeEntityRelations(
-    declarations.map((item) =>
-      item.hasGroundingBlocks ? { ...item, parents: [...item.parents, { relation, targets: [target] }] } : item,
-    ),
-  );
-  const visiting = new Set<string>();
-  const visited = new Set<string>();
-  function visit(item: Declaration): void {
-    if (visiting.has(item.kind)) {
-      report(item, `Dependency cycle: ${[...visiting, item.kind].join(" -> ")}`);
-      return;
-    }
-    if (visited.has(item.kind)) return;
-    visiting.add(item.kind);
     checkDeclaration(item, indexed, report);
-    for (const parent of item.parents) checkParent(item, parent, report);
-    for (const edge of (outgoing.get(item.kind) ?? []).filter((relation) => relation.class !== "trace")) {
-      const next = indexed.get(edge.to);
-      if (!next) report(item, `Unknown target: ${edge.to}`);
-      else if (edge.class !== "fill-only") visit(next);
+    for (const parent of item.parents) {
+      checkParent(item, parent, report);
+      parent.targets
+        .filter((target) => !indexed.has(target))
+        .forEach((target) => report(item, `Unknown target: ${target}`));
     }
-    visiting.delete(item.kind);
-    visited.add(item.kind);
-  }
-  declarations.forEach(visit);
+    const { target } = BLOCK_GROUNDING_DEPENDENCY;
+    if (item.hasGroundingBlocks && !indexed.has(target)) report(item, `Unknown target: ${target}`);
+  });
   return errors;
 }
 
