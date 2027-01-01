@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { browserWorkspaceCalls, browserWorkspaceOps as ops } from "../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
@@ -170,23 +173,27 @@ async function measureOpenTargetMenu(page: CdpPage, viewportWidth: number): Prom
   if (viewportWidth <= 400) assert.ok(menu.longItemHeight > 32, `wrap ${String(menu.longItemHeight)}px`);
 }
 
+const idReply = z.object({ id: z.string().optional(), entity: z.object({ id: z.string().optional() }).optional() });
+const createReply = idReply.extend({ value: idReply.nullish() }).transform((reply) => {
+  const value = reply.value ?? reply;
+  return value.entity?.id ?? value.id ?? "";
+});
+const createMilestone = defineEntityTestOperation(ops.milestone.create.name, createReply);
+const createTask = defineEntityTestOperation(ops.task.create.name, createReply);
+
 async function seedEntities(server: Awaited<ReturnType<typeof startMemoryWebServer>>) {
-  await server.invoke("workspace.create", { name: "UI Test", template: "product-management", language: "ru" });
+  await browserWorkspaceCalls(server)(ops.create, { name: "UI Test", template: "product-management", language: "ru" });
   const ms = { requestId: "ui-ms-1", identifier: "M-UI-1", name: LONG_MILESTONE, status: "active" };
   const causeId = (
-    (await server.invoke("requirement.create", {
+    await browserWorkspaceCalls(server)(ops.requirement.create, {
       requestId: "task-cause",
       identifier: "FR-TASK-CAUSE",
       statement: "Task fixture requirement",
-    })) as { value: { entity: { id: string } } }
+    })
   ).value.entity.id;
   const tk = { causeId, requestId: "ui-tk-1", id: "tsk-ui-1", title: "Mobile task", status: "todo" };
-  const [mRes, tRes] = await Promise.all([server.invoke("milestone.create", ms), server.invoke("task.create", tk)]);
-  const pickId = (res: Record<string, unknown>): string => {
-    const val = (res.value ?? res) as { entity?: { id?: unknown }; id?: unknown };
-    return typeof val.entity?.id === "string" ? val.entity.id : typeof val.id === "string" ? val.id : "";
-  };
-  const [milestoneId, taskId] = [pickId(mRes), pickId(tRes)];
+  const call = browserWorkspaceCalls(server);
+  const [milestoneId, taskId] = await Promise.all([call(createMilestone, ms), call(createTask, tk)]);
   assert.ok(milestoneId && taskId, "seeded ids missing");
   return { milestoneId, taskId };
 }
