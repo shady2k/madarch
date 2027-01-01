@@ -19,10 +19,6 @@ type FeedCfg = { enabled: boolean; op: string; limit: number };
 export type Names = ReadonlyMap<string, string>;
 const sortDesc = (items: Iterable<EventItem>) => [...items].sort((a, b) => (BigInt(a.seq) > BigInt(b.seq) ? -1 : 1));
 const SNAPSHOT_RE = /^\d+:\d+:(?:\d+(?:,\d+)*)?$/;
-const snapshotOf = (raw: unknown): string | undefined => {
-  const value = record(raw)?.snapshot;
-  return typeof value === "string" && SNAPSHOT_RE.test(value) ? value : undefined;
-};
 type SnapshotParts = { readonly xmin: bigint; readonly xmax: bigint; readonly xips: readonly bigint[] };
 const compareBig = (a: bigint, b: bigint) => (a < b ? -1 : a > b ? 1 : 0);
 const parseSnapshot = (value: string): SnapshotParts | undefined => {
@@ -45,12 +41,14 @@ const earlierSnapshot = (a: string | undefined, b: string | undefined): string |
 };
 function decodePage(raw: unknown) {
   const fields = record(raw);
-  const { cursor, total } = fields ?? {};
+  const { cursor, total, snapshot } = fields ?? {};
   return {
     items: asRows(fields),
     cursor: typeof cursor === "string" ? cursor : undefined,
     total: typeof total === "number" && Number.isFinite(total) ? total : undefined,
-    snapshot: snapshotOf(fields),
+    snapshot: typeof snapshot === "string" && SNAPSHOT_RE.test(snapshot) ? snapshot : undefined,
+    isRecord: fields !== undefined,
+    hasResponse: Boolean(raw),
   };
 }
 
@@ -109,7 +107,7 @@ function feedInput(limit: number, filters: EventFilters, search: string, cursor?
 function cursorOf(cursor: string | undefined): bigint {
   return cursor !== undefined && /^\d+$/.test(cursor) ? BigInt(cursor) : -1n;
 }
-type PageResult = { raw: unknown };
+type PageResult = ReturnType<typeof decodePage>;
 type PageFetch = (cursor?: string, after?: string) => Promise<PageResult | null>;
 function newestSeq(items: readonly EventItem[]): bigint | undefined {
   let newest: bigint | undefined;
@@ -131,8 +129,8 @@ async function collectRefreshPages(
   let snapshot: string | undefined;
   for (let cursor: string | undefined; ; ) {
     const page = await fetchPage(cursor, after);
-    if (!page || !record(page.raw)) return null;
-    const { items, cursor: nextCursor, snapshot: pageSnapshot } = decodePage(page.raw);
+    if (!page?.isRecord) return null;
+    const { items, cursor: nextCursor, snapshot: pageSnapshot } = page;
     snapshot = earlierSnapshot(snapshot, pageSnapshot);
     items.forEach((item) => void bySeq.set(BigInt(item.seq), item));
     if (after === undefined && reachedBoundary(items, boundary)) break;
@@ -237,15 +235,17 @@ async function executeFeed(
   cursor: string | undefined,
   signal: AbortSignal,
   after?: string,
-): Promise<{ raw: unknown; searches: readonly string[] } | null> {
+): Promise<{ page: PageResult; searches: readonly string[] } | null> {
   const scoped = { ...ctx, signal };
   const searches = cursor ? aliases : await findAliases(scoped, namesRef.current, q.query);
   if (signal.aborted) return null;
   return {
-    raw: await fetchFeed(
-      scoped,
-      { op: q.op, limit: q.limit, filters: q.filters, q: q.query, cur: cursor, after },
-      searches,
+    page: decodePage(
+      await fetchFeed(
+        scoped,
+        { op: q.op, limit: q.limit, filters: q.filters, q: q.query, cur: cursor, after },
+        searches,
+      ),
     ),
     searches,
   };
@@ -270,7 +270,7 @@ async function runFeedPages<Result>(
     if (!result) return null;
     refs.aliases = result.searches;
     if (!isCurrent(refs.reqId, id, signal)) return null;
-    return { raw: result.raw };
+    return result.page;
   };
   try {
     return await work(fetchPage);
@@ -324,11 +324,10 @@ function useFeedLoad(
       await runFeedPages(ctx, q, namesRef, refs.current, cursor, async (fetchPage) => {
         const page = await fetchPage(cursor);
         if (page) {
-          const decoded = decodePage(page.raw);
-          commit((p) => updateState(p, page.raw ? decoded : null, cursor));
+          commit((p) => updateState(p, page.hasResponse ? page : null, cursor));
           if (!cursor) {
             readBoundary(boundaryRef, q);
-            assignBoundary(boundaryRef, q, decoded.snapshot, newestSeq(decoded.items));
+            assignBoundary(boundaryRef, q, page.snapshot, newestSeq(page.items));
           }
         }
         return page;
