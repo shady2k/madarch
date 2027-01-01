@@ -729,18 +729,16 @@ async function proofEdges(state: ProofState, id: string) {
   return edges.values();
 }
 
-const exactNonBlank = (value: unknown, expected: string): boolean => nonBlank(value) && value === expected;
-const digestMatches = (saved: unknown, expected: string): boolean =>
-  isHex64(saved) && saved.toLowerCase() === expected.toLowerCase();
-
 function approvalMatchesFragment(approval: Row, fragCtx?: FragmentContext): boolean {
   if (!fragCtx) return true;
-  return (
-    digestMatches(approval["fragmentDigest"], fragCtx.digest) &&
-    exactNonBlank(approval["entityId"], fragCtx.entityId) &&
-    exactNonBlank(approval["fragmentField"], fragCtx.field) &&
-    exactNonBlank(approval["fragmentId"], fragCtx.id)
-  );
+  const digest = approval["fragmentDigest"];
+  if (!isHex64(digest) || digest.toLowerCase() !== fragCtx.digest.toLowerCase()) return false;
+  const fields = [
+    [approval["entityId"], fragCtx.entityId],
+    [approval["fragmentField"], fragCtx.field],
+    [approval["fragmentId"], fragCtx.id],
+  ] as const;
+  return fields.every(([saved, expected]) => saved === expected && nonBlank(expected));
 }
 
 type ApprovalSource = Readonly<{ sourceId: string; sourceLocator: string; sourceDigest: string }>;
