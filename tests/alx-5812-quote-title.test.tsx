@@ -27,6 +27,17 @@ function withLocale(lang: "ru" | "en", run: () => void | Promise<void>): Promise
   });
 }
 
+async function sha256EntityId(prefix: string, slug: string): Promise<string> {
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(JSON.stringify([slug, null])));
+  const hex = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${prefix}-${hex}`;
+}
+
+const REQ_LOCALES = {
+  en: { menu: "Requirements", title: "Requirement", space: "Entities" },
+  ru: { menu: "Требования", title: "Требование", space: "Сущности" },
+};
+
 const TEST_OPERATIONS: UiComponentContext["operations"] = [
   {
     name: "quote.list",
@@ -51,10 +62,14 @@ const TEST_OPERATIONS: UiComponentContext["operations"] = [
       space: "Entities",
       label: "Requirements",
       columns: ["title"],
-      locales: {
-        en: { menu: "Requirements", title: "Requirement", space: "Entities" },
-        ru: { menu: "Требования", title: "Требование", space: "Сущности" },
+      detail: {
+        operation: "requirement.get",
+        inputField: "id",
+        entityField: "entity",
+        idField: "id",
+        outgoingField: "outgoing",
       },
+      locales: REQ_LOCALES,
     },
   },
   {
@@ -69,10 +84,20 @@ const TEST_OPERATIONS: UiComponentContext["operations"] = [
       columns: ["title"],
       titleField: "title",
       detail: { operation: "data-query.get", inputField: "id", entityField: "entity", idField: "id" },
-      locales: {
-        en: { menu: "Queries", title: "Query", space: "Entities" },
-        ru: { menu: "Запросы", title: "Запрос", space: "Сущности" },
-      },
+    },
+  },
+  {
+    name: "data-collection.list",
+    owner: "data-collection",
+    description: "Collections",
+    entityType: "data-collection",
+    entityKind: "view.collection",
+    collection: {
+      space: "Entities",
+      label: "Collections",
+      columns: ["name"],
+      titleField: "name",
+      detail: { operation: "data-collection.get", inputField: "id", entityField: "entity", idField: "id" },
     },
   },
 ];
@@ -91,7 +116,7 @@ function makeContext(invoke: UiComponentContext["invoke"] = noopInvoke): UiCompo
       throw new Error("unused");
     },
     renderComponent: () => Promise.reject(new Error("unused")),
-    operations: TEST_OPERATIONS,
+    operations: [...TEST_OPERATIONS, { name: "graph.show", owner: "graph-operations", description: "show" }],
     invoke,
     signal: new AbortController().signal,
     hasReactComponent: (id: string) => id === "ui.disclosure" || id === "ui.button",
@@ -120,13 +145,7 @@ const QUOTE_MODEL: UiObjectModel = {
   fragmentStatements: [
     {
       blockId: "statement",
-      statement: {
-        id: "stmt-1",
-        name: "fr-001-evidence",
-        fragmentField: "statement",
-        fragmentId: "statement",
-        text: "Для любого фрагмента можно посмотреть его основания.",
-      },
+      statement: { id: "stmt-1", name: "fr-001-evidence", fragmentField: "statement", fragmentId: "statement" },
       grounds: [
         {
           toId: "quote-1",
@@ -152,49 +171,159 @@ test("CardEvidence renders quote text directly on card when bound to statement f
   });
 });
 
-const QUERY_SCHEMA = {
-  prefix: "data-query",
-  entityType: "data-query",
-  kind: "view.query",
-  titleField: "title",
-  fields: ["slug", "title", "sourceOperation"],
-  presentation: {
-    version: "1.0.0",
-    acceptsBlocks: false,
-    selfEmbed: true,
-    navigationSourceField: "sourceOperation",
-    bodyFields: [],
-  },
-};
+function makeQuerySchema(overrides: Readonly<Record<string, unknown>> = {}) {
+  return {
+    prefix: "data-query",
+    entityType: "data-query",
+    kind: "view.query",
+    titleField: "title",
+    systemConfig: true,
+    fields: ["slug", "title", "sourceOperation"],
+    presentation: {
+      version: "1.0.0",
+      acceptsBlocks: false,
+      selfEmbed: true,
+      navigationSourceField: "sourceOperation",
+      bodyFields: [],
+    },
+    ...overrides,
+  };
+}
 
-const queryInvoke: UiComponentContext["invoke"] = (op) => {
-  if (op === "graph.types") return Promise.resolve({ schema: QUERY_SCHEMA });
-  if (op === "graph.show") {
-    return Promise.resolve({
-      status: "found",
-      id: "dq-req",
-      fields: {
-        id: "dq-req",
-        entityType: "data-query",
-        slug: "workspace:requirement",
-        title: "Requirements",
-        sourceOperation: "requirement.list",
-        version: 1,
-      },
-    });
-  }
-  if (op === "graph.neighbors") return Promise.resolve({ status: "found", items: [] });
-  return Promise.resolve({});
-};
+function makeShowInvoke(
+  schema: Record<string, unknown>,
+  fields: Record<string, unknown>,
+): UiComponentContext["invoke"] {
+  return (op) => {
+    if (op === "graph.types") return Promise.resolve({ schema });
+    if (op === "graph.show") return Promise.resolve({ status: "found", id: fields["id"], fields });
+    if (op === "graph.neighbors") return Promise.resolve({ status: "found", items: [] });
+    return Promise.resolve({});
+  };
+}
 
-test("loadObjectModel localizes default data-query title via graph.show without titleSourceOperation", async () => {
+test("loadObjectModel localizes system default data-query title in RU without titleSourceOperation", async () => {
+  const slug = "workspace:requirement";
+  const id = await sha256EntityId("data-query", slug);
+  const fields = { id, entityType: "data-query", slug, title: "Requirements", sourceOperation: "requirement.list" };
   await withLocale("ru", async () => {
     const loaded = await loadObjectModel(
-      makeContext(queryInvoke),
-      { entityKind: "view.query", id: "dq-req" },
+      makeContext(makeShowInvoke(makeQuerySchema(), fields)),
+      { entityKind: "view.query", id },
       new AbortController().signal,
     );
     expect(loaded.model.title).toBe("Требования");
+  });
+});
+
+test("loadObjectModel preserves user view.collection title even with :<owner> slug suffix", async () => {
+  const schema = makeQuerySchema({
+    prefix: "data-collection",
+    entityType: "data-collection",
+    kind: "view.collection",
+    titleField: "name",
+    systemConfig: undefined,
+    fields: ["slug", "name", "sourceOperation"],
+  });
+  const slug = "release:requirement";
+  const id = await sha256EntityId("data-collection", slug);
+  const fields = {
+    id,
+    entityType: "data-collection",
+    slug,
+    name: "Требования к релизу",
+    sourceOperation: "requirement.list",
+  };
+  await withLocale("ru", async () => {
+    const loaded = await loadObjectModel(
+      makeContext(makeShowInvoke(schema, fields)),
+      { entityKind: "view.collection", id },
+      new AbortController().signal,
+    );
+    expect(loaded.model.title).toBe("Требования к релизу");
+  });
+});
+
+test("loadObjectModel preserves non-default data-query title when id does not match default hash", async () => {
+  const fields = {
+    id: "data-query-custom-user",
+    entityType: "data-query",
+    slug: "release:requirement",
+    title: "Требования к релизу",
+    sourceOperation: "requirement.list",
+  };
+  await withLocale("ru", async () => {
+    const loaded = await loadObjectModel(
+      makeContext(makeShowInvoke(makeQuerySchema(), fields)),
+      { entityKind: "view.query", id: "data-query-custom-user" },
+      new AbortController().signal,
+    );
+    expect(loaded.model.title).toBe("Требования к релизу");
+  });
+});
+
+const GRAPH_SHOW_MAP: Readonly<Record<string, Record<string, unknown>>> = {
+  "req-1": { id: "req-1", entityType: "requirement", statement: "FR-001" },
+  "stmt-1": { id: "stmt-1", name: "fr-001-evidence", fragmentField: "statement" },
+  "quote-1": { id: "quote-1", text: QUOTE_TEXT, author: "Александр" },
+};
+
+const GRAPH_NEIGHBORS_MAP: Readonly<Record<string, readonly Record<string, unknown>[]>> = {
+  "req-1": [
+    {
+      id: "rel-1",
+      fromId: "req-1",
+      toId: "stmt-1",
+      relationType: "has-statement",
+      neighbor: { id: "stmt-1", type: "statement", title: "fr-001-evidence" },
+    },
+  ],
+  "stmt-1": [
+    {
+      id: "rel-2",
+      fromId: "stmt-1",
+      toId: "quote-1",
+      relationType: "grounded-in",
+      neighbor: { id: "quote-1", type: "quote", title: "Александр" },
+    },
+  ],
+};
+
+const reqGraphInvoke: UiComponentContext["invoke"] = (op, raw) => {
+  const id = (raw as { id?: string }).id ?? "";
+  if (op === "graph.types") {
+    return Promise.resolve({
+      schema: {
+        prefix: "requirement",
+        entityType: "requirement",
+        kind: "doc.requirement",
+        titleField: "statement",
+        fields: ["identifier", "statement"],
+        presentation: {
+          version: "1.0.0",
+          acceptsBlocks: true,
+          bodyFields: [{ field: "statement", format: "markdown" }],
+        },
+      },
+    });
+  }
+  if (op === "graph.show" && GRAPH_SHOW_MAP[id])
+    return Promise.resolve({ status: "found", id, fields: GRAPH_SHOW_MAP[id] });
+  if (op === "graph.neighbors") return Promise.resolve({ status: "found", items: GRAPH_NEIGHBORS_MAP[id] ?? [] });
+  return Promise.resolve({ status: "found", items: [] });
+};
+
+test("loadObjectModel loads quote grounds via graph fallback when block plugin is absent", async () => {
+  await withLocale("ru", async () => {
+    const loaded = await loadObjectModel(
+      makeContext(reqGraphInvoke),
+      { entityKind: "doc.requirement", id: "req-1" },
+      new AbortController().signal,
+    );
+    const html = renderToStaticMarkup(createElement(CardEvidence, { context: makeContext(), model: loaded.model }));
+    expect(html).toContain("Цитата · Дословно");
+    expect(html).toContain(QUOTE_TEXT);
+    expect(html).toContain("Александр");
   });
 });
 

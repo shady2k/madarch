@@ -99,15 +99,88 @@ function extractProperties(
   return props;
 }
 
+const asNonEmpty = (value: unknown): string | undefined =>
+  typeof value === "string" && value.trim() ? value : undefined;
+
+async function readFoundFields(context: UiComponentContext, id: string, signal: AbortSignal) {
+  const shown = record(await context.invoke("graph.show", { id, include: ["fields"] }, signal));
+  return shown?.status === "found" ? record(shown.fields) : undefined;
+}
+
+function quoteGroundId(raw: unknown): string | undefined {
+  const edge = record(raw);
+  return record(edge?.neighbor)?.type === "quote" ? asNonEmpty(edge?.toId) : undefined;
+}
+
+async function loadOneQuoteGround(context: UiComponentContext, toId: string, signal: AbortSignal) {
+  const fields = await readFoundFields(context, toId, signal);
+  if (!fields || !asNonEmpty(fields["text"])) return undefined;
+  const author = asNonEmpty(fields["author"]);
+  return {
+    toId,
+    relationType: "grounded-in",
+    ...(author ? { label: author } : {}),
+    resolvedKind: "quote",
+    resolvedEvidence: fields,
+  };
+}
+
+async function loadQuoteGroundsForStatement(
+  context: UiComponentContext,
+  stmtId: string,
+  signal: AbortSignal,
+): Promise<readonly Record<string, unknown>[]> {
+  const res = record(
+    await context.invoke("graph.neighbors", { id: stmtId, direction: "out", relationTypes: ["grounded-in"] }, signal),
+  );
+  if (res?.status !== "found" || !Array.isArray(res.items)) return [];
+  const ids = (res.items as unknown[]).flatMap((raw) => {
+    const id = quoteGroundId(raw);
+    return id ? [id] : [];
+  });
+  const loaded = await Promise.all(ids.map((id) => loadOneQuoteGround(context, id, signal)));
+  return loaded.filter((item): item is NonNullable<typeof item> => item !== undefined);
+}
+
+function statementTargetId(raw: unknown): string | undefined {
+  const edge = record(raw);
+  return edge?.relationType === "has-statement" ? asNonEmpty(edge.toId) : undefined;
+}
+
+async function loadOneStatementRow(context: UiComponentContext, stmtId: string, signal: AbortSignal) {
+  const statement = await readFoundFields(context, stmtId, signal);
+  const grounds = statement ? await loadQuoteGroundsForStatement(context, stmtId, signal) : [];
+  if (!statement || !grounds.length) return undefined;
+  const blockId = asNonEmpty(statement["fragmentField"]);
+  return { ...(blockId ? { blockId } : {}), statement, grounds };
+}
+
+async function loadStatementsFromGraph(
+  context: UiComponentContext,
+  edges: unknown,
+  signal: AbortSignal,
+): Promise<readonly unknown[]> {
+  if (!Array.isArray(edges) || !context.operations.some((op) => op.name === "graph.show")) return [];
+  const ids = (edges as unknown[]).flatMap((raw) => {
+    const id = statementTargetId(raw);
+    return id ? [id] : [];
+  });
+  const rows = await Promise.all(ids.map((id) => loadOneStatementRow(context, id, signal)));
+  return rows.filter((row): row is NonNullable<typeof row> => row !== undefined);
+}
+
 async function loadBlocks(
   context: UiComponentContext,
   ref: ObjectRef,
+  outgoingEdges: unknown,
   signal: AbortSignal,
 ): Promise<{ items: readonly UiBodyItem[]; statements: readonly unknown[] }> {
   const blockOps = context.operations.filter((op) => op.objectRole === "blocks");
-  if (blockOps.length !== 1 || !blockOps[0]) return { items: [], statements: [] };
-  const result = record(await context.invoke(blockOps[0].name, { owner: ref }, signal));
-  return { items: parseRawBodyItems(result), statements: Array.isArray(result?.statements) ? result.statements : [] };
+  if (blockOps.length === 1 && blockOps[0]) {
+    const result = record(await context.invoke(blockOps[0].name, { owner: ref }, signal));
+    return { items: parseRawBodyItems(result), statements: Array.isArray(result?.statements) ? result.statements : [] };
+  }
+  return { items: [], statements: await loadStatementsFromGraph(context, outgoingEdges, signal) };
 }
 
 function bodyItemFormat(
@@ -196,17 +269,45 @@ function selfEmbed(
   ];
 }
 
-function defaultQuerySourceOperation(
+async function defaultEntityId(prefix: string, key: string): Promise<string> {
+  const encoded = new TextEncoder().encode(JSON.stringify([key, null]));
+  const hash = await crypto.subtle.digest("SHA-256", encoded);
+  const hex = Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${prefix}-${hex}`;
+}
+
+function isSystemQuerySource(
+  source: UiComponentContext["operations"][number] | undefined,
+  entityType: string,
+  slug: string,
+): source is UiComponentContext["operations"][number] {
+  return Boolean(source && source.owner !== entityType && slug.endsWith(`:${source.owner}`));
+}
+
+function readSystemQueryCandidate(
+  schema: UiObjectSchema,
+  rawSchema: Readonly<Record<string, unknown>>,
+  entity: Readonly<Record<string, unknown>>,
+) {
+  const field = schema.selfEmbed && rawSchema["systemConfig"] === true ? schema.navigationSourceField : undefined;
+  const sourceOp = field ? asNonEmpty(entity[field]) : undefined;
+  const slug = asNonEmpty(entity["slug"]);
+  const id = asNonEmpty(entity["id"]);
+  return sourceOp && slug && id ? { sourceOp, slug, id } : undefined;
+}
+
+async function defaultQuerySourceOperation(
   context: UiComponentContext,
   schema: UiObjectSchema,
+  rawSchema: Readonly<Record<string, unknown>>,
   entity: Readonly<Record<string, unknown>>,
-): string | undefined {
-  if (!schema.selfEmbed || !schema.navigationSourceField) return undefined;
-  const sourceOp = entity[schema.navigationSourceField];
-  const slug = entity["slug"];
-  if (typeof sourceOp !== "string" || typeof slug !== "string") return undefined;
-  const source = context.operations.find((op) => op.name === sourceOp && op.collection);
-  return source && slug.endsWith(`:${source.owner}`) ? source.name : undefined;
+): Promise<string | undefined> {
+  const candidate = readSystemQueryCandidate(schema, rawSchema, entity);
+  if (!candidate) return undefined;
+  const { sourceOp, slug, id } = candidate;
+  const source = context.operations.find((op) => op.name === sourceOp && op.collection?.detail);
+  if (!isSystemQuerySource(source, schema.entityType, slug)) return undefined;
+  return id === (await defaultEntityId(schema.entityType, slug)) ? source.name : undefined;
 }
 
 function resolveDisplayTitle(
@@ -216,8 +317,7 @@ function resolveDisplayTitle(
   schema: UiObjectSchema,
   fallback: string,
 ): string {
-  const effectiveSource = sourceOperation ?? defaultQuerySourceOperation(context, schema, entity);
-  const source = context.operations.find((op) => op.name === effectiveSource);
+  const source = context.operations.find((op) => op.name === sourceOperation);
   const collection = source?.collection;
   const localized = source ? lookupLabel(`entity.${source.owner}`, collection?.locales, "menu") : undefined;
   return localized ?? collection?.label ?? extractTitle(entity, schema.titleField, fallback);
@@ -238,6 +338,7 @@ function assembleModel(
   },
   blocks: Awaited<ReturnType<typeof loadBlocks>>,
   tr: { displayEntity: Readonly<Record<string, unknown>>; translation: ObjectTranslationState },
+  titleSourceOperation?: unknown,
 ): LoadedObjectModel {
   const { schema, entity, rawSchema, dObj } = parsed;
   const source = schema.navigationSourceField ? entity[schema.navigationSourceField] : undefined;
@@ -256,7 +357,7 @@ function assembleModel(
       owner: binding.owner,
       revision: modelRevision(entity.version),
       schema,
-      title: resolveDisplayTitle(context, dObj["titleSourceOperation"], tr.displayEntity, schema, ref.id),
+      title: resolveDisplayTitle(context, titleSourceOperation, tr.displayEntity, schema, ref.id),
       properties: extractProperties(tr.displayEntity, schema),
       body: [...fieldBodyItems(tr.displayEntity, schema), ...blocks.items, ...selfEmbed(context, ref, schema, entity)],
       fragmentStatements: blocks.statements,
@@ -355,6 +456,17 @@ async function graphDetail(
   };
 }
 
+function loadObjectBlocks(
+  context: UiComponentContext,
+  ref: ObjectRef,
+  parsed: { readonly schema: UiObjectSchema; readonly dObj: Readonly<Record<string, unknown>> },
+  outgoingField: string | undefined,
+  signal: AbortSignal,
+) {
+  if (!parsed.schema.acceptsBlocks) return Promise.resolve({ items: [], statements: [] });
+  return loadBlocks(context, ref, outgoingField ? parsed.dObj[outgoingField] : undefined, signal);
+}
+
 export async function loadObjectModel(
   context: UiComponentContext,
   ref: ObjectRef,
@@ -378,8 +490,11 @@ export async function loadObjectModel(
   if (!parsed) throw new Error("unavailable");
   const prefix = binding.detail.operation.replace(/\.get$/, "");
   const [blocks, tr] = await Promise.all([
-    parsed.schema.acceptsBlocks ? loadBlocks(context, ref, signal) : Promise.resolve({ items: [], statements: [] }),
+    loadObjectBlocks(context, ref, parsed, binding.detail.outgoingField, signal),
     loadObjectTranslation(context, prefix, ref.id, parsed.entity, parsed.rawSchema, readingLang, signal),
   ]);
-  return assembleModel(context, binding, ref, parsed, blocks, tr);
+  const titleSource =
+    parsed.dObj["titleSourceOperation"] ??
+    (await defaultQuerySourceOperation(context, parsed.schema, parsed.rawSchema, parsed.entity));
+  return assembleModel(context, binding, ref, parsed, blocks, tr, titleSource);
 }

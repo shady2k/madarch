@@ -269,6 +269,25 @@ function scanPluginCalls(root: string, files: readonly string[], plugins: Map<st
   }
 }
 
+function checkDefaultQueryTitleFallback(root: string, out: Violation[]): void {
+  const file = "plugins/page/object/src/model.ts";
+  const full = path.join(root, file);
+  if (!walkFiles(root, CODE_EXTS).includes(file)) return;
+  const source = parseTs(root, file);
+  const text = source.getText();
+  const hasSystemFlag = text.includes("titleSourceOperation") && text.includes("defaultQuerySourceOperation");
+  const hasSystemConfigCheck = text.includes(`"systemConfig"`) && text.includes("defaultEntityId");
+  if (!hasSystemFlag || !hasSystemConfigCheck) {
+    add(
+      out,
+      "i18n/default-query-title",
+      full,
+      1,
+      "Preserve system default-query title localization (systemConfig + deterministic id) in model.ts",
+    );
+  }
+}
+
 export function runI18n(root: string): Violation[] {
   const out: Violation[] = [];
   const files = walkFiles(root, CODE_EXTS).filter((file) => scope.test(file) && !testFile.test(file));
@@ -283,6 +302,7 @@ export function runI18n(root: string): Violation[] {
   out.push(...runOperationLocales(root));
   checkForeignRelationLabels(plugins, out);
   checkSchemaPresentationFieldPurposes(out);
+  checkDefaultQueryTitleFallback(root, out);
   out.push(
     ...runEntityLocales(
       root,
