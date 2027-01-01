@@ -97,6 +97,12 @@ function parsePairingFrame(frame: string) {
 
 const cliLocale = () => operationLocale(process.env.LC_ALL || process.env.LC_MESSAGES || process.env.LANG || "");
 
+async function readHealth(response: Response) {
+  const { live, ready, reason } = record(await response.json().catch(() => undefined)) ?? {};
+  if (typeof live !== "boolean" || typeof ready !== "boolean") throw new Error("Invalid health response");
+  return { live, ready, ...(typeof reason === "string" ? { reason } : {}) };
+}
+
 function client(explicit?: string, adapter: Adapter = "cli") {
   let connection: ReturnType<typeof target> | undefined;
   async function request(path: string, init?: RequestInit) {
@@ -131,7 +137,7 @@ function client(explicit?: string, adapter: Adapter = "cli") {
     list: async () => (await (await request("/api/operations")).json()) as string[],
     describe: async (name: string) => (await list()).find((entry) => entry.name === name),
     invoke,
-    health: async () => (await (await request("/health")).json()) as { live: boolean; ready: boolean },
+    health: async () => readHealth(await request("/health")),
   };
 }
 
@@ -149,7 +155,7 @@ export async function runClient(args: readonly string[]) {
 
 async function throwResponseError(res: Response): Promise<never> {
   if (res.status !== 404) {
-    const body: unknown = await res.json().catch(() => undefined);
+    const body = record(await res.json().catch(() => undefined));
     const code = res.status === 422 ? readOperationErrorCode(body) : undefined;
     const issues = readOperationValidationIssues(body);
     if (code) throw new PublicOperationError(code, undefined, code === "validation" ? issues : undefined);
