@@ -4,12 +4,13 @@ import { pickProv } from "./meta.ts";
 import { createSchema } from "./input.operation-schemas.ts";
 import { COMPONENT_SERVICE_KEY, createComponent, type ComponentEntity } from "./spec.ts";
 import { checkedScope, loadByIds, safeApply, settle, type EntityRuntime, type EntitySnapshot } from "./store.ts";
-export const componentId = (name: unknown, ownerId: unknown) => entityId("component", [name, ownerId]);
+import { reqString } from "./validators.ts";
+
+export const componentId = (name: string, ownerId: string) => entityId("component", [name, ownerId]);
 
 type CreateInput = ReturnType<typeof unpackCreate>;
-function componentOwner(snapshot: EntitySnapshot<ComponentEntity>, id: unknown): string {
-  if (typeof id !== "string" || snapshot.nodes.get(id)?.entityType !== "service")
-    throw new Error("Expected a service owner for c4.component");
+function componentOwner(snapshot: EntitySnapshot<ComponentEntity>, id: string): string {
+  if (snapshot.nodes.get(id)?.entityType !== "service") throw new Error("Expected a service owner for c4.component");
   return id;
 }
 
@@ -44,7 +45,8 @@ export function createOp(rt: EntityRuntime, upsert = false): OperationSpec {
       checkedScope(rt, ctx);
       const rawOwner = input.data["ownerId"];
       if (typeof rawOwner !== "string") throw new Error("Expected a service owner for c4.component");
-      const id = await componentId(input.data["name"] ?? input.data["title"], rawOwner);
+      const name = reqString(input.data, input.data["name"] == null ? "title" : "name");
+      const id = await componentId(name, rawOwner);
       const { scope, signal, snapshot } = await loadByIds<ComponentEntity>(rt, ctx, "component", [
         `node:${id}`,
         `node:${rawOwner}`,

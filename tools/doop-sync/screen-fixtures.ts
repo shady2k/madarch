@@ -202,7 +202,7 @@ async function seedGraphFixture(workspaceId: string, { kind, type }: SeedFact, a
     toId?: string;
   };
   if (kind === "edge") return seedScreenEdge(workspaceId, type, fromId, toId);
-  const id = await entityId(type, [identifier ?? name, ownerId ?? null]);
+  const id = await entityId(type, [identifier ?? name ?? null, ownerId ?? null]);
   const value = { ...fields, id, entityType: type, version: 1, name, title: name, goal, description, identifier };
   await storeScreenFact(workspaceId, kind, value);
   const links = Object.entries(requiredRelations ?? {}).flatMap(([relation, targets]) =>

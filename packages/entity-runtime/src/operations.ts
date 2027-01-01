@@ -242,7 +242,8 @@ async function loadLegacyTarget(
   const cur = snap.nodes.get(id);
   if (!cur || cur.entityType !== s.prefix) throw new Error(`Legacy entity not found: ${id}`);
   if (cur["version"] !== expectedVersion) throw new Error(`Version conflict: ${id}`);
-  if (id !== (await entityId(s.prefix, [...s.key.map((k) => cur[k]), null])))
+  const key = s.key.map((k) => cur[k]);
+  if (!key.every((part) => typeof part === "string") || id !== (await entityId(s.prefix, [...key, null])))
     throw new Error(`Entity is not an unscoped legacy record: ${id}`);
   const owner = keyOwner(snap, keyEdge, ownerId);
   if (!owner) throw new Error(`Expected a ${keyEdge.target} owner for ${keyEdge.relationType}`);
