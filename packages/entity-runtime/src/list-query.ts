@@ -21,9 +21,9 @@ const filterValue: OperationSchema = {
   anyOf: [...scalarValue.anyOf, { type: "array", items: scalarValue }],
 };
 
-const filterRef = (name: string) => ({ $ref: `#/definitions/${name}` }) as unknown as OperationSchema;
+const filterRef = (name: string) => ({ $ref: `#/definitions/${name}` }) as const;
 
-function filterAt(depth: number): OperationSchema {
+function filterAt(depth: number) {
   return {
     anyOf: [
       filterRef("listFilterLeaf"),
@@ -41,10 +41,10 @@ function filterAt(depth: number): OperationSchema {
         },
       },
     ],
-  } as OperationSchema;
+  } as const;
 }
 
-export const listFilterDefinitions: Readonly<Record<string, OperationSchema>> = {
+export const listFilterDefinitions = {
   listFilterLeaf: closed(
     {
       op: { type: "string", enum: LEAF_OPS },
@@ -71,18 +71,19 @@ const listRelationSchema: OperationSchema = closed(
   ["originId", "key", "direction"],
 );
 
-export const listQueryProps: Readonly<Record<string, OperationSchema>> = {
+export const listQueryProps = {
   search: text,
   sort: listSortSchema,
   filter: filterRef(`listFilter${String(MAX_FILTER_DEPTH)}`),
   relations: { type: "array", items: listRelationSchema },
-};
+} as const;
 
 export const closedListSchema = (
   properties: Readonly<Record<string, OperationSchema>>,
   required: readonly string[] = [],
-): OperationSchema => ({
-  ...closed({ ...properties, ...listQueryProps }, required),
+) => ({
+  ...closed(properties, required),
+  properties: { ...properties, ...listQueryProps },
   definitions: listFilterDefinitions,
 });
 

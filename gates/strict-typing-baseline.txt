@@ -652,7 +652,6 @@ packages/entity-runtime/src/input-schema.ts	strict-typing/unknown	06ab534c79d5d5
 packages/entity-runtime/src/input-schema.ts	strict-typing/unknown	07f445b55d7434e993f1f09e
 packages/entity-runtime/src/legacy-key.ts	strict-typing/unknown	6baf5075b86b09a5e0c65696
 packages/entity-runtime/src/legacy-key.ts	strict-typing/unknown	c0a1f846235ce0809818f4ed
-packages/entity-runtime/src/list-query.ts	strict-typing/double-cast	dc778fd02293f89c59b5819b
 packages/entity-runtime/src/operations.ts	strict-typing/unknown	18ac341cab1a4a85495d3978
 packages/entity-runtime/src/operations.ts	strict-typing/unknown	18b32dea0588c32311a18768
 packages/entity-runtime/src/operations.ts	strict-typing/unknown	3f1b331a664675043742b355
