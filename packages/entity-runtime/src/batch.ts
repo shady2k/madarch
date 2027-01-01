@@ -1,5 +1,5 @@
 import type { Change, Graph, GraphBatchItem } from "@madarch/contract-graph";
-import { batchSnapshot, fold, safeApply, type Access, type RecordData, type Snapshot } from "./graph.ts";
+import { batchSnapshot, fold, isRecord, safeApply, type Access, type RecordData, type Snapshot } from "./graph.ts";
 import { closed, nonBlank, integerInput } from "./input-schema.ts";
 import { record, string } from "./schema.ts";
 
@@ -30,15 +30,17 @@ export function batchEntries(i: RecordData): RecordData[] {
   return rows.map(record);
 }
 // Verification timestamps drift when the same producer result is retried.
-const evidenceIntent = (value: unknown) => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
-  return Object.fromEntries(Object.entries(record(value)).filter(([key]) => key !== "verifiedAt"));
-};
+const evidenceIntent = (value: RecordData): RecordData =>
+  Object.fromEntries(Object.entries(value).filter(([key]) => key !== "verifiedAt"));
+
 const intentOf = (row: RecordData) =>
   Object.fromEntries(
     Object.entries(row)
       .filter(([key]) => key !== "verifiedAt" && key !== "validFrom")
-      .map(([key, value]) => [key, key === "evidence" || key === "ownerEvidence" ? evidenceIntent(value) : value]),
+      .map(([key, value]) => [
+        key,
+        (key === "evidence" || key === "ownerEvidence") && isRecord(value) ? evidenceIntent(value) : value,
+      ]),
   );
 type Progress = NonNullable<Parameters<Graph["apply"]>[5]>["progress"];
 function progressOf(input: RecordData): Progress {
