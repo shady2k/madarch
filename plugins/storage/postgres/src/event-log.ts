@@ -1,5 +1,6 @@
 import type { Audit } from "@madarch/contract-audit";
 import type { Storage, StorageTransaction } from "@madarch/contract-storage";
+type EventSqlRow = Awaited<ReturnType<StorageTransaction["query"]>>["rows"][number];
 type EventLog = NonNullable<Storage["eventLog"]>;
 const INS =
   "INSERT INTO madarch_events (id,workspace_id,topic,entity_type,entity_id,actor,summary,payload,occurred_at,audit) SELECT t.id,t.ws,t.topic,t.et,t.eid,t.actor,t.summary,t.payload::jsonb,t.at::timestamptz,t.audit::jsonb FROM unnest($1::text[],$2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[],$9::text[],$10::text[]) AS t(id,ws,topic,et,eid,actor,summary,payload,at,audit) ON CONFLICT (workspace_id,id) DO NOTHING";
@@ -138,8 +139,8 @@ const batch = (es: readonly EvIn[]) =>
           : (e[f] ?? null),
     ),
   );
-const asTimestamp = (value: unknown) => (value instanceof Date ? value.toISOString() : String(value));
-const toRow = (r: Readonly<Record<string, unknown>>): EvOut => {
+const asTimestamp = (value: EventSqlRow[string]) => (value instanceof Date ? value.toISOString() : String(value));
+const toRow = (r: EventSqlRow): EvOut => {
   const { id, workspaceId, topic, payload, occurredAt, audit } = r;
   if (typeof id !== "string" || typeof workspaceId !== "string" || typeof topic !== "string")
     throw new TypeError("Invalid PostgreSQL event row");
@@ -189,7 +190,7 @@ function params(q: Parameters<EventLog["list"]>[0], lim: number) {
 }
 function pageTotal(
   q: Parameters<EventLog["list"]>[0],
-  rows: readonly Record<string, unknown>[],
+  rows: readonly EventSqlRow[],
   totalCount?: number,
 ): number | undefined {
   if (q.cursor !== undefined || q.afterSnapshot !== undefined) return undefined;
@@ -197,7 +198,7 @@ function pageTotal(
 }
 function formatListPage(
   q: Parameters<EventLog["list"]>[0],
-  rows: readonly Record<string, unknown>[],
+  rows: readonly EventSqlRow[],
   lim: number,
   snapshot?: string,
   totalCount?: number,
