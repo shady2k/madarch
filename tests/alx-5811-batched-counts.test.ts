@@ -161,18 +161,14 @@ void test("subscribeDomain discovers internal collections via graph.types and ba
   ]);
 });
 
-void test("subscribeDomain skips snapshot on transient graph.types failure and recovers on next event", async () => {
+void test("subscribeDomain retries transient graph.types failure automatically after a single commit", async () => {
   const topic = "graph.committed";
   const version = "1.0.0";
-  let onEvent: Parameters<PlatformEvents["subscribe"]>[1] | undefined;
   const bus: PlatformEvents = {
     listEvents: () => [{ topic, eventVersion: version, owner: "graph", triggerable: false, locales: {} }],
     emit: () => Promise.resolve(),
     stage: () => Promise.resolve(),
-    subscribe: (_spec, handler) => {
-      onEvent = handler;
-      return () => {};
-    },
+    subscribe: () => () => {},
   };
   let typesCalls = 0;
   let countsCalls = 0;
@@ -230,9 +226,8 @@ void test("subscribeDomain skips snapshot on transient graph.types failure and r
   assert.equal(countsCalls, 0);
   assert.equal(frames.length, 0);
 
-  assert.ok(onEvent);
-  await onEvent({ id: "evt-2", workspaceId: "ws-1", topic, version, payload: {} }, new AbortController().signal);
-  await new Promise<void>((resolve) => setImmediate(resolve));
+  // No second event is emitted: projectCounts must retry automatically.
+  await new Promise<void>((resolve) => setTimeout(resolve, 260));
   stop();
 
   assert.equal(typesCalls, 2);

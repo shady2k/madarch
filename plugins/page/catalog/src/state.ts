@@ -42,10 +42,18 @@ function applyLiveCounts(
   });
 }
 
+const DIGITS = /^\d+$/;
+
+function isOlderRevision(incoming: string, current: string | undefined): boolean {
+  if (current === undefined) return false;
+  if (DIGITS.test(incoming) && DIGITS.test(current)) return BigInt(incoming) < BigInt(current);
+  return false;
+}
+
 function useLiveCatalogSync(
   subscribeEvent: UiComponentContext["subscribeEvent"],
   signal: AbortSignal,
-  onLiveCounts: (counts: ReadonlyMap<string, number>) => boolean,
+  onLiveCounts: (counts: ReadonlyMap<string, number>, revision: string) => boolean,
   onInvalidate: () => void,
 ): number {
   const [liveTick, setLiveTick] = useState(0);
@@ -66,7 +74,7 @@ function useLiveCatalogSync(
       const data = record(payload);
       if (typeof data?.revision !== "string") return;
       const counts = extractLiveCounts(payload);
-      if (counts && handlersRef.current.onLiveCounts(counts)) return;
+      if (counts && handlersRef.current.onLiveCounts(counts, data.revision)) return;
       schedule();
     });
     const offFill = subscribeEvent("fill.changed", "1.0.0", () => {
@@ -91,13 +99,18 @@ export function useCatalogData(context: UiComponentContext, config?: CatalogBind
   }>();
   const { operations, invoke, signal, subscribeEvent } = context;
   const liveCountsRef = useRef<ReadonlyMap<string, number> | undefined>(undefined);
+  const liveRevisionRef = useRef<string | undefined>(undefined);
+  const liveVersionRef = useRef(0);
   const dataRef = useRef(data);
   dataRef.current = data;
   const liveTick = useLiveCatalogSync(
     subscribeEvent,
     signal,
-    (counts) => {
+    (counts, revision) => {
+      if (isOlderRevision(revision, liveRevisionRef.current)) return true;
+      liveRevisionRef.current = revision;
       liveCountsRef.current = counts;
+      liveVersionRef.current += 1;
       const current = dataRef.current;
       if (!current?.entries || current.operations !== operations || current.invoke !== invoke) return false;
       const updated = applyLiveCounts(current.entries, counts);
@@ -107,6 +120,7 @@ export function useCatalogData(context: UiComponentContext, config?: CatalogBind
     },
     () => {
       liveCountsRef.current = undefined;
+      liveVersionRef.current += 1;
     },
   );
   const contextRef = useRef(context);
@@ -115,6 +129,7 @@ export function useCatalogData(context: UiComponentContext, config?: CatalogBind
     let active = true;
     const current = contextRef.current;
     const liveCounts = liveCountsRef.current;
+    const startVersion = liveVersionRef.current;
     void loadPlugins(current)
       .then(
         async (plugins) => {
@@ -125,7 +140,16 @@ export function useCatalogData(context: UiComponentContext, config?: CatalogBind
       )
       .then(
         (result) => {
-          if (active && !signal.aborted) setData({ operations, invoke, ...result });
+          if (!active || signal.aborted) return;
+          const newer = liveVersionRef.current !== startVersion ? liveCountsRef.current : undefined;
+          const entries = newer
+            ? result.entries.map((entry) => {
+                if (!entry.enabled) return entry;
+                const count = newer.get(entry.listOp);
+                return count === undefined ? entry : { ...entry, count };
+              })
+            : result.entries;
+          setData({ operations, invoke, ...result, entries });
         },
         () => {
           if (active && !signal.aborted) setData({ operations, invoke });

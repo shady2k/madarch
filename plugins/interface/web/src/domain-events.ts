@@ -75,6 +75,8 @@ async function readCounts(ops: Operations, operation: string, signal: AbortSigna
 }
 
 const isAborted = (signal: AbortSignal) => signal.aborted;
+const DISCOVERY_RETRY_MS = 200;
+const MAX_DISCOVERY_RETRIES = 3;
 
 function projectCounts(
   ops: Operations,
@@ -88,14 +90,40 @@ function projectCounts(
   const state = { pending: false };
   let running = false;
   let revision: unknown;
+  let retries = 0;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  const clearRetry = () => {
+    if (retryTimer !== undefined) {
+      clearTimeout(retryTimer);
+      retryTimer = undefined;
+    }
+  };
+  const scheduleRetry = () => {
+    if (abort.signal.aborted || retries >= MAX_DISCOVERY_RETRIES) return;
+    clearRetry();
+    const delay = DISCOVERY_RETRY_MS * 2 ** retries;
+    retries += 1;
+    retryTimer = setTimeout(() => {
+      retryTimer = undefined;
+      if (!abort.signal.aborted) void refresh();
+    }, delay);
+    retryTimer.unref?.();
+  };
   async function read() {
     if (!(await authorize()) || isAborted(abort.signal)) return;
     const result = await readCounts(ops, operation, abort.signal, check);
-    if (!result || state.pending || abort.signal.aborted || revision === result.revision) return;
+    if (!result) {
+      if (!state.pending && !abort.signal.aborted) scheduleRetry();
+      return;
+    }
+    retries = 0;
+    clearRetry();
+    if (state.pending || abort.signal.aborted || revision === result.revision) return;
     revision = result.revision;
     publish(result);
   }
   async function refresh() {
+    clearRetry();
     state.pending = true;
     if (running) return;
     running = true;
@@ -112,6 +140,7 @@ function projectCounts(
   return {
     refresh,
     stop: () => {
+      clearRetry();
       abort.abort();
     },
   };
