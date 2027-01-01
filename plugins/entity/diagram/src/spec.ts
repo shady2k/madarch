@@ -84,7 +84,7 @@ export function matchesDiagram(diagram: DiagramEntity, input: DiagramListInput):
 }
 const DIAGRAM_VIEW = { summaryField: "summary" } as const;
 export function projectDiagram(d: DiagramEntity) {
-  return readView(DIAGRAM_VIEW, d);
+  return readView(DIAGRAM_VIEW, { ...d });
 }
 export function filterDiagrams(snapshot: EntitySnapshot<DiagramEntity>, input: DiagramListInput) {
   const matched = [...snapshot.entities.values()]

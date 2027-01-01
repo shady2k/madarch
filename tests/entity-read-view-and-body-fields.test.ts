@@ -95,6 +95,14 @@ function baseSchema(overrides: Partial<EntitySchema> = {}): EntitySchema {
 }
 
 describe("readView projection", () => {
+  it("only exposes confirmations tied to a numeric record version", () => {
+    expect(readView({}, { confirmation: {} })).not.toHaveProperty("confirmation");
+    expect(readView({}, { version: "2", confirmation: { version: "2" } })).not.toHaveProperty("confirmation");
+    expect(readView({}, { version: 2, confirmation: { version: 1 } })).not.toHaveProperty("confirmation");
+    const confirmation = { version: 2, by: "owner" };
+    expect(readView({}, { version: 2, confirmation })).toHaveProperty("confirmation", confirmation);
+  });
+
   it("preserves node summary when summaryField is not configured", () => {
     const out = readView({}, { id: "n1", title: "Hello", summary: "Keep me" });
     expect(out.shortId).toBeNull();

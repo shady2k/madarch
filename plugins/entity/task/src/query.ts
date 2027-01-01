@@ -25,7 +25,7 @@ const matchesTask = (t: TaskEntity, i: TaskListInput): boolean =>
 
 const TASK_VIEW = { idPrefix: "TASK", summaryField: "summary" } as const;
 export function projectTask(t: TaskEntity) {
-  return readView(TASK_VIEW, t);
+  return readView(TASK_VIEW, { ...t });
 }
 function filterTasks(snapshot: EntitySnapshot<TaskEntity>, input: TaskListInput) {
   const matched = [...snapshot.entities.values()]
