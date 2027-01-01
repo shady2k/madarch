@@ -237,6 +237,7 @@ function buildRunOp(
       if (!isRec(r)) return bad("input");
       const inp = { ...parseRun(r, sourceRoot), scope: scopeOf(c) };
       const rep = await svc.runWithPrincipal(inp, c.signal, c.runPrincipal, c.scopedInvoke ?? c.invoke);
+      c.journalRun?.({ id: rep.runId, status: rep.status });
       return Object.freeze({ outcome: rep.outcome, value: rep });
     },
   });

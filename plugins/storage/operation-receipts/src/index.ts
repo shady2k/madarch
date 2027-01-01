@@ -10,6 +10,8 @@ const timing = (r: OperationReceipt) => ({
   ...(r.spanId !== undefined && { spanId: r.spanId }),
   ...(r.parentSpanId !== undefined && { parentSpanId: r.parentSpanId }),
   ...(r.durationMs !== undefined && { durationMs: r.durationMs }),
+  ...(r.title && { title: r.title }),
+  ...(r.target && { target: r.target }),
 });
 
 const toEvent = (r: OperationReceipt) => ({
@@ -35,7 +37,28 @@ const toEvent = (r: OperationReceipt) => ({
   occurredAt: r.occurredAt,
 });
 
-const RECEIPT_EVENTS = [localizedEvent("operation.receipt", { en, ru }, false)] as const;
+const RECEIPT_EVENTS = [
+  localizedEvent("operation.receipt", { en, ru }, false),
+  localizedEvent("fill.run.finished", { en, ru }, false),
+] as const;
+
+function journalEntries(receipt: OperationReceipt) {
+  const entry = toEvent(receipt);
+  if (!receipt.run) return [entry];
+  const { id: runId, status } = receipt.run;
+  return [
+    entry,
+    {
+      id: `fill-finished:${receipt.id}`,
+      workspaceId: receipt.workspaceId,
+      topic: "fill.run.finished",
+      entityId: runId,
+      ...(receipt.audit && { audit: receipt.audit }),
+      payload: { runId, status },
+      occurredAt: receipt.occurredAt,
+    },
+  ];
+}
 
 export function createPostgresOperationReceipts(): Plugin {
   return {
@@ -49,7 +72,7 @@ export function createPostgresOperationReceipts(): Plugin {
       const log = ctx.get(eventLog);
       if (!log) throw new Error("Storage eventLog service unavailable");
       ctx.provide(operationReceipts, {
-        append: (receipt, signal) => log.append([toEvent(receipt)], signal),
+        append: (receipt, signal) => log.append(journalEntries(receipt), signal),
       });
     },
   };

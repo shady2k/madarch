@@ -54,3 +54,17 @@ export const eventLogAppended = {
     ru: { title: "Журнал событий обновлён", description: "В журнал событий добавлена новая запись" },
   },
 } as const;
+
+export {
+  errorEventResults,
+  eventDefinitions,
+  eventOperationCodes,
+  eventPayload,
+  eventResultCodes,
+  isEventError,
+  legacyReceiptSummary,
+  projectEventPresentation,
+  type EventOperationCode,
+  type EventPresentation,
+  type EventResultCode,
+} from "./presentation.ts";

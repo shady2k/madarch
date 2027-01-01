@@ -1,3 +1,4 @@
+import type { EventOperationCode, EventResultCode } from "@madarch/contract-event-log";
 import { record } from "@madarch/contract-ui";
 import { historicalReceiptIssueFamily, type Via } from "@madarch/contract-audit";
 import { messages, missingLabel } from "@madarch/contract-i18n";
@@ -172,3 +173,6 @@ export function receiptValidationIssues(event: ReceiptEvent): readonly ReceiptVa
     ];
   });
 }
+
+export const operationLabel = (code: EventOperationCode) => t(`operation-${code}`);
+export const resultLabel = (code: EventResultCode) => t(`status-${code}`);

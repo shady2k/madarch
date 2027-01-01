@@ -46,6 +46,9 @@ export const opLocales = (locales: Owner["locales"], action: string) => {
     ru: { title: ruType ? `${ru} (${ruType})` : ru },
   };
 };
+function journalRecordTarget(c: OperationContext, id: G.RecordData[string], type: string) {
+  if (typeof id === "string") c.journalTarget?.({ kind: "object", id, entityType: type });
+}
 const op = (
   rt: G.Runtime,
   s: Owner,
@@ -65,7 +68,12 @@ const op = (
     ? { inputDescription: `Pass JSON matching inputSchema. For field guidance, run madarch invoke ${s.prefix}.schema.` }
     : {}),
   mode,
-  handler: (r, c) => fn(S.record(r), G.checkAccess(rt, c), c),
+  handler: (r, c) => {
+    const a = G.checkAccess(rt, c);
+    const input = S.record(r);
+    if (n === "get" || n === "update" || n === "delete") journalRecordTarget(c, input.id, s.prefix);
+    return fn(input, a, c);
+  },
 });
 export const createDeleteOp = (rt: G.Runtime, s: Owner): EntityOperationSpec => ({
   ...op(rt, s, "delete", "write", entityDeleteInput, deleteEntity(rt, s)),

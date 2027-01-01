@@ -63,6 +63,26 @@ interface WriteReceipt {
   };
 }
 
+async function assertGroundedReceipt(post: (op: string, body: object) => Promise<Response>, entityId: string) {
+  const events = await post("events.list", {
+    category: "all",
+    operation: "write",
+    outcome: "success",
+    topic: "operation.receipt",
+  });
+  assert.equal(events.status, 200);
+  const page = (await events.json()) as {
+    value?: {
+      items?: { payload?: Record<string, unknown>; presentation?: object; records?: Record<string, unknown> }[];
+    };
+  };
+  const journal = page.value?.items?.find(({ payload }) => payload?.operation === "graph.write");
+  assert.ok(journal);
+  assert.deepEqual(journal.presentation, { version: 1, family: "operation", operation: "write", result: "success" });
+  assert.deepEqual(journal.payload?.target, { kind: "object", entityType: "software-system", id: entityId });
+  assert.ok(journal.records?.[entityId]);
+}
+
 async function createAndVerifySoftwareSystem(post: (op: string, body: object) => Promise<Response>) {
   const wid = crypto.randomUUID();
   const created = await post("workspace.create", { name: wid, template: "product-management" });
@@ -80,6 +100,7 @@ async function createAndVerifySoftwareSystem(post: (op: string, body: object) =>
   const entityId = results.find((r) => r.ref === "entity" && r.status === "created")?.id;
   const statementId = results.find((r) => r.ref === "statement" && r.status === "created")?.id;
   assert.ok(entityId && statementId, JSON.stringify(results));
+  await assertGroundedReceipt(post, entityId);
   const neighborsRes = await post("graph.neighbors", {
     id: entityId,
     direction: "out",

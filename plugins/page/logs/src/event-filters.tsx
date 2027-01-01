@@ -1,7 +1,8 @@
+import { eventOperationCodes, eventResultCodes } from "@madarch/contract-event-log";
 import type { UiComponentContext, UiFieldLabelProps, UiInputProps } from "@madarch/contract-ui";
 import { topicFacets, type EventCatalog } from "./event-row.tsx";
 import type { EventFilters } from "./feed-types.ts";
-import { t } from "./messages.ts";
+import { operationLabel, resultLabel, t } from "./messages.ts";
 
 const fields = [
   ["topic", "filter-topic"],
@@ -16,13 +17,14 @@ const fields = [
 function eventFacets(catalog: EventCatalog) {
   return [
     {
+      id: "operation",
+      label: t("column-operation"),
+      options: eventOperationCodes.map((value) => ({ value, label: operationLabel(value) })),
+    },
+    {
       id: "outcome",
       label: t("column-result"),
-      options: [
-        { value: "success", label: t("result-success") },
-        { value: "error", label: t("result-error") },
-        { value: "in-progress", label: t("result-pending") },
-      ],
+      options: eventResultCodes.map((value) => ({ value, label: resultLabel(value) })),
     },
     ...topicFacets(catalog),
   ];

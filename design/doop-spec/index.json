@@ -1088,7 +1088,8 @@
       {
         "id": "feed",
         "route": "/#events",
-        "frameIds": ["EoRiJLaMc8", "42M1K16rPt"]
+        "frameIds": ["EoRiJLaMc8", "42M1K16rPt"],
+        "ready": "body:has([data-testid='event-row']):has([data-testid='live-stream-paused'])"
       }
     ],
     "frames": [

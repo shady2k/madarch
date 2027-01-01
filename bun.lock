@@ -542,6 +542,7 @@
     "plugins/data/graph-operations": {
       "name": "@madarch/plugin-graph-operations",
       "dependencies": {
+        "@madarch/contract-event-log": "workspace:*",
         "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/graph-query": "workspace:*",
@@ -1607,6 +1608,7 @@
     "plugins/storage/graph-memory": {
       "name": "@madarch/plugin-graph-memory",
       "dependencies": {
+        "@madarch/contract-event-log": "workspace:*",
         "@madarch/contract-graph": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },

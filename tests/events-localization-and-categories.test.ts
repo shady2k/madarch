@@ -102,7 +102,7 @@ const ITEMS = [
     summary: "translation.run (committed)",
     audit: { actor: { kind: "automation", id: "automation-1", name: "automation" }, via: "automation:manual" },
     occurredAt: "2026-12-23T10:00:00Z",
-    payload: { operation: "translation.run", outcome: "committed", actorId: "local" },
+    payload: { operation: "translation.run", mode: "write", outcome: "committed", actorId: "local" },
   },
   {
     seq: 2,
@@ -113,7 +113,7 @@ const ITEMS = [
     actor: "local",
     summary: "translation.run (failed)",
     occurredAt: "2026-12-23T10:01:00Z",
-    payload: { operation: "translation.run", outcome: "failed", actorId: "local" },
+    payload: { operation: "translation.run", mode: "write", outcome: "failed", actorId: "local" },
   },
   {
     seq: 3,
@@ -124,7 +124,7 @@ const ITEMS = [
     actor: "local",
     summary: "fill.run (denied)",
     occurredAt: "2026-12-23T10:02:00Z",
-    payload: { operation: "fill.run", outcome: "denied", actorId: "local" },
+    payload: { operation: "fill.run", mode: "write", outcome: "denied", actorId: "local" },
   },
   {
     seq: 4,
@@ -230,12 +230,12 @@ async function assertRussianFeed() {
   await bootLocalization({});
   const ru = await mount();
   await openFilters(ru);
-  assert.ok([...ru.querySelectorAll("label")].some((label) => label.textContent.trim() === "Инициатор"));
+  assert.ok([...ru.querySelectorAll("label")].some((label) => label.textContent.trim() === "Исполнитель"));
   assert.ok(ru.textContent.includes("Visible Task"));
-  assert.ok(ru.textContent.includes("Запуск перевода"));
+  assert.ok(ru.textContent.includes("Запись данных"));
   const attention = [...ru.querySelectorAll('[data-variant="attention"]')].map((item) => item.textContent);
   assert.ok(attention.some((text) => /Ошибка/i.test(text)));
-  assert.match(ru.textContent, /Запуск заполнения.*отклонено/is);
+  assert.match(ru.textContent, /Запись данных.*отклонено/is);
   assert.ok(ru.textContent.includes("Операция"));
   assert.ok(ru.textContent.includes("Автоматизация"));
   assert.ok(ru.textContent.includes("Локально"));
@@ -255,9 +255,9 @@ async function assertEnglishFeed() {
   await bootLocalization({});
   const en = await mount();
   await openFilters(en);
-  assert.ok([...en.querySelectorAll("label")].some((label) => label.textContent.trim() === "Author"));
-  assert.match(en.textContent, /Run translation.*failed/is);
-  assert.match(en.textContent, /Run fill.*denied/is);
+  assert.ok([...en.querySelectorAll("label")].some((label) => label.textContent.trim() === "Executor"));
+  assert.match(en.textContent, /Write data.*error/is);
+  assert.match(en.textContent, /Write data.*denied/is);
   assert.ok(en.textContent.includes("Operation"));
   assert.ok(en.textContent.includes("Automation"));
   assert.ok(en.textContent.includes("Local"));

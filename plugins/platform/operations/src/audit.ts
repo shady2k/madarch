@@ -1,4 +1,4 @@
-import type { Actor, Audit, Via } from "@madarch/contract-audit";
+import type { Actor, Audit, AuditRunResult, AuditTarget, Via } from "@madarch/contract-audit";
 import type { OperationReceipt } from "@madarch/contract-operation-receipt";
 import type { RuleAuthority } from "@madarch/contract-operations";
 import { safeArgsFrom } from "@madarch/operation-scope";
@@ -22,6 +22,8 @@ export type JournalContext = {
   workspaceId: string;
   audit: Audit;
   eventId: string;
+  target?: AuditTarget;
+  run?: AuditRunResult;
   purpose?: OperationReceipt["purpose"];
 };
 
@@ -90,6 +92,24 @@ export const safeFor = (e: CompiledOperation | undefined, input: Parameters<type
 const isLiveJournalRead = (operation: string, mode: OperationReceipt["mode"], outcome: OperationReceipt["outcome"]) =>
   operation === "events.list" && mode === "read" && outcome === "committed";
 
+function receiptMetadata(
+  context: JournalContext,
+  e: CompiledOperation | undefined,
+  mode: OperationReceipt["mode"],
+  outcome: OperationReceipt["outcome"],
+) {
+  const genericTitle =
+    mode === "read"
+      ? { en: { title: "Read data" }, ru: { title: "Чтение данных" } }
+      : { en: { title: "Write data" }, ru: { title: "Запись данных" } };
+  const allowed = outcome !== "denied";
+  return {
+    title: (allowed && e?.descriptor.locales) || genericTitle,
+    ...(allowed && context.target && { target: context.target }),
+    ...(context.run && { run: context.run }),
+  };
+}
+
 export function append(
   ic: InvokeCtx,
   context: JournalContext,
@@ -118,6 +138,7 @@ export function append(
       operation,
       mode,
       outcome,
+      ...receiptMetadata(context, e, mode, outcome),
       response,
       safeArgs: safeFor(e, args),
       ...(binding && { runId: binding.runId, automationId: binding.ruleId }),

@@ -1,3 +1,4 @@
+import type { EventOperationCode, EventPresentation, EventResultCode } from "@madarch/contract-event-log";
 import type { EventLogEntry } from "@madarch/contract-event-log";
 import type { ServiceToken } from "@madarch/plugin-api";
 export interface StorageTransaction {
@@ -19,7 +20,8 @@ interface EventLogQuery {
   readonly entityId?: string | undefined;
   readonly search?: string | undefined;
   readonly category?: "changes" | "runs" | "errors" | "technical" | "all" | undefined;
-  readonly outcome?: "success" | "error" | "in-progress" | undefined;
+  readonly outcome?: EventResultCode | undefined;
+  readonly operation?: EventOperationCode | undefined;
   readonly runId?: string | undefined;
   readonly actor?: string | undefined;
   readonly via?: string | undefined;
@@ -29,7 +31,7 @@ interface EventLogQuery {
   readonly afterSnapshot?: string | undefined;
   readonly limit?: number | undefined;
 }
-type EventLogRecord = EventLogEntry & { readonly seq: number };
+type EventLogRecord = EventLogEntry & { readonly seq: number; readonly presentation?: EventPresentation };
 export interface Storage {
   transaction<T>(
     signal: AbortSignal,

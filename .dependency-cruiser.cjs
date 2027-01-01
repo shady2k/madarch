@@ -26,7 +26,7 @@ const DAGS =
 const CONTRACTS = [
   ..."audit,event-log,storage,auth,queue,automation,graph,operations,operation-receipt,renderer,ai,network,source,marketplace,workspace-state,marketplace-files,object"
     .split(",")
-    .map((n) => (n === "storage" ? [n, C("event-log")] : [n])),
+    .map((n) => (n === "storage" || n === "graph" ? [n, C("event-log")] : [n])),
   ["ui", `${OP}|${C("(object|workspace-state)")}`],
   ["mcp", OP],
   ["fill", C("source")],
@@ -53,13 +53,13 @@ const PLUGINS = [
   `plugin-auth-storage-boundary|plugins/storage/auth|${API}|${C("(auth|storage)")}`,
   `plugin-postgres-boundary|plugins/storage/postgres|${API}|${C("(storage|event-log)")}|${NM}pg($|/)`,
   `plugin-graph-storage-boundary|plugins/storage/graph|${API}|${C("(storage|graph|queue)")}`,
-  `plugin-graph-memory-boundary|plugins/storage/graph-memory|${API}|${GR}`,
+  `plugin-graph-memory-boundary|plugins/storage/graph-memory|${API}|${GR}|${C("event-log")}`,
   `plugin-ai-storage-boundary|plugins/storage/ai|${API}|${C("(storage|ai)")}`,
   `plugin-operation-receipts-boundary|plugins/storage/operation-receipts|${API}|${C("(event-log|operation-receipt)")}`,
   `plugin-ai-platform-boundary|plugins/platform/ai|${API}|${AI}|${P("ai-run-support")}`,
   `plugin-ai-driver-boundary|plugins/ai/acp|${API}|${AI}|${P("ai-run-support")}|${NM}(@agentclientprotocol/sdk|@modelcontextprotocol/server)($|/)|(?:node:)?(child_process|stream)$`,
   `plugin-graph-boundary|plugins/data/graph|${API}|${GR}|${NM}fractional-indexing/src/index\\.js$`,
-  `plugin-graph-operations-boundary|plugins/data/graph-operations|${API}|${C("(graph|operations|i18n)")}|${P("graph-query")}|${NM}zod($|/)`,
+  `plugin-graph-operations-boundary|plugins/data/graph-operations|${API}|${C("(graph|operations|i18n|event-log)")}|${P("graph-query")}|${NM}zod($|/)`,
   `plugin-translation-boundary|plugins/platform/translation|${API}|${AI}`,
   `plugin-operations-boundary|plugins/platform/operations|${API}|${OP}|${C("(operation-receipt|i18n)")}|${P("operation-spec")}|${P("operation-scope")}`,
   `plugin-pg-boss-boundary|plugins/queue/pg-boss|${API}|${C("(queue|storage)")}|${NM}pg-boss($|/)`,

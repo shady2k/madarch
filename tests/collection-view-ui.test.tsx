@@ -785,3 +785,17 @@ test("board cards render key copy button, enum badge, title, and updatedAt accor
   assert.ok(host.querySelector('[data-testid="board-summary-grouping"]')?.textContent.includes("Status"));
   assert.ok(host.querySelector('[data-testid="board-summary-on-card"]')?.textContent.includes("Updated"));
 });
+
+test("read-only board cards render their title while entity-row is unavailable", () => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  roots.push(root);
+  const context = { ...localizedBoardContext(), hasReactComponent: (id: string) => id === "ui.entity-row" };
+  act(() => {
+    root.render(<CollectionViewComponent context={context} props={{ ...BOARD_CARD_PROPS, allowed: [] }} />);
+  });
+  const card = host.querySelector('[data-testid="board-card"]');
+  assert.ok(card);
+  assert.ok([...card.querySelectorAll("span")].some((span) => span.textContent === "One"));
+});

@@ -117,7 +117,7 @@ export function createPostgresAutomationStorage(live = false): Plugin {
       version: "0.1.0",
       id: "automation-storage-postgres",
       requires: [storage, ...(live ? [platformEvents] : [])],
-      provides: [{ ...automationStore, extensions: live ? [...AUTOMATION_EVENTS, ...runEvents] : AUTOMATION_EVENTS }],
+      provides: [{ ...automationStore, extensions: [...AUTOMATION_EVENTS, ...runEvents] }],
     },
     async setup(ctx) {
       const svc = ctx.get(storage);

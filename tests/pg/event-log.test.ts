@@ -18,11 +18,18 @@ import { eventLog, type EventLogEntry } from "../../packages/contracts/event-log
 import { operationReceipts } from "../../packages/contracts/operation-receipt/src/index.ts";
 import { createPostgresOperationReceipts } from "../../plugins/storage/operation-receipts/src/index.ts";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
-import { graph, graphStorage, GRAPH_EVENTS } from "../../packages/contracts/graph/src/index.ts";
+import {
+  graph,
+  graphStorage,
+  GRAPH_EVENTS,
+  type GraphStorage,
+  type Scope,
+} from "../../packages/contracts/graph/src/index.ts";
 import { operations, operationRegistry } from "../../packages/contracts/operations/src/index.ts";
 import { storage, type Storage } from "../../packages/contracts/storage/src/index.ts";
 import { createPostgres } from "../../plugins/storage/postgres/src/index.ts";
 import { createEventLog } from "../../plugins/storage/postgres/src/event-log.ts";
+import { createMemoryGraphStorage } from "../../plugins/storage/graph-memory/src/index.ts";
 import { createPostgresGraphStorage } from "../../plugins/storage/graph/src/index.ts";
 import { createGraph } from "../../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../../plugins/data/graph-operations/src/index.ts";
@@ -574,7 +581,7 @@ async function checkFieldFilters(list: (input: EventsListInput) => Promise<Liste
   );
   assert.equal((await list({ until: "2026-01-02T00:00:00Z" })).items.length, 0);
   assert.deepEqual(
-    (await list({ runId: "fill-one", outcome: "in-progress" })).items.map(({ id }) => id),
+    (await list({ runId: "fill-one", outcome: "running" })).items.map(({ id }) => id),
     ["chunk-b"],
   );
 }
@@ -1179,4 +1186,97 @@ void test("PostgreSQL event log search matches Russian and domain text inside pa
     const noMatch = await log.list({ workspaceId, search: "отсутствующая-подстрока" });
     assert.equal(noMatch.items.length, 0);
   });
+});
+
+const presentationFixtures = [
+  ["fact", "entity.created", { outcome: "failed" }, "fact", "create", "success"],
+  ["read", "operation.receipt", { mode: "read", outcome: "committed" }, "operation", "read", "success"],
+  ["rollback", "operation.receipt", { mode: "write", outcome: "rolled_back" }, "operation", "write", "rolled-back"],
+  ["denied", "auth.token.rejected", {}, "access", "access", "denied"],
+  ["auth-other", "auth.session.created", {}, "other", "unknown", "unknown"],
+  ["queued", "automation.queued", {}, "run", "run", "queued"],
+  ["partial", "automation.run.finished", { status: "partial", outcome: "committed" }, "run", "run", "partial"],
+  ["chunk", "fill.chunk.completed", { outcome: "committed" }, "run", "run", "running"],
+  ["rest", "anything.started", {}, "other", "unknown", "unknown"],
+  ["legacy", "operation.receipt", { mode: "write" }, "operation", "write", "aborted"],
+] as const;
+async function assertPresentationFilters(
+  memory: NonNullable<GraphStorage["listEvents"]>,
+  scope: Scope,
+  log: NonNullable<Storage["eventLog"]>,
+  signal: AbortSignal,
+) {
+  type Query = Parameters<typeof memory>[1];
+  const queries: Query[] = [
+    { category: "all" },
+    { category: "errors" },
+    { category: "technical" },
+    { category: "changes" },
+    { operation: "write", outcome: "rolled-back" },
+    { operation: "create", outcome: "success" },
+    { operation: "run", outcome: "partial" },
+    { operation: "run", outcome: "running" },
+    { outcome: "success" },
+    { outcome: "denied" },
+  ];
+  await Promise.all(
+    queries.map(async (q) => {
+      const [a, b] = await Promise.all([
+        memory(scope, q, signal),
+        log.list({ ...q, workspaceId: scope.graphId }, signal),
+      ]);
+      const codes = ({ id, presentation }: (typeof a.items)[number]) => [id, presentation];
+      assert.deepEqual(a.items.map(codes), b.items.map(codes), JSON.stringify(q));
+    }),
+  );
+}
+
+function presentationRows(workspaceId: string) {
+  return presentationFixtures.map(([id, topic, payload]) => ({
+    id,
+    topic,
+    payload,
+    workspaceId,
+    occurredAt: "2026-12-28T12:00:00Z",
+    ...(id === "legacy" && { summary: "entity.edit (aborted)" }),
+  }));
+}
+
+void test("the journal projects and filters strict event codes alike in memory and PostgreSQL", async () => {
+  const workspaceId = `presentation-${crypto.randomUUID()}`;
+  const scope = { graphId: workspaceId, subject: "local", revision: "1" };
+  const signal = new AbortController().signal;
+  const memory = createKernel({
+    plugins: [createMemoryGraphStorage()],
+    grants: { "graph-storage-memory": { read: [], provide: [graphStorage] } },
+  });
+  await memory.start();
+  try {
+    await memory.use(graphStorage, async (mem) => {
+      assert.equal(
+        (await mem.transaction(scope, signal, (tx) => tx.record("seed", "{}", presentationRows(workspaceId)))).outcome,
+        "committed",
+      );
+      const loadMemory = mem.listEvents?.bind(mem);
+      assert.ok(loadMemory);
+      await withStorage("event_presentation_parity", 1, async (store) => {
+        const log = store.eventLog;
+        assert.ok(log);
+        await log.append(undefined, presentationRows(workspaceId), signal);
+        await assertPresentationFilters(loadMemory, scope, log, signal);
+        const { items } = await log.list({ workspaceId, category: "all" }, signal);
+        assert.deepEqual(
+          items.map(({ id, presentation }) => [
+            id,
+            presentation?.family,
+            presentation?.operation,
+            presentation?.result,
+          ]),
+          presentationFixtures.map(([id, , , family, operation, result]) => [id, family, operation, result]).reverse(),
+        );
+      });
+    });
+  } finally {
+    await memory.stop();
+  }
 });
