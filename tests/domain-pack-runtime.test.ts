@@ -147,6 +147,26 @@ it("validates domain pack schema flags without coercion", () => {
   expect(() => parseFlags({ batching: 0 })).toThrow(/schema\.batching/);
 });
 
+it("validates field flags without coercion and reports the first invalid flag", () => {
+  const yaml = fs.readFileSync(PILOT_YAML, "utf8");
+  const spec = parseDomainPackYaml(yaml);
+  const entity = spec.entities[0];
+  if (!entity) throw new Error("Missing pilot entity");
+  const field = entity.schema.fields[entity.schema.titleField];
+  const parseFlags = (flags: object) => {
+    const fields = { ...entity.schema.fields, [entity.schema.titleField]: { ...field, ...flags } };
+    return parseDomainPackYaml(yaml, () => ({
+      ...spec,
+      entities: [{ ...entity, schema: { ...entity.schema, fields } }],
+    }));
+  };
+  const flags = { nullable: false, technical: true };
+  expect(parseFlags(flags).entities[0]?.schema.fields[entity.schema.titleField]).toMatchObject(flags);
+  expect(() => parseFlags({ nullable: "false", technical: false })).toThrow(/\.nullable: must be a boolean/);
+  expect(() => parseFlags({ translatable: false })).toThrow(/\.translatable: must be true/);
+  expect(() => parseFlags({ technical: null })).toThrow(/\.technical: must be true/);
+});
+
 describe("domain pack configuration", () => {
   it("resolves configured domain packs from MADARCH_DOMAIN_PACKS", () => {
     expect(resolveConfiguredDomainPacks({})).toEqual([]);
