@@ -1,8 +1,12 @@
+import {
+  workspaceCreateOperation,
+  workspaceOpenOperation,
+  type WorkspaceCreateRequest,
+} from "@madarch/contract-workspace-state";
 import { t } from "./messages.ts";
 import { localization } from "@madarch/contract-i18n";
 import { useState, useSyncExternalStore, type ReactElement } from "react";
 import {
-  record,
   staticCollection,
   text,
   type UiCollectionViewProps,
@@ -14,6 +18,7 @@ import {
   type UiFormActionsProps,
   type UiFormProps,
   type UiInputProps,
+  type JsonObject,
 } from "@madarch/contract-ui";
 import { templateDescription, templateTitle, type TemplateSummary, type WorkspaceSummary } from "./data.ts";
 
@@ -21,21 +26,27 @@ export type { TemplateSummary, WorkspaceSummary } from "./data.ts";
 interface CardBase {
   readonly busy: boolean;
   readonly onRun: (fn: () => Promise<void>) => void;
-  readonly onCreated?: (workspace: Record<string, unknown>) => void;
+  readonly onCreated?: (workspace: JsonObject) => void;
   readonly context: UiComponentContext;
 }
 
 function useCreateSubmit(
   c: UiComponentContext,
   base: Pick<CardBase, "onRun" | "onCreated">,
-  payload: () => Record<string, unknown>,
+  payload: () => WorkspaceCreateRequest,
 ) {
   return (event: { preventDefault: () => void }) => {
     event.preventDefault();
     base.onRun(async () => {
-      const result = await c.invoke("workspace.create", payload(), c.signal);
-      const created = record(record(result)?.value) ?? {};
-      if (base.onCreated) base.onCreated(created);
+      // Creating a workspace invalidates the old page before the operation returns.
+      const input = payload();
+      const signal = AbortSignal.timeout(120_000);
+      const committed = await workspaceCreateOperation.call(
+        { invoke: (name, params) => c.invoke(name, params, signal) },
+        input,
+      );
+      if (!committed) throw new Error(t("action-failed"));
+      if (base.onCreated) base.onCreated(input);
       else c.reload?.();
     });
   };
@@ -275,7 +286,11 @@ export function ExistingWorkspacesCard(
             disabled: busy,
             onClick: () => {
               onRun(async () => {
-                await context.invoke("workspace.open", { workspaceId: row.id }, context.signal);
+                if (typeof row.id !== "string") return;
+                await workspaceOpenOperation.call(
+                  { invoke: (name, input) => context.invoke(name, input, context.signal) },
+                  { workspaceId: row.id },
+                );
                 context.reload?.();
               });
             },

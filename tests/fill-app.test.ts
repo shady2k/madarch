@@ -1,3 +1,4 @@
+import type { GraphValue } from "../packages/contracts/graph/src/index.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import fs from "node:fs";
@@ -99,7 +100,7 @@ serveTest("ALX-5452: fill.run with kinds=[code.directory, code.file] retains own
   assert.equal(ran.status, 0);
   const report = ran.output as {
     outcome: string;
-    value: { status: string; nodesWritten: number; edgesWritten: number; problems: unknown[] };
+    value: { status: string; nodesWritten: number; edgesWritten: number; problems: GraphValue[] };
   };
   assert.deepEqual([report.outcome, report.value.status, report.value.problems], ["committed", "completed", []]);
   for (const key of ["repository.list", "directory.list", "file.list"])
@@ -121,7 +122,7 @@ serveTest("ALX-5452: fill.run with subset kinds expands only required owners", a
     });
     const { ran, counts } = await runFillAndCount(env, payload);
     assert.equal(ran.status, 0);
-    const report = ran.output as { outcome: string; value: { status: string; problems: unknown[] } };
+    const report = ran.output as { outcome: string; value: { status: string; problems: GraphValue[] } };
     assert.deepEqual([report.outcome, report.value.status, report.value.problems], ["committed", "completed", []]);
     for (const key of item.present)
       assert.ok((counts[key] ?? 0) > 0, `${item.tag}: expected ${key} > 0 (${JSON.stringify(counts)})`);
@@ -139,10 +140,10 @@ void test(
       MADARCH_FILL_DISABLED: "markdown",
       MADARCH_FILL_SOURCE_ROOT: process.cwd(),
     };
-    const listed = await runApp(["list"], env);
+    const listed = await runApp(["list", "--prefix", "fill."], env);
     assert.equal(listed.status, 0);
     for (const name of ["fill.producers", "fill.plan", "fill.run", "fill.status"])
-      assert.ok((listed.output as string[]).includes(name), `expected ${name}`);
+      assert.ok((listed.output as { operations: string[] }).operations.includes(name), `expected ${name}`);
     const producers = await runApp(["invoke", "fill.producers", "{}"], env);
     assert.equal(producers.status, 0);
     const items = (producers.output as { items: Array<{ id: string; produces: string[] | "*" }> }).items;
@@ -168,17 +169,19 @@ serveTest("apps/madarch hides fill operations without fill.read permission", asy
   });
   assert.deepEqual(await runApp(["list"], { MADARCH_GRAPH: "memory", MADARCH_HOST_ACCESS: noFill }), {
     status: 0,
-    output: [
-      "graph.read",
-      "graph.counts",
-      "graph.nodes",
-      "graph.schema",
-      "graph.search",
-      "graph.show",
-      "graph.text",
-      "events.list",
-      "events.catalog",
-    ],
+    output: {
+      operations: [
+        "graph.read",
+        "graph.counts",
+        "graph.nodes",
+        "graph.schema",
+        "graph.search",
+        "graph.show",
+        "graph.text",
+        "events.list",
+        "events.catalog",
+      ].sort(),
+    },
   });
 });
 

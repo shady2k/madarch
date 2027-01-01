@@ -1,4 +1,4 @@
-import type { UiComponentContext } from "@madarch/contract-ui";
+import { record, type UiComponentContext } from "@madarch/contract-ui";
 import {
   parseOverlay,
   parseSettings,
@@ -117,7 +117,7 @@ async function loadOverlayState(
   signal: AbortSignal,
 ) {
   const raw = await safeInvoke(context, `${prefix}.translation.read`, { id: refId, locale: cfg.targetLang }, signal);
-  const overlay = parseOverlay(raw, cfg.targetLang);
+  const overlay = parseOverlay(record(raw), cfg.targetLang);
   if (!overlay || !Object.keys(overlay.entries).length)
     return {
       translation: emptyState("missing", cfg.contentLanguage, cfg.targetLang, cfg.translatableFields),
@@ -153,7 +153,7 @@ export async function loadObjectTranslation(
   const translatableFields = readTranslatableFields(rawSchema);
   const none = { translation: NO_TRANSLATION, displayEntity: rawEntity };
   if (!targetLang || !hasOps(context, prefix)) return none;
-  const settings = parseSettings(await safeInvoke(context, "workspace.translation-settings", {}, signal));
+  const settings = parseSettings(record(await safeInvoke(context, "workspace.translation-settings", {}, signal)));
   if (!settings) return none;
   const { contentLanguage, translationLanguages } = settings;
   if (sameLocale(targetLang, contentLanguage))

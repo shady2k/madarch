@@ -1,0 +1,105 @@
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { test } from "node:test";
+import { withApp, withAppHome } from "./app-server.ts";
+
+const NOW = "2026-12-20T00:00:00.000Z";
+const COMMIT = "a".repeat(40);
+const DESCRIPTION = "Processes invoices, payments, and subscriptions.";
+
+async function ownerPost(origin: string, secret: string) {
+  const session = await fetch(`${origin}/api/auth/local`, {
+    method: "POST",
+    body: JSON.stringify({ secret }),
+    headers: { origin, "content-type": "application/json" },
+  });
+  assert.equal(session.status, 204);
+  const cookie = session.headers.get("set-cookie")?.split(";")[0];
+  assert.ok(cookie, "expected owner session cookie");
+  return (name: string, body: object) =>
+    fetch(`${origin}/api/operations/invoke?name=${encodeURIComponent(name)}`, {
+      method: "POST",
+      headers: { origin, cookie, "content-type": "application/json", "x-madarch-request": "invoke" },
+      body: JSON.stringify(body),
+    });
+}
+
+async function seedFileCitation(
+  post: (op: string, body: object) => Promise<Response>,
+  id: string,
+  docPath: string,
+  text: string,
+) {
+  const digest = createHash("sha256").update(text).digest("hex");
+  const citation = { source: "repo", path: docPath, lineStart: 1, lineEnd: 1, commitSha: COMMIT, digest };
+  const value = {
+    id,
+    entityType: "file",
+    title: docPath,
+    path: docPath,
+    content: text,
+    fillMode: "deterministic",
+    evidence: { ...citation, verifiedAt: NOW },
+    version: 1,
+    createdAt: NOW,
+    updatedAt: NOW,
+    updatedBy: "pg-test-agent",
+  };
+  const res = await post("graph.apply", {
+    requestId: `seed-${id}`,
+    changes: [{ kind: "support", value: { id: `node:${id}`, validFrom: NOW, fact: { kind: "node", value } } }],
+  });
+  assert.equal(res.status, 200);
+  const body = (await res.json()) as { value?: { outcome?: string } };
+  assert.equal(body.value?.outcome, "committed", JSON.stringify(body));
+  return { kind: "citation" as const, id, ...citation };
+}
+
+interface WriteReceipt {
+  value?: {
+    outcome?: string;
+    written?: boolean;
+    results?: { ref?: string; action?: string; id?: string; status?: string }[];
+  };
+}
+
+async function createAndVerifySoftwareSystem(post: (op: string, body: object) => Promise<Response>) {
+  const wid = crypto.randomUUID();
+  const created = await post("workspace.create", { name: wid, template: "product-management" });
+  assert.equal(created.status, 200, await created.clone().text());
+  const source = await seedFileCitation(post, "doc-billing-pg-1", "docs/billing.md", DESCRIPTION);
+  const write = await post("graph.write", {
+    key: `pm-ss-pg-${wid}`,
+    create: { type: "software-system", input: { name: "Billing Core", description: DESCRIPTION }, grounding: source },
+  });
+  assert.equal(write.status, 200, await write.clone().text());
+  const receipt = (await write.json()) as WriteReceipt;
+  assert.equal(receipt.value?.outcome, "committed", JSON.stringify(receipt));
+  assert.equal(receipt.value.written, true);
+  const results = receipt.value.results ?? [];
+  const entityId = results.find((r) => r.ref === "entity" && r.status === "created")?.id;
+  const statementId = results.find((r) => r.ref === "statement" && r.status === "created")?.id;
+  assert.ok(entityId && statementId, JSON.stringify(results));
+  const neighborsRes = await post("graph.neighbors", {
+    id: entityId,
+    direction: "out",
+    relationTypes: ["has-statement"],
+  });
+  assert.equal(neighborsRes.status, 200, await neighborsRes.clone().text());
+  const neighborsText = await neighborsRes.text();
+  assert.ok(neighborsText.includes(statementId), `expected has-statement neighbor ${statementId}: ${neighborsText}`);
+}
+
+void test(
+  "real workspace.create product-management commits software-system via create.grounding",
+  { timeout: 60000 },
+  () => {
+    const secret = randomBytes(32).toString("hex");
+    return withAppHome((home) =>
+      withApp(async ({ origin }) => createAndVerifySoftwareSystem(await ownerPost(origin, secret)), {
+        MADARCH_HOME: home,
+        MADARCH_PAIRING_APPROVAL: secret,
+      }),
+    );
+  },
+);

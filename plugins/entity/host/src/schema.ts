@@ -1,12 +1,13 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "root",
   prefix: "host",
+  sources: ["c4.deployment-node"],
   catalogId: "c4.deployment-node",
   kind: "ops.host",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "host-",
   summaryField: "role",
   titleField: "name",
   fields: {
@@ -36,8 +37,9 @@ export const schema = {
   },
   key: ["name"],
   relations: {
-    out: ["hosts", "hasHost", "partOf", "contains", "ownedBy"],
-    in: ["hostedOn", "hasHost", "partOf", "contains", "owns", "describes", "documents"],
+    exact: [],
+    out: ["partOf", "contains", "ownedBy"],
+    in: ["hostedOn", "partOf", "contains", "owns", "describes", "documents"],
   },
   presentation: { version: "1.0.0", acceptsBlocks: true },
 } as const;

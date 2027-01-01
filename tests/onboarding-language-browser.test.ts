@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { browserWorkspaceCalls } from "../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
@@ -68,10 +71,18 @@ void test(
       try {
         await checkOnboarding(page, server.url);
         await submitTemplateInEnglish(page);
-        const { workspace } = await server.invoke("workspace.current", {});
-        assert.ok(workspace && typeof workspace === "object");
-        assert.equal(Reflect.get(workspace, "contentLanguage"), "en");
-        assert.deepEqual(Reflect.get(workspace, "translationLanguages"), ["ru"]);
+        const current = defineEntityTestOperation(
+          "workspace.current",
+          z.object({
+            workspace: z.object({
+              contentLanguage: z.string(),
+              translationLanguages: z.array(z.string()),
+            }),
+          }),
+        );
+        const { workspace } = await browserWorkspaceCalls(server)(current, {});
+        assert.equal(workspace.contentLanguage, "en");
+        assert.deepEqual(workspace.translationLanguages, ["ru"]);
       } finally {
         await page.close();
       }

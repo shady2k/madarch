@@ -49,7 +49,7 @@ function runStep(f: ReturnType<typeof fixture>, base: string): number | null {
   }).status;
 }
 
-type TriggerConfig = { readonly branches?: readonly unknown[] };
+type TriggerConfig = { readonly branches?: readonly string[] };
 type WorkflowOn = { readonly push?: TriggerConfig; readonly pull_request?: TriggerConfig };
 type WorkflowDoc = { readonly on?: WorkflowOn };
 

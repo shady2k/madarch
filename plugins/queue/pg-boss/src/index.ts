@@ -2,7 +2,7 @@ import type { PgBoss, JobResult, JobWithMetadata } from "pg-boss";
 import { channels, connectBroker, postgresManifest, queueName } from "./postgres.ts";
 import { queue, type Delivery, type DeliveryChannel, type DeliveryHandler, type Queue } from "@madarch/contract-queue";
 import type { Plugin, PluginContext } from "@madarch/plugin-api";
-import { deliveryKey, validateDelivery } from "./delivery.ts";
+import { deliveryKey, isEphemeralDelivery, validateDelivery } from "./delivery.ts";
 /** @public */
 export { createMemoryQueue } from "./memory.ts";
 
@@ -52,7 +52,11 @@ function startWorker(
 const entriesFor = (deliveries: readonly Delivery[]) =>
   deliveries.map((delivery) => {
     validateDelivery(delivery);
-    return { key: deliveryKey(delivery), payload: JSON.stringify(delivery) };
+    return {
+      key: deliveryKey(delivery),
+      payload: JSON.stringify(delivery),
+      ...(isEphemeralDelivery(delivery) ? { coalesce: true } : {}),
+    };
   });
 
 function makeQueue(ctx: PluginContext, db: ReturnType<typeof connectBroker>): Queue {

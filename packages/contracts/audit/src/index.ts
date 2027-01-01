@@ -30,3 +30,10 @@ export type Audit = Readonly<{
 }>;
 
 export type SafeJson = string | number | boolean | null | readonly SafeJson[] | { readonly [key: string]: SafeJson };
+
+// Persisted receipts can outlive the operation that emitted them. This is presentation metadata, not registration.
+const historicalReceiptIssueFamilies: ReadonlyMap<string, "evidence"> = new Map([["graph.apply-evidence", "evidence"]]);
+
+export function historicalReceiptIssueFamily(operation: string): "evidence" | undefined {
+  return historicalReceiptIssueFamilies.get(operation);
+}

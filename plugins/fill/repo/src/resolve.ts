@@ -53,37 +53,61 @@ function candidatePaths(resolved: string): string[] {
   return out;
 }
 
+type Json = string | number | boolean | null | Json[] | JsonObject;
+interface JsonObject {
+  readonly [key: string]: Json | undefined;
+}
+
 type Manifest = {
   readonly name: string;
-  readonly exports?: unknown;
-  readonly main?: unknown;
+  readonly exports: string | ReadonlyMap<string, string> | null | undefined;
+  readonly main: string | undefined;
 };
 
-function readManifest({ path, binary, content }: SourceFile): Manifest | undefined {
-  if (binary || (path !== "package.json" && !path.endsWith("/package.json"))) return undefined;
+function ownString(value: JsonObject, key: string): string | undefined {
+  const field = Object.hasOwn(value, key) ? value[key] : undefined;
+  return typeof field === "string" ? field : undefined;
+}
+
+function packageExports(value: Json | undefined): Manifest["exports"] {
+  if (value === undefined || typeof value === "string") return value;
+  if (value === null || typeof value !== "object") return null;
+  const targets = new Map<string, string>();
+  for (const [key, target] of Object.entries(value)) {
+    if (typeof target === "string") targets.set(key, target);
+  }
+  return targets;
+}
+
+export function parsePackageManifest(content: string): Manifest | undefined {
+  let value: Json;
   try {
-    const manifest = JSON.parse(content) as Manifest | null;
-    if (typeof manifest?.name === "string" && manifest.name.trim()) return manifest;
+    // Without a reviver JSON.parse can only return JSON values, not a manifest.
+    value = JSON.parse(content) as Json;
   } catch {
     return undefined;
   }
-  return undefined;
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const name = ownString(value, "name");
+  if (!name?.trim()) return undefined;
+  return { name, exports: packageExports(value.exports), main: ownString(value, "main") };
 }
 
-function exportAt(exports: unknown, key: string): unknown {
+function readManifest({ path, binary, content }: SourceFile): Manifest | undefined {
+  if (binary || (path !== "package.json" && !path.endsWith("/package.json"))) return undefined;
+  return parsePackageManifest(content);
+}
+
+function exportAt(exports: string | ReadonlyMap<string, string> | null, key: string): string | undefined {
   if (typeof exports === "string") return key === "." ? exports : undefined;
-  if (exports === null || typeof exports !== "object" || !Object.hasOwn(exports, key)) return undefined;
-  return (exports as Record<string, unknown>)[key];
+  return exports?.get(key);
 }
 
 function packageTarget(manifest: Manifest, subpath: string): string | undefined {
   const exports = manifest.exports;
-  if (exports === undefined) {
-    return subpath || (typeof manifest.main === "string" ? manifest.main : "index");
-  }
-  const key = subpath ? `./${subpath}` : ".";
-  const target = exportAt(exports, key);
-  return typeof target === "string" && target.startsWith("./") ? target : undefined;
+  if (exports === undefined) return subpath || (manifest.main ?? "index");
+  const target = exportAt(exports, subpath ? `./${subpath}` : ".");
+  return target?.startsWith("./") ? target : undefined;
 }
 
 function packagePath(

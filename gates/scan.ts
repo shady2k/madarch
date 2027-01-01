@@ -51,10 +51,15 @@ export const parseTs = (r: string, rel: string): ts.SourceFile =>
     SCRIPT_KIND[path.extname(rel)] ?? ts.ScriptKind.TS,
   );
 export const lineOf = (sf: ts.SourceFile, pos: number): number => sf.getLineAndCharacterOfPosition(pos).line + 1;
-export function readJson(p: string): Record<string, unknown> {
-  const raw: unknown = JSON.parse(fs.readFileSync(p, "utf8"));
+export type JsonPrimitive = string | number | boolean | null;
+export type JsonArray = readonly (JsonValue | undefined)[];
+export type JsonObject = { readonly [key: string]: JsonValue | undefined };
+export type JsonValue = JsonPrimitive | JsonObject | JsonArray;
+
+export function readJson(p: string): JsonObject {
+  const raw = JSON.parse(fs.readFileSync(p, "utf8")) as JsonValue;
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error(`Bad JSON: ${p}`);
-  return raw as Record<string, unknown>;
+  return raw as JsonObject;
 }
 export function loadTsOptions(root: string): ts.CompilerOptions {
   const p = path.join(root, "tsconfig.json");

@@ -1,12 +1,16 @@
 {
+  "rel-verifies:inverse": "Проверяется",
+  "rel-verifies:forward": "Проверяет",
+  "rel-realises:forward": "Реализует",
+  "rel-realises:inverse": "Реализуется",
   "description": "Границы ответственности в коде",
   "field-name": "Имя",
   "field-responsibility": "Ответственность",
   "menu": "Модули",
   "rel-code.module-folder:forward": "Каталог модуля",
-  "rel-code.module-folder:inverse": "Входящая: Каталог модуля",
+  "rel-code.module-folder:inverse": "Каталог модуля",
   "rel-code.module.contains:forward": "Модуль содержит",
-  "rel-code.module.contains:inverse": "Входящая: Модуль содержит",
+  "rel-code.module.contains:inverse": "Модуль содержит",
   "rel-component.implemented-by:forward": "Реализуется модулем",
   "rel-component.implemented-by:inverse": "Реализует компонент",
   "rel-consumesApi:forward": "Потребляет API",
@@ -20,5 +24,11 @@
   "rel-providesApi:forward": "Предоставляет API",
   "rel-providesApi:inverse": "Предоставляется",
   "space": "Сущности",
-  "title": "Модуль"
+  "title": "Модуль",
+  "rel-code.module-repository:forward": "Репозиторий",
+  "rel-code.module-repository:inverse": "Содержит модуль",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для",
+  "field-name-purpose": "Имя модуля.",
+  "field-responsibility-purpose": "Основная зона ответственности модуля."
 }

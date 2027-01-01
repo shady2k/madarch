@@ -43,7 +43,7 @@ function entityModules(files: readonly string[]): string[] {
 }
 
 function readDeclarations(root: string) {
-  const files = [...new Bun.Glob(`{packages,plugins}/**/${MODULE}`).scanSync({ cwd: root })].sort();
+  const files = [...new Bun.Glob(`{apps,packages,plugins}/**/${MODULE}`).scanSync({ cwd: root })].sort();
   // Generate the same contracts the runtime derives from the registered entity descriptors.
   const entityFiles = [...new Bun.Glob("plugins/entity/*/src/schema.ts").scanSync({ cwd: root })].sort();
   const result = Bun.spawnSync([process.execPath, "run", "-"], {
@@ -51,7 +51,7 @@ function readDeclarations(root: string) {
     stdin: Buffer.from(declarationEntry(files, entityFiles)),
   });
   if (result.exitCode !== 0) throw new Error(`Cannot load operation schemas: ${result.stderr.toString()}`);
-  const modules = JSON.parse(result.stdout.toString()) as [string, unknown[]][];
+  const modules = JSON.parse(result.stdout.toString()) as [string, object[]][];
   return modules.flatMap(([file, schemas]) =>
     schemas.map((schema, index) => ({
       location: `${file}:operationSchemas[${String(index)}]`,

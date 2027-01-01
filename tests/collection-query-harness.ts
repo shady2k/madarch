@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
-import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
+import { operations, type OperationContext, type Operations } from "../packages/contracts/operations/src/index.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
 import { createEntityBlock, entityBlock } from "../plugins/entity/block/src/index.ts";
 import { createEntityCollection, entityCollection } from "../plugins/entity/data-collection/src/index.ts";
 import { createEntityMilestone, entityMilestone } from "../plugins/entity/milestone/src/index.ts";
@@ -20,6 +21,7 @@ const resolveScope = (c: OperationContext) => ({
   graphId: c.workspaceId,
   revision: c.revision,
   subject: c.principal.id,
+  ...(c.audit && { audit: c.audit }),
 });
 
 const ALL_SPECS = [
@@ -37,21 +39,27 @@ export async function bootEnv(
   principal = "alice",
   storage?: ReturnType<typeof createMemoryGraphStorage>,
 ) {
-  const providers = ALL_SPECS.map(([prefix, token]) => ({ prefix, owner: prefix, token }));
+  const providers = [
+    { prefix: "graph", owner: "graph-operations", token: graphOperations },
+    ...ALL_SPECS.map(([prefix, token]) => ({ prefix, owner: prefix, token })),
+  ];
   const entityPlugins = ALL_SPECS.map(([, , create]) => create({ resolveScope }));
-  const granted = perms ?? ALL_SPECS.flatMap(([p]) => [`${p}.read`, `${p}.write`]);
-  const host = createTestHost(principal, "ws-1", [...granted]);
+  const granted = perms ?? ["graph.read", ...ALL_SPECS.flatMap(([p]) => [`${p}.read`, `${p}.write`])];
+  const baseHost = createTestHost(principal, "ws-1", [...granted]);
+  const host = { ...baseHost, current: () => ({ ...baseHost.current(), via: "web" as const }) };
   const kernel = createKernel({
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
     plugins: [
       storage ?? createMemoryGraphStorage(),
       createGraph(),
+      createGraphOperations({ resolveScope, onAccessChange: (listener) => host.subscribe(listener) }),
       ...entityPlugins,
       createOperations({ host, providers, validator: createContractValidator() }),
     ],
     grants: {
       "graph-storage-memory": { read: [], provide: [graphStorage] },
       "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
+      "graph-operations": { read: [graph], provide: [graphOperations] },
       operations: { read: providers.map((p) => p.token), provide: [operations] },
       ...Object.fromEntries(
         entityPlugins.map((plugin) => [plugin.manifest.id, { read: [graph], provide: plugin.manifest.provides }]),
@@ -61,8 +69,8 @@ export async function bootEnv(
   await kernel.start();
   let seq = 0;
   const req = () => `r-${String(++seq)}`;
-  const call = <T>(name: string, input: unknown) =>
-    kernel.use(operations, (api) => api.invoke(name, input)) as Promise<T>;
+  const call = <T>(...args: Parameters<Operations["invoke"]>) =>
+    kernel.use(operations, (api) => api.invoke(...args)) as Promise<T>;
   return { kernel, req, call, stop: () => kernel.stop() };
 }
 

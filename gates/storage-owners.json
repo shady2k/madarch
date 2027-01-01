@@ -4,7 +4,8 @@
     "plugins/storage/graph": "graph-storage-postgres",
     "plugins/storage/ai": "ai-storage-postgres",
     "plugins/storage/automation": "automation-storage-postgres",
-    "plugins/storage/auth": "auth-storage-postgres"
+    "plugins/storage/auth": "auth-storage-postgres",
+    "plugins/storage/workspace": "workspace-storage"
   },
   "provider": "postgres",
   "sqlFiles": [
@@ -15,7 +16,9 @@
     "plugins/storage/auth/src/oauth-statements.ts",
     "plugins/storage/postgres/src/event-log.ts",
     "plugins/storage/postgres/src/outbox.ts",
-    "plugins/storage/postgres/src/storage.ts"
+    "plugins/storage/postgres/src/storage.ts",
+    "plugins/storage/workspace/src/postgres-settings.ts",
+    "plugins/storage/workspace/src/postgres-store.ts"
   ],
   "adapters": {
     "plugins/queue/pg-boss": {

@@ -1,7 +1,16 @@
+import { z } from "zod";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
-import { graph, graphStorage, type Graph, type Scope, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
+import {
+  graph,
+  graphRow,
+  decodeGraphReadRow,
+  graphStorage,
+  type Graph,
+  type Scope,
+  GRAPH_EVENTS,
+} from "../packages/contracts/graph/src/index.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 
@@ -41,7 +50,7 @@ const field = (value: string, origin: "ai" | "manual", sourceVersion = 1) => ({
   sourceLang: "en",
 });
 
-const overlayCondition = (id: string, r: number, f: Record<string, unknown>, l = "ru", s = 1) => ({
+const overlayCondition = (id: string, r: number, f: Record<string, ReturnType<typeof field>>, l = "ru", s = 1) => ({
   id,
   entityType: "document",
   overlay: { l, s, r, f },
@@ -49,11 +58,16 @@ const overlayCondition = (id: string, r: number, f: Record<string, unknown>, l =
 
 const applyOverlay = (svc: Graph, req: string, cond: ReturnType<typeof overlayCondition>) =>
   svc.apply(scope, req, [], NO_ABORT(), cond);
-const overlayFact = (value: unknown) => {
-  const fact = value as { kind?: unknown; value?: Record<string, unknown> };
-  assert.equal(fact.kind, "overlay");
-  return fact.value as Record<string, unknown>;
-};
+const overlayFact = z.object({
+  kind: z.literal("overlay"),
+  value: graphRow.and(
+    z.object({
+      fields: z.record(z.string(), graphRow),
+    }),
+  ),
+});
+
+const rollbackError = z.object({ outcome: z.literal("rolled_back") });
 
 void test("overlay writes merge partial fields under the graph lock and expose only explicit overlay ids", async () => {
   await withGraph(async (svc) => {
@@ -81,16 +95,16 @@ void test("overlay writes merge partial fields under the graph lock and expose o
 
     const explicit = await svc.read(scope, { ids: ["overlay:doc-1:ru"] }, NO_ABORT());
     assert.equal(explicit.items.length, 1);
-    const facts = explicit.items.map((item) => item as { kind?: unknown; value?: Record<string, unknown> });
-    assert.equal(facts[0]?.kind, "overlay");
-    const fields = (facts[0] as { value: { fields: Record<string, Record<string, unknown>> } }).value.fields;
+    const {
+      value: { fields },
+    } = overlayFact.parse(explicit.items[0]);
     assert.deepEqual(Object.keys(fields).sort(), ["summary", "title"]);
     assert.equal(fields["title"]?.["origin"], "manual");
     assert.equal(fields["summary"]?.["value"], "Сводка");
 
     const general = await svc.read(scope, {}, NO_ABORT());
     assert.equal(general.items.length, 1);
-    assert.equal((general.items[0] as { kind?: unknown }).kind, "node");
+    assert.equal(decodeGraphReadRow(general.items[0])?.fact.kind, "node");
   });
 });
 
@@ -117,15 +131,18 @@ void test("overlay writes reject source, overlay, and request conflicts without 
     );
     assert.equal(revisionConflict.outcome, "rolled_back");
     assert.equal(revisionConflict.conflict, "overlay");
-    const current = overlayFact((await svc.read(scope, { ids: ["overlay:doc-2:ru"] }, NO_ABORT())).items[0]);
+    const current = overlayFact.parse(
+      (await svc.read(scope, { ids: ["overlay:doc-2:ru"] }, NO_ABORT())).items[0],
+    ).value;
     assert.equal(current["revision"], 1);
-    assert.deepEqual(Object.keys(current["fields"] as object), ["title"]);
+    assert.deepEqual(Object.keys(current.fields), ["title"]);
 
     const conflictCond = overlayCondition("doc-2", 0, { title: field("Other", "manual") });
-    await assert.rejects(applyOverlay(svc, "ov-a", conflictCond), (error: unknown) => {
-      const wrapped = error as Error & { outcome?: unknown };
-      return wrapped.outcome === "rolled_back" && /request conflict/.test(wrapped.message);
-    });
+    await assert.rejects(
+      applyOverlay(svc, "ov-a", conflictCond),
+      (error) =>
+        error instanceof Error && rollbackError.safeParse(error).success && /request conflict/.test(error.message),
+    );
   });
 });
 
@@ -139,7 +156,7 @@ void test("overlay writes are idempotent per requestId and reject overlay suppor
     assert.deepEqual(replay, first);
     const after = await svc.read(scope, { ids: ["overlay:doc-3:ru"] }, NO_ABORT());
     assert.equal(after.items.length, 1);
-    assert.equal(overlayFact(after.items[0])["revision"], 1);
+    assert.equal(overlayFact.parse(after.items[0]).value["revision"], 1);
 
     const badChanges = [
       {
@@ -155,7 +172,7 @@ void test("overlay writes are idempotent per requestId and reject overlay suppor
     for (const [i, change] of badChanges.entries()) {
       await assert.rejects(
         svc.apply(scope, `bad-overlay-${String(i)}`, [change], NO_ABORT()),
-        (error: unknown) => error instanceof Error && (error as { outcome?: unknown }).outcome === "rolled_back",
+        (error) => error instanceof Error && rollbackError.safeParse(error).success,
       );
     }
   });

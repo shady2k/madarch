@@ -11,6 +11,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui-textarea"
+    "id": "ui-textarea",
+    "locales": {
+      "ru": {
+        "title": "Многострочное поле",
+        "description": "Компонент интерфейса «Многострочное поле»."
+      },
+      "en": {
+        "title": "Textarea",
+        "description": "Interface component for textarea."
+      }
+    }
   }
 }
