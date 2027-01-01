@@ -68,11 +68,10 @@ async function resolveBlockOwners(context: OperationContext, signal: AbortSignal
   const describe = context.describeWorkspaceReads;
   const invoke = context.invoke;
   if (!describe || !invoke) return new Set();
-  const reads = describe();
-  const schemaOps = new Set(reads.filter((d) => d.name.endsWith(".schema")).map((d) => d.name));
+  const schemaOps = describe(undefined, "entity-schema");
   const allowed = new Set<string>();
   await Promise.all(
-    [...schemaOps].map(async (opName) => {
+    schemaOps.map(async ({ name: opName }) => {
       const res = await invoke(opName, {}, signal).catch(() => undefined);
       const type = res && typeof res === "object" ? blockOwnerType(res) : undefined;
       if (type !== undefined) allowed.add(type);
