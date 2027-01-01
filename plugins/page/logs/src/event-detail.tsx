@@ -603,8 +603,6 @@ function domainChangeRows(
   if (rec) rows.push(rec);
   const entityType = item.tag ?? event.entityType;
   if (entityType) rows.push({ id: "entity-type", label: t("change-entity-type"), value: entityType });
-  const action = item.badge.label || item.result;
-  if (action && !item.domain) rows.push({ id: "action", label: t("change-action"), value: action });
   const changed = changedFieldsRow(context, changedFieldsOf(payload), event.entityType);
   if (changed) rows.push(changed);
   if (payload)

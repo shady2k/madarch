@@ -1,4 +1,4 @@
-import { createElement, type ReactNode, type ReactElement } from "react";
+import { createElement, type ReactElement } from "react";
 import {
   type UiBadgeProps,
   type UiButtonProps,
@@ -68,7 +68,7 @@ function SelectorActions({
         </Button>
       ) : null}
       <div className="flex shrink-0 items-center gap-1 sm:gap-1.5 [&_button]:whitespace-nowrap max-sm:[&_button]:px-2">
-        {raw.actions as ReactNode}
+        {raw.actions}
       </div>
     </div>
   );
