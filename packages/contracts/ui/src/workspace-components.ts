@@ -1,10 +1,11 @@
+import type { ReactNode } from "react";
 import type { UiHtmlProps } from "./components.ts";
 import type { UiCollectionViewProps } from "./collection-view.ts";
 
 export interface UiProgressMetric {
   readonly id?: string;
   readonly label: string;
-  readonly value: unknown;
+  readonly value: ReactNode;
   readonly hint?: string;
 }
 
@@ -17,13 +18,13 @@ export interface UiProgressValue {
 export interface UiProgressSummaryProps extends UiHtmlProps {
   readonly title: string;
   readonly description?: string;
-  readonly value?: unknown;
+  readonly value?: ReactNode;
   readonly valueLabel?: string;
   readonly status?: string;
   readonly metrics?: readonly UiProgressMetric[];
   readonly progress?: UiProgressValue;
-  readonly actions?: unknown;
-  readonly children?: unknown;
+  readonly actions?: ReactNode;
+  readonly children?: ReactNode;
   readonly testId?: string;
 }
 
@@ -32,7 +33,7 @@ export type UiProgressSegmentTone = "neutral" | "positive" | "accent" | "warning
 export interface UiProgressSegment {
   readonly id?: string;
   readonly label: string;
-  readonly value: unknown;
+  readonly value: ReactNode;
   readonly hint?: string;
   readonly tone?: UiProgressSegmentTone;
 }
@@ -50,7 +51,7 @@ export interface UiProgressBreakdownProps extends UiHtmlProps {
   readonly segments: readonly UiProgressSegment[];
   readonly links?: readonly UiProgressLink[];
   readonly totalLabel?: string;
-  readonly children?: unknown;
+  readonly children?: ReactNode;
   readonly testId?: string;
 }
 
@@ -86,24 +87,24 @@ export interface UiWorkCollectionProps extends UiHtmlProps {
   readonly collection: UiCollectionViewProps;
   readonly title?: string;
   readonly description?: string;
-  readonly actions?: unknown;
-  readonly children?: unknown;
+  readonly actions?: ReactNode;
+  readonly children?: ReactNode;
   readonly testId?: string;
 }
 
 export interface UiWorkViewProps extends UiHtmlProps {
   readonly title?: string;
   readonly description?: string;
-  readonly summary?: unknown;
+  readonly summary?: ReactNode;
   readonly stages?: readonly UiStageItem[];
   readonly stageLabel?: string;
   readonly selectedStage?: string;
   readonly onSelectStage?: (id: string) => void;
   readonly collection?: UiCollectionViewProps;
   readonly collectionTitle?: string;
-  readonly details?: unknown;
-  readonly actions?: unknown;
-  readonly children?: unknown;
+  readonly details?: ReactNode;
+  readonly actions?: ReactNode;
+  readonly children?: ReactNode;
   readonly testId?: string;
 }
 
@@ -111,11 +112,11 @@ export interface UiEventFeedProps extends UiHtmlProps {
   readonly collection: UiCollectionViewProps;
   readonly title?: string;
   readonly description?: string;
-  readonly filters?: unknown;
+  readonly filters?: ReactNode;
   readonly embedded?: boolean;
-  readonly actions?: unknown;
-  readonly notice?: unknown;
-  readonly children?: unknown;
+  readonly actions?: ReactNode;
+  readonly notice?: ReactNode;
+  readonly children?: ReactNode;
   readonly testId?: string;
 }
 
@@ -125,30 +126,30 @@ export interface UiRecordInspectorProps extends UiHtmlProps {
   readonly badge?: string;
   readonly facts?: readonly UiProgressMetric[];
   readonly progress?: UiProgressValue;
-  readonly source?: unknown;
-  readonly actions?: unknown;
-  readonly children?: unknown;
+  readonly source?: ReactNode;
+  readonly actions?: ReactNode;
+  readonly children?: ReactNode;
   readonly testId?: string;
 }
 
 export interface UiDetailInspectorItem {
   readonly id?: string;
   readonly label: string;
-  readonly value?: unknown;
+  readonly value?: ReactNode;
   readonly description?: string;
   readonly href?: string;
   readonly onSelect?: () => void;
   readonly active?: boolean;
-  readonly children?: unknown;
+  readonly children?: ReactNode;
 }
 
 export interface UiDetailInspectorProps extends UiHtmlProps {
   readonly title?: string;
   readonly description?: string;
   readonly items: readonly UiDetailInspectorItem[];
-  readonly form?: unknown;
-  readonly actions?: unknown;
-  readonly children?: unknown;
+  readonly form?: ReactNode;
+  readonly actions?: ReactNode;
+  readonly children?: ReactNode;
   readonly testId?: string;
 }
 
@@ -171,10 +172,10 @@ export interface UiWorkspaceSettingsProps extends UiHtmlProps {
   readonly personalLabel?: string;
   readonly adminLabel?: string;
   readonly onSelect?: (id: string) => void;
-  readonly actions?: unknown;
+  readonly actions?: ReactNode;
   readonly showingSection?: boolean;
   readonly headingId?: string;
-  readonly children?: unknown;
+  readonly children?: ReactNode;
   readonly testId?: string;
 }
 
@@ -188,9 +189,9 @@ export interface UiAutomationWorkspaceProps extends UiHtmlProps {
   readonly tabs?: readonly UiAutomationWorkspaceTab[];
   readonly activeTab?: string;
   readonly onSelectTab?: (id: string) => void;
-  readonly actions?: unknown;
-  readonly header?: unknown;
-  readonly notice?: unknown;
-  readonly children?: unknown;
+  readonly actions?: ReactNode;
+  readonly header?: ReactNode;
+  readonly notice?: ReactNode;
+  readonly children?: ReactNode;
   readonly testId?: string;
 }
