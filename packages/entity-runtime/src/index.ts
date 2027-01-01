@@ -10,6 +10,7 @@ import type {
 import type { ExtensionDeclaration, Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import { operationsFor, type EntityOperationSpec, type EntityQuery } from "./operations.ts";
 export { describeRelationEndpoints, readView, type EntityOperationSpec, type ReadViewSpec } from "./operations.ts";
+import { isRecord } from "./graph.ts";
 import type { IdPrefixOverrides } from "./id-prefix.ts";
 import { validateSchema, type EntitySchema } from "./schema.ts";
 export { readCollectionRows, rowSetHints } from "./list-rows.ts";
@@ -30,14 +31,13 @@ interface Options {
   readonly now?: () => string;
   readonly idPrefixes?: IdPrefixOverrides;
 }
-const readProp = (value: unknown, key: string): unknown =>
-  typeof value === "object" && value !== null ? Reflect.get(value, key) : undefined;
 export function entityExtensions(value: unknown): readonly ExtensionDeclaration[] {
-  const operations = readProp(value, "operations");
+  const operations = isRecord(value) ? value["operations"] : undefined;
   if (!Array.isArray(operations)) throw new Error("Invalid entity provider: missing operations");
   const kinds = new Set<string>();
   for (const op of operations) {
-    const kind = readProp(op, "entityKind");
+    if (!isRecord(op)) continue;
+    const kind = op["entityKind"];
     if (typeof kind === "string" && kind.trim()) kinds.add(kind.trim());
   }
   return Object.freeze([...kinds].sort().map((id) => Object.freeze({ slot: "entity", id })));
