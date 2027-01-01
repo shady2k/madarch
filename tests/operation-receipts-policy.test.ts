@@ -832,6 +832,7 @@ const FAILURE_CASES: readonly (FailureCase & { readonly trusted?: boolean })[] =
   },
 ];
 
+// Provider failures can carry arbitrary rejection reasons, including strings.
 function makeFailureKernel(c: FailureCase, seen: OperationReceipt[]) {
   const host = makeHost();
   const tok: ServiceToken<OperationProvider> = { name: `pol.cls.${c.label}`, version: "1.0.0" };
@@ -846,7 +847,6 @@ function makeFailureKernel(c: FailureCase, seen: OperationReceipt[]) {
     optionalInput: true as const,
     handler: async () => {
       await Promise.resolve();
-      // Provider failures can carry arbitrary rejection reasons, including strings.
       const failure = Promise.withResolvers<never>();
       failure.reject(c.thrown);
       return failure.promise;
