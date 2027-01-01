@@ -19,6 +19,11 @@ import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/in
 import { createTestHost } from "./dev-workspace-graph.ts";
 
 const resolveScope = (c: OperationContext) => ({
+  audit: {
+    actor: { kind: "user", id: c.principal.id, name: "Fixture user" },
+    via: "web",
+    effectivePrincipal: { id: c.principal.id, revision: c.revision, scope: { permissions: [] } },
+  } as const,
   graphId: c.workspaceId,
   revision: c.revision,
   subject: c.principal.id,
@@ -113,12 +118,13 @@ async function seedOrderedBlocks(call: <T>(name: string, input: unknown) => Prom
     name: `b2${suffix}`,
     title: "Beta",
   });
-  const link1 = await call<{ outcome: string }>("block.relation.link", {
+  const link1 = await call<{ outcome: string; value?: { entity: { note?: string } } }>("block.relation.link", {
     requestId: `req-l1${suffix}`,
     relationType: "has-block",
     fromId: ms.value.entity.id,
     toId: b1.value.entity.id,
     placement: { at: "last" },
+    note: "Fixture link note",
   });
   const link2 = await call<{ outcome: string }>("block.relation.link", {
     requestId: `req-l2${suffix}`,
@@ -127,7 +133,7 @@ async function seedOrderedBlocks(call: <T>(name: string, input: unknown) => Prom
     toId: b2.value.entity.id,
     placement: { at: "first" },
   });
-  return { msId: ms.value.entity.id, outcomes: [link1.outcome, link2.outcome] };
+  return { msId: ms.value.entity.id, outcomes: [link1.outcome, link2.outcome], note: link1.value?.entity.note };
 }
 
 test("block dynamic ownership publishes acceptsBlocks, links ordered blocks without BLOCK_OWNERS, and lists in order", async () => {
@@ -138,7 +144,8 @@ test("block dynamic ownership publishes acceptsBlocks, links ordered blocks with
     expect(pres?.acceptsBlocks).toBe(true);
     expect((await desc("block.list-by-owner"))?.objectRole).toBe("blocks");
 
-    const { msId, outcomes } = await seedOrderedBlocks(call);
+    const { msId, outcomes, note } = await seedOrderedBlocks(call);
+    expect(note).toBe("Fixture link note");
     expect(outcomes).toEqual(["committed", "committed"]);
 
     const listed = await call<{ items: { id: string; value: string }[]; blocks: { id: string; title: string }[] }>(
