@@ -7,6 +7,8 @@ import {
   showToast,
   staticCollection,
   type JsonObject,
+  type JsonValue,
+  jsonObject,
   type UiCollectionViewProps,
   type UiAlertProps,
   type UiButtonProps,
@@ -31,9 +33,9 @@ const actions = {
   folders: "connections.folders",
   preview: "connections.preview",
 };
-const text = (v: unknown) => (typeof v === "string" ? v : "");
-const translated = (v: unknown) => {
-  const labels = record(v);
+const text = (v: JsonValue | undefined) => (typeof v === "string" ? v : "");
+const translated = (v: JsonValue | undefined) => {
+  const labels = jsonObject(v);
   const lang = localization()?.language().split("-")[0] ?? "en";
   return text(labels?.[lang] ?? labels?.en);
 };
@@ -87,7 +89,7 @@ function useConnections(context: UiComponentContext, afterWrite: () => void) {
   const [fieldError, setFieldError] = useState<string>();
   const [busy, setBusy] = useState(false);
   useLoadConnections(context, setRows, setTypes);
-  async function write(op: string, params: unknown) {
+  async function write(op: string, params: JsonObject) {
     setFieldError(undefined);
     setBusy(true);
     const { signal } = context;
@@ -172,7 +174,7 @@ function sourceRows(rows: NonNullable<State["rows"]>, { types }: State) {
   }));
 }
 
-function sourceActions(context: UiComponentContext, state: State, id: unknown): readonly UiRowAction[] {
+function sourceActions(context: UiComponentContext, state: State, id: string): readonly UiRowAction[] {
   const fill = fillTarget(context);
   const result: UiRowAction[] = [];
   if (fill) result.push({ id: "fill", label: t("fill"), href: fill, variant: "default" });
@@ -272,7 +274,7 @@ function SourceCollection({
               href={links?.revision?.href}
             />
           ),
-          actions: sourceActions(context, state, row.id),
+          actions: sourceActions(context, state, text(row.id)),
         };
       }}
     />
@@ -311,7 +313,14 @@ function useLocalPreview(context: UiComponentContext, id: string, value: string)
     setPreview(undefined);
     try {
       const result = record(await context.invoke(actions.preview, { type: id, location }, context.signal));
-      if (result) setPreview({ location, branch: text(result.branch), commit: text(result.commit) });
+      if (result) {
+        const { branch, commit } = result;
+        setPreview({
+          location,
+          branch: typeof branch === "string" ? branch : "",
+          commit: typeof commit === "string" ? commit : "",
+        });
+      }
     } catch {
       setPreview({ location, branch: "", commit: "" });
     } finally {
@@ -426,7 +435,7 @@ function SourceText({
     </Field>
   );
 }
-function locationLabel(canRemote: boolean, remote: boolean, labels: unknown) {
+function locationLabel(canRemote: boolean, remote: boolean, labels: JsonValue | undefined) {
   return canRemote ? t(remote ? "repository-url" : "local-folder") : translated(labels);
 }
 function ConnectFields(props: ConnectFieldsProps) {
