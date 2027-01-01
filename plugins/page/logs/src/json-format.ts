@@ -2,15 +2,21 @@ const MAX_STRING_DEPTH = 12;
 const MAX_CONTAINER_DEPTH = 32;
 
 type RawJsonValue = { readonly rawJSON: string };
+type JsonContainer = readonly JsonNode[] | { readonly [key: string]: JsonNode };
+type JsonNode = string | number | boolean | null | RawJsonValue | JsonContainer;
 type JsonApiWithRaw = {
-  parse: (text: string, reviver?: (key: string, value: unknown, context?: { source?: string }) => unknown) => unknown;
+  parse: (
+    text: string,
+    reviver?: (key: string, value: JsonNode, context?: { source?: string }) => JsonNode,
+  ) => JsonNode;
   rawJSON?: (text: string) => RawJsonValue;
-  isRawJSON?: (value: unknown) => boolean;
+  isRawJSON?: (value: JsonNode) => boolean;
 };
 
-const jsonApi = JSON as unknown as JsonApiWithRaw;
+const jsonApi: JsonApiWithRaw = JSON;
 
-const isRawJsonValue = (value: unknown): boolean => typeof jsonApi.isRawJSON === "function" && jsonApi.isRawJSON(value);
+const isRawJsonValue = (value: JsonNode): boolean =>
+  typeof jsonApi.isRawJSON === "function" && jsonApi.isRawJSON(value);
 
 const isJsonContainer = (trimmed: string): boolean =>
   (trimmed.startsWith("{") && trimmed.endsWith("}")) || (trimmed.startsWith("[") && trimmed.endsWith("]"));
@@ -53,7 +59,7 @@ function exceedsContainerDepth(text: string, maxDepth: number): boolean {
 const canPreserveRawNumbers = (): boolean =>
   typeof jsonApi.rawJSON === "function" && typeof jsonApi.isRawJSON === "function";
 
-function parseJsonPreservingNumbers(text: string): unknown {
+function parseJsonPreservingNumbers(text: string): JsonNode {
   const rawJson = jsonApi.rawJSON;
   if (typeof rawJson !== "function" || typeof jsonApi.isRawJSON !== "function") return null;
   return jsonApi.parse(text, (_key, value, context) =>
@@ -61,19 +67,19 @@ function parseJsonPreservingNumbers(text: string): unknown {
   );
 }
 
-function parseNestedJsonString(value: string, depth: number): object | null {
+function parseNestedJsonString(value: string, depth: number): JsonContainer | null {
   if (depth >= MAX_STRING_DEPTH) return null;
   const trimmed = value.trim();
   if (!isJsonContainer(trimmed) || exceedsContainerDepth(trimmed, MAX_CONTAINER_DEPTH)) return null;
   try {
     const parsed = parseJsonPreservingNumbers(trimmed);
-    return parsed !== null && typeof parsed === "object" && !isRawJsonValue(parsed) ? parsed : null;
+    return parsed !== null && typeof parsed === "object" && !isRawJsonValue(parsed) ? (parsed as JsonContainer) : null;
   } catch {
     return null;
   }
 }
 
-function defineOwnDataProperty(target: Record<string, unknown>, key: string, value: unknown): void {
+function defineOwnDataProperty(target: Record<string, JsonNode>, key: string, value: JsonNode): void {
   Object.defineProperty(target, key, {
     value,
     enumerable: true,
@@ -83,28 +89,39 @@ function defineOwnDataProperty(target: Record<string, unknown>, key: string, val
 }
 
 type WorkFrame =
-  | { readonly kind: "array"; readonly source: readonly unknown[]; readonly target: unknown[]; readonly depth: number }
+  | {
+      readonly kind: "array";
+      readonly source: readonly JsonNode[];
+      readonly target: JsonNode[];
+      readonly depth: number;
+    }
   | {
       readonly kind: "object";
-      readonly source: Record<string, unknown>;
-      readonly target: Record<string, unknown>;
+      readonly source: { readonly [key: string]: JsonNode };
+      readonly target: Record<string, JsonNode>;
       readonly depth: number;
     };
 
-function cloneContainer(value: object, depth: number, stack: WorkFrame[], active: WeakSet<object>): unknown {
+function cloneContainer(
+  value: JsonContainer | RawJsonValue,
+  depth: number,
+  stack: WorkFrame[],
+  active: WeakSet<object>,
+): JsonNode {
   if (isRawJsonValue(value) || depth >= MAX_CONTAINER_DEPTH || active.has(value)) return value;
   active.add(value);
   if (Array.isArray(value)) {
-    const target: unknown[] = new Array(value.length);
-    stack.push({ kind: "array", source: value, target, depth });
+    const source = value as readonly JsonNode[];
+    const target = new Array<JsonNode>(source.length);
+    stack.push({ kind: "array", source, target, depth });
     return target;
   }
-  const target = Object.create(null) as Record<string, unknown>;
-  stack.push({ kind: "object", source: value as Record<string, unknown>, target, depth });
+  const target = Object.create(null) as Record<string, JsonNode>;
+  stack.push({ kind: "object", source: value as { readonly [key: string]: JsonNode }, target, depth });
   return target;
 }
 
-function expandChild(value: unknown, depth: number, stack: WorkFrame[], active: WeakSet<object>): unknown {
+function expandChild(value: JsonNode, depth: number, stack: WorkFrame[], active: WeakSet<object>): JsonNode {
   if (typeof value === "string") {
     const parsed = canPreserveRawNumbers() ? parseNestedJsonString(value, depth) : null;
     return parsed ? cloneContainer(parsed, depth + 1, stack, active) : value;
@@ -115,14 +132,14 @@ function expandChild(value: unknown, depth: number, stack: WorkFrame[], active: 
   return value;
 }
 
-function expandJsonIterative(root: unknown): unknown {
+function expandJsonIterative(root: JsonNode): JsonNode {
   const stack: WorkFrame[] = [];
   const active = new WeakSet();
   const result = expandChild(root, 0, stack, active);
   for (let frame = stack.pop(); frame !== undefined; frame = stack.pop()) {
     if (frame.kind === "array") {
-      for (let i = 0; i < frame.source.length; i++) {
-        frame.target[i] = expandChild(frame.source[i], frame.depth, stack, active);
+      for (const [i, item] of frame.source.entries()) {
+        frame.target[i] = expandChild(item, frame.depth, stack, active);
       }
     } else {
       for (const [key, item] of Object.entries(frame.source)) {
@@ -140,7 +157,7 @@ export function formatEventJson(value: unknown): {
   readonly hasExpanded: boolean;
 } {
   const raw = JSON.stringify(value, null, 2);
-  const expanded = expandJsonIterative(value);
+  const expanded = expandJsonIterative(value as JsonNode);
   const formatted = JSON.stringify(expanded, null, 2);
   return { formatted, raw, hasExpanded: formatted !== raw };
 }
