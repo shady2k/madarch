@@ -19,6 +19,7 @@ export {
   normalizeRowsInput,
   readStoredFilter,
   readStoredSort,
+  readStoredView,
   rowSetFields,
   rowSetRequest,
   type RowSetInput,
@@ -141,7 +142,7 @@ export {
   type IdPrefixOverrides,
 } from "./id-prefix.ts";
 
-export { readRelatedIds, relationScopeInput, verifyParentAccess } from "./relation-scope.ts";
+export { readRelatedIds, relationScopeInput, verifyEntityRead, verifyParentAccess } from "./relation-scope.ts";
 export { buildNodeListQuery, closedListSchema, listFilterDefinitions, listQueryProps } from "./list-query.ts";
 
 export {

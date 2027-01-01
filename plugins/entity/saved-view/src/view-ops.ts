@@ -5,7 +5,14 @@ import type { PluginContext } from "@madarch/plugin-api";
 import { entityId, readSnapshot, safeApply, type Node } from "@madarch/entity-runtime";
 import { listInput, saveInput } from "./view.operation-schemas.ts";
 import { schema } from "./schema.ts";
-import { decodeView, normalizeSource, normalizeSaveInput, verifySourceRead } from "./view-parse.ts";
+import {
+  decodeView,
+  listRequest,
+  normalizeSource,
+  normalizeSaveInput,
+  saveRequest,
+  verifySourceRead,
+} from "./view-parse.ts";
 
 type ResolveScope = (c: OperationContext) => Scope;
 
@@ -37,7 +44,7 @@ async function updateExistingView(
     updatedBy: actor,
   };
   await safeApply(backend, scope, input.requestId, [{ kind: "node", value: next }], signal);
-  return { view: decodeView(next as Node), created: false };
+  return { view: decodeView(next), created: false };
 }
 
 async function createView(
@@ -70,7 +77,7 @@ async function createView(
     updatedBy: actor,
   };
   await safeApply(backend, scope, input.requestId, [{ kind: "node", value: node }], signal);
-  return { view: decodeView(node as Node), created: true };
+  return { view: decodeView(node), created: true };
 }
 
 const isSourceMatch = (n: Node, src: ObjectRef) =>
@@ -92,7 +99,7 @@ function listForSourceOp(ctx: PluginContext, resolveScope: ResolveScope): Operat
       if (!backend) throw new Error("Missing graph");
       const signal = AbortSignal.any([ctx.signal, context.signal]);
       signal.throwIfAborted();
-      const source = normalizeSource((raw as { source: ObjectRef }).source);
+      const source = normalizeSource(listRequest.parse(raw).source);
       await verifySourceRead(source, context, signal);
       const snap = await readSnapshot(backend, resolveScope(context), signal, 50, {
         nodeType: "saved-view",
@@ -124,7 +131,7 @@ function saveViewOp(ctx: PluginContext, resolveScope: ResolveScope, now: () => s
       if (!backend) throw new Error("Missing graph");
       const signal = AbortSignal.any([ctx.signal, context.signal]);
       signal.throwIfAborted();
-      const input = normalizeSaveInput(raw as Parameters<typeof normalizeSaveInput>[0]);
+      const input = normalizeSaveInput(saveRequest.parse(raw));
       await verifySourceRead(input.source, context, signal);
       const scope = resolveScope(context);
       return input.id

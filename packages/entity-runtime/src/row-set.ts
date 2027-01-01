@@ -136,3 +136,6 @@ function parseJsonField<T>(raw: Parameters<typeof storedFieldText.safeParse>[0],
 export const readStoredFilter = (raw: Parameters<typeof storedFieldText.safeParse>[0]) =>
   parseJsonField(raw, storedFilter);
 export const readStoredSort = (raw: Parameters<typeof storedFieldText.safeParse>[0]) => parseJsonField(raw, storedSort);
+
+const storedView = z.transform((value) => parseViewSpec(value));
+export const readStoredView = (raw: Parameters<typeof storedFieldText.safeParse>[0]) => parseJsonField(raw, storedView);

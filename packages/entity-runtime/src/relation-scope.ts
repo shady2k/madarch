@@ -1,6 +1,7 @@
 import type { Graph, Scope } from "@madarch/contract-graph";
 import type { OperationContext, OperationDescriptor } from "@madarch/contract-operations";
-import { isRecord, readSnapshot } from "./graph.ts";
+import { z } from "zod";
+import { readSnapshot } from "./graph.ts";
 import { closed, nonBlank } from "./input-schema.ts";
 
 export const relationScopeInput = closed(
@@ -15,18 +16,33 @@ export const relationScopeInput = closed(
 const detailFor = (reads: readonly OperationDescriptor[], entityKind: string) =>
   reads.find((d) => d.entityKind === entityKind && d.collection?.detail)?.collection?.detail;
 
-export async function verifyParentAccess(
+type ReadErrors = { readonly unavailable: string; readonly notFound: string };
+
+export async function verifyEntityRead(
   ref: { readonly entityKind: string; readonly id: string },
+  reads: readonly OperationDescriptor[],
+  invoke: OperationContext["invoke"],
+  signal: AbortSignal,
+  errors: ReadErrors,
+): Promise<void> {
+  const detail = detailFor(reads, ref.entityKind);
+  if (!invoke || !detail || !reads.some((d) => d.name === detail.operation)) throw new Error(errors.unavailable);
+  const result = await invoke(detail.operation, { [detail.inputField]: ref.id }, signal);
+  const entity = z.object({ [detail.idField]: z.literal(ref.id) });
+  const response = detail.entityField ? z.object({ [detail.entityField]: entity }) : entity;
+  if (!response.safeParse(result).success) throw new Error(errors.notFound);
+}
+
+export function verifyParentAccess(
+  ref: Parameters<typeof verifyEntityRead>[0],
   reads: readonly OperationDescriptor[],
   invoke: NonNullable<OperationContext["invoke"]>,
   signal: AbortSignal,
 ): Promise<void> {
-  const detail = detailFor(reads, ref.entityKind);
-  if (!detail || !reads.some((d) => d.name === detail.operation)) throw new Error("Parent context unavailable");
-  const result = await invoke(detail.operation, { [detail.inputField]: ref.id }, signal);
-  if (!isRecord(result)) throw new Error("Parent context not found");
-  const entity = detail.entityField ? result[detail.entityField] : result;
-  if (!isRecord(entity) || entity[detail.idField] !== ref.id) throw new Error("Parent context not found");
+  return verifyEntityRead(ref, reads, invoke, signal, {
+    unavailable: "Parent context unavailable",
+    notFound: "Parent context not found",
+  });
 }
 
 export async function readRelatedIds(

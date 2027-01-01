@@ -940,11 +940,6 @@ plugins/entity/milestone/src/work.tsx	strict-typing/unknown	0568b2b423082fc5479d
 plugins/entity/person/src/tasks.tsx	strict-typing/string-invoke	289e4e1fce55c7075fa4bb01
 plugins/entity/person/src/tasks.tsx	strict-typing/string-invoke	dda1cf375a997e323d063fbc
 plugins/entity/person/src/tasks.tsx	strict-typing/unknown	759a21fa791581e44b1bbf71
-plugins/entity/saved-view/src/view-parse.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/entity/saved-view/src/view-parse.ts	strict-typing/unknown	0c8bff5fe7515e70994ddad8
-plugins/entity/saved-view/src/view-parse.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/entity/saved-view/src/view-parse.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/entity/saved-view/src/view-parse.ts	strict-typing/unknown	862d1baf313378fbc45ca6d6
 plugins/entity/task/src/meta.ts	strict-typing/unknown	22895e136da7351ed3fec690
 plugins/entity/task/src/meta.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/entity/task/src/meta.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
