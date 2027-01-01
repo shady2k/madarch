@@ -830,8 +830,32 @@ export function descriptorsToDependencyTypes(
   });
 }
 
+function isSchemaAllowedForRun(run: OperationContext["runPrincipal"], schemaOp: string, entityType: string): boolean {
+  if (!run) return true;
+  if (run.entityTypes === undefined) return run.allowedOperations.includes(schemaOp);
+  return (
+    run.entityTypes.includes(entityType) &&
+    (run.allowedOperations.includes("graph.types") || run.allowedOperations.includes(schemaOp))
+  );
+}
+
+function schemaForListOp(
+  op: OperationDescriptor,
+  readableNames: ReadonlySet<string>,
+  visibleSchemas: ReadonlyMap<string, unknown>,
+  runPrincipal: OperationContext["runPrincipal"],
+): CatalogRelations | undefined {
+  const schemaOp = op.collection?.schemaOperation;
+  if (!schemaOp || !readableNames.has(schemaOp)) return undefined;
+  const entityType = op.entityType ?? op.owner;
+  if (!isSchemaAllowedForRun(runPrincipal, schemaOp, entityType)) return undefined;
+  const schema = visibleSchemas.get(entityType);
+  if (!schema) throw new Error(`Missing visible entity schema for ${op.name} (${entityType})`);
+  return decodeCatalogRelations(schema);
+}
+
 function loadSchemasByOp(
-  context: Pick<OperationContext, "visibleEntitySchemas">,
+  context: Pick<OperationContext, "visibleEntitySchemas" | "runPrincipal">,
   readableNames: ReadonlySet<string>,
   listOps: readonly OperationDescriptor[],
 ): Map<string, CatalogRelations | undefined> {
@@ -840,12 +864,8 @@ function loadSchemasByOp(
   const visibleSchemas = readSchemas();
   const schemasByOp = new Map<string, CatalogRelations | undefined>();
   for (const op of listOps) {
-    const schemaOp = op.collection?.schemaOperation;
-    if (!schemaOp || !readableNames.has(schemaOp)) continue;
-    const entityType = op.entityType ?? op.owner;
-    const schema = visibleSchemas.get(entityType);
-    if (!schema) throw new Error(`Missing visible entity schema for ${op.name} (${entityType})`);
-    schemasByOp.set(op.name, decodeCatalogRelations(schema));
+    const relations = schemaForListOp(op, readableNames, visibleSchemas, context.runPrincipal);
+    if (relations) schemasByOp.set(op.name, relations);
   }
   return schemasByOp;
 }

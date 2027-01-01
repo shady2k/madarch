@@ -5,17 +5,29 @@ import { graphValue } from "../packages/contracts/graph/src/index.ts";
 import {
   buildCatalogDependenciesHandler,
   buildCatalogDependencyDiagram,
+  catalogDependenciesGrants,
+  createCatalogDependenciesPlugin,
   decodeCatalogRelations,
   descriptorsToDependencyTypes,
   formatGroupLabel,
   type CatalogDependencyTypeInput,
 } from "../apps/madarch/src/catalog-dependencies.ts";
 import { catalogDependenciesInput } from "../apps/madarch/src/catalog-dependencies.operation-schemas.ts";
-import type {
-  EntitySchemaMetadata,
-  OperationContext,
-  OperationDescriptor,
+import {
+  operationRegistry,
+  operations,
+  scopedOperations,
+  type EntitySchemaMetadata,
+  type OperationContext,
+  type OperationDescriptor,
+  type OperationProvider,
+  type RuleAuthority,
 } from "../packages/contracts/operations/src/index.ts";
+import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
+import { createOperations } from "../plugins/platform/operations/src/index.ts";
+import { emptySchema } from "../plugins/platform/workspace/src/workspace.operation-schemas.ts";
 import { parseEndpoints } from "../plugins/page/catalog/src/dependency-diagram.ts";
 
 function makeType(
@@ -427,4 +439,155 @@ void test("no client or server pagination: large graph is returned completely in
   assert.equal(result.edges.length, 24);
   const mermaid = result.engines.find((e) => e.id === "mermaid")?.source ?? "";
   assert.equal((mermaid.match(/-->/g) ?? []).length, 24);
+});
+
+function makeScopedListOp(owner: string, withEntityTypeOnList: boolean) {
+  return {
+    name: `${owner}.list`,
+    description: `List ${owner}`,
+    locales: { en: { title: `List ${owner}` }, ru: { title: `Список ${owner}` } },
+    permission: `${owner}.read`,
+    mode: "read" as const,
+    inputSchema: emptySchema,
+    entityKind: `code.${owner}`,
+    ...(withEntityTypeOnList && { entityType: owner }),
+    collection: { label: owner, space: "code", columns: [], schemaOperation: `${owner}.schema` },
+    handler: () => Promise.resolve({ items: [] }),
+  };
+}
+
+function makeScopedProvider(
+  owner: string,
+  target: string,
+  relation: string,
+  withEntityTypeOnList: boolean,
+  schemaCalls: string[],
+): OperationProvider {
+  const schema = (): EntitySchemaMetadata => ({
+    relations: { endpoints: { [relation]: [[`code.${owner}`], [`code.${target}`]] } },
+  });
+  return {
+    owner,
+    prefix: owner,
+    operations: [
+      makeScopedListOp(owner, withEntityTypeOnList),
+      {
+        name: `${owner}.schema`,
+        description: `${owner} schema`,
+        locales: { en: { title: `${owner} schema` }, ru: { title: `Схема ${owner}` } },
+        permission: `${owner}.read`,
+        mode: "read",
+        inputSchema: emptySchema,
+        entityType: owner,
+        entitySchema: schema,
+        handler: () => {
+          schemaCalls.push(`${owner}.schema`);
+          return Promise.resolve(schema());
+        },
+      },
+    ],
+  };
+}
+
+function makeScopedAuth(allowedOperations: readonly string[]): RuleAuthority {
+  return {
+    ruleId: "rule-1",
+    workspaceId: "ws-1",
+    principalId: "u1",
+    runId: "run-1",
+    runPrincipal: {
+      runId: "run-1",
+      workspaceId: "ws-1",
+      automationId: "rule-1",
+      principalId: "u1",
+      expiresAt: "2028-01-01T00:00:00.000Z",
+      allowedOperations,
+      writeOperations: [],
+      entityTypes: ["diagram"],
+    },
+  };
+}
+
+function fixturePlugin(id: string, token: ServiceToken<OperationProvider>, provider: OperationProvider): Plugin {
+  return {
+    manifest: { id, version: "0.1.0", requires: [], provides: [token] },
+    setup: (c) => void c.provide(token, provider),
+  };
+}
+
+const diagramToken: ServiceToken<OperationProvider> = { name: "fixture.diagram", version: "1.0.0" };
+const secretToken: ServiceToken<OperationProvider> = { name: "fixture.secret", version: "1.0.0" };
+
+function createScopedCatalogKernel(schemaCalls: string[], perms: readonly string[], sig: AbortSignal) {
+  const access = {
+    principal: { id: "u1" },
+    workspaceId: "ws-1",
+    revision: "1",
+    permissions: perms,
+    opaque: {},
+    signal: sig,
+  };
+  const host = { current: () => access, subscribe: () => () => {} };
+  const providers = [
+    { token: diagramToken, owner: "diagram", prefix: "diagram" },
+    { token: secretToken, owner: "secret", prefix: "secret" },
+  ];
+  return createKernel({
+    plugins: [
+      fixturePlugin(
+        "diagram-fixture",
+        diagramToken,
+        makeScopedProvider("diagram", "secret", "describes", false, schemaCalls),
+      ),
+      fixturePlugin("secret-fixture", secretToken, makeScopedProvider("secret", "diagram", "hides", true, schemaCalls)),
+      createOperations({
+        host,
+        allowRegistration: true,
+        validator: createContractValidator(),
+        ruleHost: () => host,
+        providers,
+      }),
+      createCatalogDependenciesPlugin(() => undefined),
+    ],
+    grants: {
+      "diagram-fixture": { provide: [diagramToken] },
+      "secret-fixture": { provide: [secretToken] },
+      operations: { read: [diagramToken, secretToken], provide: [operations, operationRegistry, scopedOperations] },
+      ...catalogDependenciesGrants,
+    },
+  });
+}
+
+void test("scoped dispatch reads allowed entity schema without graph.types and skips unauthorized types", async () => {
+  const schemaCalls: string[] = [];
+  const perms = ["diagram.read", "secret.read"];
+  const sig = new AbortController().signal;
+  const kernel = createScopedCatalogKernel(schemaCalls, perms, sig);
+  await kernel.start();
+  try {
+    await kernel.use(scopedOperations, async (api) => {
+      const invoke = (ops: readonly string[]) =>
+        api.invoke(
+          makeScopedAuth(ops),
+          perms,
+          "catalog.dependencies",
+          { scope: "space:code", locale: "en" },
+          sig,
+          () => {},
+        );
+      const allowed = (await invoke(["catalog.dependencies", "diagram.schema"])) as ReturnType<
+        typeof buildCatalogDependencyDiagram
+      >;
+      assert.deepEqual(
+        allowed.edges.map((e) => e.relationIds),
+        [["describes"]],
+      );
+      assert.deepEqual(schemaCalls, []);
+      const denied = (await invoke(["catalog.dependencies"])) as ReturnType<typeof buildCatalogDependencyDiagram>;
+      assert.deepEqual(denied.edges, []);
+      assert.deepEqual(schemaCalls, []);
+    });
+  } finally {
+    await kernel.stop();
+  }
 });

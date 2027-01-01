@@ -214,12 +214,21 @@ function matchesWrite(entry: R.CompiledOperation, type: string, action: O.Entity
     entry.descriptor.entityType === type
   );
 }
+function allowsRunEntitySchema(run: O.RunPrincipal, entry: R.CompiledOperation) {
+  const { entityType } = entry.descriptor;
+  if (run.entityTypes === undefined) return allowedRun(run, entry);
+  return (
+    entityType !== undefined &&
+    run.entityTypes.includes(entityType) &&
+    (S.canOp(run, "graph.types", entry.mode) || allowedRun(run, entry))
+  );
+}
 function entitySchemas(ic: InvokeCtx, check: () => void) {
   check();
   const { opt, state, client, scope } = ic;
   const table = state.entities.schemas;
   const names = [...table]
-    .filter(([, entry]) => !scope || permitsRunEntity(scope.binding.runPrincipal, entry, "graph.types"))
+    .filter(([, entry]) => !scope || allowsRunEntitySchema(scope.binding.runPrincipal, entry))
     .map(([name]) => name);
   const visible = discover(opt.host, opt.providerAvailability, { ...state, table }, names, true, client);
   return new Map(
