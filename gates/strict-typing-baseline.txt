@@ -842,8 +842,6 @@ plugins/data/graph/src/grounding.ts	strict-typing/unknown	b4cf14681df70b29fdc2be
 plugins/data/graph/src/index.ts	strict-typing/unknown	3148ee75c06b5703197150e0
 plugins/data/graph/src/index.ts	strict-typing/unknown	49e52cfaefd20d02f90d737f
 plugins/data/graph/src/index.ts	strict-typing/unknown	49e52cfaefd20d02f90d737f
-plugins/data/graph/src/index.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/data/graph/src/index.ts	strict-typing/unknown	9d51872df284eff9f0720a11
 plugins/data/graph/src/node-page.ts	strict-typing/unknown	01154ce7d08887e692284539
 plugins/data/graph/src/node-page.ts	strict-typing/unknown	06942cf09107f1cdf32b63f2
 plugins/data/graph/src/node-page.ts	strict-typing/unknown	49e52cfaefd20d02f90d737f
