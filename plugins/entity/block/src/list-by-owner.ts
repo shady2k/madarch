@@ -7,7 +7,14 @@ import {
   type OperationSpec,
 } from "@madarch/contract-operations";
 import type { PluginContext } from "@madarch/plugin-api";
-import { isEntityPublished, readSnapshot, type Edge, type Node } from "@madarch/entity-runtime";
+import {
+  fragmentReferenceEntry,
+  isEntityPublished,
+  readSnapshot,
+  type Edge,
+  type FragmentReferenceEntry,
+  type Node,
+} from "@madarch/entity-runtime";
 import {
   parseOwnerInput,
   resolveEntityDescriptors,
@@ -52,22 +59,11 @@ async function readNodesByIds(backend: Graph, scope: Scope, ids: readonly string
   return nodes;
 }
 
-type InlineRefEntry = { readonly targetId: string; readonly surface: string; readonly occurrence?: number };
+const inlineRefs = z
+  .array(fragmentReferenceEntry.nullable().catch(null))
+  .transform((entries) => entries.filter((entry) => entry !== null));
 
-const inlineRef = z.object({
-  targetId: z.string().trim().min(1),
-  surface: z.string().trim().min(1),
-  occurrence: z.number().int().nonnegative().optional(),
-});
-const inlineRefs = z.array(inlineRef.nullable().catch(null)).transform((entries): InlineRefEntry[] =>
-  entries.flatMap((entry) => {
-    if (!entry) return [];
-    const { targetId, surface, occurrence } = entry;
-    return [occurrence === undefined ? { targetId, surface } : { targetId, surface, occurrence }];
-  }),
-);
-
-export function parseInlineRefs(raw: string): InlineRefEntry[] {
+export function parseInlineRefs(raw: string): FragmentReferenceEntry[] {
   if (!raw.trim()) return [];
   try {
     return inlineRefs.parse(JSON.parse(raw) as unknown);
@@ -82,7 +78,7 @@ type AuthorizedStatement = {
   readonly entity: GraphRow;
   readonly grounds: readonly ActiveStatementEdge[];
   readonly aboutIds: readonly string[];
-  readonly inlineRefs: readonly InlineRefEntry[];
+  readonly inlineRefs: readonly FragmentReferenceEntry[];
 };
 
 function activeStatementEdges(detail: object | undefined): ActiveStatementEdge[] {
@@ -286,7 +282,7 @@ const blockSummary = (block: Node) => ({
 
 const redactStatementFragmentRefs = (
   entity: GraphRow,
-  inlineRefs: readonly InlineRefEntry[],
+  inlineRefs: readonly FragmentReferenceEntry[],
   references: ReadonlyMap<string, FragmentReference>,
 ): GraphRow => {
   if (!Object.hasOwn(entity, "fragmentRefs") || entity["fragmentRefs"] == null) return entity;
@@ -342,7 +338,7 @@ function formatBlocks(
 
 function mergeStatementReferences(
   aboutIds: readonly string[],
-  inlineRefs: readonly InlineRefEntry[],
+  inlineRefs: readonly FragmentReferenceEntry[],
   references: ReadonlyMap<string, FragmentReference>,
 ): FragmentReference[] {
   const out: FragmentReference[] = [];

@@ -180,3 +180,5 @@ export {
 } from "./grounding.ts";
 
 export type { ExactRelation } from "./entity-relations.ts";
+
+export { fragmentReferenceEntry, type FragmentReferenceEntry } from "./fragment-references.ts";
