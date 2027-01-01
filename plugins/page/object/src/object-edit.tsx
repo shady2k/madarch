@@ -74,24 +74,35 @@ interface StoredPendingEdit {
   readonly status: "inflight" | "unknown";
 }
 
-const pendingEditStore = new Map<string, StoredPendingEdit>();
-const pendingListeners = new Set<() => void>();
-
-function notifyPending() {
-  for (const listener of pendingListeners) listener();
+export interface PendingEditStore {
+  readonly get: (key: string) => StoredPendingEdit | undefined;
+  readonly set: (key: string, next: StoredPendingEdit | null) => void;
+  readonly subscribe: (listener: () => void) => () => void;
 }
 
-function subscribePending(listener: () => void) {
-  pendingListeners.add(listener);
-  return () => {
-    pendingListeners.delete(listener);
+function createPendingEditStore(): PendingEditStore {
+  const map = new Map<string, StoredPendingEdit>();
+  const listeners = new Set<() => void>();
+  return {
+    get: (key) => map.get(key),
+    set: (key, next) => {
+      if (next) map.set(key, next);
+      else map.delete(key);
+      for (const listener of listeners) listener();
+    },
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
   };
 }
 
-function setStoredPending(key: string, next: StoredPendingEdit | null) {
-  if (next) pendingEditStore.set(key, next);
-  else pendingEditStore.delete(key);
-  notifyPending();
+export function usePendingEditStore(): PendingEditStore {
+  const ref = useRef<PendingEditStore | null>(null);
+  ref.current ??= createPendingEditStore();
+  return ref.current;
 }
 
 function editStoreKey(loaded: LoadedObjectModel): string {
@@ -102,11 +113,11 @@ function editFailureMessage(outcome: string): string {
   return outcome === "rolled_back" ? t("update-conflict") : t("update-failed");
 }
 
-function usePendingEdit(loaded: LoadedObjectModel, schema: ParsedEditSchema) {
+function usePendingEdit(store: PendingEditStore, loaded: LoadedObjectModel, schema: ParsedEditSchema) {
   const storeKey = editStoreKey(loaded);
   const stored = useSyncExternalStore(
-    subscribePending,
-    () => pendingEditStore.get(storeKey),
+    store.subscribe,
+    () => store.get(storeKey),
     () => undefined,
   );
   const originalRef = useRef(loaded.rawEntity);
@@ -114,51 +125,53 @@ function usePendingEdit(loaded: LoadedObjectModel, schema: ParsedEditSchema) {
     stored ? { ...stored.draft } : buildInitialDraft(schema, originalRef.current),
   );
   useEffect(() => {
-    if (pendingEditStore.has(storeKey) || loaded.rawEntity === originalRef.current) return;
+    if (store.get(storeKey) || loaded.rawEntity === originalRef.current) return;
     originalRef.current = loaded.rawEntity;
     setDraft(buildInitialDraft(schema, loaded.rawEntity));
-  }, [storeKey, loaded.rawEntity, loaded.model.revision]);
+  }, [store, storeKey, loaded.rawEntity, loaded.model.revision]);
   return { storeKey, stored, originalRef, draft, setDraft };
 }
 
 async function executePendingWrite(
+  store: PendingEditStore,
   ctx: UiComponentContext,
   storeKey: string,
   entry: StoredPendingEdit,
   onSaved: () => void,
   setError: (msg: string | null) => void,
 ) {
-  setStoredPending(storeKey, entry);
+  store.set(storeKey, entry);
   setError(null);
   const outcome = await sendEditEnvelope(ctx, entry.envelope);
   if (outcome === "unknown") {
-    setStoredPending(storeKey, { ...entry, status: "unknown" });
+    store.set(storeKey, { ...entry, status: "unknown" });
     return;
   }
-  setStoredPending(storeKey, null);
+  store.set(storeKey, null);
   if (outcome === "committed") onSaved();
   else setError(editFailureMessage(outcome));
 }
 
 function useEditState(
+  store: PendingEditStore,
   ctx: UiComponentContext,
   loaded: LoadedObjectModel,
   schema: ParsedEditSchema,
   onSaved: () => void,
   onNewIntent?: () => void,
 ) {
-  const p = usePendingEdit(loaded, schema);
+  const p = usePendingEdit(store, loaded, schema);
   const [error, setError] = useState<string | null>(null);
   const busy = p.stored?.status === "inflight";
   const unknown = p.stored?.status === "unknown";
   const resetPending = () => {
-    if (pendingEditStore.get(p.storeKey)?.status === "inflight") return;
-    setStoredPending(p.storeKey, null);
+    if (store.get(p.storeKey)?.status === "inflight") return;
+    store.set(p.storeKey, null);
     setError(null);
     onNewIntent?.();
   };
   const submit = async () => {
-    const active = pendingEditStore.get(p.storeKey);
+    const active = store.get(p.storeKey);
     if (active?.status === "inflight") return;
     const envelope = active?.envelope ?? nextPendingEnvelope(loaded, schema, p.originalRef.current, p.draft);
     if (!envelope) {
@@ -166,7 +179,7 @@ function useEditState(
       return;
     }
     const draft = active ? active.draft : { ...p.draft };
-    await executePendingWrite(ctx, p.storeKey, { envelope, draft, status: "inflight" }, onSaved, setError);
+    await executePendingWrite(store, ctx, p.storeKey, { envelope, draft, status: "inflight" }, onSaved, setError);
   };
   return {
     draft: p.stored ? p.stored.draft : p.draft,
@@ -253,13 +266,14 @@ export function EditFields(p: EditFieldsProps): ReactElement {
 function EditFormInner(p: {
   readonly context: UiComponentContext;
   readonly loaded: LoadedObjectModel;
+  readonly pendingEdits: PendingEditStore;
   readonly onCancel: () => void;
   readonly onSaved: () => void;
   readonly onNewIntent?: (() => void) | undefined;
 }): ReactElement {
   const schema = parseEditSchema(p.loaded.rawSchema, p.loaded.binding.collection.fields);
   const editable = schema.fields.filter((f) => !f.immutable);
-  const s = useEditState(p.context, p.loaded, schema, p.onSaved, p.onNewIntent);
+  const s = useEditState(p.pendingEdits, p.context, p.loaded, schema, p.onSaved, p.onNewIntent);
   const [Form, Alert] = [p.context.component<UiFormProps>("ui.form"), p.context.component<UiAlertProps>("ui.alert")];
   const onField = (name: string, next: string) => {
     if (!s.busy && !s.unknown) s.setDraft((prev) => ({ ...prev, [name]: next }));
@@ -293,15 +307,19 @@ function EditFormInner(p: {
 export function ObjectEditForm(p: {
   readonly context: UiComponentContext;
   readonly loaded: LoadedObjectModel;
+  readonly pendingEdits?: PendingEditStore | undefined;
   readonly onCancel: () => void;
   readonly onSaved: () => void;
   readonly onNewIntent?: () => void;
   readonly plain?: boolean;
 }): ReactElement {
+  const localStore = usePendingEditStore();
+  const store = p.pendingEdits ?? localStore;
   const inner = (
     <EditFormInner
       context={p.context}
       loaded={p.loaded}
+      pendingEdits={store}
       onCancel={p.onCancel}
       onSaved={p.onSaved}
       onNewIntent={p.onNewIntent}

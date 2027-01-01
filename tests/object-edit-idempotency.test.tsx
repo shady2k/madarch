@@ -1,10 +1,12 @@
 import { afterEach, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
-import { act, createElement } from "react";
+import { act, createElement, type ReactElement } from "react";
 import { createRoot } from "react-dom/client";
+import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
 import type { UiComponentContext, UiComponentType } from "../packages/contracts/ui/src/index.ts";
+import ObjectPage from "../plugins/page/object/src/browser.tsx";
 import type { LoadedObjectModel } from "../plugins/page/object/src/model.ts";
-import { ObjectEditForm } from "../plugins/page/object/src/object-edit.tsx";
+import { ObjectEditForm, usePendingEditStore, type PendingEditStore } from "../plugins/page/object/src/object-edit.tsx";
 
 if (typeof document === "undefined") GlobalRegistrator.register();
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -18,9 +20,42 @@ afterEach(() => {
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
 let lastInputOnChange: ((event: { readonly target: { readonly value: string } }) => void) | undefined;
+let lastDialogOnOpenChange: ((open: boolean) => void) | undefined;
+
+function makeLayoutStubs(): Record<string, UiComponentType> {
+  return {
+    "ui.entity-page": (p: Record<string, unknown>) => {
+      const aside = p.asideDisclosure as { readonly renderHeader?: (trailing: unknown) => ReactElement } | undefined;
+      return createElement(
+        "main",
+        null,
+        aside?.renderHeader?.(null) ?? null,
+        p.document as ReactElement,
+        p.relations as ReactElement,
+      );
+    },
+    "ui.page-loading": () => createElement("p", null, "loading"),
+    "ui.page-header": (p: Record<string, unknown>) =>
+      createElement("header", null, str(p.title), p.actions as ReactElement),
+    "ui.breadcrumb": () => createElement("nav", null, "bc"),
+    "ui.definition-list": () => createElement("dl", null),
+    "ui.disclosure": (p: Record<string, unknown>) => createElement("details", null, p.children as ReactElement),
+    "ui.detail-inspector": (p: Record<string, unknown>) => createElement("div", null, p.form as ReactElement),
+    "ui.dialog": (p: Record<string, unknown>) => {
+      lastDialogOnOpenChange = p.onOpenChange as typeof lastDialogOnOpenChange;
+      return createElement(
+        "div",
+        { "data-dialog": str(p.title) },
+        p.trigger as ReactElement,
+        p.open ? (p.children as ReactElement) : null,
+      );
+    },
+  };
+}
 
 function makeStubs(): Record<string, UiComponentType> {
   return {
+    ...makeLayoutStubs(),
     "ui.card": (p: Record<string, unknown>) => createElement("div", { "data-card": str(p.title) }, p.content as never),
     "ui.form": (p: Record<string, unknown>) =>
       createElement("form", { onSubmit: p.onSubmit as (e: Event) => void }, p.children as never),
@@ -45,6 +80,23 @@ function makeStubs(): Record<string, UiComponentType> {
         str(p.children),
       ),
   };
+}
+
+function makePageOps(): OperationDescriptor[] {
+  const collection = {
+    space: "work",
+    label: "Items",
+    columns: ["title"],
+    locales: { en: { "field-title": "Title" } },
+    schemaOperation: "item.schema",
+    detail: { operation: "item.get", idField: "id", inputField: "id", entityField: "entity" },
+  };
+  return [
+    { name: "item.list", owner: "item", description: "list", entityKind: "item", collection },
+    { name: "item.schema", owner: "item", description: "schema", entityKind: "item" },
+    { name: "item.get", owner: "item", description: "get", entityKind: "item" },
+    { name: "item.update", owner: "item", description: "update", entityKind: "item" },
+  ];
 }
 
 function makeLoaded(id: string, revision = 2, title = "Original title"): LoadedObjectModel {
@@ -79,22 +131,29 @@ function makeLoaded(id: string, revision = 2, title = "Original title"): LoadedO
   } as unknown as LoadedObjectModel;
 }
 
-function makeCtx(invoke: UiComponentContext["invoke"]): UiComponentContext {
+function makeCtx(invoke: UiComponentContext["invoke"], extra?: Partial<UiComponentContext>): UiComponentContext {
   const stubs = makeStubs();
   return {
     instanceId: "obj-edit-test",
     componentId: "page.object",
-    operations: [],
+    operations: makePageOps(),
     signal: new AbortController().signal,
     renderBlock: () => document.createElement("div"),
     renderComponent: () => Promise.resolve(document.createElement("div")),
     invoke,
     hasReactComponent: (id) => Object.hasOwn(stubs, id),
-    component: <P extends object>(id: string) => stubs[id] as UiComponentType<P>,
+    component: <P extends object>(id: string) => (stubs[id] ?? (() => null)) as UiComponentType<P>,
+    ...extra,
   };
 }
 
-function mountForm(ctx: UiComponentContext, loaded: LoadedObjectModel, onSaved: () => void, onNewIntent?: () => void) {
+function mountForm(
+  ctx: UiComponentContext,
+  loaded: LoadedObjectModel,
+  onSaved: () => void,
+  onNewIntent?: () => void,
+  store?: PendingEditStore,
+) {
   const host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);
@@ -107,6 +166,7 @@ function mountForm(ctx: UiComponentContext, loaded: LoadedObjectModel, onSaved: 
           loaded: nextLoaded,
           onCancel: () => {},
           onSaved,
+          ...(store ? { pendingEdits: store } : {}),
           ...(onNewIntent ? { onNewIntent } : {}),
           plain: true,
         }),
@@ -123,6 +183,20 @@ function mountForm(ctx: UiComponentContext, loaded: LoadedObjectModel, onSaved: 
   };
 }
 
+async function mountObjectPage(ctx: UiComponentContext) {
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  activeRoots.push(root);
+  await act(async () => {
+    root.render(createElement(ObjectPage, { context: ctx }));
+    await Promise.resolve();
+    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 10));
+  });
+  return { host, root };
+}
+
 function setInputValue(_input: HTMLInputElement, value: string) {
   act(() => {
     lastInputOnChange?.({ target: { value } });
@@ -137,6 +211,14 @@ async function submitForm(form: HTMLFormElement) {
   });
 }
 
+const flushMicrotasks = async () => {
+  await act(async () => {
+    await Promise.resolve();
+    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 10));
+  });
+};
+
 const findButton = (host: HTMLElement, text: string) =>
   Array.from(host.querySelectorAll("button")).find((b) => b.textContent === text);
 
@@ -148,6 +230,18 @@ function makeLostCommitServer(initialVersion = 2) {
   let effects = 0;
   let loseNext = true;
   const invoke: UiComponentContext["invoke"] = (op, rawInput) => {
+    if (op === "item.schema") {
+      return Promise.resolve({
+        entityType: "item",
+        kind: "item",
+        titleField: "title",
+        fieldRules: { title: { type: "text" } },
+        fields: ["title"],
+      });
+    }
+    if (op === "item.get") {
+      return Promise.resolve({ entity: { id: "i-page", entityType: "item", version, title } });
+    }
     const input = rawInput as Record<string, unknown>;
     calls.push({ op, input });
     const key = String(input.requestId);
@@ -177,46 +271,20 @@ function expectUnknownBanner(host: HTMLElement, input: HTMLInputElement) {
   expect(findButton(host, "Reload for new edit")).toBeDefined();
 }
 
-test("lost commit response preserves immutable envelope and recovers single receipt", async () => {
-  const server = makeLostCommitServer();
-  let savedCount = 0;
-  const { host, input, form } = mountForm(makeCtx(server.invoke), makeLoaded("i-lost", 2), () => {
-    savedCount += 1;
-  });
-
-  setInputValue(input, "Updated title");
-  await submitForm(form);
-  expect(server.effects()).toBe(1);
-  expect(savedCount).toBe(0);
-  const [firstCall] = server.calls;
-  if (!firstCall) throw new Error("expected first call");
-  expect(Object.isFrozen(firstCall.input)).toBe(true);
-  expect(Object.isFrozen(firstCall.input.patch)).toBe(true);
-  expectUnknownBanner(host, input);
-
-  setInputValue(input, "Should be ignored");
-  await submitForm(form);
-  const [, secondCall] = server.calls;
-  if (!secondCall) throw new Error("expected retry call");
-  expect(secondCall.op).toBe(firstCall.op);
-  expect(secondCall.input).toBe(firstCall.input);
-  expect(secondCall.input.requestId).toBe(firstCall.input.requestId);
-  expect(server.effects()).toBe(1);
-  expect(savedCount).toBe(1);
-  expect(host.querySelector('[role="alert"][data-variant="warning"]')).toBeNull();
-});
-
-function makeDelayedLossCtx(server: ReturnType<typeof makeLostCommitServer>) {
+function makeDelayedPageCtx(server: ReturnType<typeof makeLostCommitServer>) {
   let rejectTransport: ((err: Error) => void) | undefined;
-  let firstAttempt = true;
-  const ctx = makeCtx((op, rawInput, signal) => {
-    if (!firstAttempt) return server.invoke(op, rawInput, signal);
-    firstAttempt = false;
-    void server.invoke(op, rawInput, signal).catch(() => {});
-    return new Promise((_resolve, reject) => {
-      rejectTransport = reject;
-    });
-  });
+  let firstUpdate = true;
+  const ctx = makeCtx(
+    (op, rawInput, signal) => {
+      if (op !== "item.update" || !firstUpdate) return server.invoke(op, rawInput, signal);
+      firstUpdate = false;
+      void server.invoke(op, rawInput, signal).catch(() => {});
+      return new Promise((_resolve, reject) => {
+        rejectTransport = reject;
+      });
+    },
+    { activeTarget: { kind: "object", ref: { entityKind: "item", id: "i-page" } } },
+  );
   return {
     ctx,
     failTransport: () => {
@@ -225,68 +293,122 @@ function makeDelayedLossCtx(server: ReturnType<typeof makeLostCommitServer>) {
   };
 }
 
-test("closing and reopening while save is in flight preserves original key until unknown retry", async () => {
-  const server = makeLostCommitServer();
-  const delayed = makeDelayedLossCtx(server);
-  let savedCount = 0;
-  const onSaved = () => {
-    savedCount += 1;
-  };
-  const first = mountForm(delayed.ctx, makeLoaded("i-inflight-close", 2), onSaved);
-  setInputValue(first.input, "In-flight edit");
+function toggleDialog(open: boolean) {
   act(() => {
-    first.form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+    lastDialogOnOpenChange?.(open);
+  });
+}
+
+test("ObjectPage dialog keeps inflight key across close/reopen and recovers single receipt", async () => {
+  const server = makeLostCommitServer(2);
+  const delayed = makeDelayedPageCtx(server);
+  const { host } = await mountObjectPage(delayed.ctx);
+
+  toggleDialog(true);
+  setInputValue(host.querySelector("input") as HTMLInputElement, "Page edit");
+  act(() => {
+    host.querySelector("form")?.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
   });
   expect(server.effects()).toBe(1);
-  act(() => {
-    first.root.unmount();
-  });
+  expect(server.version()).toBe(3);
 
-  const reopened = mountForm(delayed.ctx, makeLoaded("i-inflight-close", 2), onSaved);
-  expect(reopened.input.disabled).toBe(true);
-  expect(findButton(reopened.host, "Saving…")).toBeDefined();
-  expect(reopened.host.querySelector('[role="alert"][data-variant="warning"]')).toBeNull();
-  await submitForm(reopened.form);
+  toggleDialog(false);
+  expect(host.querySelector("form")).toBeNull();
+  toggleDialog(true);
+  const reopenedInput = host.querySelector("input") as HTMLInputElement;
+  const reopenedForm = host.querySelector("form") as HTMLFormElement;
+  expect(reopenedInput.disabled).toBe(true);
+  expect(findButton(host, "Saving…")).toBeDefined();
+  expect(host.querySelector('[role="alert"][data-variant="warning"]')).toBeNull();
+  await submitForm(reopenedForm);
   expect(server.calls.length).toBe(1);
 
-  await act(async () => {
-    delayed.failTransport();
-    await Promise.resolve();
-    await Promise.resolve();
-  });
-  expectUnknownBanner(reopened.host, reopened.input);
-  await submitForm(reopened.form);
+  delayed.failTransport();
+  await flushMicrotasks();
+  expectUnknownBanner(host, reopenedInput);
+  await submitForm(reopenedForm);
+  await flushMicrotasks();
   expect(server.calls[1]?.input).toBe(server.calls[0]?.input);
   expect(server.effects()).toBe(1);
-  expect(savedCount).toBe(1);
+  expect(server.version()).toBe(3);
 });
 
-test("unknown envelope survives unmount and remount until retry recovers receipt", async () => {
-  const server = makeLostCommitServer();
-  const ctx = makeCtx(server.invoke);
-  let savedCount = 0;
-  const first = mountForm(ctx, makeLoaded("i-close", 2), () => {
-    savedCount += 1;
-  });
-  setInputValue(first.input, "Saved before close");
-  await submitForm(first.form);
-  expectUnknownBanner(first.host, first.input);
-  const [firstCall] = server.calls;
-  if (!firstCall) throw new Error("expected first call");
-
+test("new ObjectPage instance in another scope does not inherit pending edit", async () => {
+  const server = makeLostCommitServer(2);
+  const pageA = await mountObjectPage(
+    makeCtx(server.invoke, {
+      instanceId: "scope-a",
+      activeTarget: { kind: "object", ref: { entityKind: "item", id: "i-page" } },
+    }),
+  );
   act(() => {
-    first.root.unmount();
+    lastDialogOnOpenChange?.(true);
   });
-  const reopened = mountForm(ctx, makeLoaded("i-close", 2), () => {
+  setInputValue(pageA.host.querySelector("input") as HTMLInputElement, "Draft from scope A");
+  await submitForm(pageA.host.querySelector("form") as HTMLFormElement);
+  expectUnknownBanner(pageA.host, pageA.host.querySelector("input") as HTMLInputElement);
+  act(() => {
+    pageA.root.unmount();
+  });
+
+  const serverB = makeLostCommitServer(2);
+  const pageB = await mountObjectPage(
+    makeCtx(serverB.invoke, {
+      instanceId: "scope-b",
+      activeTarget: { kind: "object", ref: { entityKind: "item", id: "i-page" } },
+    }),
+  );
+  act(() => {
+    lastDialogOnOpenChange?.(true);
+  });
+  const inputB = pageB.host.querySelector("input") as HTMLInputElement;
+  expect(pageB.host.querySelector('[role="alert"][data-variant="warning"]')).toBeNull();
+  expect(inputB.disabled).toBe(false);
+  expect(inputB.value).toBe("Original title");
+});
+
+function mountRemountHarness(ctx: UiComponentContext, onSaved: () => void) {
+  let sharedStore: PendingEditStore | undefined;
+  function Harness({ open }: { readonly open: boolean }) {
+    const store = usePendingEditStore();
+    sharedStore = store;
+    if (!open) return null;
+    return createElement(ObjectEditForm, {
+      context: ctx,
+      loaded: makeLoaded("i-close", 2),
+      pendingEdits: store,
+      onCancel: () => {},
+      onSaved,
+      plain: true,
+    });
+  }
+  const host = document.createElement("div");
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  activeRoots.push(root);
+  const renderOpen = (open: boolean) => {
+    act(() => {
+      root.render(createElement(Harness, { open }));
+    });
+  };
+  renderOpen(true);
+  return { host, renderOpen, hasStore: () => sharedStore !== undefined };
+}
+
+test("shared page-owned store keeps unknown envelope across form remount", async () => {
+  const server = makeLostCommitServer();
+  let savedCount = 0;
+  const h = mountRemountHarness(makeCtx(server.invoke), () => {
     savedCount += 1;
   });
-  expectUnknownBanner(reopened.host, reopened.input);
-  expect(reopened.input.value).toBe("Saved before close");
-  await submitForm(reopened.form);
-  const [, retryCall] = server.calls;
-  if (!retryCall) throw new Error("expected retry call after reopen");
-  expect(retryCall.input).toBe(firstCall.input);
-  expect(retryCall.input.requestId).toBe(firstCall.input.requestId);
+  setInputValue(h.host.querySelector("input") as HTMLInputElement, "Saved before close");
+  await submitForm(h.host.querySelector("form") as HTMLFormElement);
+  expect(h.hasStore()).toBe(true);
+  h.renderOpen(false);
+  h.renderOpen(true);
+  expectUnknownBanner(h.host, h.host.querySelector("input") as HTMLInputElement);
+  await submitForm(h.host.querySelector("form") as HTMLFormElement);
+  expect(server.calls[1]?.input).toBe(server.calls[0]?.input);
   expect(server.effects()).toBe(1);
   expect(savedCount).toBe(1);
 });

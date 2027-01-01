@@ -10,13 +10,14 @@ import {
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import type { LoadedObjectModel } from "./model.ts";
-import { ObjectEditForm } from "./object-edit.tsx";
+import { ObjectEditForm, type PendingEditStore } from "./object-edit.tsx";
 import { TranslationEditForm } from "./translation-edit.tsx";
 import { RelationsEditor } from "./relations-editor.tsx";
 import { returnHref } from "./return-href.ts";
 
 export interface ObjectEditActions {
   readonly loaded: LoadedObjectModel;
+  readonly pendingEdits?: PendingEditStore;
   readonly canEdit: boolean;
   readonly canEditObject: boolean;
   readonly canWriteTranslation: boolean;
@@ -46,6 +47,7 @@ function EditDialogBody({
         <ObjectEditForm
           context={context}
           loaded={loaded}
+          pendingEdits={actions.pendingEdits}
           onCancel={onCloseEdit}
           onSaved={finish}
           onNewIntent={onChanged}
@@ -166,6 +168,7 @@ export function ObjectEditPanel({
         <ObjectEditForm
           context={context}
           loaded={loaded}
+          pendingEdits={actions.pendingEdits}
           onCancel={onCloseEdit}
           onSaved={finish}
           onNewIntent={onChanged}

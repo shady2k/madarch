@@ -12,6 +12,7 @@ import { BaseLayoutView, CustomLayoutView, LayoutErrorBoundary, PageFallbackAler
 import { t } from "./messages.ts";
 import type { LoadedObjectModel } from "./model.ts";
 import { useReaderRole } from "./role-regions.tsx";
+import { usePendingEditStore, type PendingEditStore } from "./object-edit.tsx";
 import { computeAvailable, useObjectLoader, useReadingLanguage, useTitleSync } from "./use-object-model.ts";
 
 function layoutCacheKey(loaded: LoadedObjectModel, available: LayoutAvailable): string {
@@ -73,6 +74,7 @@ function LayoutSwitch(p: {
 function useEditActions(
   context: UiComponentContext,
   loaded: LoadedObjectModel,
+  pendingEdits: PendingEditStore,
   onReload: () => void,
 ): ObjectEditActions {
   const [editing, setEditing] = useState(false);
@@ -88,6 +90,7 @@ function useEditActions(
   return useMemo(
     () => ({
       loaded,
+      pendingEdits,
       canEdit,
       canEditObject,
       canWriteTranslation,
@@ -100,22 +103,23 @@ function useEditActions(
       },
       onChanged: onReload,
     }),
-    [loaded, canEdit, canEditObject, canWriteTranslation, editing, onReload],
+    [loaded, pendingEdits, canEdit, canEditObject, canWriteTranslation, editing, onReload],
   );
 }
 
 function RenderedObject(p: {
   readonly context: UiComponentContext;
   readonly loaded: LoadedObjectModel;
+  readonly pendingEdits: PendingEditStore;
   readonly onReload: () => void;
 }): ReactElement {
-  const { context, loaded, onReload } = p;
+  const { context, loaded, pendingEdits, onReload } = p;
   const [kind, ops] = [loaded.model.ref.entityKind, context.operations];
   const available = useMemo(() => computeAvailable(context, kind), [context, kind]);
   const layoutKey = layoutCacheKey(loaded, available);
   const [failedKey, setFailedKey] = useState<string | null>(null);
   const card = useMemo(() => makeCardContext(loaded, ops, onReload), [loaded, ops, onReload]);
-  const actions = useEditActions(context, loaded, onReload);
+  const actions = useEditActions(context, loaded, pendingEdits, onReload);
   const role = useReaderRole(context);
   return (
     <LayoutErrorBoundary
@@ -142,6 +146,7 @@ function RenderedObject(p: {
 
 export default function ObjectPage({ context }: UiReactComponentProps): ReactElement {
   const ref = context.activeTarget?.kind === "object" ? context.activeTarget.ref : undefined;
+  const pendingEdits = usePendingEditStore();
   const [reloadTick, setReloadTick] = useState(0);
   const onReload = useCallback(() => {
     setReloadTick((n) => n + 1);
@@ -154,5 +159,5 @@ export default function ObjectPage({ context }: UiReactComponentProps): ReactEle
     return <Alert variant="problem">{error ?? t("object-unavailable")}</Alert>;
   }
   if (!loaded) return <p className="m-0 text-small text-muted">{t("loading")}</p>;
-  return <RenderedObject context={context} loaded={loaded} onReload={onReload} />;
+  return <RenderedObject context={context} loaded={loaded} pendingEdits={pendingEdits} onReload={onReload} />;
 }
