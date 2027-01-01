@@ -22,7 +22,7 @@ export const filterRelations = (sn: Edges, i: ListIn, allowed?: readonly string[
       (a, b) => a.relationType.localeCompare(b.relationType) || compareRelationOrder(a, b) || a.id.localeCompare(b.id),
     );
 export function countActiveRelations(
-  sn: { readonly entities: ReadonlyMap<string, unknown>; readonly edges: ReadonlyMap<string, Edge> },
+  sn: Edges & { readonly entities: Pick<ReadonlySet<string>, "has"> },
   types: readonly string[],
 ): Record<string, number> {
   const counts = Object.fromEntries(types.map((k) => [k, 0]));
