@@ -407,6 +407,38 @@ void test("graph operations handle canonical retry after unknown and in-flight a
   await kernel.stop();
 });
 
+void test("graph apply exposes only a valid own storage error outcome", async () => {
+  let failure: Error;
+  const kernel = makeStack(hostFixture(), {
+    onBeforeCommit: () => Promise.reject(failure),
+  });
+  await kernel.start();
+  try {
+    await kernel.use(operations, async (ops) => {
+      const valid = Object.assign(new Error("private storage error"), { outcome: "rolled_back" });
+      const invalid = Object.assign(new Error("private storage error"), { outcome: "not-an-outcome" });
+      class InheritedOutcome extends Error {
+        get outcome() {
+          return "rolled_back";
+        }
+      }
+      const cases = [
+        [valid, "rolled_back"],
+        [invalid, "unknown"],
+        [new InheritedOutcome(), "unknown"],
+      ] as const;
+      for (const [index, [error, outcome]] of cases.entries()) {
+        failure = error;
+        const requestId = `storage-error-${String(index)}`;
+        const changes = [sup(requestId, "fact", T0)];
+        assert.deepEqual(await graphOperation.apply.call(ops, { requestId, changes }), { outcome });
+      }
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
 const deepApplyInput = (depth: number, path: string) => ({
   requestId: `${path}-${String(depth)}`,
   changes: [

@@ -8,6 +8,7 @@ import {
   graphReadInput,
   graphReadResult,
   type ApplyInput,
+  type ApplyResult,
 } from "@madarch/contract-graph/operations";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import {
@@ -211,7 +212,11 @@ const buildReadOp = (rt: OpRuntime): OperationSpec =>
       return { ...rt.cursors.save(page, scope, signal), items };
     },
   });
-async function applyGraphChanges(rt: OpRuntime, { requestId, changes }: ApplyInput, context: OperationContext) {
+async function applyGraphChanges(
+  rt: OpRuntime,
+  { requestId, changes }: ApplyInput,
+  context: OperationContext,
+): Promise<ApplyResult> {
   const { scope, signal } = readAccess(rt, context);
   let result: Awaited<ReturnType<Graph["apply"]>>;
   try {
@@ -222,7 +227,7 @@ async function applyGraphChanges(rt: OpRuntime, { requestId, changes }: ApplyInp
         ? error.outcome
         : undefined;
     const parsed = graphApplyResult.shape.outcome.safeParse(raw);
-    return { outcome: parsed.success ? parsed.data : ("unknown" as const) };
+    return { outcome: parsed.success ? parsed.data : "unknown" };
   }
   return graphApplyResult.parse(result);
 }
