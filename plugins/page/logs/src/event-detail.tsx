@@ -206,7 +206,7 @@ function EventLinks({ context, event, item, names }: EventLinksProps) {
   const endpoints = edgeEndpoints(event);
   return (
     <div className="flex flex-wrap gap-2">
-      {item.href ? (
+      {item.href && !item.domain ? (
         <Button variant="outline" href={item.href}>
           {t("open-record")}
         </Button>
@@ -1293,7 +1293,7 @@ function EventCardHeader({
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const CopyKey = context.component<UiCopyKeyProps>("ui.copy-key");
   const idLabel = event.topic === "operation.receipt" ? t("receipt-id") : t("event-id");
-  const description = item.code && item.title !== item.code ? { description: item.title } : {};
+  const description = !item.domain && item.code && item.title !== item.code ? { description: item.title } : {};
   return (
     <PageHeader
       title={eventHeading(item)}
@@ -1303,7 +1303,7 @@ function EventCardHeader({
       metadata={
         <>
           <span>{preciseTime(event.occurredAt) ?? item.time}</span>
-          <CopyKey value={event.id} label={idLabel} />
+          {item.domain ? <span>{item.author}</span> : <CopyKey value={event.id} label={idLabel} />}
         </>
       }
       actions={back}
@@ -1352,7 +1352,7 @@ function EventCard({
   return (
     <section className="flex min-w-0 flex-col gap-4">
       <EventCardHeader context={context} event={event} item={item} operationId={operationId} back={back} />
-      <KpiCards context={context} item={item} event={event} />
+      {!item.domain ? <KpiCards context={context} item={item} event={event} /> : null}
       <EventContextSections context={context} event={event} item={item} names={names} />
       <EventLinks context={context} event={event} item={item} names={names} />
       <Disclosure label={t("technical-json")}>
