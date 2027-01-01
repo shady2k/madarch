@@ -2,41 +2,13 @@ import { graphOperation, graphTypesInput, graphTypesResult, type TypesInput } fr
 import { typesSchema } from "./graph-operations.operation-schemas.ts";
 import { groundedRequirementExample } from "./write.ts";
 import type {
-  EntityDependencies,
+  EntitySchemaMetadata as Schema,
   EntityWriteAction,
   OperationContext,
   OperationSpec,
 } from "@madarch/contract-operations";
 
-type Requirement = { target: string | readonly string[]; count: number; targetOwnerRelation?: string };
-type DirectedRelation = { relation?: string; from: string; to: string };
-type GroundingRelation = {
-  targets: readonly string[];
-  targetContext?: Readonly<Record<string, readonly { target: string }[]>>;
-};
-type Schema = {
-  title?: string;
-  kind?: string;
-  collection?: NonNullable<OperationSpec["collection"]>;
-  menu?: string;
-  idPrefix?: string;
-  keyEdge?: { target: string; relationType: string; optional?: boolean; requiredForFill?: boolean };
-  dag?: EntityDependencies;
-  directedRelations?: { outgoing: readonly DirectedRelation[]; inverse: readonly DirectedRelation[] };
-  grounding?: {
-    requiredRelations?: readonly GroundingRelation[];
-    allowedReferenceTargets?: Readonly<Record<string, readonly string[]>>;
-  };
-  relations?: {
-    exact?: readonly { relation: string; to: string }[];
-    managed?: readonly string[];
-    keyOnly?: readonly string[];
-    in?: readonly string[];
-    out?: readonly string[];
-    required?: Readonly<Record<string, Requirement>>;
-    endpoints?: Readonly<Record<string, readonly [readonly string[], readonly string[]]>>;
-  };
-};
+type DirectedRelation = NonNullable<Schema["directedRelations"]>["outgoing"][number];
 
 function prerequisites(schema: Schema, visible: ReadonlySet<string>) {
   const key = schema.keyEdge;
@@ -227,14 +199,13 @@ function describeCollection(schema: Schema, type: string, context: OperationCont
 function discover({ type, query }: TypesInput, context: OperationContext) {
   const visible = context.visibleEntitySchemas?.() ?? new Map<string, never>();
   if (type !== undefined) {
-    const schema = visible.get(type) as Schema | undefined;
+    const schema = visible.get(type);
     return schema ? detail(type, schema, new Set(visible.keys()), context) : unavailable(context);
   }
   const needle = query?.toLowerCase() ?? "";
   const types = [...visible]
     .sort(([a], [b]) => a.localeCompare(b))
-    .flatMap(([id, raw]) => {
-      const schema = raw as Schema;
+    .flatMap(([id, schema]) => {
       const title = schema.title ?? schema.menu ?? id;
       const matches =
         [id, title].some((value) => value.toLowerCase().includes(needle)) ||
