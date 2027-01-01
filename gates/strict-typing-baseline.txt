@@ -441,9 +441,6 @@ plugins/page/logs/src/events.tsx	strict-typing/string-operation-filter	162001498
 plugins/page/logs/src/events.tsx	strict-typing/string-operation-filter	869bbca77a27e603ddce8e1d
 plugins/page/logs/src/events.tsx	strict-typing/unknown	7e89bac56a8c3f28039d3ae9
 plugins/page/logs/src/feed-data.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/page/logs/src/feed-data.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/page/logs/src/feed-data.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/page/logs/src/feed-data.ts	strict-typing/unknown	b7c0d381be2b9a43cfdb2664
 plugins/page/logs/src/feed-types.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/logs/src/json-format.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/page/logs/src/messages.ts	strict-typing/string-operation-filter	394b105d6cfdb36a0d989f49
