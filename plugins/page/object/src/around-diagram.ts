@@ -127,9 +127,13 @@ function buildDiagramGraph(groups: readonly AroundDiagramGroup[]): DiagramGraph 
   return { nodes: [...nodeMap.values()], edges };
 }
 
-export function buildAroundMermaid(title: string, groups: readonly AroundDiagramGroup[]): string {
+export function buildAroundMermaid(
+  title: string,
+  groups: readonly AroundDiagramGroup[],
+  direction: "LR" | "TD" = "LR",
+): string {
   const graph = buildDiagramGraph(groups);
-  const lines = ["graph LR", `  center["${escapeMermaid(title)}"]`];
+  const lines = [`graph ${direction}`, `  center["${escapeMermaid(title)}"]`];
   for (const node of graph.nodes) {
     lines.push(`  ${node.id}["${escapeMermaid(node.label)}"]`);
   }
@@ -220,10 +224,11 @@ export function buildAroundDiagramEngines(
   title: string,
   diagramTitle: string,
   groups: readonly AroundDiagramGroup[],
+  mermaidDirection: "LR" | "TD" = "LR",
 ): readonly AroundDiagramEngine[] {
   return [
     { id: "likec4", label: "LikeC4", format: "likec4", source: buildAroundLikeC4(title, groups) },
-    { id: "mermaid", label: "Mermaid", format: "mermaid", source: buildAroundMermaid(title, groups) },
+    { id: "mermaid", label: "Mermaid", format: "mermaid", source: buildAroundMermaid(title, groups, mermaidDirection) },
     { id: "archify", label: "Archify", format: "archify", source: buildAroundArchify(title, diagramTitle, groups) },
   ];
 }

@@ -109,6 +109,8 @@
   "fragment-approve-source": "Evidence to confirm",
   "fragment-quote-heading": "Quote · Verbatim",
   "fragment-quote-reported-by": "Reported by agent {{agent}}",
+  "fragment-quote-reported-by-unknown": "Reported by agent",
+  "fragment-evidence-title": "Evidence",
   "fragment-open-quote": "Open quote",
   "collapse-relations": "Collapse relations",
   "expand-relations": "Show relations",

@@ -109,6 +109,8 @@
   "fragment-approve-source": "Основание для подтверждения",
   "fragment-quote-heading": "Цитата · Дословно",
   "fragment-quote-reported-by": "Передал агент {{agent}}",
+  "fragment-quote-reported-by-unknown": "Передал агент",
+  "fragment-evidence-title": "Основание",
   "fragment-open-quote": "Открыть цитату",
   "collapse-relations": "Свернуть связи",
   "expand-relations": "Показать связи",

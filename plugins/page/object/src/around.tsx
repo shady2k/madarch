@@ -302,6 +302,27 @@ function activateAroundNode(root: HTMLElement | null, groups: readonly RelationG
   if (group) focusAroundGroup(root, group.id);
 }
 
+function useCompactViewport(): boolean {
+  const [compact, setCompact] = useState(() =>
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(max-width: 740px)").matches
+      : false,
+  );
+  useEffect(() => {
+    if (typeof window === "undefined" || typeof window.matchMedia !== "function") return undefined;
+    const mq = window.matchMedia("(max-width: 740px)");
+    const onChange = (e: MediaQueryListEvent) => {
+      setCompact(e.matches);
+    };
+    setCompact(mq.matches);
+    mq.addEventListener("change", onChange);
+    return () => {
+      mq.removeEventListener("change", onChange);
+    };
+  }, []);
+  return compact;
+}
+
 function AroundDiagram({
   context,
   title,
@@ -314,8 +335,13 @@ function AroundDiagram({
   const DiagramFrame = context.component<UiDiagramFrameProps>("ui.diagram-frame");
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const diagramTitle = t("around-diagram");
+  const compact = useCompactViewport();
+  const mermaidDirection = compact ? "TD" : "LR";
   const input = useMemo(() => groups.map(toAroundDiagramGroup), [groups]);
-  const engines = useMemo(() => buildAroundDiagramEngines(title, diagramTitle, input), [title, diagramTitle, input]);
+  const engines = useMemo(
+    () => buildAroundDiagramEngines(title, diagramTitle, input, mermaidDirection),
+    [title, diagramTitle, input, mermaidDirection],
+  );
   const nodeKeys = useMemo(() => aroundDiagramTargets(input), [input]);
   const root = useRef<HTMLDivElement>(null);
   const mermaidSource = engines.find((engine) => engine.id === "mermaid")?.source ?? "";

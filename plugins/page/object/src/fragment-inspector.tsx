@@ -504,6 +504,14 @@ function resolveDirectHref(context: UiComponentContext, source: FragmentSource):
   return ref ? targetHref({ kind: "object", ref }) : undefined;
 }
 
+const RAW_AGENT_ID = /^(?:(?:principal|agent)[-_])?[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function reportedByText(agent: string): string {
+  const trimmed = agent.trim();
+  if (!trimmed || RAW_AGENT_ID.test(trimmed)) return t("fragment-quote-reported-by-unknown");
+  return t("fragment-quote-reported-by", { agent: trimmed });
+}
+
 function QuoteSource({ context, source }: { readonly context: UiComponentContext; readonly source: FragmentSource }) {
   const Button = context.component<UiButtonProps>("ui.button");
   const href = resolveDirectHref(context, source);
@@ -518,7 +526,7 @@ function QuoteSource({ context, source }: { readonly context: UiComponentContext
         <div className="flex flex-col gap-0.5 text-caption text-secondary">
           {source.quoteAuthor ? <span data-quote-author="">{source.quoteAuthor}</span> : null}
           {source.quoteReportedBy ? (
-            <span data-quote-reported-by="">{t("fragment-quote-reported-by", { agent: source.quoteReportedBy })}</span>
+            <span data-quote-reported-by="">{reportedByText(source.quoteReportedBy)}</span>
           ) : null}
         </div>
       ) : null}
@@ -909,9 +917,7 @@ function FragmentText({ context, text }: { readonly context: UiComponentContext;
 }
 
 const inspectorHeading = (address: FragmentAddress) =>
-  address.step && address.order
-    ? t("step-inspector", { order: String(address.order) })
-    : (address.label ?? t("fragment-inspector-title"));
+  address.step && address.order ? t("step-inspector", { order: String(address.order) }) : t("fragment-evidence-title");
 
 type FragmentInspectorProps = {
   readonly context: UiComponentContext;
