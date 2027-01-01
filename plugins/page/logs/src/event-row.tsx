@@ -406,8 +406,9 @@ function fillProgress(item: EventItem) {
     counters: progressLabel(progress),
   };
 }
-function progressLabel(progress?: Record<string, unknown>) {
-  const [processed, total] = [progress?.processed, progress?.total];
+function progressLabel(progress?: object) {
+  if (!progress || !("processed" in progress) || !("total" in progress)) return undefined;
+  const { processed, total } = progress;
   if (typeof processed !== "number" || typeof total !== "number") return undefined;
   return t("fill-progress", { processed, total });
 }
