@@ -1,3 +1,5 @@
+import type { GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { captureFixtureUi } from "../test-support/ui-fixture-component.ts";
 import PageLoadingPlugin from "../plugins/ui/page-loading/src/browser.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
 import TableView from "../plugins/ui/table/src/browser.tsx";
@@ -7,7 +9,6 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { installLocalization, type Localization } from "../packages/contracts/i18n/src/index.ts";
 import type { OperationDescriptor } from "../packages/contracts/operations/src/index.ts";
-import type { UiModule } from "../packages/contracts/ui/src/index.ts";
 import { __modules } from "../plugins/interface/web/src/platform-runtime.ts";
 import { UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
@@ -20,7 +21,7 @@ import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
-import { createThemeDefault } from "../plugins/ui/theme-default/src/index.ts";
+import { createThemeDefault, themeDefaultUi } from "../plugins/ui/theme-default/src/index.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import PluginDirectory from "../plugins/ui/plugin-directory/src/browser.tsx";
 import PluginSwitch from "../plugins/ui/plugin-switch/src/browser.tsx";
@@ -49,9 +50,7 @@ import TypeDefinitionPlugin from "../plugins/ui/type-definition/src/browser.tsx"
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const { createRoot } = __modules["react-dom/client"] as {
-  readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
-};
+const { createRoot } = __modules["react-dom/client"] as typeof import("react-dom/client");
 
 const loc = (o: string) =>
   Object.fromEntries(
@@ -119,7 +118,7 @@ const WIDGETS = Object.entries({
   "ui.type-definition": TypeDefinitionPlugin,
   "page.catalog": CatalogView,
 });
-const REPLIES: Readonly<Record<string, unknown>> = {
+const REPLIES: Readonly<Record<string, GraphRow>> = {
   "fixture-query.list": { items: [{ id: "glossary", sourceOperation: "glossary-term.list" }] },
   "workspace.plugins": {
     plugins: [
@@ -159,8 +158,8 @@ const makeI18n = (lang: "en" | "ru"): Localization => ({
   },
 });
 function wrappedInput(p: Parameters<typeof InputPlugin>[0]) {
-  const { onChange, ...rest } = (p.props ?? {}) as Record<string, unknown>;
-  const props = { ...rest, onInput: onChange } as NonNullable<Parameters<typeof InputPlugin>[0]["props"]>;
+  const { onChange, ...rest } = p.props ?? {};
+  const props = { ...rest, onInput: onChange };
   return InputPlugin({ ...p, props });
 }
 async function mountCatalog(lang: "en" | "ru" = "en", hash = "#catalog") {
@@ -202,12 +201,7 @@ async function mountCatalog(lang: "en" | "ru" = "en", hash = "#catalog") {
   };
 }
 void test("theme compiler emits the responsive area column and no permanent detail split", async () => {
-  let themeMod: UiModule | undefined;
-  void createThemeDefault().setup({
-    provide: (_t: unknown, v: unknown) => {
-      themeMod = Array.isArray(v) ? (v[0] as UiModule) : (v as UiModule);
-    },
-  } as never);
+  const [themeMod] = captureFixtureUi(createThemeDefault(), themeDefaultUi.name);
   assert.ok(themeMod);
   const files = [
     ...["browser", "parts", "list-parts"].map((n) => `plugins/page/catalog/src/${n}.tsx`),
@@ -219,7 +213,7 @@ void test("theme compiler emits the responsive area column and no permanent deta
     "plugins/ui/tabs/src/tab-item.tsx",
   ];
   const provider = createThemeCssProvider(
-    () => (themeMod ? [themeMod] : []),
+    () => [themeMod],
     () => Promise.resolve(files.map((file) => readFileSync(file, "utf8"))),
   );
   const css = await (await provider()).text();

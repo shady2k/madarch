@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { z } from "zod";
+import { graphValue } from "../packages/contracts/graph/src/index.ts";
 import {
   buildCatalogDependenciesHandler,
   buildCatalogDependencyDiagram,
@@ -98,12 +100,11 @@ void test("generates likec4, mermaid, and valid archify sources for clustered gr
     result.engines.map((e) => e.id),
     ["likec4", "mermaid", "archify"],
   );
-  const archifyJson = JSON.parse(result.engines.find((e) => e.id === "archify")?.source ?? "{}") as {
-    diagram_type?: string;
-    components?: unknown[];
-  };
+  const archifyJson = z
+    .object({ diagram_type: z.string(), components: graphValue.array() })
+    .parse(JSON.parse(result.engines.find((e) => e.id === "archify")?.source ?? "{}"));
   assert.equal(archifyJson.diagram_type, "architecture");
-  assert.equal(archifyJson.components?.length, result.nodes.length);
+  assert.equal(archifyJson.components.length, result.nodes.length);
 });
 
 function findArchifyComponent(result: ReturnType<typeof buildCatalogDependencyDiagram>, id: string) {
