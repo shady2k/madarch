@@ -13,8 +13,8 @@ const idPrefixValue = /^[A-Z][A-Z0-9]*$/;
 
 type StateValue = string | number | boolean | null | undefined | object;
 type StateRecord = Readonly<Record<string, StateValue>>;
-export function parseIdPrefixes(raw: StateValue): IdPrefixMap {
-  const config = record(raw);
+export function parseIdPrefixes(raw: unknown): IdPrefixMap {
+  const config = record(raw as StateValue);
   if (!config) throw new Error("Invalid idPrefixes configuration");
   const out: Record<string, string> = {};
   for (const [type, prefix] of Object.entries(config)) {

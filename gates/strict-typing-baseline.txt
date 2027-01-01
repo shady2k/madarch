@@ -195,6 +195,7 @@ packages/contracts/ui/src/helpers.ts	strict-typing/unknown	a4a93b9db080c2d9e245b
 packages/contracts/ui/src/helpers.ts	strict-typing/unknown	a9168972526280ccbd6593e9
 packages/contracts/ui/src/helpers.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 packages/contracts/ui/src/helpers.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
+packages/contracts/ui/src/layout.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 packages/contracts/ui/src/navigation-components.ts	strict-typing/unknown	ac11667fdac85d9e897e9989
 packages/contracts/ui/src/navigation-components.ts	strict-typing/unknown	ac11667fdac85d9e897e9989
 packages/contracts/ui/src/navigation-components.ts	strict-typing/unknown	ac11667fdac85d9e897e9989
@@ -248,6 +249,7 @@ packages/contracts/ui/src/target.ts	strict-typing/unknown	e9315cee58a0f5f537f3d5
 packages/contracts/ui/src/type-presentation.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 packages/contracts/ui/src/workspace-navigation.ts	strict-typing/unknown	1fadac5175a354f44d8ac817
 packages/contracts/ui/src/workspace-navigation.ts	strict-typing/unknown	984ec420adfae8f955acbcc0
+packages/contracts/workspace-state/src/index.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 packages/contracts/workspace-state/src/index.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 packages/contracts/workspace-state/src/index.ts	strict-typing/unknown	18530be1c7b8fd460416d367
 packages/entity-runtime/src/domain-pack.ts	strict-typing/double-cast	37aeb97f87d787346b9e0666

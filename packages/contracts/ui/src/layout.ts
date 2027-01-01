@@ -43,9 +43,7 @@ interface WalkState {
 type LayoutValue = string | number | boolean | null | undefined | object;
 type LayoutRecord = Readonly<Record<string, LayoutValue>>;
 const detailText = (v: LayoutValue): string =>
-  typeof v === "string" || typeof v === "number" || typeof v === "boolean" || v === null || v === undefined
-    ? String(v)
-    : JSON.stringify(v);
+  typeof v === "object" && v !== null ? Object.prototype.toString.call(v) : String(v);
 
 function isPlain(value: LayoutValue): value is LayoutRecord {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return false;
@@ -160,14 +158,15 @@ function validateRegions(regions: ReadonlySet<Region>, mode: UiLayout["mode"]): 
 }
 
 export function validateLayout(
-  raw: LayoutValue,
+  raw: unknown,
   schema: UiObjectSchema,
   available: LayoutAvailable,
 ): LayoutValidationResult {
-  if (!isPlain(raw)) return fail("invalid-layout");
-  const error = layoutHeaderError(raw);
+  const candidate = raw as LayoutValue;
+  if (!isPlain(candidate)) return fail("invalid-layout");
+  const error = layoutHeaderError(candidate);
   if (error) return { ok: false, reason: error };
-  const mode = raw.mode as UiLayout["mode"];
+  const mode = candidate.mode as UiLayout["mode"];
   const st: WalkState = {
     schema,
     available,
@@ -178,11 +177,11 @@ export function validateLayout(
     active: new WeakSet(),
     count: 0,
   };
-  const err = walkNode(raw.root, 0, st);
+  const err = walkNode(candidate.root, 0, st);
   if (err) return { ok: false, reason: err };
   const regionError = validateRegions(st.regions, mode);
   if (regionError) return { ok: false, reason: regionError };
-  return { ok: true, layout: { version: "1.0.0", ...(mode ? { mode } : {}), root: raw.root as LayoutNode } };
+  return { ok: true, layout: { version: "1.0.0", ...(mode ? { mode } : {}), root: candidate.root as LayoutNode } };
 }
 
 export function selectLayout(schema: UiObjectSchema, available: LayoutAvailable): LayoutSelection {
