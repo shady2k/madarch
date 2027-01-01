@@ -1,7 +1,7 @@
 import type * as C from "@madarch/contract-auth";
-import type { Storage } from "@madarch/contract-storage";
+import type { Storage, StorageTransaction } from "@madarch/contract-storage";
 import * as SQL from "./oauth-statements.ts";
-type Row = Readonly<Record<string, unknown>>;
+type Row = Awaited<ReturnType<StorageTransaction["query"]>>["rows"][number];
 type Tx = Parameters<Parameters<Storage["transaction"]>[1]>[0];
 type Tokens = Promise<C.OAuthIssuedGrant | undefined>;
 const date = (v: unknown) => (v as Date).toISOString();

@@ -12,17 +12,17 @@ import {
   type AuthStore,
   type Delegation,
 } from "@madarch/contract-auth";
-import { storage, type Storage } from "@madarch/contract-storage";
+import { storage, type Storage, type StorageTransaction } from "@madarch/contract-storage";
 import type { Plugin } from "@madarch/plugin-api";
 import { createOAuthStore } from "./oauth.ts";
 import { OAUTH_DDL } from "./oauth-statements.ts";
 import * as SQL from "./statements.ts";
 import { INSPECT_ACCESS } from "./oauth-statements.ts";
 
-type Row = Readonly<Record<string, unknown>>;
+type Row = Awaited<ReturnType<StorageTransaction["query"]>>["rows"][number];
 const date = (v: unknown) => (v as Date).toISOString();
 const id = (row?: Row) => (typeof row?.id === "string" ? row.id : undefined);
-const nullish = (value: unknown) => (value === undefined ? null : value);
+const nullish = <T>(value: T | undefined) => (value === undefined ? null : value);
 const trimmed = (value: unknown) => (typeof value === "string" && value.trim() ? value.trim() : undefined);
 const bind = (d: Delegation) => [d.principalId, d.workspaceId, d.name, d.actions, d.types, d.expiresAt ?? null];
 const ACTIONS = new Set<AuthAction>(["read", "create", "update", "delete"]);
@@ -87,8 +87,8 @@ type StoreRun = (
   sig: AbortSignal,
   changed: ((handle: symbol, rows: readonly Row[]) => Promise<void>) | undefined,
   sql: string,
-  ...p: unknown[]
-) => Promise<readonly Readonly<Record<string, unknown>>[]>;
+  ...p: (string | readonly string[] | null)[]
+) => Promise<readonly Row[]>;
 function pairingStore(
   run: StoreRun,
   publish: Publisher,
