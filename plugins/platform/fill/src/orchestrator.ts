@@ -452,7 +452,7 @@ function createEmitter(
   };
 }
 function createWriteLock() {
-  let chain: Promise<unknown> = Promise.resolve();
+  let chain = Promise.resolve();
   return <T>(fn: () => Promise<T>): Promise<T> => {
     const next = chain.then(fn, fn);
     chain = next.then(
