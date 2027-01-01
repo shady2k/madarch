@@ -978,7 +978,6 @@ plugins/entity/saved-view/src/view-parse.ts	strict-typing/unknown	0c8bff5fe7515e
 plugins/entity/saved-view/src/view-parse.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/entity/saved-view/src/view-parse.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/entity/saved-view/src/view-parse.ts	strict-typing/unknown	862d1baf313378fbc45ca6d6
-plugins/entity/statement/src/index.ts	strict-typing/unknown	958b61a7043786bac7273f61
 plugins/entity/statement/src/sources.ts	strict-typing/unknown	5c5a35f86ce5bcf139f9db92
 plugins/entity/statement/src/sources.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/entity/statement/src/sources.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7

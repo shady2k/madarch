@@ -23,11 +23,11 @@ const base = defineEntity({
 });
 export const entityStatement = base.token;
 type Options = Parameters<typeof base.create>[0];
-type Handler = (a: Access, i: Data) => Promise<unknown>;
+type Handler<Result> = (a: Access, i: Data) => Promise<Result>;
 const now = () => new Date().toISOString();
 const query =
-  (ctx: PluginContext, o: Options, fn: Handler): OperationSpec["handler"] =>
-  (input, context) => {
+  <Result>(ctx: PluginContext, o: Options, fn: Handler<Result>) =>
+  (...[input, context]: Parameters<OperationSpec["handler"]>): Promise<Result> => {
     const backend = ctx.get(graph);
     if (!backend) throw new Error("Missing graph");
     const signal = AbortSignal.any([ctx.signal, context.signal]);
@@ -42,11 +42,11 @@ const STATEMENT_OP_TITLES: Readonly<Record<string, readonly [string, string]>> =
   invalidate: ["Invalidate statements", "Отзыв утверждений"],
   "recheck-source": ["Recheck statements from source", "Перепроверка утверждений по источнику"],
 };
-const custom = (
+const custom = <Result>(
   ctx: PluginContext,
   o: Options,
   s: string,
-  fn: Handler,
+  fn: Handler<Result>,
   inputSchema: OperationSpec["inputSchema"],
   mode: "read" | "write" = "read",
 ): OperationSpec => {
@@ -62,23 +62,21 @@ const custom = (
     handler: query(ctx, o, fn),
   };
 };
-const simpleRead =
-  (op: OperationSpec): Handler =>
-  async (a, raw) => {
-    const result = await op.handler(raw, { ...a.context, signal: a.signal });
-    if (result === null) return null;
-    const r = record(result);
-    const rows = r["items"];
-    if (Array.isArray(rows)) {
-      const items = await redactFragmentRefsOnNodes(
-        a,
-        rows.map((row) => publicNode(record(row))),
-      );
-      return { items, total: r["total"] };
-    }
-    const [entity] = await redactFragmentRefsOnNodes(a, [publicNode(record(r["entity"]))]);
-    return { entity };
-  };
+const simpleRead = (op: OperationSpec) => async (a: Access, raw: Data) => {
+  const result = await op.handler(raw, { ...a.context, signal: a.signal });
+  if (result === null) return null;
+  const r = record(result);
+  const rows = r["items"];
+  if (Array.isArray(rows)) {
+    const items = await redactFragmentRefsOnNodes(
+      a,
+      rows.map((row) => publicNode(record(row))),
+    );
+    return { items, total: r["total"] };
+  }
+  const [entity] = await redactFragmentRefsOnNodes(a, [publicNode(record(r["entity"]))]);
+  return { entity };
+};
 const withExpectedApprovalSchema = (op: OperationSpec): OperationSpec => ({ ...op, inputSchema: statementUpdateInput });
 function decorate(ctx: PluginContext, o: Options, op: EntityOperationSpec): OperationSpec {
   if (op.recordAction === "get") return { ...op, handler: query(ctx, o, get) };
