@@ -5,6 +5,7 @@ import {
   type AiRunEvent,
   type AiRunResult,
   type AiTool,
+  type AiToolExecutor,
 } from "@madarch/contract-ai";
 import type * as F from "@madarch/contract-fill";
 import type { Operations, RunPrincipal } from "@madarch/contract-operations";
@@ -98,7 +99,7 @@ export async function runAgentSession(
     lastDenied = trimmed;
     opts.onToolDenied?.(trimmed);
   };
-  const readTool = (n: string, a: unknown, sg: AbortSignal) => {
+  const readTool: F.FillAgentSessionInput["readTool"] = (n, a, sg) => {
     if (!allow.has(n)) {
       const msg = `Graph read unavailable: ${registered.has(n) ? n : "unknown"}`;
       recordDenied(msg);
@@ -124,6 +125,7 @@ export async function runAgentSession(
     ...(opts.frontier?.length ? { frontier: opts.frontier } : {}),
     ...(opts.handoff ? { handoff: opts.handoff } : {}),
   });
+  const executeTool: AiToolExecutor = (call, signal) => readTool(call.tool, call.args, signal);
   const open = {
     runId: rp.runId,
     ...(opts.sessionId ? { sessionId: opts.sessionId } : {}),
@@ -136,8 +138,7 @@ export async function runAgentSession(
     },
     tools,
     principal: rp,
-    executeTool: (c: { tool: string; args: Readonly<Record<string, unknown>> }, sg: AbortSignal) =>
-      readTool(c.tool, c.args, sg),
+    executeTool,
     onToolDenied: recordDenied,
     ...(i.budget ? { budget: i.budget } : {}),
   };
