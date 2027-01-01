@@ -199,7 +199,7 @@ const test = (name: string, run: (f: Fixture) => Promise<void>) =>
   });
 void test("rejects a statement write when one fragment reference is malformed", async ({ upsert }) => {
   await assert.rejects(
-    upsert("invalid-refs", {
+    upsert("Invalid references", {
       fragmentRefs: JSON.stringify([
         { targetId: source, surface: "Source", occurrence: 0 },
         { targetId: source, surface: "Invalid", occurrence: -1 },
@@ -407,7 +407,7 @@ void test("restricts grounded-in via relations.exact, allows ADR, rejects accoun
   upsert,
   link,
 }) => {
-  const row = await upsert("grounding-guard");
+  const row = await upsert("Grounding guard");
   await assert.rejects(link(row.id, "account-alice"), { code: "statement_evidence_target_person_or_account" });
   await assert.rejects(link(row.id, "person-bob"), { code: "statement_evidence_target_person_or_account" });
   await assert.rejects(link(row.id, "task-1"), { code: "statement_evidence_target_invalid" });
@@ -499,7 +499,8 @@ void test("graph.write rejects grounded-in -> account/person with quote hint and
   await k.start();
   try {
     const call = statementKernelCalls((run) => k.use(operations, run));
-    const stmtRow = (await call(stmt.upsert, { ...draft("gw-stmt"), requestId: crypto.randomUUID() })).value.entity;
+    const stmtRow = (await call(stmt.upsert, { ...draft("Graph write statement"), requestId: crypto.randomUUID() }))
+      .value.entity;
     const rawWrite = (input: unknown) =>
       k.use(operations, (o) => o.invoke("graph.write", input)) as Promise<{
         outcome: string;
@@ -553,7 +554,7 @@ void test("does not disclose existence or type of hidden grounded-in targets to 
   upsert,
   link,
 }) => {
-  const row = await upsert("non-disclosure");
+  const row = await upsert("Non disclosure");
   host.set("fixture", "statement-test", ["statement.read", "statement.write", "file.read"]);
   for (const target of ["account-alice", "person-bob", "task-1", "account-missing"]) {
     await assert.rejects(link(row.id, target), { code: "statement_evidence_source_unavailable" });

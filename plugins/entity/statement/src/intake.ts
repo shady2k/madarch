@@ -1,3 +1,5 @@
+import { proposedStatementName } from "@madarch/contract-graph";
+
 type IntakeEvidence = Readonly<{
   source?: string;
   path?: string;
@@ -38,7 +40,7 @@ async function proposal({
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(payload));
   const digest = Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
   return {
-    name: `fill-${digest}`,
+    name: proposedStatementName(text, digest),
     page: "fill",
     section: null,
     order: 0,
