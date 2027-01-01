@@ -28,10 +28,11 @@ const legacyKeyEids = async (s: S.EntitySchema, id: string, o?: string) => {
   const pair = edge.side === "from" ? ([id, o] as const) : ([o, id] as const);
   return Promise.all(edge.legacyRelationTypes.map((rel) => edgeId(rel, ...pair)));
 };
-function parseRequired(s: S.EntitySchema, raw: unknown) {
-  if (s.relations.required) return S.record(raw ?? {});
-  if (raw !== undefined) throw new Error("Unexpected requiredRelations");
-  return undefined;
+function splitRequiredRelations(s: S.EntitySchema, input: RecordData) {
+  const { requiredRelations, ...rest } = input;
+  if (s.relations.required) return { rest, required: S.record(requiredRelations ?? {}) };
+  if (requiredRelations !== undefined) throw new Error("Unexpected requiredRelations");
+  return { rest, required: undefined };
 }
 async function legacyIdsFor(s: S.EntitySchema, keys: readonly string[], ro?: string) {
   const legacyId = s.legacyUnscopedId && ro ? await entityId(s.prefix, [...keys, null]) : undefined;
@@ -39,8 +40,8 @@ async function legacyIdsFor(s: S.EntitySchema, keys: readonly string[], ro?: str
   return { legacyId, legacyOwnerEdgeId };
 }
 async function parseWrite(s: S.EntitySchema, input: RecordData) {
-  const { ownerId, ownerEvidence, requiredRelations, ...rest } = input;
-  const required = parseRequired(s, requiredRelations);
+  const { rest: inputFields, required } = splitRequiredRelations(s, input);
+  const { ownerId, ownerEvidence, ...rest } = inputFields;
   const { fields: raw, prov } = S.splitProvenance(rest, s);
   const fields = S.validateFields(s, raw, false);
   const ro = S.parseOwner(s, ownerId);
@@ -103,7 +104,6 @@ const idsOf = ({ id, ro, keyEdgeId, legacyKeyEdgeIds, legacyId, legacyOwnerEdgeI
   ...(keyEdgeId ? [`edge:${keyEdgeId}`] : []),
   ...legacyKeyEdgeIds.map((eid) => `edge:${eid}`),
 ];
-const det = (c: Node | undefined, v: unknown) => (c?.["fillMode"] === "deterministic" && v === "agent" ? c : undefined);
 const sameNode = (s: S.EntitySchema, p: PW, cur: Node | undefined, cand: RecordData): cur is Node =>
   cur !== undefined && S.sameProps(cur, cand, [...Object.keys(s.fields), ...Object.keys(p.prov)]);
 const hasActiveEdge = (snap: Snapshot, eid?: string): boolean => Boolean(eid && snap.edges.get(eid)?.active);
@@ -124,7 +124,8 @@ function checkedOwner(s: S.EntitySchema, p: PW, snap: Snapshot, cur?: Node) {
   if (cur && cur.entityType !== s.prefix) checkCur(s, cur, p.id, true);
   return s.keyEdge ? keyOwner(snap, s.keyEdge, p.ro) : undefined;
 }
-const retained = (upsert: boolean, cur: Node | undefined, mode: unknown) => (upsert ? det(cur, mode) : undefined);
+const retained = (upsert: boolean, cur: Node | undefined, agent: boolean) =>
+  upsert && agent && cur?.["fillMode"] === "deterministic" ? cur : undefined;
 const allowsUnchanged = (s: S.EntitySchema, upsert: boolean) => upsert || s.idempotentCreate === true;
 const writeIds = (p: PW, plan?: Awaited<ReturnType<typeof planRequired>>) => [...idsOf(p), ...(plan?.ids ?? [])];
 const relationPlan = (rt: Runtime, a: Access, s: S.EntitySchema, p: PW, id = p.id) =>
@@ -167,7 +168,7 @@ function prepare(
 ): PreparedWrite {
   const { targetId, targetCur, effectiveP } = effectiveTarget(p, snap, id, cur);
   const owner = checkedOwner(s, effectiveP, snap, targetCur);
-  const kept = retained(upsert, targetCur, effectiveP.prov["fillMode"]);
+  const kept = retained(upsert, targetCur, effectiveP.prov["fillMode"] === "agent");
   if (kept) return { changes: [], item: { id: targetId, changed: false }, value: { entity: kept, unchanged: true } };
   const required = requiredChanges(plan, snap, targetId, owner, meta, effectiveP.prov);
   const legacyDeactivations = owner ? deactivateLegacyEdges(effectiveP, snap, meta) : [];
@@ -182,8 +183,10 @@ function prepare(
   return { changes, item: { id: targetId, changed: true }, value: { entity, unchanged: false } };
 }
 const writeMeta = (rt: Runtime, c: OperationContext) => ({ updatedAt: rt.now(), updatedBy: operationActor(c) });
-const identifierText = (value: unknown): string | undefined =>
-  typeof value === "string" && value.trim() ? value : undefined;
+function storedIdentifier(node: Node | undefined): string | undefined {
+  const value = node?.["identifier"];
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
 const missingIdentifier = (row: RecordData): boolean => {
   const value = row["identifier"];
   if (value === undefined || value === null) return true;
@@ -216,7 +219,7 @@ async function autoIdentifier(
 type WriteHit = { readonly id: string; readonly cur?: Node | undefined };
 const currentIdentifier = (p: PW, hit: WriteHit | undefined, snap: Snapshot): string | undefined => {
   const current = hit?.cur ?? snap.nodes.get(hit?.id ?? p.id);
-  return identifierText(current?.["identifier"]);
+  return storedIdentifier(current);
 };
 async function ensureWriteIdentifier(
   rt: Runtime,
@@ -322,7 +325,7 @@ async function prepareBatchRow(
   return { p, plan, missing: ids.prefix !== undefined && missingIdentifier(p.fields) };
 }
 function withBatchIdentifier(p: PW, snap: Snapshot, prefix: string, ids: BatchIds): PW {
-  const kept = identifierText(snap.nodes.get(p.id)?.["identifier"]);
+  const kept = storedIdentifier(snap.nodes.get(p.id));
   if (kept !== undefined) return { ...p, fields: { ...p.fields, identifier: kept } };
   const known = identifierCandidates(snap.nodes.values());
   const identifier = nextIdentifier(prefix, [...ids.known, ...ids.generated, ...known]);

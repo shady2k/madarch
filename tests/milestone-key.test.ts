@@ -206,3 +206,23 @@ void test("legacy milestone named MS-1 does not collide with new identifier MS-1
     await env.kernel.stop();
   }
 });
+
+void test("agent upsert retains an existing deterministic milestone", async () => {
+  const env = await bootMilestone();
+  try {
+    const fields = { identifier: "MS-FILL", name: "Source milestone", status: "draft" };
+    await env.call("milestone.create", { ...fields, requestId: "source", fillMode: "deterministic" });
+    const before = await env.call<MsView>("milestone.resolve", { identifier: fields.identifier });
+    const result = await env.call<{ outcome: string; value: { unchanged: boolean } }>("milestone.upsert", {
+      ...fields,
+      requestId: "agent",
+      name: "Agent rewrite",
+      fillMode: "agent",
+    });
+    assert.equal(result.outcome, "committed");
+    assert.equal(result.value.unchanged, true);
+    assert.deepEqual(await env.call("milestone.resolve", { identifier: fields.identifier }), before);
+  } finally {
+    await env.kernel.stop();
+  }
+});
