@@ -77,6 +77,7 @@ export const geometryInvariantSchema = z.discriminatedUnion("kind", [
       container: z.string().min(1),
       item: z.string().min(1),
       expected: z.number().int().positive(),
+      minItems: z.number().int().positive().optional(),
       ...geometryBase,
     })
     .strict(),
@@ -86,6 +87,7 @@ export const geometryInvariantSchema = z.discriminatedUnion("kind", [
       container: z.string().min(1),
       item: z.string().min(1),
       expected: z.enum(["row", "column"]),
+      minItems: z.number().int().positive().optional(),
       ...geometryBase,
     })
     .strict(),

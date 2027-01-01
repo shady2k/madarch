@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import type { Browser } from "playwright-core";
 import { snapshot, verifyCapture } from "./screen-checks.ts";
 import { evaluateGeometryInvariants } from "./screen-geometry.ts";
-import type { GeometryInvariant, Reference } from "./screen-model.ts";
+import type { GeometryInvariant, Reference, ScreenContract } from "./screen-model.ts";
 
 const clean = `<!doctype html><main id="app">
   <span style="display:contents" data-ui-component="ui.button" data-ui-props='{"label":"Action"}'>
@@ -24,8 +25,8 @@ const entityClean1440 = `<!doctype html>
   .layout { display: flex; gap: 24px; align-items: flex-start; }
   [data-region="body"] { width: 960px; min-height: 400px; }
   [data-region="relations"] { width: 320px; min-height: 400px; }
-  [data-region="properties"] { display: grid; grid-template-columns: 1fr; gap: 8px; width: 320px; }
-  [data-region="properties"] .prop-row { height: 28px; }
+  [data-region="properties"] dl.ui-definition-list { display: grid; grid-template-columns: 1fr; gap: 8px; width: 320px; }
+  [data-region="properties"] dl.ui-definition-list > div { height: 28px; }
 </style>
 </head>
 <body>
@@ -38,9 +39,13 @@ const entityClean1440 = `<!doctype html>
       <section data-region="body">Основное тело</section>
       <section data-region="relations">
         <div data-region="properties">
-          <div class="prop-row">Статус</div>
-          <div class="prop-row">Владелец</div>
-          <div class="prop-row">Версия</div>
+          <div data-ui-component="ui.record-summary">
+            <dl class="ui-definition-list" data-variant="default">
+              <div><dt>Статус</dt><dd>Черновик</dd></div>
+              <div><dt>Владелец</dt><dd>Команда</dd></div>
+              <div><dt>Версия</dt><dd>1</dd></div>
+            </dl>
+          </div>
         </div>
       </section>
     </div>
@@ -48,25 +53,14 @@ const entityClean1440 = `<!doctype html>
 </body>
 </html>`;
 
-const entityInvariants: GeometryInvariant[] = [
-  { kind: "visible", selector: "[data-region='body']", viewports: [1440] },
-  { kind: "visible", selector: "[data-region='relations']", label: "relations-rail", viewports: [1440] },
-  {
-    kind: "position",
-    selector: "[data-region='relations']",
-    relativeTo: "[data-region='body']",
-    relation: "right-of",
-    label: "relations-right-of-body",
-    viewports: [1440],
-  },
-  {
-    kind: "columns",
-    container: "[data-region='properties']",
-    item: ".prop-row",
-    expected: 1,
-    label: "properties-single-column",
-    viewports: [1440],
-  },
+function loadEntityRecordGeometry(): GeometryInvariant[] {
+  const contract = JSON.parse(readFileSync("design/doop-spec/entity-page.json", "utf8")) as ScreenContract;
+  const record = contract.fixtures.find((fixture) => fixture.id === "record");
+  assert.ok(record?.geometry?.length, "design/doop-spec/entity-page.json record fixture must define geometry rules");
+  return record.geometry;
+}
+
+const toolbarOrderRule: GeometryInvariant[] = [
   {
     kind: "order",
     selectors: ["[data-testid='btn-edit']", "[data-testid='btn-delete']"],
@@ -74,13 +68,6 @@ const entityInvariants: GeometryInvariant[] = [
     label: "toolbar-button-order",
     viewports: [1440],
   },
-  {
-    kind: "no-overlap",
-    selectors: ["[data-region='body']", "[data-region='relations']"],
-    label: "body-relations-disjoint",
-    viewports: [1440],
-  },
-  { kind: "no-overflow", label: "document-no-overflow" },
 ];
 
 const runtimeCases = [
@@ -100,18 +87,14 @@ const geometryCases = [
   [
     "columns",
     "properties-two-columns",
-    "<style>[data-region='properties'] { grid-template-columns: 1fr 1fr !important; }</style>",
+    "<style>[data-region='properties'] dl.ui-definition-list { grid-template-columns: 1fr 1fr !important; }</style>",
   ],
   [
-    "order",
-    "swapped-toolbar-buttons",
-    "<style>.toolbar { flex-direction: row-reverse !important; justify-content: flex-end !important; }</style>",
+    "columns",
+    "properties-missing-rows",
+    "<style>[data-region='properties'] dl.ui-definition-list > div:nth-child(n+2) { display: none !important; }</style>",
   ],
-  [
-    "overlap",
-    "body-overlaps-relations",
-    "<style>[data-region='relations'] { margin-left: -120px !important; }</style>",
-  ],
+  ["overlap", "body-overlaps-relations", "<style>[data-region='relations'] { margin-left: -120px !important; }</style>"],
   [
     "overflow",
     "horizontal-overflow-1440",
@@ -146,25 +129,47 @@ async function selfTestRuntime(browser: Browser) {
   }
 }
 
+async function checkStyleCase(
+  page: import("playwright-core").Page,
+  rules: readonly GeometryInvariant[],
+  viewport: { width: number; height: number },
+  expectedCheck: string,
+  name: string,
+  css: string,
+) {
+  await page.setContent(entityClean1440);
+  await page.locator("head").evaluate((node, snippet) => {
+    node.insertAdjacentHTML("beforeend", snippet);
+  }, css);
+  const violations = await evaluateGeometryInvariants(page, rules, viewport);
+  assert.ok(
+    violations.some((v) => v.check === expectedCheck),
+    JSON.stringify({ name, check: expectedCheck, violations }),
+  );
+  return { check: `geometry:${name}`, violations };
+}
+
 async function selfTestGeometry(browser: Browser) {
   const viewport = { width: 1440, height: 900 };
+  const entityInvariants = loadEntityRecordGeometry();
   const page = await browser.newPage({ viewport });
   try {
     await page.setContent(entityClean1440);
     assert.deepEqual(await evaluateGeometryInvariants(page, entityInvariants, viewport), []);
     const results = [];
     for (const [check, name, css] of geometryCases) {
-      await page.setContent(entityClean1440);
-      await page.locator("head").evaluate((node, snippet) => {
-        node.insertAdjacentHTML("beforeend", snippet);
-      }, css);
-      const violations = await evaluateGeometryInvariants(page, entityInvariants, viewport);
-      assert.ok(
-        violations.some((v) => v.check === check),
-        JSON.stringify({ name, check, violations }),
-      );
-      results.push({ check: `geometry:${name}`, violations });
+      results.push(await checkStyleCase(page, entityInvariants, viewport, check, name, css));
     }
+    results.push(
+      await checkStyleCase(
+        page,
+        toolbarOrderRule,
+        viewport,
+        "order",
+        "swapped-toolbar-buttons",
+        "<style>.toolbar { flex-direction: row-reverse !important; justify-content: flex-end !important; }</style>",
+      ),
+    );
     return results;
   } finally {
     await page.close();

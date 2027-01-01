@@ -6,7 +6,13 @@
       "id": "catalog",
       "route": "/#catalog",
       "ready": "[data-testid='catalog-area-menu']:visible, [data-testid='catalog-area-toggle']:visible",
-      "frameIds": ["ibQ-YzOuDi", "Zwzg5RRMo3"]
+      "frameIds": ["ibQ-YzOuDi", "Zwzg5RRMo3"],
+      "geometry": [
+        {
+          "kind": "no-overflow",
+          "label": "document-no-overflow"
+        }
+      ]
     },
     {
       "id": "schema",

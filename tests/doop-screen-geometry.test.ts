@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { verifyCapture, verifyRuntime } from "../tools/doop-sync/screen-checks.ts";
 import {
@@ -10,7 +11,7 @@ import {
   verifyReferenceGeometry,
 } from "../tools/doop-sync/screen-geometry.ts";
 import { geometryInvariantSchema, routesSchema } from "../tools/doop-sync/screen-model.ts";
-import type { Instance, Reference } from "../tools/doop-sync/screen-model.ts";
+import type { Instance, Reference, Route, ScreenContract } from "../tools/doop-sync/screen-model.ts";
 
 function makeInstance(componentId: string, slot: string, x: number, y: number, w: number, h: number): Instance {
   return { componentId, slot, props: {}, bbox: { x, y, w, h }, children: [] };
@@ -153,4 +154,37 @@ void test("geometryInvariantSchema and routesSchema accept valid invariants and 
       },
     ]).success,
   );
+});
+
+void test("geometryInvariantSchema rejects non-positive minItems", () => {
+  assert.ok(
+    !geometryInvariantSchema.safeParse({
+      kind: "columns",
+      container: "[data-region='properties'] dl.ui-definition-list",
+      item: ":scope > div",
+      expected: 1,
+      minItems: 0,
+    }).success,
+  );
+});
+
+void test("every geometry rule in doop-screen-routes.json is synced into design/doop-spec/*.json", () => {
+  const routes = JSON.parse(readFileSync("design/doop-screen-routes.json", "utf8")) as Route[];
+  let checked = 0;
+  for (const route of routes) {
+    const withGeometry = route.fixtures.filter((fixture) => fixture.geometry?.length);
+    if (!withGeometry.length) continue;
+    const contract = JSON.parse(readFileSync(`design/doop-spec/${route.screenId}.json`, "utf8")) as ScreenContract;
+    for (const fixture of withGeometry) {
+      const target = contract.fixtures.find((item) => item.id === fixture.id);
+      assert.ok(target, `${route.screenId}/${fixture.id} missing in design/doop-spec/${route.screenId}.json`);
+      assert.deepEqual(
+        target.geometry,
+        fixture.geometry,
+        `${route.screenId}/${fixture.id} geometry out of sync between routes and doop-spec`,
+      );
+      checked++;
+    }
+  }
+  assert.ok(checked >= 2, "Expected at least entity-page/record and catalog/catalog geometry contracts");
 });

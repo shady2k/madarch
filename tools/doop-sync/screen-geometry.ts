@@ -295,6 +295,17 @@ function checkPositionInvariant(
   ];
 }
 
+function checkMinItems(
+  check: "columns" | "direction",
+  expected: number | "row" | "column",
+  path: string,
+  minItems: number | undefined,
+  foundItems: number,
+): Violation[] {
+  if (minItems === undefined || foundItems >= minItems) return [];
+  return [{ check, path, expected: { expected, minItems }, actual: { foundItems } }];
+}
+
 function checkColumnsInvariant(
   rule: Extract<GeometryInvariant, { kind: "columns" }>,
   result: { found: boolean; items: DomBox[] },
@@ -302,6 +313,8 @@ function checkColumnsInvariant(
 ): Violation[] {
   const path = rule.label ?? `${rule.container} > ${rule.item}`;
   if (!result.found) return [{ check: "columns", path, expected: rule.expected, actual: "container not found" }];
+  const tooFew = checkMinItems("columns", rule.expected, path, rule.minItems, result.items.length);
+  if (tooFew.length) return tooFew;
   if (result.items.length < 2) return [];
   const actual = inferColumnCount(result.items, tol);
   if (actual === rule.expected) return [];
@@ -322,6 +335,8 @@ function checkDirectionInvariant(
 ): Violation[] {
   const path = rule.label ?? `${rule.container} > ${rule.item}`;
   if (!result.found) return [{ check: "direction", path, expected: rule.expected, actual: "container not found" }];
+  const tooFew = checkMinItems("direction", rule.expected, path, rule.minItems, result.items.length);
+  if (tooFew.length) return tooFew;
   if (result.items.length < 2) return [];
   const actual = inferDirection(result.items, tol);
   if (actual === rule.expected) return [];

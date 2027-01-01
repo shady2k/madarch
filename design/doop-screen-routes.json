@@ -40,9 +40,10 @@
           },
           {
             "kind": "columns",
-            "container": "[data-region='properties']",
-            "item": ":scope > *",
+            "container": "[data-region='properties'] dl.ui-definition-list",
+            "item": ":scope > div",
             "expected": 1,
+            "minItems": 2,
             "label": "properties-single-column",
             "viewports": [1440]
           }
