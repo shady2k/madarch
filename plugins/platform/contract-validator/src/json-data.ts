@@ -2,9 +2,17 @@ import { MAX_JSON_DEPTH, type ServiceCall } from "@madarch/plugin-api";
 
 export const MAX_JSON_INPUT_NODES = 10_000;
 export type RawJsonInput = ServiceCall["args"][number];
-export type JsonData = null | boolean | number | string | JsonData[] | JsonObject;
+export type JsonData = null | boolean | number | string | readonly JsonData[] | JsonObject;
 export interface JsonObject {
   readonly [key: string]: JsonData | undefined;
+}
+
+export function isJsonArray(value: JsonData | undefined): value is readonly JsonData[] {
+  return Array.isArray(value);
+}
+
+export function isJsonObject(value: JsonData | undefined): value is JsonObject {
+  return value !== null && typeof value === "object" && !isJsonArray(value);
 }
 
 type WalkBudget = { remaining: number };
