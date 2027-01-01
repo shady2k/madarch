@@ -1,5 +1,9 @@
 import type { OperationSpec } from "@madarch/contract-operations";
-import { parseNavigation, type WorkspaceNavigation } from "@madarch/contract-workspace-state";
+import {
+  parseNavigation,
+  workspaceUpdateNavigationOperation,
+  type WorkspaceNavigation,
+} from "@madarch/contract-workspace-state";
 import { emptySchema, updateNavigationSchema } from "./workspace.operation-schemas.ts";
 import type { WorkspaceStore } from "./store.ts";
 
@@ -33,7 +37,7 @@ function readNavigation({ store, navigationDefaults }: NavigationOptions): Opera
 
 function writeNavigation({ store }: NavigationOptions): OperationSpec {
   return {
-    name: "workspace.update-navigation",
+    name: workspaceUpdateNavigationOperation.name,
     description: "Replace the ordered pages and collection view keys in the current workspace shared menu",
     locales: { en: { title: "Update workspace navigation" }, ru: { title: "Изменение навигации пространства" } },
     permission: "workspace.write",
