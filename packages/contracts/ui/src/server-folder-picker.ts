@@ -43,17 +43,19 @@ export interface ServerFolderPickerController {
   readonly dispose: () => void;
 }
 
+type FolderValue = string | number | boolean | null | undefined | object;
+
 type FolderEntryRaw = {
-  readonly name?: unknown;
-  readonly path?: unknown;
-  readonly git?: unknown;
+  readonly name?: FolderValue;
+  readonly path?: FolderValue;
+  readonly git?: FolderValue;
 };
 
 type FolderListingRaw = {
-  readonly path?: unknown;
-  readonly parent?: unknown;
-  readonly roots?: unknown;
-  readonly items?: unknown;
+  readonly path?: FolderValue;
+  readonly parent?: FolderValue;
+  readonly roots?: FolderValue;
+  readonly items?: FolderValue;
 };
 
 const EMPTY_STATE: ServerFolderPickerState = {
@@ -63,11 +65,11 @@ const EMPTY_STATE: ServerFolderPickerState = {
   busy: false,
 };
 
-function optionalString(value: unknown): string | undefined {
+function optionalString(value: FolderValue): string | undefined {
   return typeof value === "string" ? value : undefined;
 }
 
-function parseEntry(raw: unknown): UiServerFolderPickerItem | undefined {
+function parseEntry(raw: FolderValue): UiServerFolderPickerItem | undefined {
   const row = record(raw) as FolderEntryRaw | undefined;
   if (!row) return undefined;
   const name = optionalString(row.name);
@@ -76,14 +78,14 @@ function parseEntry(raw: unknown): UiServerFolderPickerItem | undefined {
   return row.git === true ? { name, path, git: true } : { name, path };
 }
 
-function parseRoots(raw: unknown): string[] | undefined {
+function parseRoots(raw: FolderValue): string[] | undefined {
   if (!Array.isArray(raw)) return undefined;
   return raw.filter((root): root is string => typeof root === "string");
 }
 
-function parseItems(raw: unknown): UiServerFolderPickerItem[] {
+function parseItems(raw: FolderValue): UiServerFolderPickerItem[] {
   if (!Array.isArray(raw)) return [];
-  return raw.flatMap((item) => parseEntry(item) ?? []);
+  return (raw as readonly FolderValue[]).flatMap((item) => parseEntry(item) ?? []);
 }
 
 export function parseServerFolderListing(raw: unknown): UiServerFolderPickerListing {
