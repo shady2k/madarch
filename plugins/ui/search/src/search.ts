@@ -28,16 +28,33 @@ export interface SearchHit {
 const ENTITY_GROUP: HitGroupMeta = { kind: "entity", groupKey: "entities", labelKey: "entities" };
 const GLOSSARY_GROUP: HitGroupMeta = { kind: "glossary", groupKey: "glossary", labelKey: "glossary" };
 
-function isJsonValue(value: unknown): value is JsonValue {
+function normalizeJson(value: unknown): JsonValue | undefined {
   if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean")
-    return true;
-  if (Array.isArray(value)) return value.every(isJsonValue);
-  return typeof value === "object" && Object.values(value).every(isJsonValue);
+    return value;
+  if (Array.isArray(value)) return normalizeArray(value);
+  return typeof value === "object" ? normalizeObject(value) : undefined;
+}
+function normalizeArray(value: readonly unknown[]): JsonValue[] {
+  const values: JsonValue[] = [];
+  for (const item of value) {
+    const normalized = normalizeJson(item);
+    if (normalized !== undefined) values.push(normalized);
+  }
+  return values;
+}
+function normalizeObject(value: object): JsonObject {
+  const out: Record<string, JsonValue> = {};
+  for (const [key, item] of Object.entries(value)) {
+    const normalized = normalizeJson(item);
+    if (normalized !== undefined) out[key] = normalized;
+  }
+  return out;
 }
 
 function asArray(value: unknown): JsonValue[] {
-  const items = isJsonValue(value) ? (jsonObject(value)?.items ?? value) : undefined;
-  return Array.isArray(items) ? items.filter(isJsonValue) : [];
+  const normalized = normalizeJson(value);
+  const items = normalized === undefined ? undefined : (jsonObject(normalized)?.items ?? normalized);
+  return Array.isArray(items) ? normalizeArray(items) : [];
 }
 
 function pickStr(item: JsonObject, keys: readonly string[]): string {
@@ -131,7 +148,8 @@ export function hitsFromData(
 ): SearchHit[] {
   const op = glossaryOp ? operations?.find((item) => item.name === glossaryOp) : undefined;
   const gGroup = glossaryGroupFor(glossaryOp, collections);
-  const obj = jsonObject(data);
+  const normalized = normalizeJson(data);
+  const obj = normalized === undefined ? undefined : jsonObject(normalized);
   if (obj && (Array.isArray(obj.entities) || Array.isArray(obj.glossary))) {
     return [
       ...asArray(obj.entities).map((item) => toHit(item, ENTITY_GROUP, undefined)),
