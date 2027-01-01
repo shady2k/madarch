@@ -167,16 +167,11 @@ const isNodePublished = (value: Row, policy?: NodeWritePolicy): boolean =>
   policy?.(value)?.published ??
   (value["entityType"] === "adr" ? value["status"] === "accepted" : value["status"] === "active");
 
-const targetMatchesRule = (
-  value: Row | undefined,
-  rule: Rules["requiredRelations"][number],
-  policy?: NodeWritePolicy,
-): value is Row =>
-  Boolean(
-    value &&
-    rule.targets.some((type) => type === value["entityType"]) &&
-    (!rule.requirePublished || isNodePublished(value, policy)),
-  );
+function matchingTargetKind(value: Row, rule: Rules["requiredRelations"][number], policy?: NodeWritePolicy) {
+  const kind = value["entityType"];
+  if (typeof kind !== "string" || !rule.targets.includes(kind)) return undefined;
+  return !rule.requirePublished || isNodePublished(value, policy) ? kind : undefined;
+}
 
 async function hasTargetContext(
   state: ProofState,
@@ -196,10 +191,10 @@ async function hasTargetContext(
 async function matchesTargetContext(
   state: ProofState,
   id: string,
-  kind: unknown,
+  kind: string,
   contexts: Rules["requiredRelations"][number]["targetContext"],
 ) {
-  if (!contexts || typeof kind !== "string" || !Object.hasOwn(contexts, kind)) return true;
+  if (!contexts || !Object.hasOwn(contexts, kind)) return true;
   return hasTargetContext(state, id, contexts[kind] ?? []);
 }
 
@@ -215,8 +210,9 @@ async function matchingParents(
     const to = relationTarget(state, edge, id, rule.relation, rule.incoming);
     if (!to || found.has(to)) continue;
     const value = await node(state, to);
-    if (!targetMatchesRule(value, rule, policy)) continue;
-    if (await matchesTargetContext(state, to, value["entityType"], rule.targetContext)) found.set(to, value);
+    if (!value) continue;
+    const kind = matchingTargetKind(value, rule, policy);
+    if (kind !== undefined && (await matchesTargetContext(state, to, kind, rule.targetContext))) found.set(to, value);
   }
   return found;
 }
