@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -33,7 +34,14 @@ const aliases = new Map(
 type Seeds = Awaited<ReturnType<typeof seedScreens>>;
 type Theme = (typeof themes)[number];
 type Mode = { viewport: Viewport; theme: Theme };
-type Result = { fixture: string; viewport: Viewport; theme: Theme; frameId?: string; violations: Violation[] };
+type Result = {
+  fixture: string;
+  viewport: Viewport;
+  theme: Theme;
+  frameId?: string;
+  htmlFixture?: { frameId: string; path: string; state: string; route: string; status?: string; theme?: string };
+  violations: Violation[];
+};
 type Suite = { browser: Browser; origin: string; seed: Seeds; screenshots?: string };
 
 async function activate(page: Page, action: Action, suite: Suite) {
@@ -184,22 +192,57 @@ function selectHtmlFixture(fixture: Fixture, mode: Mode): HtmlFixtureRef | undef
   return candidates.find((ref) => ref.theme === mode.theme) ?? candidates[0];
 }
 
-async function verifyHtmlFixture(suite: Suite, fixture: Fixture, mode: Mode): Promise<Violation[]> {
-  const ref = selectHtmlFixture(fixture, mode);
-  if (!ref) return [];
-  let html: string;
+function currentCommitSha(): string {
   try {
-    html = loadDoopHtmlFixture(ref.frameId);
-  } catch (error) {
-    return [
-      {
-        check: "html-fixture",
-        path: ref.path,
-        expected: "sanitized offline HTML fixture",
-        actual: error instanceof Error ? error.message : String(error),
-      },
-    ];
+    return execFileSync("git", ["rev-parse", "--short", "HEAD"], { encoding: "utf8" }).trim();
+  } catch {
+    return "unknown";
   }
+}
+
+function validateHtmlFixtureBinding(fixture: Fixture, ref: HtmlFixtureRef): Violation[] {
+  const violations: Violation[] = [];
+  if (fixture.state && ref.state !== fixture.state) {
+    violations.push({
+      check: "html-fixture",
+      path: ref.path,
+      expected: { state: fixture.state },
+      actual: { state: ref.state },
+    });
+  }
+  if (ref.route !== fixture.route) {
+    violations.push({
+      check: "html-fixture",
+      path: ref.path,
+      expected: { route: fixture.route },
+      actual: { route: ref.route },
+    });
+  }
+  return violations;
+}
+
+function htmlFixtureMeta(ref: HtmlFixtureRef | undefined) {
+  if (!ref) return {};
+  return {
+    frameId: ref.frameId,
+    htmlFixture: {
+      frameId: ref.frameId,
+      path: ref.path,
+      state: ref.state,
+      route: ref.route,
+      ...(ref.status ? { status: ref.status } : {}),
+      ...(ref.theme ? { theme: ref.theme } : {}),
+    },
+  };
+}
+
+async function renderOfflineHtmlFixture(
+  suite: Suite,
+  fixture: Fixture,
+  mode: Mode,
+  ref: HtmlFixtureRef,
+  html: string,
+): Promise<Violation[]> {
   const context = await suite.browser.newContext({
     viewport: mode.viewport,
     colorScheme: mode.theme,
@@ -222,6 +265,28 @@ async function verifyHtmlFixture(suite: Suite, fixture: Fixture, mode: Mode): Pr
   } finally {
     await context.close();
   }
+}
+
+async function verifyHtmlFixture(
+  suite: Suite,
+  fixture: Fixture,
+  mode: Mode,
+): Promise<{ ref?: HtmlFixtureRef; violations: Violation[] }> {
+  const ref = selectHtmlFixture(fixture, mode);
+  if (!ref) return { violations: [] };
+  const violations = validateHtmlFixtureBinding(fixture, ref);
+  try {
+    const html = loadDoopHtmlFixture(ref.frameId);
+    violations.push(...(await renderOfflineHtmlFixture(suite, fixture, mode, ref, html)));
+  } catch (error) {
+    violations.push({
+      check: "html-fixture",
+      path: ref.path,
+      expected: "sanitized offline HTML fixture",
+      actual: error instanceof Error ? error.message : String(error),
+    });
+  }
+  return { ref, violations };
 }
 
 function referenceFor(contract: ScreenContract, fixture: Fixture, { viewport }: Mode) {
@@ -266,8 +331,13 @@ async function verifyFixture(suite: Suite, contract: ScreenContract, fixture: Fi
     page.setDefaultTimeout(5000);
     page.setDefaultNavigationTimeout(15_000);
     const violations = await observe(page, fixture, mode, suite, reference);
-    const htmlViolations = await verifyHtmlFixture(suite, fixture, mode);
-    return { ...meta, ...source, violations: [...htmlViolations, ...violations] };
+    const htmlResult = await verifyHtmlFixture(suite, fixture, mode);
+    return {
+      ...meta,
+      ...source,
+      ...htmlFixtureMeta(htmlResult.ref),
+      violations: [...htmlResult.violations, ...violations],
+    };
   } catch (error) {
     return {
       ...meta,
@@ -317,7 +387,7 @@ function reportMatrix(screens: { screenId: string; results: Result[] }[], summar
   const unbound = screens.filter((screen) => screen.results.length === 0).map((screen) => screen.screenId);
   const passed =
     unbound.length === 0 && screens.every((screen) => screen.results.every((result) => result.violations.length === 0));
-  console.log(JSON.stringify({ passed, unbound, screens }, null, 2));
+  console.log(JSON.stringify({ passed, commit: currentCommitSha(), unbound, screens }, null, 2));
   if (summary && !passed) {
     const text = formatViolationSummary(screens);
     if (text) console.error(text);

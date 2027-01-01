@@ -4,7 +4,7 @@
     "fixtures": [
       {
         "id": "record",
-        "route": "/#object/doc.use-case/{use-case}",
+        "route": "/#object/doc.requirement/{fr-001}",
         "frameIds": ["kAJrdI824u", "CRAStcKCkw"],
         "ready": "[data-region='title-actions'] [data-testid='entity-action-more']",
         "geometry": [
@@ -67,7 +67,7 @@
               "width": 1440,
               "height": 1016
             },
-            "route": "/#object/doc.use-case/{use-case}",
+            "route": "/#object/doc.requirement/{fr-001}",
             "state": "base",
             "theme": "dark",
             "status": "approved",
@@ -79,7 +79,7 @@
               "width": 390,
               "height": 1484
             },
-            "route": "/#object/doc.use-case/{use-case}",
+            "route": "/#object/doc.requirement/{fr-001}",
             "state": "base",
             "theme": "dark",
             "status": "approved",
@@ -89,18 +89,18 @@
       },
       {
         "id": "fragment-inspector",
-        "route": "/#object/doc.use-case/{use-case}",
+        "route": "/#object/doc.requirement/{fr-001}",
         "frameIds": ["MqvouKkjak", "rP9RDkTPg1"],
         "setup": [
           {
-            "name": "Участник получает доступ к пространству.",
+            "name": "Каждое слово",
             "role": "button",
             "prefix": true,
-            "selector": "[data-groundable-field='goal'] :is(button, [role='button']):has-text('Участник получает доступ к пространству.')",
+            "selector": "[data-groundable-field='statement'] :is(button, [role='button']):has-text('Каждое слово')",
             "waitFor": "[data-region='fragment-inspector'] [data-verification-status]"
           }
         ],
-        "ready": "[data-groundable-field='goal'] :is(button, [role='button']):has-text('Участник получает доступ к пространству.')",
+        "ready": "[data-groundable-field='statement'] :is(button, [role='button']):has-text('Каждое слово')",
         "state": "evidence",
         "htmlFixtures": [
           {
@@ -109,7 +109,7 @@
               "width": 1440,
               "height": 1016
             },
-            "route": "/#object/doc.use-case/{use-case}",
+            "route": "/#object/doc.requirement/{fr-001}",
             "state": "evidence",
             "theme": "dark",
             "status": "approved",
@@ -121,7 +121,7 @@
               "width": 390,
               "height": 1920
             },
-            "route": "/#object/doc.use-case/{use-case}",
+            "route": "/#object/doc.requirement/{fr-001}",
             "state": "evidence",
             "theme": "dark",
             "status": "approved",
