@@ -81,3 +81,35 @@ test("keep-going runs independent steps and skips only dependents of failed step
   expect(results.find((r) => r.name === "lint")?.exitCode).toBe(0);
   expect(results.find((r) => r.name === "test")).toBeUndefined();
 });
+
+test("fail-fast terminates grandchild processes holding stdout/stderr open", async () => {
+  const steps: CheckStep[] = [
+    { name: "boom", cmd: bunEval("await Bun.sleep(100); console.error('boom'); process.exit(7)") },
+    { name: "nested", cmd: ["sh", "-c", "sleep 5 & wait"] },
+  ];
+  const started = performance.now();
+  const { exitCode, results } = await runChecks(steps, { concurrency: 2, failFast: true });
+  const elapsed = performance.now() - started;
+  expect(exitCode).toBe(7);
+  expect(results.find((r) => r.name === "boom")?.exitCode).toBe(7);
+  expect(elapsed).toBeLessThan(2000);
+});
+
+test("SIGINT stops queued steps and preserves exit code 130 in keep-going mode", async () => {
+  const script = `
+    import { runChecks } from "./tools/check.ts";
+    const steps = [
+      { name: "active", cmd: ["sh", "-c", "sleep 5 & wait"] },
+      { name: "queued", cmd: [process.execPath, "-e", "console.log('QUEUED_RAN')"] },
+    ];
+    const { exitCode } = await runChecks(steps, { concurrency: 1, failFast: false });
+    process.exit(exitCode);
+  `;
+  const proc = Bun.spawn([process.execPath, "-e", script], { stdout: "pipe", stderr: "pipe" });
+  await Bun.sleep(200);
+  proc.kill("SIGINT");
+  const [stdout, exitCode] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
+  expect(exitCode).toBe(130);
+  expect(stdout).not.toContain("QUEUED_RAN");
+  expect(stdout).toContain("Interrupted by SIGINT");
+});

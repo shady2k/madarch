@@ -111,19 +111,50 @@ async function waitForStep(
 
 function spawnStep(step: CheckStep, cwd: string, env: Record<string, string | undefined>): RunningStep {
   const startedAt = performance.now();
-  const proc = Bun.spawn([...step.cmd], { cwd, env, stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn([...step.cmd], {
+    cwd,
+    env,
+    stdout: "pipe",
+    stderr: "pipe",
+    detached: process.platform !== "win32",
+  });
   const done = waitForStep(step, proc, startedAt);
   return { step, proc, startedAt, done };
 }
 
-function stopRunning(running: ReadonlyMap<string, RunningStep>): void {
-  for (const entry of running.values()) {
+function killProcessGroup(proc: Bun.Subprocess<"ignore", "pipe", "pipe">, signal: NodeJS.Signals): void {
+  const pid = proc.pid;
+  if (process.platform !== "win32" && pid > 0) {
     try {
-      entry.proc.kill("SIGTERM");
+      process.kill(-pid, signal);
+      return;
     } catch {
-      continue;
+      // Fall through to direct child kill when the group is already gone.
     }
   }
+  try {
+    proc.kill(signal);
+  } catch {
+    return;
+  }
+}
+
+function stopRunning(running: ReadonlyMap<string, RunningStep>, killTimers: ReturnType<typeof setTimeout>[]): void {
+  for (const entry of running.values()) {
+    killProcessGroup(entry.proc, "SIGTERM");
+  }
+  if (running.size === 0) return;
+  const targets = [...running.values()].map((entry) => entry.proc);
+  const timer = setTimeout(() => {
+    for (const proc of targets) killProcessGroup(proc, "SIGKILL");
+  }, 1500);
+  timer.unref();
+  killTimers.push(timer);
+}
+
+function clearTimers(killTimers: ReturnType<typeof setTimeout>[]): void {
+  for (const timer of killTimers) clearTimeout(timer);
+  killTimers.length = 0;
 }
 
 function depsReady(step: CheckStep, completed: ReadonlyMap<string, CheckResult>): boolean {
@@ -170,18 +201,24 @@ interface RunnerState {
   readonly pending: CheckStep[];
   readonly running: Map<string, RunningStep>;
   readonly completed: Map<string, CheckResult>;
+  readonly killTimers: ReturnType<typeof setTimeout>[];
   firstFailure: CheckResult | undefined;
+  interruptedSignal: NodeJS.Signals | undefined;
+}
+
+function isAborted(state: RunnerState, failFast: boolean): boolean {
+  return state.interruptedSignal !== undefined || (state.firstFailure !== undefined && failFast);
 }
 
 function handleCompleted(state: RunnerState, result: CheckResult, failFast: boolean): void {
   state.running.delete(result.name);
   state.completed.set(result.name, result);
-  reportResult(result, state.firstFailure !== undefined && failFast);
-  if (result.exitCode !== 0 && !state.firstFailure) {
+  reportResult(result, isAborted(state, failFast));
+  if (result.exitCode !== 0 && !state.firstFailure && !state.interruptedSignal) {
     state.firstFailure = result;
     if (failFast) {
       state.pending.length = 0;
-      stopRunning(state.running);
+      stopRunning(state.running, state.killTimers);
     }
   }
 }
@@ -191,8 +228,16 @@ function createState(steps: readonly CheckStep[]): RunnerState {
     pending: [...steps],
     running: new Map<string, RunningStep>(),
     completed: new Map<string, CheckResult>(),
+    killTimers: [],
     firstFailure: undefined,
+    interruptedSignal: undefined,
   };
+}
+
+function signalExitCode(signal: NodeJS.Signals): number {
+  if (signal === "SIGINT") return 130;
+  if (signal === "SIGTERM") return 143;
+  return 1;
 }
 
 function summarizeRun(
@@ -204,6 +249,12 @@ function summarizeRun(
   const results = [...state.completed.values()];
   const total = formatDuration(performance.now() - startedAt);
   const passed = results.filter((r) => r.exitCode === 0).length;
+  if (state.interruptedSignal) {
+    console.log(
+      `[check] Interrupted by ${state.interruptedSignal} after ${total}: ${String(passed)}/${String(totalSteps)} passed`,
+    );
+    return { exitCode: signalExitCode(state.interruptedSignal), results };
+  }
   console.log(
     `[check] Done in ${total}: ${String(passed)}/${String(totalSteps)} passed (concurrency=${String(concurrency)})`,
   );
@@ -219,7 +270,7 @@ async function drainChecks(
   env: Record<string, string | undefined>,
 ): Promise<void> {
   while (state.running.size > 0 || state.pending.length > 0) {
-    const canLaunch = !state.firstFailure || !failFast;
+    const canLaunch = !isAborted(state, failFast);
     if (canLaunch) launchReady(state.pending, state.running, state.completed, concurrency, cwd, env);
     if (hasBlockedOnly(state.pending, state.running)) break;
     handleCompleted(state, await Promise.race([...state.running.values()].map((entry) => entry.done)), failFast);
@@ -236,8 +287,10 @@ export async function runChecks(
   const failFast = options.failFast ?? true;
   const startedAt = performance.now();
   const state = createState(steps);
-  const onSignal = (): void => {
-    stopRunning(state.running);
+  const onSignal = (signal: NodeJS.Signals): void => {
+    if (!state.interruptedSignal) state.interruptedSignal = signal;
+    state.pending.length = 0;
+    stopRunning(state.running, state.killTimers);
   };
   process.on("SIGINT", onSignal);
   process.on("SIGTERM", onSignal);
@@ -246,6 +299,7 @@ export async function runChecks(
   } finally {
     process.off("SIGINT", onSignal);
     process.off("SIGTERM", onSignal);
+    clearTimers(state.killTimers);
   }
   return summarizeRun(state, steps.length, concurrency, startedAt);
 }
