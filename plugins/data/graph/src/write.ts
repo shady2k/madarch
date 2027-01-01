@@ -25,6 +25,7 @@ import {
   isHex64,
   kindOf,
   nonBlank,
+  obj,
   statementMatchesFragment,
 } from "./grounding.ts";
 import { isVisible, orderedIntent, place } from "./placement.ts";
@@ -43,8 +44,10 @@ type EdgePolicy = ((type: RelationName, from: RelationName, to: RelationName, sc
 const bad = (msg: string) => Object.assign(new Error(msg), { outcome: "rolled_back" as const });
 const EPOCH = "1970-01-01T00:00:00.000Z";
 const text = (x: unknown): x is string => typeof x === "string" && Boolean(x);
-const obj = (x: unknown): Rec => (x && typeof x === "object" && !Array.isArray(x) ? (x as Rec) : {});
-const date = (x: unknown): x is string => text(x) && Number.isFinite(Date.parse(x));
+function readDate(value: Rec, field: "validFrom" | "revokedAt"): string | undefined {
+  const raw = value[field];
+  return text(raw) && Number.isFinite(Date.parse(raw)) ? raw : undefined;
+}
 function canonical(v: unknown): string {
   if (!v || typeof v !== "object") return JSON.stringify(v);
   if (Array.isArray(v)) return `[${v.map((x) => canonical(x ?? null)).join(",")}]`;
@@ -54,11 +57,14 @@ function canonical(v: unknown): string {
 }
 const keys = (v: object, ks: string[]) => Object.keys(v).length === ks.length && ks.every((k) => Object.hasOwn(v, k));
 function parseSupportChange(kind: G.Change["kind"], id: string, value: Rec): G.SupportChange {
-  const { revokedAt, validFrom } = value;
-  if (kind === "revoke" && date(revokedAt) && keys(value, ["id", "revokedAt"]))
-    return { action: "revoke", id, revokedAt };
-  if (kind === "support" && date(validFrom) && keys(value, ["id", "fact", "validFrom"]))
-    return { action: "support", id, fact: value.fact, validFrom };
+  if (kind === "revoke" && keys(value, ["id", "revokedAt"])) {
+    const revokedAt = readDate(value, "revokedAt");
+    if (revokedAt !== undefined) return { action: "revoke", id, revokedAt };
+  }
+  if (kind === "support" && keys(value, ["id", "fact", "validFrom"])) {
+    const validFrom = readDate(value, "validFrom");
+    if (validFrom !== undefined) return { action: "support", id, fact: value.fact, validFrom };
+  }
   throw bad("Invalid justification");
 }
 function parse({ kind: a, value }: G.Change): Action {
