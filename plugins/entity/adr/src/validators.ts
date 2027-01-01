@@ -1,8 +1,4 @@
 export type JsonRecord = Readonly<Record<string, unknown>>;
-export function asRecord(v: unknown, label: string): JsonRecord {
-  if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Error(`${label} must be an object`);
-  return v as JsonRecord;
-}
 export function reqString(obj: JsonRecord, key: string, allowEmpty = false): string {
   const val = obj[key];
   if (typeof val !== "string" || (!allowEmpty && !val.trim())) throw new Error(`${key} must be a non-empty string`);
