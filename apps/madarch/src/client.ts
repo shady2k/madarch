@@ -7,6 +7,7 @@ import {
   readOperationValidationIssues,
   type OperationDescriptor,
 } from "@madarch/contract-operations";
+import { record } from "@madarch/contract-ui";
 import { readProfile, saveProfile, serverOrigin } from "./cli-profile.ts";
 import { runMcpApp } from "./mcp.ts";
 import { resolveServerUrl } from "./start-flow.ts";
@@ -121,7 +122,9 @@ function client(explicit?: string, adapter: Adapter = "cli") {
       headers: { ...init.headers, "x-madarch-request": "invoke" },
       signal: signal ?? null,
     });
-    return ((await r.json()) as { value: unknown }).value;
+    const envelope = record(await r.json().catch(() => undefined));
+    if (!envelope || !Object.hasOwn(envelope, "value")) throw new Error("Invalid operation response");
+    return envelope.value;
   };
   return {
     describeAll: list,
@@ -160,10 +163,12 @@ async function throwResponseError(res: Response): Promise<never> {
 
 async function checked(res: Response, invoking: boolean) {
   if (invoking && res.status === 409) {
-    const body = (await res
-      .clone()
-      .json()
-      .catch(() => undefined)) as { value?: unknown } | undefined;
+    const body = record(
+      await res
+        .clone()
+        .json()
+        .catch(() => undefined),
+    );
     if (isWriteVersionConflict(body?.value)) return res;
   }
   if (res.status === 401) throw new Error("Connection required. Run madarch connect.");
