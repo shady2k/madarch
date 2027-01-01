@@ -232,8 +232,8 @@ async function computeDecisionBinding(
   };
 }
 
-async function computeQuoteBinding(source: Node, edgeEv: unknown): Promise<ComputedGround | undefined> {
-  if (edgeEv !== "quote" || source.entityType !== "quote" || !nonBlank(source["text"])) return undefined;
+async function computeQuoteBinding(source: Node): Promise<ComputedGround | undefined> {
+  if (source.entityType !== "quote" || !nonBlank(source["text"])) return undefined;
   const resolvedEvidence: Record<string, string> = { text: source["text"] };
   for (const key of ["author", "context", "captureVia", "reportedBy"] as const) {
     if (nonBlank(source[key])) resolvedEvidence[key] = source[key];
@@ -249,13 +249,12 @@ async function computeQuoteBinding(source: Node, edgeEv: unknown): Promise<Compu
   };
 }
 
-async function computeGroundBinding(
-  source: Node,
-  sourceRaw: Data,
-  edgeEv: unknown,
-): Promise<ComputedGround | undefined> {
-  const quote = await computeQuoteBinding(source, edgeEv);
-  if (quote) return quote;
+async function computeGroundBinding(source: Node, sourceRaw: Data, edge: Edge): Promise<ComputedGround | undefined> {
+  const edgeEv = edge["evidence"];
+  if (edgeEv === "quote") {
+    const quote = await computeQuoteBinding(source);
+    if (quote) return quote;
+  }
   const ev = asData(edgeEv);
   if (hasMixedSourceEvidence(ev)) return undefined;
   return (
@@ -265,11 +264,11 @@ async function computeGroundBinding(
   );
 }
 
-async function verifySourceBinding(source: Node, sourceRaw: Data, edgeEv: unknown, approval: Data): Promise<boolean> {
+async function verifySourceBinding(source: Node, sourceRaw: Data, edge: Edge, approval: Data): Promise<boolean> {
   const locator = approval["sourceLocator"];
   const digest = approval["sourceDigest"];
   if (!nonBlank(locator) || !isHex64(digest)) return false;
-  const computed = await computeGroundBinding(source, sourceRaw, edgeEv);
+  const computed = await computeGroundBinding(source, sourceRaw, edge);
   const binding = computed?.approvalBinding;
   return Boolean(
     binding &&
@@ -308,20 +307,15 @@ async function matchesAnyGroundEdge(
   approval: Data,
 ): Promise<boolean> {
   for (const edge of edges) {
-    if (
-      isMatchingGroundEdge(edge, id, targetId) &&
-      (await verifySourceBinding(source, sourceRaw, edge["evidence"], approval))
-    ) {
+    if (isMatchingGroundEdge(edge, id, targetId) && (await verifySourceBinding(source, sourceRaw, edge, approval))) {
       return true;
     }
   }
   return false;
 }
 
-async function extractVerifiedCandidate(
-  raw: unknown,
-): Promise<{ id: string; binding: Data; approval: Data } | undefined> {
-  const fact = asData(asData(raw)["fact"]);
+async function extractVerifiedCandidate(raw: Data): Promise<{ id: string; binding: Data; approval: Data } | undefined> {
+  const fact = asData(raw["fact"]);
   const v = asData(fact["value"]);
   const approval = asData(fact["ownerApproval"]);
   const id = v["id"];
@@ -331,7 +325,7 @@ async function extractVerifiedCandidate(
 }
 
 async function verifiedApproval(
-  raw: unknown,
+  raw: Data,
   edgesByStmt: ReadonlyMap<string, readonly Edge[]>,
   srcNodes: ReadonlyMap<string, Node>,
   srcRaws: ReadonlyMap<string, Data>,
@@ -416,7 +410,7 @@ async function enrichOutgoingEdge(
   const enriched = enrichEdgeLabel(e, peer);
   if (!isActiveGroundEdge(e, nodeId)) return enriched;
   const raw = raws.get(peer.id);
-  const computed = raw ? await computeGroundBinding(peer, raw, e["evidence"]) : undefined;
+  const computed = raw ? await computeGroundBinding(peer, raw, e) : undefined;
   return computed
     ? {
         ...enriched,
