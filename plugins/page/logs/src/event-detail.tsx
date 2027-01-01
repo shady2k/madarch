@@ -470,18 +470,18 @@ const SKIP_PAYLOAD_KEYS = new Set([
   "translationChanged",
 ]);
 
-function formatPayloadArray(value: readonly unknown[]): string | undefined {
-  const items = value.filter(
-    (entry): entry is string | number => typeof entry === "string" || typeof entry === "number",
-  );
+function formatPayloadArray(items: readonly (string | number)[]): string | undefined {
   return items.length > 0 ? items.map(String).join(", ") : undefined;
 }
 
 function formatPayloadScalar(value: unknown): string | undefined {
+  if (Array.isArray(value)) {
+    return formatPayloadArray(value.filter((entry) => typeof entry === "string" || typeof entry === "number"));
+  }
   if (typeof value === "string") return value.trim() ? value : undefined;
   if (typeof value === "number" || typeof value === "bigint") return String(value);
   if (typeof value === "boolean") return value ? t("change-yes") : t("change-no");
-  return Array.isArray(value) ? formatPayloadArray(value) : undefined;
+  return undefined;
 }
 
 function changedFieldsOf(payload: Record<string, unknown> | undefined): readonly string[] {
@@ -544,7 +544,7 @@ function boolFlagRows(payload: Record<string, unknown>): DefinitionRow[] {
   return rows;
 }
 
-function extraPayloadRows(payload: Record<string, unknown>): DefinitionRow[] {
+function extraPayloadRows(payload: object): DefinitionRow[] {
   const extras: DefinitionRow[] = [];
   for (const [key, value] of Object.entries(payload)) {
     if (SKIP_PAYLOAD_KEYS.has(key)) continue;
