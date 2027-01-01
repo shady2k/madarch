@@ -1,3 +1,4 @@
+import { graphOperation } from "@madarch/contract-graph/operations";
 import { record, type UiComponentContext } from "@madarch/contract-ui";
 
 import { eventRelation, isRelation } from "@madarch/contract-graph";
@@ -18,10 +19,11 @@ export async function searchGraphIds(
   query: string,
   sig: AbortSignal,
 ): Promise<string[]> {
-  if (!ctx.operations.some((o) => o.name === "graph.search")) return [];
-  const res = record(await ctx.invoke("graph.search", { query, limit: 5 }, sig).catch(() => null));
-  const rows = Array.isArray(res?.items) ? (res.items as unknown[]) : [];
-  return rows.map((x) => str(record(x)?.id)).filter((v): v is string => v !== undefined);
+  if (!ctx.operations.some((o) => o.name === graphOperation.search.name)) return [];
+  const result = await graphOperation.search
+    .call({ invoke: (name, input) => ctx.invoke(name, input, sig) }, { query, limit: 5 })
+    .catch(() => null);
+  return (result?.items ?? []).map((row) => str(row.id)).filter((id): id is string => id !== undefined);
 }
 export const matchIds = (names: ReadonlyMap<string, string>, extra: readonly string[], search: string) => {
   const q = search.toLowerCase();
