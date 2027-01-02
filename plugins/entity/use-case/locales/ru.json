@@ -43,7 +43,7 @@
   "value-draft": "Черновик",
   "space": "Сущности",
   "steps": "Основной сценарий",
-  "title": "Сценарии использования",
+  "title": "Сценарий использования",
   "field-alternativeFlows": "Альтернативные потоки",
   "field-alternativeFlows-purpose": "Ветвления, исключения и обработка ошибок.",
   "alternativeFlows": "Альтернативные потоки",

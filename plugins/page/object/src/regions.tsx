@@ -12,7 +12,6 @@ import {
   resolveCardReference,
   resolveSourceReferences,
   record,
-  jsonObject,
   type JsonObject,
   type JsonValue,
   type UiBreadcrumbProps,
@@ -107,10 +106,6 @@ function statusBadgeLabel({ context, model, binding }: RegionBaseProps): string 
   return statusValue(model, binding)?.label;
 }
 
-function nonEmptyStr(value: JsonValue | undefined): string | undefined {
-  return typeof value === "string" && value.trim() ? value.trim() : undefined;
-}
-
 function hrefForTarget(operations: UiComponentContext["operations"], id: string | undefined): string | undefined {
   const ref = id ? readableRelationTarget(operations, id) : undefined;
   return ref ? targetHref({ kind: "object", ref }) : undefined;
@@ -133,9 +128,8 @@ function sourceFromStatement(
     const label = quoteAttribution(quote) ?? t("source-quote-plain");
     return { ...withSourceLink(label, hrefForTarget(operations, quote.targetId)), quote: true };
   }
-  const statement = jsonObject(row?.statement);
-  const name = nonEmptyStr(statement?.title) ?? nonEmptyStr(statement?.name);
-  return name ? withSourceLink(name, hrefForTarget(operations, rawSource)) : undefined;
+  const href = row ? hrefForTarget(operations, rawSource) : undefined;
+  return href ? { label: t("fragment-evidence-title"), href } : undefined;
 }
 
 function sourceFromRelation(relations: UiObjectModel["relations"], rawSource: string): ProvenanceSource | undefined {
@@ -143,6 +137,7 @@ function sourceFromRelation(relations: UiObjectModel["relations"], rawSource: st
   if (!rel) return undefined;
   const href = targetHref({ kind: "object", ref: rel.target });
   if (rel.target.entityKind === "quote") return { label: t("source-quote-plain"), href };
+  if (rel.target.entityKind === "doc.statement") return { label: t("fragment-evidence-title"), href };
   const trimmed = rel.label.trim();
   return trimmed && trimmed !== rawSource ? { label: trimmed, href } : undefined;
 }
