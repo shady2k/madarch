@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState, type ReactElement, type ReactNode, type RefObject } from "react";
 import { cn, type UiButtonProps, type UiEntityPageProps, type UiReactComponentProps } from "@madarch/contract-ui";
 
-const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
+const str = (value: string | undefined): string | undefined =>
+  typeof value === "string" && value.trim() ? value : undefined;
 
 function slots(raw: UiEntityPageProps): {
   readonly main: ReactNode;
@@ -11,25 +12,25 @@ function slots(raw: UiEntityPageProps): {
   const hasAside = raw.aside !== undefined || raw.properties !== undefined || raw.relations !== undefined;
   const aside = (
     <>
-      {raw.properties as ReactNode}
-      {raw.relations as ReactNode}
-      {raw.aside as ReactNode}
+      {raw.properties}
+      {raw.relations}
+      {raw.aside}
     </>
   );
   return {
-    main: (raw.document ?? raw.children) as ReactNode,
+    main: raw.document ?? raw.children,
     aside,
     hasAside,
   };
 }
 
-function optionalSlot(name: string, children: unknown) {
-  return children === undefined ? null : <div data-slot={name}>{children as ReactNode}</div>;
+function optionalSlot(name: string, children: ReactNode) {
+  return children === undefined ? null : <div data-slot={name}>{children}</div>;
 }
 
 function headerWithAsideJump(
   context: UiReactComponentProps["context"],
-  header: unknown,
+  header: ReactNode,
   label: string | undefined,
   onJump: () => void,
 ) {
@@ -37,7 +38,7 @@ function headerWithAsideJump(
   const Button = context.component<UiButtonProps>("ui.button");
   return (
     <>
-      {header as ReactNode}
+      {header}
       <div className="flex justify-end min-[741px]:hidden">
         <Button variant="ghost" size="sm" onClick={onJump}>
           {label} ↓
