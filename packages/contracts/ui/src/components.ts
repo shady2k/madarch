@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react";
 import type { ReactNode } from "./runtime.ts";
 import type { ReactElement, UiRenderOptions } from "./runtime.ts";
 
@@ -50,7 +51,7 @@ interface UiButtonCommonProps extends UiHtmlProps {
   readonly iconTone?: "default" | "muted";
   readonly trailing?: ReactNode;
   readonly children?: ReactNode;
-  readonly onClick?: (event: unknown) => void;
+  readonly onClick?: (event?: MouseEvent<HTMLElement>) => void;
   readonly onAuxClick?: (event: unknown) => void;
   readonly onMouseEnter?: (event: unknown) => void;
   readonly onMouseLeave?: (event: unknown) => void;
@@ -260,7 +261,7 @@ export interface UiActionBindingProps extends UiHtmlProps {
   readonly icon?: string;
   readonly iconTone?: "default" | "muted";
   readonly trailing?: ReactNode;
-  readonly onClick?: (event: unknown) => void;
+  readonly onClick?: (event?: MouseEvent<HTMLElement>) => void;
   readonly testId?: string;
 }
 

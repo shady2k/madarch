@@ -108,9 +108,8 @@ function rowActionTarget(action: UiRowAction) {
   return handler
     ? {
         type: "button" as const,
-        onClick: (e: unknown) => {
-          const target = (e as { currentTarget?: HTMLElement | null } | null | undefined)?.currentTarget ?? null;
-          handler(target);
+        onClick: (event?: MouseEvent<HTMLElement>) => {
+          handler(event?.currentTarget ?? null);
         },
       }
     : { href: action.href };

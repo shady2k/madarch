@@ -191,7 +191,7 @@ test("ui.action-binding renders a button for an available command", () => {
     disabledReason: "Already done",
   };
   const html = renderToStaticMarkup(createElement(ActionBindingPlugin, { context, props }));
-  buttons[0]?.onClick?.({});
+  buttons[0]?.onClick?.();
   expect(invoked[0]?.[0]).toBe(completeOperation.name);
   expect(invoked[0]?.[1]).toEqual({ id: "task-1" });
   expect(html).toContain('data-testid="complete-task"');
@@ -211,7 +211,7 @@ test("ui.action-binding renders a button for an available command", () => {
     "",
   );
   renderToStaticMarkup(createElement(ActionBindingPlugin, { context, props: { ...props, disabled: true } }));
-  buttons[1]?.onClick?.({});
+  buttons[1]?.onClick?.();
   expect(invoked).toHaveLength(1);
 });
 

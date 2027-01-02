@@ -1,7 +1,11 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { fixtureProps, fixtureUiContext } from "../test-support/ui-fixture-component.ts";
+import { RowActions } from "../plugins/ui/table/src/table-views.tsx";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import type { UiButtonProps, UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
 import BadgePlugin from "../plugins/ui/badge/src/browser.tsx";
@@ -119,4 +123,28 @@ void test("TableView renders labeled rows in MobileBodyContent with header/foote
   });
   assert.deepEqual(fieldLabels(el), ["Actor:", "On behalf of:", "Source:"]);
   assert.deepEqual(fieldValues(el), ["Local owner", "—", "Web"]);
+});
+
+void test("table row actions fall back to null when activated without a click event", () => {
+  const triggers: (HTMLElement | null)[] = [];
+  const buttons: UiButtonProps[] = [];
+  const context = fixtureUiContext({
+    "ui.button": fixtureProps<UiButtonProps>((props) => createElement("button", null, props.children), buttons),
+  });
+  renderToStaticMarkup(
+    createElement(RowActions, {
+      context,
+      actions: [
+        {
+          id: "open",
+          label: "Open",
+          onClick: (trigger) => {
+            triggers.push(trigger);
+          },
+        },
+      ],
+    }),
+  );
+  buttons[0]?.onClick?.();
+  assert.deepEqual(triggers, [null]);
 });

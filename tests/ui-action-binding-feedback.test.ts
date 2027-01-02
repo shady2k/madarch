@@ -42,7 +42,7 @@ test("ui.action-binding reports rejected commands through the UI Kit toast chann
     const context = failingContext(calls);
     const props = { command: completeOperation.name, label: "Complete task", testId: "complete-task" };
     renderToStaticMarkup(createElement(ActionBindingPlugin, { context, props }));
-    calls[0]?.onClick?.({});
+    calls[0]?.onClick?.();
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(toasts).toEqual([{ variant: "alert", message: t("action-failed") }]);
     expect(t("action-failed")).not.toBe("action-failed");
