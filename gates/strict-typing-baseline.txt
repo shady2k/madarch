@@ -239,9 +239,6 @@ plugins/interface/web/src/workspace-loader.ts	strict-typing/unknown	e9315cee58a0
 plugins/interface/web/src/workspace-route.ts	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753
 plugins/interface/web/src/workspace-state.ts	strict-typing/string-invoke	a7e8153d02ca8af5f2f5e1d4
 plugins/interface/web/src/workspace-state.ts	strict-typing/string-operation-filter	dfe3a5e9b9728d486c44a2bc
-plugins/interface/webhooks/src/outbound-delivery.ts	strict-typing/unknown	4a176fd91a1d3709e8fbed3f
-plugins/interface/webhooks/src/outbound-types.ts	strict-typing/unknown	cc90611952305c67f19ff837
-plugins/interface/webhooks/src/outbound-types.ts	strict-typing/unknown	cc90611952305c67f19ff837
 plugins/nav/sidebar/src/browser.tsx	strict-typing/string-operation-filter	ae4a854ec5385a1e94efc3a8
 plugins/nav/sidebar/src/browser.tsx	strict-typing/unknown	b21b3c8316b530f4195903a1
 plugins/nav/sidebar/src/pin-button.tsx	strict-typing/string-operation-filter	173debdc9dc77bb6e892b137
