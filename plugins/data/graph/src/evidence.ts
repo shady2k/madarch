@@ -40,6 +40,10 @@ export type NodeWritePolicy = (node: Row) =>
       requirementCoverage?: boolean;
       published?: boolean;
       groundingBlocks?: readonly GroundableBlockRule[];
+      registeredKind?: string | undefined;
+      structuralGrounding?: boolean;
+      generatedOwner?: Readonly<{ relationType: string; side: "from" | "to"; target: string }> | undefined;
+      generatedRequired?: Readonly<Record<string, { target: string | readonly string[] }>> | undefined;
       strictAutomationDraft?: boolean;
       supportsNeedsReview?: boolean;
       reviewStatusField?: string;
@@ -340,14 +344,16 @@ async function declaredBlockGaps(
   return gaps;
 }
 
-const canReadTargetType = (scope: Scope, target: Row): boolean => {
+const canReadTargetType = (scope: Scope, target: Row, policy?: NodeWritePolicy): boolean => {
   const allowed = scope.audit?.effectivePrincipal.scope.types;
   if (!allowed || allowed.includes("*")) return true;
-  return typeof target["entityType"] === "string" && allowed.includes(target["entityType"]);
+  return [readNodeId(target, "entityType"), policy?.(target)?.registeredKind].some(
+    (type) => type !== undefined && allowed.includes(type),
+  );
 };
 
 const refTargetOk = (scope: Scope, target: Row | undefined, policy?: NodeWritePolicy): boolean =>
-  Boolean(target && canReadTargetType(scope, target) && isNodePublished(target, policy));
+  Boolean(target && canReadTargetType(scope, target, policy) && isNodePublished(target, policy));
 
 async function checkSingleRef(
   state: ProofState,
@@ -495,6 +501,13 @@ function requiresGroundingCheck(scope: Scope, value: Row, rules: Rules): boolean
   return Boolean(rules.strictAutomationDraft && isAutomationScope(scope));
 }
 
+async function prerequisiteGaps(state: ProofState, scope: Scope, id: string, rules: Rules, policy: NodeWritePolicy) {
+  const gaps = await relationGaps(state, id, rules, policy, new Set());
+  if (rules.published && rules.groundingBlocks?.length && isAutomationScope(scope))
+    gaps.push(...(await publishedGeneratedLinkGaps(state, id, rules)));
+  return gaps;
+}
+
 async function referenceGaps(
   state: ProofState,
   scope: Scope,
@@ -513,7 +526,7 @@ async function referenceGaps(
     else gaps.push(invalidReference(id, field, "Supply a valid array of diagram entries."));
   }
   gaps.push(...(await nodeGroundingGaps(state, scope, id, value, rules, deferred, policy)));
-  if (!canDeferNode(deferred, value, rules)) gaps.push(...(await relationGaps(state, id, rules, policy, new Set())));
+  if (!canDeferNode(deferred, value, rules)) gaps.push(...(await prerequisiteGaps(state, scope, id, rules, policy)));
   return gaps;
 }
 
@@ -923,6 +936,176 @@ function pendingStatement(row: Justification, value: Row) {
   return kind(row) === "node" && isStatement(value);
 }
 
+function structuralEvidence(value: Row, rules?: Rules) {
+  const evidence = object(value["evidence"]);
+  return rules?.structuralGrounding && evidence["kind"] === "structural" ? evidence : undefined;
+}
+
+async function verifiedStructure(state: ProofState, scope: Scope, evidence: Row, policy?: NodeWritePolicy) {
+  const source = await nodeRow(state, readNodeId(evidence, "id"));
+  if (!source || !canReadTargetType(scope, body(source), policy)) return false;
+  return (await verifySourceRow(source, evidence))?.kind === "file";
+}
+
+function requiredSelection(rules: Rules, relation: string) {
+  const required = rules.generatedRequired;
+  if (!required || !Object.hasOwn(required, relation)) return;
+  const target = required[relation]?.target;
+  if (target) return { field: `requiredRelations/${relation}`, types: typeof target === "string" ? [target] : target };
+  return undefined;
+}
+
+type Side = "from" | "to";
+function generatedSelection(rules: Rules, relation: string, side: Side) {
+  const owner = rules.generatedOwner;
+  if (owner?.side === side && owner.relationType === relation) return { field: "ownerId", types: [owner.target] };
+  return side === "from" ? requiredSelection(rules, relation) : undefined;
+}
+
+function selectionForSubject(id: string, edge: Row, rules: Rules) {
+  const relation = edge["relationType"];
+  if (typeof relation !== "string") return;
+  if (edge["fromId"] === id) return generatedSelection(rules, relation, "from");
+  return edge["toId"] === id ? generatedSelection(rules, relation, "to") : undefined;
+}
+
+async function publishedGeneratedLinkGaps(state: ProofState, id: string, rules: Rules) {
+  const gaps: WriteGap[] = [];
+  for (const row of await proofEdges(state, id)) {
+    if (!visibleEdge(state, row)) continue;
+    const edge = body(row);
+    const evidence = readNodeId(edge, "evidence");
+    const selection = selectionForSubject(id, edge, rules);
+    if (!selection || !evidence) continue;
+    const assessment = await assessStatementBinding(state, evidence, undefined, undefined, true);
+    if (assessment !== "reported-quote" && assessment !== "invalid") continue;
+    gaps.push({
+      code: "unverified_evidence",
+      entityId: id,
+      field: `/${selection.field}`,
+      fix: "Verify the generated link's source before publishing.",
+    });
+  }
+  return gaps;
+}
+
+function writtenSubject(state: ProofState, id: string, policy?: NodeWritePolicy) {
+  // The subject and its generated edges are emitted in the same entity change set.
+  const row = state.rows.get(`node:${id}`);
+  if (!row || kind(row) !== "node" || !live(row, state.at)) return;
+  const value = body(row);
+  const rules = policy?.(value);
+  return rules && { value, rules };
+}
+
+function generatedSubjectAt(state: ProofState, edge: Row, side: Side, relation: string, policy?: NodeWritePolicy) {
+  const id = readNodeId(edge, `${side}Id`);
+  const targetId = readNodeId(edge, side === "from" ? "toId" : "fromId");
+  if (!id || !targetId) return;
+  const subject = writtenSubject(state, id, policy);
+  if (!subject) return;
+  const selection = generatedSelection(subject.rules, relation, side);
+  return selection && { id, targetId, ...subject, ...selection };
+}
+
+function generatedSubject(state: ProofState, edge: Row, policy?: NodeWritePolicy) {
+  const relation = edge["relationType"];
+  if (typeof relation !== "string") return;
+  return (
+    generatedSubjectAt(state, edge, "from", relation, policy) ?? generatedSubjectAt(state, edge, "to", relation, policy)
+  );
+}
+
+type GeneratedSubject = NonNullable<ReturnType<typeof generatedSubject>>;
+
+function sameStructuralEvidence(proof: Row, candidate: Row) {
+  return ["kind", "id", "source", "path", "commitSha", "lineStart", "lineEnd", "digest"].every(
+    (field) => proof[field] === candidate[field],
+  );
+}
+
+async function draftFragmentSupportsEdge(
+  state: ProofState,
+  scope: Scope,
+  subject: GeneratedSubject,
+  evidence: string,
+  policy?: NodeWritePolicy,
+) {
+  const statement = await node(state, evidence);
+  if (!statement || !freshLinkedStatement(statement)) return false;
+  for (const fragment of extractDeclaredFragments(subject.value, subject.rules.groundingBlocks ?? [])) {
+    if (
+      stmtMatchesFrag(statement, fragment) &&
+      (await evaluateMatchedStatement(state, scope, subject.id, fragment, statement, policy)).ok
+    )
+      return true;
+  }
+  return false;
+}
+
+async function hasGeneratedProof(
+  state: ProofState,
+  scope: Scope,
+  row: Justification,
+  subject: GeneratedSubject,
+  policy?: NodeWritePolicy,
+) {
+  const edge = body(row);
+  const structure = structuralEvidence(subject.value, subject.rules);
+  if (structure && sameStructuralEvidence(structure, object(edge["evidence"]))) return true;
+  const evidence = readNodeId(edge, "evidence");
+  if (
+    !subject.rules.published &&
+    evidence &&
+    evidence === subject.value["evidence"] &&
+    (await draftFragmentSupportsEdge(state, scope, subject, evidence, policy))
+  )
+    return true;
+  return backed(state, row);
+}
+
+function visibleGeneratedTarget(
+  scope: Scope,
+  target: Row | undefined,
+  subject: GeneratedSubject,
+  policy?: NodeWritePolicy,
+) {
+  const type = target?.["entityType"];
+  return (
+    target &&
+    typeof type === "string" &&
+    subject.types.includes(type) &&
+    canReadTargetType(scope, target, policy) &&
+    (!subject.rules.published || isNodePublished(target, policy))
+  );
+}
+
+async function generatedEdgeGap(
+  state: ProofState,
+  scope: Scope,
+  row: Justification,
+  subject: GeneratedSubject,
+  policy?: NodeWritePolicy,
+): Promise<WriteGap | undefined> {
+  const target = await node(state, subject.targetId);
+  const field = `/${subject.field}`;
+  if (!visibleGeneratedTarget(scope, target, subject, policy)) {
+    return {
+      code: "invalid_target_ref",
+      field,
+      entityId: row.id,
+      fix: `Select a visible ${subject.rules.published ? "published " : ""}${subject.types.join(" or ")} target.`,
+    };
+  }
+  if (await hasGeneratedProof(state, scope, row, subject, policy)) return;
+  return {
+    code: "unverified_evidence",
+    field,
+    entityId: row.id,
+    fix: "Supply source-backed evidence for the generated link. Published objects require verified link evidence.",
+  };
+}
+
 const handledByBlockPolicy = (row: Justification, value: Row, policy?: NodeWritePolicy) =>
   kind(row) === "node" && Boolean(policy?.(value)?.groundingBlocks?.length);
 
@@ -966,21 +1149,60 @@ const isExemptRow = (scope: Scope, row: Justification, value: Row, policy?: Node
   value["active"] === false ||
   handledByBlockPolicy(row, value, policy);
 
-async function acceptRow(
-  state: ProofState,
-  scope: Scope,
-  row: Justification,
-  pending: string[],
-  policy?: NodeWritePolicy,
-) {
+async function acceptRow(state: ProofState, scope: Scope, row: Justification, pending: string[]) {
   const value = body(row);
   if (kind(row) === "node" && value["entityType"] === "quote") return true;
-  if (isExemptRow(scope, row, value, policy)) return true;
   if (!pendingStatement(row, value)) return backed(state, row);
   const id = pendingStatementId(scope, row, value);
   if (id === undefined) return false;
   pending.push(id);
   return true;
+}
+
+const evidenceGap = (entityId: string): WriteGap => ({
+  code: "unverified_evidence",
+  entityId,
+  fix: "Use graph.write to attach an existing verified statement or create grounded evidence and write the entity in one batch.",
+});
+
+async function structuralGap(
+  state: ProofState,
+  scope: Scope,
+  row: Justification,
+  evidence: Row,
+  policy?: NodeWritePolicy,
+): Promise<WriteGap | undefined> {
+  if (await verifiedStructure(state, scope, evidence, policy)) return;
+  return {
+    ...evidenceGap(row.id),
+    field: "/evidence",
+    fix: "Select a visible source and supply a verified excerpt for the structure.",
+  };
+}
+
+function writtenGeneratedEdge(state: ProofState, row: Justification, policy?: NodeWritePolicy) {
+  const value = body(row);
+  if (kind(row) === "edge" && value["active"] === true) return generatedSubject(state, value, policy);
+  return undefined;
+}
+
+async function rowEvidenceGap(
+  state: ProofState,
+  scope: Scope,
+  row: Justification,
+  pending: string[],
+  deferred: boolean,
+  policy?: NodeWritePolicy,
+): Promise<WriteGap | undefined> {
+  const value = body(row);
+  if (isExemptRow(scope, row, value, policy)) return;
+  if (kind(row) === "node") {
+    const proof = structuralEvidence(value, policy?.(value));
+    if (proof) return structuralGap(state, scope, row, proof, policy);
+  }
+  const subject = deferred ? writtenGeneratedEdge(state, row, policy) : undefined;
+  if (subject) return generatedEdgeGap(state, scope, row, subject, policy);
+  return (await acceptRow(state, scope, row, pending)) ? undefined : evidenceGap(row.id);
 }
 
 /** Dependencies must already exist in the transaction or precede their consumer in this batch. */
@@ -992,23 +1214,16 @@ export async function validateEvidence(
   policy?: NodeWritePolicy,
 ) {
   const gaps: WriteGap[] = [];
-  const gap = (entityId: string): WriteGap => ({
-    code: "unverified_evidence",
-    entityId,
-    fix: "Use graph.write to attach an existing verified statement or create grounded evidence and write the entity in one batch.",
-  });
   if (!rows.some((row) => needsEvidence(scope, row))) return gaps;
   const state: ProofState = { tx, rows: new Map(), at: Date.now() };
   const pending: string[] = [];
   for (const row of rows) {
-    if (!(await acceptRow(state, scope, row, pending, policy))) {
-      gaps.push(gap(row.id));
-      continue;
-    }
-    state.rows.set(row.id, row);
+    const gap = await rowEvidenceGap(state, scope, row, pending, deferredStatements, policy);
+    if (gap) gaps.push(gap);
+    else state.rows.set(row.id, row);
   }
   if (!deferredStatements) {
-    for (const id of pending) if (!(await grounded(state, id, undefined, undefined, true))) gaps.push(gap(id));
+    for (const id of pending) if (!(await grounded(state, id, undefined, undefined, true))) gaps.push(evidenceGap(id));
   }
   return gaps;
 }

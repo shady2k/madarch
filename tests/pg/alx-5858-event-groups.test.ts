@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { withStorage } from "./pg-helpers.ts";
 
-void test("PostgreSQL event log groups Changes by groupId, matches nested filters, paginates by group, and keeps All flat", async () => {
+void test("PostgreSQL event log groups Changes by groupId, respects until slice, matches nested filters, and keeps All flat", async () => {
   await withStorage("pg-event-groups", 1, async (svc) => {
     const log = svc.eventLog;
     assert.ok(log);
     await log.initialize();
     const ws = `alx5858-${crypto.randomUUID()}`;
-    const base = { workspaceId: ws, occurredAt: "2027-01-02T00:00:01.000Z", payload: {} };
+    const base = { workspaceId: ws, payload: {} };
     try {
       await log.append(undefined, [
         {
@@ -19,6 +19,17 @@ void test("PostgreSQL event log groups Changes by groupId, matches nested filter
           entityId: "st-1",
           summary: "ST-001-UNIQUE",
           groupId: "grp:test1",
+          occurredAt: "2027-01-02T00:00:01.000Z",
+        },
+        {
+          ...base,
+          id: "l1",
+          topic: "relation.created",
+          entityType: "has-statement",
+          entityId: "edge-1",
+          summary: "has-statement",
+          groupId: "grp:test1",
+          occurredAt: "2027-01-02T00:00:02.000Z",
         },
         {
           ...base,
@@ -29,18 +40,26 @@ void test("PostgreSQL event log groups Changes by groupId, matches nested filter
           summary: "FR-001",
           groupId: "grp:test1",
           primary: true,
+          occurredAt: "2027-01-02T00:00:05.000Z",
         },
         {
           ...base,
-          id: "l1",
-          topic: "relation.created",
-          entityType: "has-statement",
-          entityId: "edge-1",
-          summary: "has-statement",
-          groupId: "grp:test1",
+          id: "t1",
+          topic: "entity.created",
+          entityType: "task",
+          entityId: "task-1",
+          summary: "Task 1",
+          occurredAt: "2027-01-02T00:00:06.000Z",
         },
-        { ...base, id: "t1", topic: "entity.created", entityType: "task", entityId: "task-1", summary: "Task 1" },
-        { ...base, id: "t2", topic: "entity.created", entityType: "task", entityId: "task-2", summary: "Task 2" },
+        {
+          ...base,
+          id: "t2",
+          topic: "entity.created",
+          entityType: "task",
+          entityId: "task-2",
+          summary: "Task 2",
+          occurredAt: "2027-01-02T00:00:06.000Z",
+        },
       ]);
       const changes = await log.list({ workspaceId: ws, category: "changes", limit: 50 });
       assert.equal(changes.total, 3);
@@ -50,6 +69,21 @@ void test("PostgreSQL event log groups Changes by groupId, matches nested filter
       assert.deepEqual(
         rep.groupEvents?.map((m) => m.id),
         ["s1", "l1"],
+      );
+
+      // until slice between nested facts (00:00:01–00:00:02) and later primary (00:00:05) MUST NOT expose e1
+      const sliced = await log.list({
+        workspaceId: ws,
+        category: "changes",
+        until: "2027-01-02T00:00:03.000Z",
+        limit: 50,
+      });
+      assert.equal(sliced.total, 1);
+      assert.equal(sliced.items.length, 1);
+      assert.equal(sliced.items[0]?.id, "l1");
+      assert.deepEqual(
+        sliced.items[0]?.groupEvents?.map((m) => m.id),
+        ["s1"],
       );
 
       // Search matching only a nested fact MUST still return the group with its primary objective

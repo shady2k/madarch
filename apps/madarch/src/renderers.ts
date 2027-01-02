@@ -8,7 +8,13 @@ import {
   type OperationDiagnosticId,
 } from "@madarch/contract-operations";
 import type { Plugin } from "@madarch/plugin-api";
-import { archifyRenderer, likec4Renderer, mermaidRenderer, renderer } from "@madarch/contract-renderer";
+import {
+  archifyPreviewOperation,
+  archifyRenderer,
+  likec4Renderer,
+  mermaidRenderer,
+  renderer,
+} from "@madarch/contract-renderer";
 import { createArchify } from "@madarch/plugin-archify";
 import { createLikeC4 } from "@madarch/plugin-likec4";
 import { createMermaid } from "@madarch/plugin-mermaid";
@@ -133,7 +139,7 @@ export function archifyPreview(): Plugin {
           ...binding,
           operations: [
             {
-              name: "archify.preview",
+              name: archifyPreviewOperation.name,
               description: "Render an Archify diagram preview",
               locales: ARCHIFY_PREVIEW_LOCALES,
               permission: "diagram.read",

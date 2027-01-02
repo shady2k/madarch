@@ -133,6 +133,7 @@ const selWhere = (withProgress: boolean) => `
 const selGroupedWhere = (withProgress: boolean) => `
   WHERE e.workspace_id = $1
     AND ($7::bigint IS NULL OR e.seq < $7)
+    AND ($10::timestamptz IS NULL OR e.occurred_at <= $10)
     AND (
       (e.group_id IS NULL AND ${matchPredicates(withProgress)})
       OR (e.group_id IS NOT NULL
@@ -141,6 +142,7 @@ const selGroupedWhere = (withProgress: boolean) => `
           WHERE other.workspace_id = e.workspace_id
             AND other.group_id = e.group_id
             AND other.id <> e.id
+            AND ($10::timestamptz IS NULL OR other.occurred_at <= $10)
             AND (other.is_primary > e.is_primary OR (other.is_primary = e.is_primary AND other.seq > e.seq))
         )
         AND EXISTS (
@@ -171,6 +173,9 @@ const SEL_COUNT = `SELECT count(*)::int AS "totalCount"
     AND $9::int >= 0`;
 const SEL_GROUPED_COUNT = `SELECT count(*)::int AS "totalCount"
   FROM madarch_events e${STATE_STATUS_LATERAL}${selGroupedWhere(false)}
+    AND $9::int >= 0`;
+const SEL_GROUPED_COUNT_PROGRESS = `SELECT count(*)::int AS "totalCount"
+  FROM madarch_events e${STATE_STATUS_LATERAL}${PROGRESS_LATERAL}${selGroupedWhere(true)}
     AND $9::int >= 0`;
 const SEL_COUNT_PROGRESS = `SELECT count(*)::int AS "totalCount"
   FROM madarch_events e${STATE_STATUS_LATERAL}${PROGRESS_LATERAL}${selWhere(true)}
@@ -353,8 +358,9 @@ async function queryGroupMembers(
   return res.rows;
 }
 function countSql(q: Parameters<EventLog["list"]>[0]) {
-  if (shouldGroup(q)) return SEL_GROUPED_COUNT;
-  return q.runId || q.category === "runs" ? SEL_COUNT_PROGRESS : SEL_COUNT;
+  const needProgress = Boolean(q.runId) || q.category === "runs";
+  if (shouldGroup(q)) return needProgress ? SEL_GROUPED_COUNT_PROGRESS : SEL_GROUPED_COUNT;
+  return needProgress ? SEL_COUNT_PROGRESS : SEL_COUNT;
 }
 async function queryTotal(
   t: StorageTransaction,

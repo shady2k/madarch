@@ -21,6 +21,7 @@ export const schema = {
     },
   },
   key: ["name"],
+  structuralGrounding: true,
   keyEdge: {
     role: "transition-machine",
     relationType: "transition-machine",
