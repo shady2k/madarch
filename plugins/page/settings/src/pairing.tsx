@@ -8,7 +8,13 @@ import type {
 import { t } from "./messages.ts";
 import { usePairingClients } from "./pairing-clients.ts";
 import { usePairingFlow, type PairingFlow } from "./pairing-flow.ts";
-import { originOf, revokePairing, type PairingChannel, type PairingClient } from "./pairing-model.ts";
+import {
+  originOf,
+  pairingErrorMessage,
+  revokePairing,
+  type PairingChannel,
+  type PairingClient,
+} from "./pairing-model.ts";
 import {
   PairingApproved,
   PairingChannelSwitch,
@@ -130,7 +136,7 @@ export function PairingForm({
         pairing.remove(client.id);
       },
       (error: unknown) => {
-        pairing.notifyError(error);
+        pairing.notifyError(pairingErrorMessage(error));
       },
     );
   };

@@ -8,7 +8,7 @@ type ClientRequest = Pick<UiComponentContext, "operations" | "invoke" | "signal"
 function pullClients(
   context: ClientRequest,
   onClients: (clients: readonly PairingClient[]) => void,
-  onError: (error: unknown) => void,
+  onError: (message: string) => void,
   active: () => boolean = () => true,
 ) {
   void loadPairingClients(context).then(
@@ -16,7 +16,7 @@ function pullClients(
       if (active()) onClients(next);
     },
     (error: unknown) => {
-      if (active() && !context.signal.aborted) onError(error);
+      if (active() && !context.signal.aborted) onError(pairingErrorMessage(error));
     },
   );
 }
@@ -27,8 +27,8 @@ export function usePairingClients(context: UiComponentContext) {
     () => ({ operations: context.operations, invoke: context.invoke, signal: context.signal }),
     [context.operations, context.invoke, context.signal],
   );
-  const notifyError = useCallback((error: unknown) => {
-    showToast({ variant: "alert", message: pairingErrorMessage(error) });
+  const notifyError = useCallback((message: string) => {
+    showToast({ variant: "alert", message });
   }, []);
   const { subscribeEvent } = context;
   useEffect(() => {
