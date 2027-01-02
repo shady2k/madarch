@@ -1,4 +1,4 @@
-import { useRef, type ReactElement, type ReactNode } from "react";
+import { useRef, type ReactElement } from "react";
 import { messages } from "@madarch/contract-i18n";
 import type {
   UiButtonProps,
@@ -153,7 +153,7 @@ function RowMeta({
       className={`col-start-1 ${rowStart} min-w-0 text-small tabular-nums min-[741px]:col-start-3 min-[741px]:row-start-1 min-[741px]:justify-self-end`}
     >
       {metaLabel ? <span className="min-[741px]:hidden">{metaLabel} · </span> : null}
-      {item.meta as ReactNode}
+      {item.meta}
     </div>
   );
 }
@@ -169,7 +169,7 @@ function RowPin({
   const rowStart = hasDescription ? "row-start-3" : "row-start-2";
   return (
     <div className={`col-start-2 ${rowStart} justify-self-end min-[741px]:col-start-4 min-[741px]:row-start-1`}>
-      {item.pin as ReactNode}
+      {item.pin}
     </div>
   );
 }
@@ -302,7 +302,7 @@ function PluginsDirectory({ context, props }: UiReactComponentProps<UiPluginDire
   const metaLabel = input.columns?.meta ?? input.metaLabel;
   return (
     <div className="grid min-w-0 gap-3">
-      {input.controls as ReactNode}
+      {input.controls}
       {groups.length === 0 ? (
         <p role="status" className="m-0 text-small text-muted">
           {input.emptyMessage ?? t("empty")}

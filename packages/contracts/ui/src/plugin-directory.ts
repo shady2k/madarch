@@ -1,3 +1,5 @@
+import type { ReactNode } from "./runtime.ts";
+
 export interface UiPluginDependency {
   readonly id: string;
   readonly label: string;
@@ -36,9 +38,9 @@ export interface UiPluginDirectoryItem extends Omit<UiPluginSwitchProps, "label"
   readonly aboutHref?: string;
   readonly onAbout?: (trigger: HTMLButtonElement) => void;
   readonly state?: UiPluginSwitchState;
-  readonly meta?: unknown;
+  readonly meta?: ReactNode;
   /** Trailing fixed-axis control such as pinning, shown before the switch. */
-  readonly pin?: unknown;
+  readonly pin?: ReactNode;
   readonly testId?: string;
 }
 
@@ -55,7 +57,7 @@ export interface UiPluginDirectoryProps {
   readonly onSelectAll?: (ids: readonly string[]) => void;
   readonly onClearSelection?: (ids: readonly string[]) => void;
   readonly onChange?: (id: string, enabled: boolean) => void;
-  readonly controls?: unknown;
+  readonly controls?: ReactNode;
   /** Column heading for item.meta on wide rows. */
   readonly metaLabel?: string;
   /** Optional column headings for wide table rows. */

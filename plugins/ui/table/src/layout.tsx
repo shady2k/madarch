@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { cn, type UiTableLayout } from "@madarch/contract-ui";
 
 const MOBILE_HIDDEN = "hidden lg:table-cell";
@@ -51,7 +50,7 @@ export function LayoutTable({ columns, rows, responsive }: UiTableLayout) {
                     responsive === "scroll" && column === columns[0] && "sticky left-0 z-10 bg-page",
                   )}
                 >
-                  {row.cells[column.id] as ReactNode}
+                  {row.cells[column.id]}
                 </td>
               ))}
             </tr>
