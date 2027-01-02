@@ -701,3 +701,74 @@ void test(
   { timeout: 60_000 },
   () => withApp(checkCliStatus),
 );
+
+async function writeStateMachine(app: App, grounding: Awaited<ReturnType<typeof seedGroundingSource>>) {
+  const receipt = await writeStdin(app, {
+    key: "orders-machine",
+    create: {
+      type: "state-machine",
+      input: { name: "Orders lifecycle", description: "Show a receipt after saving." },
+      grounding,
+    },
+  });
+  assert.equal(receipt.outcome, "committed", JSON.stringify(receipt));
+  const owner = receipt.results?.find(({ ref }) => ref === "entity");
+  assert.ok(owner);
+  return owner.id;
+}
+
+async function structuralWorkspace(app: App) {
+  const post = await ownerPost(app.origin);
+  const workspace = await post("/api/operations/invoke?name=workspace.create", {
+    name: "Structural writer",
+    plugins: ["state-machine", "state", "file", "repository", "statement"],
+  });
+  assert.equal(workspace.status, 200, await workspace.text());
+  const citation = await seedGroundingSource(post, "file");
+  return { post, citation };
+}
+
+void test(
+  "pg: compiled CLI stores structurally grounded state and validates owner visibility",
+  { timeout: 60_000 },
+  () =>
+    withApp(async (app) => {
+      const { post, citation } = await structuralWorkspace(app);
+      const token = await pairClient(
+        app,
+        post,
+        "cli",
+        ["uml.state", "uml.state-machine", "code.file", "doc.statement"],
+        ["read", "create"],
+      );
+      const ownerId = await writeStateMachine(app, citation);
+      const create = {
+        type: "state",
+        input: { name: "Receipt pending", ownerId: ownerId },
+        grounding: { ...citation, kind: "structural" },
+      } satisfies GroundedWriteInput["create"];
+      const receipt = await writeStdin(app, { key: "structural-state", create });
+      assert.equal(receipt.outcome, "committed", JSON.stringify(receipt));
+      const state = receipt.results?.find(({ ref }) => ref === "entity");
+      assert.ok(state);
+      const call = makeCliCaller(app, { count: 0 });
+      const links = results.neighbors.parse(await call("neighbors", { id: state.id }, [state.id]));
+      assert.ok(
+        links.items.some(({ relationType, toId }) => relationType === "state-belongs-to-machine" && toId === ownerId),
+      );
+      await updateTokenScope(token.actorId, ["uml.state", "code.file"], ["read", "create"]);
+      const denied = await writeStdin(
+        app,
+        {
+          key: "structural-hidden-owner",
+          create: { ...create, input: { ...create.input, name: "Hidden owner state" } },
+        },
+        1,
+      );
+      assert.equal(denied.outcome, "rolled_back", JSON.stringify(denied));
+      assert.ok(
+        denied.problems?.some(({ code, path }) => code === "invalid_target_ref" && path === "/writes/0/input/ownerId"),
+        JSON.stringify(denied),
+      );
+    }),
+);

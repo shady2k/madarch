@@ -7,6 +7,8 @@ import {
   writeHeader,
 } from "./write-input.ts";
 export {
+  citationGroundingSchema,
+  structuralWriteEvidence,
   GRAPH_WRITE_ACTIONS,
   GRAPH_WRITE_LIMITS,
   GRAPH_WRITE_PATTERNS,

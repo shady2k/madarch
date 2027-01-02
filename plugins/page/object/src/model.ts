@@ -30,19 +30,21 @@ const presentationExtras = (pres?: Pick<UiObjectSchema, "selfEmbed" | "layout" |
   ...(pres?.layout !== undefined ? { layout: pres.layout } : {}),
 });
 
-const isGroundableKind = (kind: unknown): kind is "field" | "step-list" | "text-list" =>
+const isJsonArray = (value: JsonValue | undefined): value is readonly JsonValue[] => Array.isArray(value);
+
+const isGroundableKind = (kind: JsonValue | undefined): kind is "field" | "step-list" | "text-list" =>
   kind === "field" || kind === "step-list" || kind === "text-list";
 
-function parseGroundingBlock(entry: unknown) {
-  const row = record(entry);
+function parseGroundingBlock(entry: JsonValue) {
+  const row = jsonObject(entry);
   if (!row || typeof row.field !== "string" || !isGroundableKind(row.kind)) return undefined;
   return { field: row.field, kind: row.kind, ...(row.required === true ? { required: true as const } : {}) };
 }
 
-function parseGroundingSchema(raw: unknown): UiObjectSchema["grounding"] {
-  const g = record(raw);
-  if (!Array.isArray(g?.blocks)) return undefined;
-  const blocks = g.blocks.flatMap((entry: unknown) => {
+function parseGroundingSchema(raw: JsonValue | undefined): UiObjectSchema["grounding"] {
+  const g = jsonObject(raw);
+  if (!isJsonArray(g?.blocks)) return undefined;
+  const blocks = g.blocks.flatMap((entry) => {
     const parsed = parseGroundingBlock(entry);
     return parsed ? [parsed] : [];
   });
@@ -120,7 +122,7 @@ function extractProperties(entity: JsonObject, schema: UiObjectSchema): Readonly
   const skip = new Set([schema.titleField, ...schema.bodyFields.map((b) => b.field)]);
   const props: Record<string, JsonValue> = {};
   for (const field of Object.keys(schema.fieldRules)) {
-    if (skip.has(field) || !Object.hasOwn(entity, field)) continue;
+    if (skip.has(field) || schema.fieldRules[field]?.internal || !Object.hasOwn(entity, field)) continue;
     const value = entity[field];
     if (value !== undefined && isJsonValue(value)) props[field] = value;
   }
@@ -253,9 +255,13 @@ function buildObjectModel(
   dObj: JsonObject,
   blocks: Awaited<ReturnType<typeof loadBlocks>>,
   displayEntity: JsonObject,
-  titleSourceOperation?: string,
+  {
+    recordSources,
+    titleSourceOperation,
+  }: { recordSources: JsonObject | undefined; titleSourceOperation?: string | undefined },
 ): UiObjectModel {
-  const title = resolveDisplayTitle(context, titleSourceOperation, displayEntity, schema, ref.id);
+  const sourceTitle = asNonEmpty(jsonObject(recordSources?.statement)?.title);
+  const title = sourceTitle ?? resolveDisplayTitle(context, titleSourceOperation, displayEntity, schema, ref.id);
   return {
     ref,
     owner: binding.owner,
@@ -264,11 +270,12 @@ function buildObjectModel(
     title,
     properties: extractProperties(displayEntity, schema),
     body: [
-      ...fieldBodyItems(displayEntity, schema, title),
+      ...fieldBodyItems(displayEntity, schema, recordSources ? "" : title),
       ...blocks.items,
       ...selfEmbed(context, ref, schema, entity),
     ],
     fragmentStatements: blocks.statements,
+    ...(recordSources ? { recordSources } : {}),
     ...(isJsonValue(entity["evidence"]) ? { evidence: entity["evidence"] } : {}),
     relations: parseRelations(dObj, binding.detail, context.operations),
   };
@@ -286,6 +293,7 @@ function assembleModel(
   },
   blocks: Awaited<ReturnType<typeof loadBlocks>>,
   tr: { displayEntity: JsonObject; translation: ObjectTranslationState },
+  recordSources: JsonObject | undefined,
   titleSourceOperation?: string,
 ): LoadedObjectModel {
   const { schema, entity, rawSchema, dObj } = parsed;
@@ -300,17 +308,10 @@ function assembleModel(
     incoming: binding.detail.incomingField ? dObj[binding.detail.incomingField] : undefined,
     hasMissingDependencies: hasMissingDependencies(dObj["missingDependencies"]),
     translation: tr.translation,
-    model: buildObjectModel(
-      context,
-      binding,
-      ref,
-      schema,
-      entity,
-      dObj,
-      blocks,
-      tr.displayEntity,
+    model: buildObjectModel(context, binding, ref, schema, entity, dObj, blocks, tr.displayEntity, {
+      recordSources,
       titleSourceOperation,
-    ),
+    }),
   };
 }
 
@@ -321,8 +322,8 @@ function checkedObject(value: object | undefined): JsonObject | undefined {
   return isJsonValue(defined) ? jsonObject(defined) : undefined;
 }
 
-function unwrapLoaded(schemaRaw: unknown, detailRaw: unknown, binding: UiObjectBinding, ref: ObjectRef) {
-  const [sObj, dObj] = [checkedObject(record(schemaRaw)), checkedObject(record(detailRaw))];
+function unwrapLoaded(sObj: JsonObject | undefined, detailRaw: unknown, binding: UiObjectBinding, ref: ObjectRef) {
+  const dObj = checkedObject(record(detailRaw));
   if (!sObj || !dObj) return undefined;
   const entity = binding.detail.entityField ? jsonObject(dObj[binding.detail.entityField]) : dObj;
   const schema = buildSchema(sObj, binding, ref);
@@ -342,8 +343,7 @@ function withNeighborMetadata(edge: JsonObject): JsonObject {
   };
 }
 
-function cardEdges(page: unknown) {
-  const value = record(page);
+function cardEdges(value: JsonObject | undefined) {
   if (value?.status !== "found" || !Array.isArray(value.items)) throw new Error("unavailable");
   const edges: JsonObject[] = [];
   for (const item of value.items) {
@@ -359,39 +359,40 @@ async function loadGraphEdges(context: UiComponentContext, id: string, signal: A
   let cursor: string | undefined;
   do {
     const page = record(await context.invoke("graph.neighbors", { id, ...(cursor && { cursor }) }, signal));
-    edges.push(...cardEdges(page));
+    edges.push(...cardEdges(checkedObject(page)));
     cursor = typeof page?.cursor === "string" ? page.cursor : undefined;
   } while (cursor);
   return edges;
 }
 
-function requiredGraphDependency(item: unknown) {
-  const value = record(item);
+function requiredGraphDependency(item: JsonValue) {
+  const value = jsonObject(item);
   if (
     !value ||
     value.requiredForFillOnly === true ||
     typeof value.relationType !== "string" ||
-    !Array.isArray(value.targets)
+    !isJsonArray(value.targets)
   )
     return;
-  return { relation: value.relationType, targets: value.targets as unknown[] };
+  return { relation: value.relationType, targets: value.targets };
 }
 
-function missingGraphDependencies(schema: unknown, edges: readonly JsonObject[], id: string) {
-  const raw = record(schema);
-  const dependencies = record(raw?.dag)?.dependencies;
-  if (!Array.isArray(dependencies)) return [];
-  const required = record(record(raw?.relations)?.required);
-  const keyEdge = record(raw?.keyEdge);
-  return (dependencies as unknown[]).flatMap((item) => {
+function missingGraphDependencies(schema: JsonObject | undefined, edges: readonly JsonObject[], id: string) {
+  const dependencies = jsonObject(schema?.dag)?.dependencies;
+  if (!isJsonArray(dependencies)) return [];
+  const required = jsonObject(jsonObject(schema?.relations)?.required);
+  const keyEdge = jsonObject(schema?.keyEdge);
+  return dependencies.flatMap((item) => {
     const dependency = requiredGraphDependency(item);
     if (!dependency) return [];
     const { relation, targets } = dependency;
     const inverse = keyEdge?.relationType === relation && keyEdge.side === "to";
-    const count = record(required?.[relation])?.count;
+    const count = jsonObject(required?.[relation])?.count;
     const matches = edges.filter(
       (edge) =>
-        edge.relationType === relation && edge[inverse ? "toId" : "fromId"] === id && targets.includes(edge.targetType),
+        edge.relationType === relation &&
+        edge[inverse ? "toId" : "fromId"] === id &&
+        targets.some((target) => target === edge.targetType),
     );
     return matches.length < (typeof count === "number" ? count : 1) ? [relation] : [];
   });
@@ -409,7 +410,7 @@ async function graphDetail(
   binding: UiObjectBinding,
   ref: ObjectRef,
   signal: AbortSignal,
-  schema: Promise<unknown>,
+  schema: Promise<JsonObject | undefined>,
 ) {
   const shown = record(await context.invoke("graph.show", { id: ref.id, include: ["fields", "evidence"] }, signal));
   const entity = graphEntity(checkedObject(shown), ref.id);
@@ -426,6 +427,14 @@ async function graphDetail(
 const operationName = (value: JsonValue | undefined): string | undefined =>
   typeof value === "string" ? value : undefined;
 
+async function loadRecordSources(context: UiComponentContext, ref: ObjectRef, signal: AbortSignal) {
+  const operation = context.operations.find((op) => op.objectRole === "sources" && op.entityKind === ref.entityKind);
+  if (!operation) return undefined;
+  const detail = checkedObject(record(await context.invoke(operation.name, { id: ref.id }, signal)));
+  const statement = jsonObject(detail?.entity);
+  return statement?.id === ref.id && isJsonArray(detail?.grounds) ? { statement, grounds: detail.grounds } : undefined;
+}
+
 export async function loadObjectModel(
   context: UiComponentContext,
   ref: ObjectRef,
@@ -439,20 +448,22 @@ export async function loadObjectModel(
     : binding.schemaOperation
       ? context.invoke(binding.schemaOperation, {}, signal)
       : Promise.resolve(undefined);
+  const checkedSchema = schemaRequest.then((raw) => checkedObject(record(raw)));
   const [schemaRaw, detailRaw] = await Promise.all([
-    schemaRequest,
+    checkedSchema,
     binding.entityType
-      ? graphDetail(context, binding, ref, signal, schemaRequest)
+      ? graphDetail(context, binding, ref, signal, checkedSchema)
       : context.invoke(binding.detail.operation, { [binding.detail.inputField]: ref.id }, signal),
   ]);
   const parsed = unwrapLoaded(schemaRaw, detailRaw, binding, ref);
   if (!parsed) throw new Error("unavailable");
   const prefix = binding.detail.operation.replace(/\.get$/, "");
-  const [blocks, tr] = await Promise.all([
+  const [blocks, tr, recordSources] = await Promise.all([
     parsed.schema.acceptsBlocks ? loadBlocks(context, ref, signal) : Promise.resolve({ items: [], statements: [] }),
     loadObjectTranslation(context, prefix, ref.id, parsed.entity, parsed.rawSchema, readingLang, signal),
+    loadRecordSources(context, ref, signal),
   ]);
   const titleSource =
     parsed.dObj["titleSourceOperation"] ?? defaultQuerySourceOperation(parsed.schema, parsed.rawSchema, parsed.entity);
-  return assembleModel(context, binding, ref, parsed, blocks, tr, operationName(titleSource));
+  return assembleModel(context, binding, ref, parsed, blocks, tr, recordSources, operationName(titleSource));
 }

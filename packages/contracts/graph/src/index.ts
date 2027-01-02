@@ -1,5 +1,5 @@
 import type { EventOperationCode, EventPresentation, EventResultCode } from "@madarch/contract-event-log";
-export { proposedStatementName } from "./statement-name.ts";
+export { proposedStatementName, publicGraphTitle } from "./statement-name.ts";
 import type { GraphObservation } from "./graph-observation.ts";
 import type { EventLogEntry, EventPurpose } from "@madarch/contract-event-log";
 import type { Audit } from "@madarch/contract-audit";
@@ -156,6 +156,7 @@ export interface GraphEntityEventPayload {
 interface GraphEventRecord extends GraphEventEntry {
   readonly seq: number;
   readonly presentation?: EventPresentation;
+  readonly groupEvents?: readonly GraphEventRecord[];
 }
 interface GraphEventPage {
   readonly items: readonly GraphEventRecord[];
@@ -325,7 +326,7 @@ export interface Graph {
     scope: Scope,
     signal: AbortSignal,
     work: () => Promise<void> | Promise<readonly GraphWriteResult[]>,
-    options?: Readonly<{ key: string; intent: string; dryRun: boolean }>,
+    options?: Readonly<{ key: string; intent: string; dryRun: boolean; primaryRequestId?: string }>,
   ): Promise<ApplyOutcome>;
   /** Before COMMIT is passed to the driver, cancellation rolls back and returns { outcome: "rolled_back" }.
    * Confirmed commit returns { outcome: "committed" }. If confirmation is lost after COMMIT is sent,

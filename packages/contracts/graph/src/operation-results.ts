@@ -108,12 +108,20 @@ const compactTypeDetail = typeDetail.extend({
       values: string.array().optional(),
     })
     .array(),
+  grounding: z
+    .union([
+      groundingInfo,
+      z.discriminatedUnion("kind", [
+        z.object({ kind: z.literal("structural") }),
+        z.object({ kind: z.literal("text"), fields: string.array() }),
+      ]),
+    ])
+    .optional(),
   writeExample: graphGroundedWriteInput.optional(),
   batchExample: batchExample.optional(),
   nativeExample: nativeExample.optional(),
   examples: z.object({ cli: string }).optional(),
   actions: actionInput.array().optional(),
-  grounding: groundingInfo.optional(),
 });
 const typeUnavailable = z.object({
   status: z.literal("unavailable"),

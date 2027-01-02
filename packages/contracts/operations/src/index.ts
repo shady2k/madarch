@@ -64,6 +64,7 @@ export interface EntitySchemaMetadata {
         readonly type: string;
         readonly requiredOnCreate?: boolean;
         readonly generatedOnCreate?: boolean;
+        readonly internal?: true;
         readonly nullable?: boolean;
         readonly values?: readonly string[];
       }
@@ -72,6 +73,7 @@ export interface EntitySchemaMetadata {
   keyEdge?: { target: string; relationType: string; optional?: boolean; requiredForFill?: boolean };
   dag?: EntityDependencies;
   directedRelations?: { outgoing: readonly SchemaDirectedRelation[]; inverse: readonly SchemaDirectedRelation[] };
+  structuralGrounding?: true;
   grounding?: {
     publication?: { readonly field?: string; readonly values?: readonly string[] };
     blocks?: readonly { readonly field: string; readonly kind: string; readonly required?: boolean }[];
@@ -252,7 +254,7 @@ export interface OperationSpec extends OperationMetadata {
 }
 export type OperationLocales = Readonly<Record<string, Readonly<{ readonly title: string }>>>;
 interface OperationMetadata {
-  readonly objectRole?: "blocks" | "rows" | "views" | "save-view";
+  readonly objectRole?: "blocks" | "rows" | "views" | "save-view" | "sources";
   readonly collection?: CollectionPresentation;
   readonly entityKind?: string;
   readonly entityType?: string;

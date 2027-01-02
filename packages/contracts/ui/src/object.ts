@@ -8,6 +8,7 @@ import type {
   ObjectRef,
   ObjectPresentation,
 } from "@madarch/contract-object";
+import type { JsonObject } from "./helpers.ts";
 
 export type UiLayout = ObjectLayout;
 
@@ -61,6 +62,7 @@ export interface UiObjectModel {
   readonly body: readonly UiBodyItem[];
   readonly relations: readonly UiRelation[];
   readonly fragmentStatements?: readonly unknown[];
+  readonly recordSources?: JsonObject;
   readonly evidence?: JsonValue;
 }
 

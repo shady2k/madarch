@@ -6,6 +6,10 @@ export type EventPurpose = "system-initialization";
 export interface EventLogEntry {
   /** Set by the producer. Omitted for ordinary events and unclassified history. */
   readonly purpose?: EventPurpose;
+  /** Server-assigned intent/receipt group identifier for multi-fact semantic operations. */
+  readonly groupId?: string;
+  /** Explicit primary objective marker within a semantic event group. */
+  readonly primary?: boolean;
   readonly id: string;
   readonly workspaceId: string;
   readonly topic: string;

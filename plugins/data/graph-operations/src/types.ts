@@ -7,7 +7,7 @@ import {
   type TypesInput,
 } from "@madarch/contract-graph/operations";
 import { typesSchema, writeSchema } from "./graph-operations.operation-schemas.ts";
-import { plainGroundableFields } from "./grounded-create.ts";
+import { createGrounding, plainGroundableFields } from "./grounded-create.ts";
 import { managedFields, prepareWrite, versioned } from "./write.ts";
 import type {
   EntitySchemaMetadata as Schema,
@@ -600,11 +600,12 @@ async function detail(
   const common = { type, prerequisites: prerequisites(schema, allowed), relations: relations(schema, allowed) };
   if (!compact) return { ...common, schema: scopedSchema(schema, allowed) };
   const actions = actionInputs(schema, type, allowed, context);
-  const grounding = groundingSummary(schema, allowed);
+  const grounding = groundingSummary(schema, allowed) ?? createGrounding(schema);
   const exampleFields = await writeExamplesFor(type, schema, allowed, context);
   return {
     ...common,
     title: schema.title ?? schema.menu ?? type,
+    ...(grounding && { grounding }),
     ...(schema.idPrefix && { idPrefix: schema.idPrefix }),
     fields: inputFields(schema, type, allowed, context),
     relations: common.relations.filter(({ targetTypes }) => targetTypes !== undefined),

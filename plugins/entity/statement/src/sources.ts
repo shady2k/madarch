@@ -1,4 +1,12 @@
-import { graphRow, type Graph, type GraphRow, type GraphValue, type Query, type Scope } from "@madarch/contract-graph";
+import {
+  publicGraphTitle,
+  graphRow,
+  type Graph,
+  type GraphRow,
+  type GraphValue,
+  type Query,
+  type Scope,
+} from "@madarch/contract-graph";
 import { z } from "zod";
 import type { OperationContext, OperationDescriptor } from "@madarch/contract-operations";
 import {
@@ -54,8 +62,11 @@ export const edgesAt = async (a: Access, id: string) =>
 // Keep raw provenance on authorized edges, not on the public node.
 const keys = "id entityType title version createdAt updatedAt updatedBy ownerApproved ownerApprovalBinding".split(" ");
 keys.push(...Object.keys(schema.fields));
-export const publicNode = (n: Node | Data) =>
-  record(Object.fromEntries(keys.filter((k) => Object.hasOwn(n, k)).map((k) => [k, n[k]])));
+export const publicNode = (n: Node | Data) => {
+  const result = record(Object.fromEntries(keys.filter((k) => Object.hasOwn(n, k)).map((k) => [k, n[k]])));
+  const title = result.title ?? result.name;
+  return typeof title === "string" ? { ...result, title: publicGraphTitle("statement", title, result.text) } : result;
+};
 function readDigest(row: Data, field: "textDigest" | "digest" | "sourceDigest"): string | undefined {
   const value = row[field];
   return typeof value === "string" && /^[a-f\d]{64}$/i.test(value) ? value.toLowerCase() : undefined;

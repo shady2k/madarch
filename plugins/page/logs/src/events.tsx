@@ -12,6 +12,7 @@ import {
   type UiCollectionViewProps,
   type UiComponentContext,
   type UiDialogProps,
+  type UiDisclosureProps,
   type UiEventsProps,
   type UiPageHeaderProps,
   type UiPageLoadingProps,
@@ -21,6 +22,7 @@ import {
 import {
   eventCaption,
   eventHeading,
+  groupFactsLabel,
   parseAutomationTitles,
   parseEventCatalog,
   resultTone,
@@ -163,7 +165,63 @@ function relationSubtitle(ctx: UiComponentContext, endpoints: NonNullable<FeedIt
     </span>
   );
 }
+function GroupedFactItem({ ctx, member }: { readonly ctx: UiComponentContext; readonly member: FeedItem }) {
+  const Button = ctx.component<UiButtonProps>("ui.button");
+  const heading = eventHeading(member);
+  const caption = eventCaption(member);
+  return (
+    <li className="flex min-w-0 flex-col gap-0.5 text-small text-secondary">
+      <Button
+        href={hashHref("events", member.eventId)}
+        variant="ghost"
+        size="content"
+        className="max-w-full min-w-0 justify-start whitespace-normal text-left text-secondary hover:text-ink hover:underline"
+      >
+        <span className="break-words">{heading}</span>
+      </Button>
+      {member.endpoints ? (
+        relationSubtitle(ctx, member.endpoints)
+      ) : caption ? (
+        <span className="line-clamp-1 break-words text-meta text-muted" title={caption}>
+          {caption}
+        </span>
+      ) : null}
+    </li>
+  );
+}
+function groupedFactsSubtitle(ctx: UiComponentContext, item: FeedItem, members: readonly FeedItem[]) {
+  const Disclosure = ctx.component<UiDisclosureProps>("ui.disclosure");
+  const Button = ctx.component<UiButtonProps>("ui.button");
+  return (
+    <div
+      className="mt-1 min-w-0"
+      data-testid="event-group-disclosure"
+      onClick={(event) => {
+        event.stopPropagation();
+      }}
+    >
+      <Disclosure appearance="plain" label={groupFactsLabel(members.length)}>
+        <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
+          {members.map((member) => (
+            <GroupedFactItem key={member.id} ctx={ctx} member={member} />
+          ))}
+        </ul>
+        <div className="mt-2">
+          <Button
+            href={hashHref("events", item.eventId)}
+            variant="ghost"
+            size="content"
+            className="text-small font-medium text-ink underline"
+          >
+            {t("group-open-journal")}
+          </Button>
+        </div>
+      </Disclosure>
+    </div>
+  );
+}
 function eventSubtitle(ctx: UiComponentContext, item: FeedItem) {
+  if (item.groupEvents?.length) return groupedFactsSubtitle(ctx, item, item.groupEvents);
   if (item.endpoints) return relationSubtitle(ctx, item.endpoints);
   const subtitle = eventCaption(item);
   if (!subtitle) return undefined;

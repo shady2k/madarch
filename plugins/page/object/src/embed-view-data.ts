@@ -1,3 +1,4 @@
+import { parseViewSpec } from "@madarch/contract-object";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import {
   graphCountTopic,
@@ -27,26 +28,19 @@ interface EmbedQueryState {
   readonly tick: number;
 }
 
-interface RawSavedView {
-  readonly ref?: unknown;
-  readonly title?: unknown;
-  readonly settings?: unknown;
-  readonly isDefault?: unknown;
-}
-
 function parseViewsResponse(raw: unknown): readonly SavedViewItem[] {
   const list = record(raw)?.views;
   if (!Array.isArray(list)) return [];
   return list
     .map((entry) => {
-      const obj = record(entry) as RawSavedView | undefined;
+      const obj = record(entry);
       const refObj = record(obj?.ref);
       if (!obj || !refObj || typeof refObj.entityKind !== "string" || typeof refObj.id !== "string") return undefined;
       return {
         ref: { entityKind: refObj.entityKind, id: refObj.id },
         title: typeof obj.title === "string" ? obj.title : refObj.id,
         isDefault: obj.isDefault === true,
-        settings: (record(obj.settings) as ViewSpec | undefined) ?? {},
+        settings: parseViewSpec(obj.settings) ?? {},
       };
     })
     .filter((item): item is SavedViewItem => item !== undefined);

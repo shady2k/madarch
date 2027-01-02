@@ -1,5 +1,6 @@
 import { universalReceiptPrefix } from "./receipt-keys.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { createHash } from "node:crypto";
 import type {
   ApplyOutcome,
   Graph,
@@ -12,12 +13,17 @@ import type {
 import { validateEvidence, validateReferences, type NodeWritePolicy } from "./evidence.ts";
 import { obj, type Row } from "./grounding.ts";
 
+type EventGroupMeta = {
+  readonly id: string;
+  readonly primaryRequestId: string;
+};
 type Unit = {
   scope: Scope;
   tx: GraphTransaction;
-  statements: Map<string, Scope>;
+  evidence: Map<string, Scope>;
   groundable: Map<string, Scope>;
   active: boolean;
+  eventGroup?: EventGroupMeta | undefined;
 };
 type CurrentUnit = (scope: Scope) => Unit | undefined;
 
@@ -43,7 +49,7 @@ function currentUnit(current: AsyncLocalStorage<Unit>, scope: Scope) {
 }
 
 async function checkStatements(unit: Unit, policy?: NodeWritePolicy) {
-  for (const [id, writer] of unit.statements) {
+  for (const [id, writer] of unit.evidence) {
     const rows = await unit.tx.getByIds([id]);
     const gaps = await validateEvidence(unit.tx, writer, rows, false, policy);
     if (gaps.length) throw new UnconfirmedStatement(gaps);
@@ -60,6 +66,30 @@ function batchReceipt(scope: Scope, options: AtomicOptions | undefined) {
   if (!options || options.dryRun) return;
   const key = `${universalReceiptPrefix}${JSON.stringify([scope.subject, scope.audit?.actor.id ?? scope.subject, options.key])}`;
   return { key, intent: options.intent };
+}
+function eventGroupMeta(
+  scope: Scope,
+  receipt: ReturnType<typeof batchReceipt>,
+  options: AtomicOptions | undefined,
+): EventGroupMeta | undefined {
+  if (!receipt || !options?.primaryRequestId) return undefined;
+  const digest = createHash("sha256")
+    .update(JSON.stringify(["event-group", scope.graphId, receipt.key]))
+    .digest("hex");
+  return { id: `grp:${digest.slice(0, 24)}`, primaryRequestId: options.primaryRequestId };
+}
+function tagGroupEvents(
+  group: EventGroupMeta | undefined,
+  requestId: string,
+  events: Parameters<GraphTransaction["record"]>[2],
+) {
+  if (!group || !events?.length) return events;
+  const hasEntityEvent = requestId === group.primaryRequestId && events.some((e) => e.topic.startsWith("entity."));
+  return events.map((entry, index) => {
+    const isPrimary =
+      requestId === group.primaryRequestId && (hasEntityEvent ? entry.topic.startsWith("entity.") : index === 0);
+    return { ...entry, groupId: group.id, ...(isPrimary && { primary: true }) };
+  });
 }
 function rejected(options: ErrorOptions, evidence?: DryRun | UnconfirmedStatement) {
   const error = Object.assign(new Error("Atomic graph operation rejected", options), { outcome: "rolled_back" });
@@ -131,7 +161,14 @@ function createAtomic(
           return;
         }
         try {
-          const unit: Unit = { scope, tx, statements: new Map(), groundable: new Map(), active: true };
+          const unit: Unit = {
+            scope,
+            tx,
+            evidence: new Map(),
+            groundable: new Map(),
+            active: true,
+            eventGroup: eventGroupMeta(scope, receipt, options),
+          };
           execution.results = await processUnit(unit, current, work, signal, policy);
           if (options?.dryRun) throw new DryRun();
           if (receipt)
@@ -159,7 +196,8 @@ function trackWrittenRow(unit: Unit, scope: Scope, row: Justification, policy?: 
   const raw = fact["value"];
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return;
   const value = obj(raw);
-  if (value["entityType"] === "statement") unit.statements.set(row.id, scope);
+  if (value["entityType"] === "statement" || obj(value["evidence"])["kind"] === "structural")
+    unit.evidence.set(row.id, scope);
   else if (isGroundable(value, policy)) unit.groundable.set(row.id, scope);
 }
 
@@ -177,6 +215,9 @@ function transaction(
       async upsert(rows) {
         await unit.tx.upsert(rows);
         for (const row of rows) trackWrittenRow(unit, scope, row, policy);
+      },
+      async record(requestId, payload, events, dispatch = events) {
+        await unit.tx.record(requestId, payload, tagGroupEvents(unit.eventGroup, requestId, events), dispatch);
       },
     });
     return { outcome: "committed" };

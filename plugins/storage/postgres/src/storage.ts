@@ -1,6 +1,7 @@
 import {
   createEventLog,
   eventAuditMigration,
+  eventGroupMigration,
   eventLogSchema,
   eventPurposeMigration,
   eventSnapshotMigration,
@@ -159,6 +160,15 @@ async function applyMigration(
 type StorageHooks = {
   readonly onEventAppend?: (handle: symbol, entries: readonly EventLogEntry[]) => Promise<void>;
 };
+async function migrateEventLog(mig: (id: string, sql: string) => () => Promise<void>) {
+  await mig("storage.events.1", eventLogSchema)();
+  await mig("storage.events.2", eventAuditMigration)();
+  await mig("storage.events.3", fillProgressIndexes)();
+  await mig("storage.events.4", eventSnapshotMigration)();
+  await mig("storage.events.5", fillReceiptIndex)();
+  await mig("storage.events.6", eventPurposeMigration)();
+  await mig("storage.events.7", eventGroupMigration)();
+}
 export function createStorage(pool: Pool, connectionString: string, hooks?: StorageHooks): Storage {
   const activeTransactions = new Map<symbol, StorageTx>();
   const resolve = (handle: symbol): StorageTx => {
@@ -175,19 +185,7 @@ export function createStorage(pool: Pool, connectionString: string, hooks?: Stor
       await mig("storage.outbox.2", outboxDeliveredMigration)();
       await mig("storage.outbox.3", outboxCoalesceMigration)();
     }),
-    eventLog: createEventLog(
-      { transaction: txRun },
-      resolve,
-      async () => {
-        await mig("storage.events.1", eventLogSchema)();
-        await mig("storage.events.2", eventAuditMigration)();
-        await mig("storage.events.3", fillProgressIndexes)();
-        await mig("storage.events.4", eventSnapshotMigration)();
-        await mig("storage.events.5", fillReceiptIndex)();
-        await mig("storage.events.6", eventPurposeMigration)();
-      },
-      hooks?.onEventAppend,
-    ),
+    eventLog: createEventLog({ transaction: txRun }, resolve, () => migrateEventLog(mig), hooks?.onEventAppend),
     transaction: txRun,
     async migrate(id: string, checksum: string, work: (tx: StorageTx) => Promise<void>): Promise<void> {
       const res = await runWithClient(pool, connectionString, undefined, (client, tx) =>

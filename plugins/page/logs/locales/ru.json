@@ -229,5 +229,9 @@
   "receipt-write-title": "Запись данных",
   "receipt-title": "Операция с данными",
   "graph-write-batch": "Пакетная запись в граф",
-  "column-operation": "Операция"
+  "column-operation": "Операция",
+  "group-facts-one": "{{count}} факт",
+  "group-facts-few": "{{count}} факта",
+  "group-facts-many": "{{count}} фактов",
+  "group-open-journal": "Событие в журнале ↗"
 }

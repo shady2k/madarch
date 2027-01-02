@@ -88,6 +88,7 @@
   "step-inspector": "Разбор шага {{order}}",
   "inspect-fragment": "Разобрать фрагмент",
   "all-card-relations": "Все связи карточки",
+  "card-statement": "Утверждение",
   "card-sources": "Источники карточки",
   "fragment-evidence": "На чём основано",
   "no-fragment-evidence": "Нет связанных источников",
@@ -98,6 +99,7 @@
   "fragment-references": "Упомянутые сущности",
   "no-fragment-references": "Нет упомянутых сущностей.",
   "fragment-all-roles": "Все роли",
+  "fragment-statement-text": "Текст утверждения",
   "fragment-text": "Фрагмент",
   "fragment-status": "Статус проверки",
   "fragment-status-verified": "Проверено человеком",
@@ -110,6 +112,7 @@
   "fragment-approve-failed": "Не удалось подтвердить фрагмент.",
   "fragment-approve-forbidden": "Подтверждать может только человек в интерактивной сессии.",
   "fragment-approve-source": "Основание для подтверждения",
+  "fragment-quote-attribution": "Со слов: {{author}}",
   "fragment-quote-heading": "Цитата · Дословно",
   "fragment-quote-reported-by": "Передал агент {{agent}}",
   "fragment-quote-reported-by-unknown": "Передал агент",
@@ -117,7 +120,6 @@
   "fragment-open-quote": "Открыть цитату",
   "collapse-relations": "Свернуть связи",
   "expand-relations": "Показать связи",
-  "source-quote": "цитата {{author}}",
   "source-quote-plain": "цитата",
   "around-diagram-subtitle": "Узлы: {{nodes}} · Связи: {{edges}}"
 }

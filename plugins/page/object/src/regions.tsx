@@ -10,6 +10,8 @@ import {
   resolveCardReference,
   resolveSourceReferences,
   record,
+  jsonObject,
+  type JsonObject,
   type JsonValue,
   type UiButtonProps,
   type UiComponentContext,
@@ -33,6 +35,11 @@ import { FormatValue, renderRecordList, safeText } from "./format-value.tsx";
 import { HeaderKeyControl, KeyCopyButton } from "./key-copy.tsx";
 import {
   CardEvidence,
+  findFragmentStatement,
+  InlineQuotedStatements,
+  quoteAttribution,
+  RecordEvidence,
+  recordQuoteSource,
   fragmentReferences,
   type FragmentAddress,
   type ParsedFragmentReference,
@@ -89,7 +96,7 @@ function renderStatusBadge(
   return <Badge variant="outline">{status.label}</Badge>;
 }
 
-function nonEmptyStr(value: unknown): string | undefined {
+function nonEmptyStr(value: JsonValue | undefined): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
@@ -98,41 +105,29 @@ function hrefForTarget(operations: UiComponentContext["operations"], id: string 
   return ref ? targetHref({ kind: "object", ref }) : undefined;
 }
 
-function quoteFromGrounds(
-  operations: UiComponentContext["operations"],
-  grounds: unknown,
-): { readonly label: string; readonly href?: string } | undefined {
-  if (!Array.isArray(grounds)) return undefined;
-  const quoteGround = grounds.map((entry) => record(entry)).find((g) => g?.resolvedKind === "quote");
-  if (!quoteGround) return undefined;
-  const evidence = record(quoteGround.resolvedEvidence);
-  const author = nonEmptyStr(evidence?.author);
-  const quoteId = nonEmptyStr(quoteGround.toId) ?? nonEmptyStr(record(quoteGround.approvalBinding)?.sourceId);
-  const href = hrefForTarget(operations, quoteId);
-  return {
-    label: author ? t("source-quote", { author }) : t("source-quote-plain"),
-    ...(href ? { href } : {}),
-  };
+type ProvenanceSource = { readonly label: string; readonly href?: string; readonly quote?: true };
+
+function withSourceLink(label: string, href: string | undefined) {
+  return { label, ...(href ? { href } : {}) };
 }
 
 function sourceFromStatement(
   operations: UiComponentContext["operations"],
   statements: readonly unknown[],
   rawSource: string,
-): { readonly label: string; readonly href?: string } | undefined {
-  const row = statements.map((entry) => record(entry)).find((r) => nonEmptyStr(record(r?.statement)?.id) === rawSource);
-  if (!row) return undefined;
-  const quote = quoteFromGrounds(operations, row.grounds);
-  if (quote) return quote;
-  const name = nonEmptyStr(record(row.statement)?.name);
-  const href = hrefForTarget(operations, rawSource);
-  return name ? { label: name, ...(href ? { href } : {}) } : undefined;
+): ProvenanceSource | undefined {
+  const row = findFragmentStatement(statements, rawSource);
+  const quote = recordQuoteSource(row);
+  if (quote) {
+    const label = quoteAttribution(quote) ?? t("source-quote-plain");
+    return { ...withSourceLink(label, hrefForTarget(operations, quote.targetId)), quote: true };
+  }
+  const statement = jsonObject(row?.statement);
+  const name = nonEmptyStr(statement?.title) ?? nonEmptyStr(statement?.name);
+  return name ? withSourceLink(name, hrefForTarget(operations, rawSource)) : undefined;
 }
 
-function sourceFromRelation(
-  relations: UiObjectModel["relations"],
-  rawSource: string,
-): { readonly label: string; readonly href?: string } | undefined {
+function sourceFromRelation(relations: UiObjectModel["relations"], rawSource: string): ProvenanceSource | undefined {
   const rel = relations.find((r) => r.target.id === rawSource);
   if (!rel) return undefined;
   const href = targetHref({ kind: "object", ref: rel.target });
@@ -145,7 +140,7 @@ function resolveStatementSource(
   operations: UiComponentContext["operations"],
   model: UiObjectModel,
   rawSource: string,
-): { readonly label: string; readonly href?: string } | undefined {
+): ProvenanceSource | undefined {
   if (!rawSource) return undefined;
   return (
     sourceFromStatement(operations, model.fragmentStatements ?? [], rawSource) ??
@@ -155,7 +150,7 @@ function resolveStatementSource(
 
 function computeProvenanceDisplay(
   rawProps: NonNullable<ReturnType<typeof provenanceProps>>,
-  resolved: { readonly label: string; readonly href?: string } | undefined,
+  resolved: ProvenanceSource | undefined,
   isRawStatement: boolean,
   repoHref: string | undefined,
 ) {
@@ -168,21 +163,8 @@ function computeProvenanceDisplay(
   return { displayProps, sourceHref };
 }
 
-function ObjectProvenance({
-  context,
-  entity,
-  model,
-}: {
-  readonly context: UiComponentContext;
-  readonly entity: Readonly<Record<string, unknown>>;
-  readonly model: UiObjectModel;
-}): ReactElement | null {
-  const rawProps = provenanceProps(entity);
-  const { source, commit } = readProvenance([entity]);
+function useProvenanceLinks(context: UiComponentContext, lookupSource: string, commit: string) {
   const [links, setLinks] = useState<Awaited<ReturnType<typeof resolveSourceReferences>>>();
-  const isRawStatement = /^statement-[0-9a-f-]{8,}$/i.test(source);
-  const resolved = resolveStatementSource(context.operations, model, source);
-  const lookupSource = resolved || isRawStatement ? "" : source;
   useEffect(() => {
     if (!lookupSource && !commit) return undefined;
     const controller = new AbortController();
@@ -194,9 +176,48 @@ function ObjectProvenance({
       controller.abort();
     };
   }, [context, lookupSource, commit]);
-  if (!rawProps) return null;
-  const { displayProps, sourceHref } = computeProvenanceDisplay(rawProps, resolved, isRawStatement, links?.repository?.href);
+  return links;
+}
+
+function provenanceParts(
+  resolved: ProvenanceSource | undefined,
+  isRawStatement: boolean,
+  commit: string,
+  verifiedAt: string | undefined,
+) {
+  return resolved && (resolved.quote || (isRawStatement && !commit && !verifiedAt)) ? [resolved] : undefined;
+}
+
+function useObjectProvenance(context: UiComponentContext, entity: JsonObject, model: UiObjectModel) {
+  const { source, commit } = readProvenance([entity]);
+  const isRawStatement = /^statement-[0-9a-f-]{8,}$/i.test(source);
+  const resolved = resolveStatementSource(context.operations, model, source);
+  const lookupSource = resolved || isRawStatement ? "" : source;
+  const links = useProvenanceLinks(context, lookupSource, commit);
+  return { resolved, isRawStatement, commit, links };
+}
+
+function ObjectProvenance({
+  context,
+  entity,
+  model,
+}: {
+  readonly context: UiComponentContext;
+  readonly entity: JsonObject;
+  readonly model: UiObjectModel;
+}): ReactElement | null {
+  const { resolved, isRawStatement, commit, links } = useObjectProvenance(context, entity, model);
+  const rawProps = provenanceProps(entity);
+  if (!rawProps || !Object.values(rawProps).some(Boolean)) return null;
+  const parts = provenanceParts(resolved, isRawStatement, commit, rawProps.verifiedAt);
   const Provenance = context.component("ui.provenance-badge");
+  if (parts) return <Provenance parts={parts} />;
+  const { displayProps, sourceHref } = computeProvenanceDisplay(
+    rawProps,
+    resolved,
+    isRawStatement,
+    links?.repository?.href,
+  );
   return <Provenance {...displayProps} sourceHref={sourceHref} commitHref={links?.revision?.href} />;
 }
 
@@ -215,7 +236,7 @@ function metadataContent(
   return (
     <>
       {statusBadge}
-      {actions ? (
+      {actions && !recordQuoteSource(model.recordSources) ? (
         <ObjectProvenance key={model.ref.id} context={context} entity={actions.loaded.rawEntity} model={model} />
       ) : null}
       {trBadge}
@@ -962,6 +983,8 @@ export function BodyRegion(props: BodyRegionProps): ReactElement {
           <BodyValue key={item.id} {...props} item={item} />
         ),
       )}
+      <RecordEvidence context={context} row={model.recordSources} />
+      <InlineQuotedStatements context={context} rows={model.fragmentStatements ?? []} />
     </section>
   );
   return hoist ? section : wrapRecordSummary(context, section);

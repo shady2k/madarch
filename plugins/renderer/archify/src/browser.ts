@@ -1,6 +1,8 @@
 import { ARCHIFY_BRIDGE_CHANNEL, archifyBridgeScript } from "./activation-bridge.ts";
 import { buildErdDocument } from "./document.ts";
-import type { ErdDocument } from "@madarch/contract-renderer";
+import { archifyPreviewOperation, type ErdDocument } from "@madarch/contract-renderer";
+import { isJsonValue } from "@madarch/contract-object";
+import { jsonObject, type JsonObject, type JsonValue } from "@madarch/contract-ui";
 import type { UiRenderOptions, UiSlots } from "@madarch/contract-ui";
 
 const EMBED_STYLES = `<style>
@@ -19,26 +21,19 @@ function randomToken(): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-const VALID_ACTIVATE_TYPES = new Set(["node", "group", "edge"]);
-
-const isValidActivateId = (id: unknown): id is string => typeof id === "string" && id.length > 0 && id.length <= 240;
-
 function parseActivateMessage(
-  raw: unknown,
-  token: string,
+  data: JsonObject,
 ): { readonly type: "node" | "group" | "edge"; readonly id: string } | undefined {
-  if (!raw || typeof raw !== "object") return undefined;
-  const { channel, token: got, type, id } = raw as Record<string, unknown>;
-  if (channel !== ARCHIFY_BRIDGE_CHANNEL || got !== token) return undefined;
-  if (!isValidActivateId(id) || !VALID_ACTIVATE_TYPES.has(String(type))) return undefined;
-  return { type: type as "node" | "group" | "edge", id };
+  const { type, id } = data;
+  if (typeof id !== "string" || !id.length || id.length > 240) return undefined;
+  return type === "node" || type === "group" || type === "edge" ? { type, id } : undefined;
 }
 
 const POINTER_EVENTS = new Set(["pointerdown", "pointermove", "pointerup", "pointercancel", "pointerleave"]);
 const POINTER_TYPES = new Set(["mouse", "touch", "pen"]);
-const finite = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value);
+const finite = (value: JsonValue | undefined): value is number => typeof value === "number" && Number.isFinite(value);
 
-function wheelEvent(message: Record<string, unknown>, init: MouseEventInit): WheelEvent | undefined {
+function wheelEvent(message: JsonObject, init: MouseEventInit): WheelEvent | undefined {
   const { dx, dy, unit, zoom } = message;
   if (!finite(dx) || !finite(dy)) return;
   return new WheelEvent("wheel", {
@@ -50,11 +45,7 @@ function wheelEvent(message: Record<string, unknown>, init: MouseEventInit): Whe
   });
 }
 
-function pointerEvent(
-  gesture: string,
-  message: Record<string, unknown>,
-  init: MouseEventInit,
-): PointerEvent | undefined {
+function pointerEvent(gesture: string, message: JsonObject, init: MouseEventInit): PointerEvent | undefined {
   const { id, kind } = message;
   if (!POINTER_EVENTS.has(gesture) || !finite(id) || typeof kind !== "string" || !POINTER_TYPES.has(kind)) return;
   return new PointerEvent(gesture === "pointerleave" ? "pointercancel" : gesture, {
@@ -64,7 +55,7 @@ function pointerEvent(
   });
 }
 
-function gestureEvent(frame: HTMLIFrameElement, message: Record<string, unknown>): Event | undefined {
+function gestureEvent(frame: HTMLIFrameElement, message: JsonObject): Event | undefined {
   const { gesture, x, y } = message;
   if (typeof gesture !== "string" || !finite(x) || !finite(y) || !frame.clientWidth) return;
   const rect = frame.getBoundingClientRect();
@@ -73,19 +64,24 @@ function gestureEvent(frame: HTMLIFrameElement, message: Record<string, unknown>
   return gesture === "wheel" ? wheelEvent(message, init) : pointerEvent(gesture, message, init);
 }
 
+function bridgePayload(event: MessageEvent<JsonValue>, token: string): JsonObject | undefined {
+  const data = isJsonValue(event.data) ? jsonObject(event.data) : undefined;
+  return data?.channel === ARCHIFY_BRIDGE_CHANNEL && data.token === token ? data : undefined;
+}
+
 function attachMessageBridge(
   frame: HTMLIFrameElement,
   token: string,
   onActivate: UiRenderOptions["onActivate"],
   signal: AbortSignal,
 ): void {
-  const onMessage = (event: MessageEvent) => {
+  const onMessage = (event: MessageEvent<JsonValue>) => {
     if (event.source !== frame.contentWindow) return;
-    const data = event.data as Record<string, unknown> | null;
-    if (data?.channel !== ARCHIFY_BRIDGE_CHANNEL || data.token !== token) return;
+    const data = bridgePayload(event, token);
+    if (!data) return;
     const gesture = gestureEvent(frame, data);
     if (gesture) frame.dispatchEvent(gesture);
-    const binding = parseActivateMessage(data, token);
+    const binding = parseActivateMessage(data);
     if (binding) onActivate?.(binding);
   };
   window.addEventListener("message", onMessage);
@@ -134,14 +130,10 @@ export default ((format, source, _dispatch, options) => {
     return host;
   }
   const { invoke, signal, onActivate } = options;
-  void invoke("archify.preview", { source: previewSource(format, source) }, signal)
-    .then((result) => {
+  void archifyPreviewOperation
+    .call({ invoke: (name, input) => invoke(name, input, signal) }, { source: previewSource(format, source) })
+    .then(({ html }) => {
       if (signal.aborted) return;
-      const html = (result as { html?: unknown } | null)?.html;
-      if (typeof html !== "string") {
-        unavailable();
-        return;
-      }
       renderFrame(host, html, onActivate, signal);
     })
     .catch(() => {

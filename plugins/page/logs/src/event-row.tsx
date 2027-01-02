@@ -43,6 +43,9 @@ export type EventItem = {
   progress?: object | undefined;
   audit?: Audit;
   purpose?: EventPurpose;
+  groupId?: string;
+  primary?: boolean;
+  groupEvents?: readonly EventItem[];
   presentation?: EventPresentation;
   workspaceId?: string;
 } & Partial<Record<"entityType" | "entityId" | "actor" | "summary", string>>;
@@ -59,15 +62,24 @@ function hasEventIdentity(
     )
   );
 }
+function decodeGroupEvents(value: unknown): readonly EventItem[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const decoded = value.flatMap((entry) => decodeEventItem(record(entry)) ?? []);
+  return decoded.length ? decoded : undefined;
+}
 export function decodeEventItem(raw: object | undefined): EventItem | undefined {
   if (!hasEventIdentity(raw)) return undefined;
   const { payload, ...fields } = record(raw) ?? {};
+  const groupEvents = decodeGroupEvents(fields.groupEvents);
   return {
     ...raw,
     payload: isJsonValue(payload) ? payload : undefined,
     labels: record(fields.labels),
     records: record(fields.records),
     progress: record(fields.progress),
+    ...(typeof fields.groupId === "string" && fields.groupId ? { groupId: fields.groupId } : {}),
+    ...(fields.primary === true ? { primary: true } : {}),
+    ...(groupEvents ? { groupEvents } : {}),
   };
 }
 type Names = ReadonlyMap<string, string>;
@@ -436,21 +448,57 @@ function authSubtitle(item: EventItem): string | undefined {
   if (item.topic === "auth.request.rejected") return nonEmpty(payload?.source);
   return undefined;
 }
+export interface FeedItem {
+  readonly duration?: string | undefined;
+  readonly id: string;
+  readonly eventId: string;
+  readonly runId?: string | undefined;
+  readonly causeId?: string | undefined;
+  readonly author: string;
+  readonly causedBy: string;
+  readonly via: string;
+  readonly progress?: string | undefined;
+  readonly title: string;
+  readonly occurredAt: string;
+  readonly time: string;
+  readonly result: string;
+  readonly operation: string;
+  readonly badge: ReturnType<typeof badgeFor>;
+  readonly href?: string | undefined;
+  readonly runHref?: string | undefined;
+  readonly tag?: string | undefined;
+  readonly code?: string | undefined;
+  readonly endpoints?: ReturnType<typeof relationEndpoints>;
+  readonly systemInit: boolean;
+  readonly domain: boolean;
+  readonly groupEvents?: readonly FeedItem[];
+}
+function mapGroupEvents(
+  ctx: UiComponentContext,
+  members: EventItem["groupEvents"],
+  names?: Names,
+  catalog?: EventCatalog,
+  automations?: AutomationTitles,
+): readonly FeedItem[] | undefined {
+  if (!members?.length) return undefined;
+  return members.map((member) => toFeedItem(ctx, member, names, catalog, automations));
+}
+function itemTag(ctx: UiComponentContext, item: EventItem): string | undefined {
+  if (item.topic.startsWith("auth.")) return authSubtitle(item);
+  return item.entityType ? entityTypeLabel(ctx, item.entityType) : undefined;
+}
 export function toFeedItem(
   ctx: UiComponentContext,
   item: EventItem,
   names?: Names,
   catalog?: EventCatalog,
   automations?: AutomationTitles,
-) {
+): FeedItem {
   const { chunk, runId, counters } = fillProgress(item);
   const presentation = presentationFor(item);
   const title = chunk ? t("fill-progress-title") : entityTitle(ctx, item, names, catalog, automations);
-  const tag = item.topic.startsWith("auth.")
-    ? authSubtitle(item)
-    : item.entityType
-      ? entityTypeLabel(ctx, item.entityType)
-      : undefined;
+  const tag = itemTag(ctx, item);
+  const groupEvents = mapGroupEvents(ctx, item.groupEvents, names, catalog, automations);
   return {
     ...operationTiming(item),
     id: `${item.id}-${String(item.seq)}`,
@@ -471,9 +519,16 @@ export function toFeedItem(
     endpoints: relationEndpoints(ctx, item, names),
     systemInit: item.purpose === "system-initialization",
     domain: isDomainEntityEvent(item),
+    ...(groupEvents ? { groupEvents } : {}),
   };
 }
-export type FeedItem = ReturnType<typeof toFeedItem>;
+export function groupFactsLabel(count: number): string {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return t("group-facts-one", { count });
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 12 || mod100 > 14)) return t("group-facts-few", { count });
+  return t("group-facts-many", { count });
+}
 export function eventRecordLabel({ code, title }: Pick<FeedItem, "code" | "title">): string {
   if (!title) return code ?? "";
   return code && code !== title ? `${code} · ${title}` : title;

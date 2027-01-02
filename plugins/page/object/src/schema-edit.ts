@@ -99,8 +99,8 @@ export function allowedRelationsFor(
   });
 }
 
-export function parseEditSchema(rawSchema: unknown, md: Readonly<Record<string, string>> = {}): ParsedEditSchema {
-  return editSchema(jsonObject(isJsonValue(rawSchema) ? rawSchema : undefined) ?? {}, md);
+export function parseEditSchema(rawSchema: JsonObject, md: Readonly<Record<string, string>> = {}): ParsedEditSchema {
+  return editSchema(rawSchema, md);
 }
 
 function editSchema(raw: JsonObject, md: Readonly<Record<string, string>>): ParsedEditSchema {
@@ -113,12 +113,14 @@ function editSchema(raw: JsonObject, md: Readonly<Record<string, string>>): Pars
   const relationsEndpointValues = parseEndpointValues(rel.endpointValues);
   const keys = new Set(strArr(raw.key));
   const rules = extractFieldRules(raw, md);
-  const fields = Object.entries(rules).map(([name, rule]) => ({
-    name,
-    kind: ruleKind(rule, md[name] === "markdown"),
-    immutable: keys.has(name),
-    ...(rule.values?.length ? { values: rule.values } : {}),
-  }));
+  const fields = Object.entries(rules)
+    .filter(([, rule]) => !rule.internal)
+    .map(([name, rule]) => ({
+      name,
+      kind: ruleKind(rule, md[name] === "markdown"),
+      immutable: keys.has(name),
+      ...(rule.values?.length ? { values: rule.values } : {}),
+    }));
   return { fields, orderedRelations, relationsOut, relationsIn, relationsEndpoints, relationsEndpointValues };
 }
 
@@ -172,8 +174,7 @@ export function buildPatch(
   return patch;
 }
 
-export function parseCreateSchema(rawSchema: unknown, md: Readonly<Record<string, string>> = {}): ParsedEditSchema {
-  const raw = jsonObject(isJsonValue(rawSchema) ? rawSchema : undefined) ?? {};
+export function parseCreateSchema(raw: JsonObject, md: Readonly<Record<string, string>> = {}): ParsedEditSchema {
   const schema = editSchema(raw, md);
   const createFields = jsonObject(raw.createFields) ?? {};
   const fields = Object.entries(extractFieldRules({ fieldRules: createFields })).map(([name, rule]) => ({

@@ -200,8 +200,9 @@ function checkObjectRole(s: OperationSpec, mode: "read" | "write", scope: Operat
   const role = s.objectRole;
   if (role === undefined) return;
   checkExplicitRoleFields(s);
-  const valid = mode === "write" ? role === "save-view" : ["blocks", "rows", "views"].some((v) => v === role);
-  if (!valid || scope !== "workspace" || (role === "rows" && !s.entityKind))
+  const valid =
+    mode === "write" ? role === "save-view" : ["blocks", "rows", "views", "sources"].some((v) => v === role);
+  if (!valid || scope !== "workspace" || ((role === "rows" || role === "sources") && !s.entityKind))
     throw new Error(`Invalid object role: ${s.name}`);
 }
 export function compileSpec(b: OperationBase, s: OperationSpec, compile?: Compile): CompiledOperation {

@@ -10,6 +10,7 @@ import {
   type EntityDependency,
 } from "@madarch/contract-operations";
 import { isJsonValue, type JsonValue, type ObjectBodyField, type ObjectPresentation } from "@madarch/contract-object";
+import { structuralWriteEvidence } from "@madarch/contract-graph/operations";
 import { z } from "zod";
 import { resolvePresentation } from "./body-fields.ts";
 import { checkGroundingPolicy, type GroundingPolicy } from "./grounding.ts";
@@ -21,6 +22,7 @@ interface Field {
   readonly type: FieldType;
   readonly translatable?: true;
   readonly technical?: true;
+  readonly internal?: true;
   readonly nullable?: boolean;
   readonly values?: readonly string[];
   readonly recordFields?: Readonly<Record<string, Field>>;
@@ -100,6 +102,7 @@ export interface EntitySchema extends Pick<Collection, "locales" | "summaryField
   readonly relations: RelationRules;
   readonly stampsRelationEvidence?: true;
   readonly presentation?: Omit<ObjectPresentation, "bodyFields"> & Pick<Partial<ObjectPresentation>, "bodyFields">;
+  readonly structuralGrounding?: true;
   readonly grounding?: GroundingPolicy;
   readonly template?: { readonly format: "markdown"; readonly source: string };
 }
@@ -159,7 +162,10 @@ const evidenceAnchor = z.object({
   lineStart: z.number().int(),
   lineEnd: z.number().int(),
 });
-const evidenceRecord = evidenceAnchor.catchall(z.custom<JsonValue>((value) => isJsonValue(value)).optional());
+const evidenceRecord = z.union([
+  structuralWriteEvidence,
+  evidenceAnchor.catchall(z.custom<JsonValue>((value) => isJsonValue(value)).optional()),
+]);
 type Evidence = string | z.infer<typeof evidenceRecord>;
 export const parseEvidence = (v: Parameters<typeof evidenceRecord.safeParse>[0]): Evidence => {
   if (typeof v === "string") return string(v);
@@ -204,6 +210,8 @@ const NORM_EV = ["source", "path", "lineStart", "lineEnd", "commitSha", "digest"
 const comparableField = (row: RecordData, field: string): string | undefined => {
   const value = row[field];
   const anchor = isRecord(value) ? evidenceAnchor.safeParse(value).data : undefined;
+  const structural = structuralWriteEvidence.safeParse(value);
+  if (structural.success) return JSON.stringify(structural.data);
   return JSON.stringify(anchor ? NORM_EV.map((k) => anchor[k]) : (value ?? null));
 };
 export const sameProps = (a: RecordData, b: RecordData, ks: readonly string[]) =>

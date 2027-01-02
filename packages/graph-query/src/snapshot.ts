@@ -1,4 +1,10 @@
-import { decodeGraphReadRow, type GraphRow, type GraphValue, type Page } from "@madarch/contract-graph";
+import {
+  decodeGraphReadRow,
+  publicGraphTitle,
+  type GraphRow,
+  type GraphValue,
+  type Page,
+} from "@madarch/contract-graph";
 
 type Row = GraphRow;
 type Fields = Row & { readonly id: string };
@@ -82,10 +88,12 @@ export function findNode(snapshot: Snapshot, id: string): Entry | undefined {
 }
 
 export function summary({ fields }: Entry) {
+  const type = stringField(fields.entityType) ?? stringField(fields.kind) ?? "unknown";
+  const title = stringField(fields.title) ?? stringField(fields.name) ?? stringField(fields.path) ?? fields.id;
   return {
     id: fields.id,
-    type: stringField(fields.entityType) ?? stringField(fields.kind) ?? "unknown",
+    type,
     key: nodeKey(fields),
-    title: stringField(fields.title) ?? stringField(fields.name) ?? stringField(fields.path) ?? fields.id,
+    title: publicGraphTitle(type, title, fields.text),
   };
 }

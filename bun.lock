@@ -428,6 +428,7 @@
     "packages/contracts/renderer": {
       "name": "@madarch/contract-renderer",
       "dependencies": {
+        "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
     },
@@ -1287,6 +1288,7 @@
     "plugins/page/object": {
       "name": "@madarch/plugin-page-object",
       "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-object": "workspace:*",
         "@madarch/contract-ui": "workspace:*",

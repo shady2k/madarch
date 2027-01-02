@@ -25,10 +25,17 @@ function targets(definition: RegisteredEntityDefinition) {
   ]);
 }
 
+function checkStructuralGrounding(definition: RegisteredEntityDefinition, report: (message: string) => void) {
+  const { structuralGrounding, keyEdge, grounding } = definition;
+  if (structuralGrounding && (!keyEdge || keyEdge.optional || grounding?.blocks.length))
+    report("Structural grounding requires a mandatory owner and no textual grounding blocks");
+}
+
 function checkDefinition(definition: RegisteredEntityDefinition, report: (message: string) => void) {
   if (definition.grounding && !definition.relations.out.includes(BLOCK_GROUNDING_DEPENDENCY.relation)) {
     report("Schema declares grounding but relations.out is missing has-statement");
   }
+  checkStructuralGrounding(definition, report);
   try {
     const { grounding, fields } = groundingSchema(definition);
     checkGroundingPolicy({ fields, ...(grounding && { grounding }), prefix: definition.prefix });
