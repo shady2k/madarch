@@ -30,19 +30,21 @@ const presentationExtras = (pres?: Pick<UiObjectSchema, "selfEmbed" | "layout" |
   ...(pres?.layout !== undefined ? { layout: pres.layout } : {}),
 });
 
-const isGroundableKind = (kind: unknown): kind is "field" | "step-list" | "text-list" =>
+const isJsonArray = (value: JsonValue | undefined): value is readonly JsonValue[] => Array.isArray(value);
+
+const isGroundableKind = (kind: JsonValue | undefined): kind is "field" | "step-list" | "text-list" =>
   kind === "field" || kind === "step-list" || kind === "text-list";
 
-function parseGroundingBlock(entry: unknown) {
-  const row = record(entry);
+function parseGroundingBlock(entry: JsonValue) {
+  const row = jsonObject(entry);
   if (!row || typeof row.field !== "string" || !isGroundableKind(row.kind)) return undefined;
   return { field: row.field, kind: row.kind, ...(row.required === true ? { required: true as const } : {}) };
 }
 
-function parseGroundingSchema(raw: unknown): UiObjectSchema["grounding"] {
-  const g = record(raw);
-  if (!Array.isArray(g?.blocks)) return undefined;
-  const blocks = g.blocks.flatMap((entry: unknown) => {
+function parseGroundingSchema(raw: JsonValue | undefined): UiObjectSchema["grounding"] {
+  const g = jsonObject(raw);
+  if (!isJsonArray(g?.blocks)) return undefined;
+  const blocks = g.blocks.flatMap((entry) => {
     const parsed = parseGroundingBlock(entry);
     return parsed ? [parsed] : [];
   });
@@ -321,8 +323,8 @@ function checkedObject(value: object | undefined): JsonObject | undefined {
   return isJsonValue(defined) ? jsonObject(defined) : undefined;
 }
 
-function unwrapLoaded(schemaRaw: unknown, detailRaw: unknown, binding: UiObjectBinding, ref: ObjectRef) {
-  const [sObj, dObj] = [checkedObject(record(schemaRaw)), checkedObject(record(detailRaw))];
+function unwrapLoaded(sObj: JsonObject | undefined, detailRaw: unknown, binding: UiObjectBinding, ref: ObjectRef) {
+  const dObj = checkedObject(record(detailRaw));
   if (!sObj || !dObj) return undefined;
   const entity = binding.detail.entityField ? jsonObject(dObj[binding.detail.entityField]) : dObj;
   const schema = buildSchema(sObj, binding, ref);
@@ -365,33 +367,34 @@ async function loadGraphEdges(context: UiComponentContext, id: string, signal: A
   return edges;
 }
 
-function requiredGraphDependency(item: unknown) {
-  const value = record(item);
+function requiredGraphDependency(item: JsonValue) {
+  const value = jsonObject(item);
   if (
     !value ||
     value.requiredForFillOnly === true ||
     typeof value.relationType !== "string" ||
-    !Array.isArray(value.targets)
+    !isJsonArray(value.targets)
   )
     return;
-  return { relation: value.relationType, targets: value.targets as unknown[] };
+  return { relation: value.relationType, targets: value.targets };
 }
 
-function missingGraphDependencies(schema: unknown, edges: readonly JsonObject[], id: string) {
-  const raw = record(schema);
-  const dependencies = record(raw?.dag)?.dependencies;
-  if (!Array.isArray(dependencies)) return [];
-  const required = record(record(raw?.relations)?.required);
-  const keyEdge = record(raw?.keyEdge);
-  return (dependencies as unknown[]).flatMap((item) => {
+function missingGraphDependencies(schema: JsonObject | undefined, edges: readonly JsonObject[], id: string) {
+  const dependencies = jsonObject(schema?.dag)?.dependencies;
+  if (!isJsonArray(dependencies)) return [];
+  const required = jsonObject(jsonObject(schema?.relations)?.required);
+  const keyEdge = jsonObject(schema?.keyEdge);
+  return dependencies.flatMap((item) => {
     const dependency = requiredGraphDependency(item);
     if (!dependency) return [];
     const { relation, targets } = dependency;
     const inverse = keyEdge?.relationType === relation && keyEdge.side === "to";
-    const count = record(required?.[relation])?.count;
+    const count = jsonObject(required?.[relation])?.count;
     const matches = edges.filter(
       (edge) =>
-        edge.relationType === relation && edge[inverse ? "toId" : "fromId"] === id && targets.includes(edge.targetType),
+        edge.relationType === relation &&
+        edge[inverse ? "toId" : "fromId"] === id &&
+        targets.some((target) => target === edge.targetType),
     );
     return matches.length < (typeof count === "number" ? count : 1) ? [relation] : [];
   });
@@ -409,7 +412,7 @@ async function graphDetail(
   binding: UiObjectBinding,
   ref: ObjectRef,
   signal: AbortSignal,
-  schema: Promise<unknown>,
+  schema: Promise<JsonObject | undefined>,
 ) {
   const shown = record(await context.invoke("graph.show", { id: ref.id, include: ["fields", "evidence"] }, signal));
   const entity = graphEntity(checkedObject(shown), ref.id);
@@ -439,10 +442,11 @@ export async function loadObjectModel(
     : binding.schemaOperation
       ? context.invoke(binding.schemaOperation, {}, signal)
       : Promise.resolve(undefined);
+  const checkedSchema = schemaRequest.then((raw) => checkedObject(record(raw)));
   const [schemaRaw, detailRaw] = await Promise.all([
-    schemaRequest,
+    checkedSchema,
     binding.entityType
-      ? graphDetail(context, binding, ref, signal, schemaRequest)
+      ? graphDetail(context, binding, ref, signal, checkedSchema)
       : context.invoke(binding.detail.operation, { [binding.detail.inputField]: ref.id }, signal),
   ]);
   const parsed = unwrapLoaded(schemaRaw, detailRaw, binding, ref);
