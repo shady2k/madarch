@@ -1,24 +1,9 @@
+import type { FileSourceResponse } from "@madarch/contract-source";
+export type { FileSourceResponse } from "@madarch/contract-source";
+
 export interface GraphTextContinuation {
   readonly lineStart: number;
-  readonly columnStart?: number;
-}
-
-export interface FileSourceResponse {
-  readonly status: "found" | "missing" | "binary" | "too_large";
-  readonly id?: string;
-  readonly path?: string;
-  readonly language?: string | null;
-  readonly bytes?: number;
-  readonly limitBytes?: number;
-  readonly commitSha?: string;
-  readonly digest?: string;
-  readonly reason?: string;
-  readonly lineStart?: number;
-  readonly lineEnd?: number | null;
-  readonly totalLines?: number;
-  readonly text?: string;
-  readonly truncated?: boolean;
-  readonly continuation?: GraphTextContinuation;
+  readonly columnStart?: number | undefined;
 }
 
 export interface CodeLine {

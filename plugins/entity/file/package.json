@@ -6,6 +6,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@madarch/contract-source": "workspace:*",
     "@madarch/entity-runtime": "workspace:*",
     "@madarch/contract-i18n": "workspace:*",
     "@madarch/contract-ui": "workspace:*",

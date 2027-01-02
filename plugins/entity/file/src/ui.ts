@@ -1,3 +1,4 @@
+import { fileSourceReadOperation } from "@madarch/contract-source";
 import { uiPlugin, type UiToken } from "@madarch/contract-ui";
 import { locales, t } from "./messages.ts";
 import { schema } from "./schema.ts";
@@ -19,7 +20,7 @@ export function createFileUi() {
         label: t("source-block"),
         locales: sourceLocales,
         order: 10,
-        requiresAll: ["file-source.read"],
+        requiresAll: [fileSourceReadOperation.name],
         node: { componentId: "entity.file.source", instanceId: "file-source" },
       },
     },

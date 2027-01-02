@@ -436,6 +436,7 @@
       "name": "@madarch/contract-source",
       "version": "1.0.0",
       "dependencies": {
+        "zod": "4.6.7",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
       },
@@ -756,6 +757,7 @@
     "plugins/entity/file": {
       "name": "@madarch/plugin-file",
       "dependencies": {
+        "@madarch/contract-source": "workspace:*",
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "@madarch/entity-runtime": "workspace:*",
