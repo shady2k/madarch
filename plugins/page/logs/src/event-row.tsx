@@ -251,7 +251,7 @@ function receiptObjectTitle(ctx: UiComponentContext, item: EventItem, id: string
   const data = eventRecord(item, id);
   const type = nonEmpty(data?.type);
   const label = type ? entityTypeLabel(ctx, type) : undefined;
-  const name = nonEmpty(data?.code) ?? lookupRecordTitle(data?.title, id);
+  const name = nonEmpty(data?.code) ?? lookupRecordTitle(nonEmpty(data?.title), id);
   return name && label ? `${label} · ${name}` : name;
 }
 function genericReceiptTitle(mode: EventPresentation["operation"], name?: string) {
@@ -265,7 +265,7 @@ function visibleReceiptTitle(
   payload: ReturnType<typeof record>,
 ) {
   return operation && ctx.operations.some((op) => op.name === operation)
-    ? lookupMetadataTitle("page.logs", operation, payload?.title)
+    ? lookupMetadataTitle("page.logs", operation, isJsonValue(payload?.title) ? payload.title : undefined)
     : undefined;
 }
 function receiptTargetTitle(ctx: UiComponentContext, item: EventItem) {
@@ -340,7 +340,7 @@ function relationEndpoints(ctx: UiComponentContext, item: EventItem, names?: Nam
   const endpoint = (id: string) => {
     const data = eventRecord(item, id);
     return {
-      label: endpointLabel(lookupRecordTitle(data?.title ?? names?.get(id), id), nonEmpty(data?.code)),
+      label: endpointLabel(lookupRecordTitle(nonEmpty(data?.title ?? names?.get(id)), id), nonEmpty(data?.code)),
       href: recordHref(ctx, nonEmpty(data?.type), id),
     };
   };

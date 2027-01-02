@@ -1,6 +1,9 @@
 import { recordTitle } from "@madarch/contract-i18n";
 import { objectHrefForOperation, record, type UiComponentContext } from "@madarch/contract-ui";
 
+const titleText = (value: NonNullable<ReturnType<typeof record>>[string]) =>
+  typeof value === "string" ? value : undefined;
+
 export interface ResolvedLink {
   readonly href: string;
   readonly owner: string;
@@ -66,7 +69,7 @@ function extractTitle(body: object | undefined, op: DetailOp, id: string): strin
   const entity = detail.entityField ? record(data[detail.entityField]) : data;
   if (entity?.[detail.idField || "id"] !== id) return undefined;
   const titleField = detailTitleField(op);
-  return recordTitle(op.owner, titleField ? entity[titleField] : undefined, id);
+  return recordTitle(op.owner, titleField ? titleText(entity[titleField]) : undefined, id);
 }
 
 function batchLink(
@@ -81,7 +84,7 @@ function batchLink(
   const op = byPrefix.get(entityType);
   if (!op) return undefined;
   const href = objectHrefForOperation(context.operations, op.name, id);
-  return href ? { href, owner: op.owner, title: recordTitle(op.owner, node?.["title"], id) } : undefined;
+  return href ? { href, owner: op.owner, title: recordTitle(op.owner, titleText(node?.["title"]), id) } : undefined;
 }
 
 async function resolveWithBatch(

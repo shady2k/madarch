@@ -112,7 +112,7 @@ function titleOf(raw: JsonObject = {}, cfg: HomeConfig) {
   const key = cfg.template ? strOf(cfg.template, "titleField") : "";
   if (!key) return t("project-map");
   const [preset, state] = [jsonObject(raw.preset) ?? {}, jsonObject(raw.state) ?? {}];
-  return translateDefault(preset.presentation, key, str(state[key] ?? preset[key]) ?? t("project-map"));
+  return translateDefault(jsonObject(preset.presentation), key, str(state[key] ?? preset[key]) ?? t("project-map"));
 }
 const revOf = (r0: JsonObject | undefined, rev: JsonObject | undefined) =>
   rev

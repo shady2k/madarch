@@ -215,7 +215,7 @@ const rowKey = (row: TableRow, idField: string | undefined, idx: number): string
   return typeof id === "string" && id ? id : String(idx);
 };
 const rowLabel = (row: TableRow, primary: string, id: JsonValue | undefined) =>
-  recordTitle("ui.table", text(row[primary]), id);
+  recordTitle("ui.table", text(row[primary]), typeof id === "string" ? id : undefined);
 const mobileTitleCls = "min-w-0 flex-1 break-words text-body !font-semibold leading-[1.3] !text-ink";
 
 function mobileTitleHref(

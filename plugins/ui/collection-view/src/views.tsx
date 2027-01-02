@@ -23,8 +23,10 @@ const rowRef = (row: Row, data: RowsResult): ObjectRef | undefined => {
   const idVal = row[data.idField ?? "id"];
   return typeof idVal === "string" && idVal && data.entityKind ? { entityKind: data.entityKind, id: idVal } : undefined;
 };
+const rowId = (value: JsonValue | undefined) => (typeof value === "string" ? value : undefined);
+
 const rowLabel = (row: Row, data: RowsResult, cols: readonly string[]): string =>
-  recordTitle("ui.collection-view", text(row[data.titleField ?? cols[0] ?? ""]), row[data.idField ?? "id"]);
+  recordTitle("ui.collection-view", text(row[data.titleField ?? cols[0] ?? ""]), rowId(row[data.idField ?? "id"]));
 
 function displayGroupValue(
   context: Pick<UiComponentContext, "operations">,
