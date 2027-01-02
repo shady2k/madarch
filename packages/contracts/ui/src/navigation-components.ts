@@ -1,3 +1,4 @@
+import type { MouseEvent } from "react";
 import type { ReactNode } from "./runtime.ts";
 import type { UiBadgeVariant, UiButtonSize, UiButtonVariant, UiHtmlProps } from "./components.ts";
 import type { UiFacet } from "./helpers.ts";
@@ -29,7 +30,7 @@ export interface UiNavigationProps extends UiHtmlProps {
   readonly disabledReason?: string;
   readonly fit?: boolean;
   readonly onNavigate?: () => void;
-  readonly onClick?: (event: unknown) => void;
+  readonly onClick?: (event?: MouseEvent<HTMLElement>) => void;
   readonly onAuxClick?: (event: unknown) => void;
   readonly onMouseEnter?: (event: unknown) => void;
   readonly onMouseLeave?: (event: unknown) => void;

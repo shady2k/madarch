@@ -23,7 +23,7 @@ function isAvailable(context: UiComponentContext, raw: UiActionBindingProps): bo
   return context.operations.some((operation) => operation.name === command);
 }
 
-function boundClick(context: UiComponentContext, raw: UiActionBindingProps): ((event: unknown) => void) | undefined {
+function boundClick(context: UiComponentContext, raw: UiActionBindingProps): UiActionBindingProps["onClick"] {
   const command = commandOf(raw);
   if (!command && !raw.onClick) return undefined;
   return (event) => {
