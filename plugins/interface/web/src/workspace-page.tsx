@@ -1,7 +1,7 @@
 import { markScreenSlots, screenAttributes, screenComponent } from "./screen-inspection.tsx";
 import { t } from "./messages.ts";
 import { createElement, useEffect, useState, type ComponentType, type ReactElement } from "react";
-import type { UiComponentNode, UiReactComponentProps } from "@madarch/contract-ui";
+import type { JsonValue, UiComponentNode, UiReactComponentProps } from "@madarch/contract-ui";
 import { MAX_COMPOSE_DEPTH, renderPage, type ComposeEnv, type PageEntry } from "./compose.ts";
 import { DomElementBridge } from "./react-mount.tsx";
 import { ObjectExtensionNode } from "./object-extension-node.tsx";
@@ -38,7 +38,7 @@ function ReactNodeView({
   active,
   render,
   data,
-}: NodeViewProps & { readonly render: ComponentType<UiReactComponentProps>; readonly data?: unknown }): ReactElement {
+}: NodeViewProps & { readonly render: ComponentType<UiReactComponentProps>; readonly data?: JsonValue }): ReactElement {
   const childState = useDeclarativeChildren(node, env, depth, active, true);
   if (!childState.ready) {
     return <div data-component-id={node.componentId} data-instance-id={node.instanceId} />;
@@ -75,7 +75,9 @@ function BoundNodeView({
   depth,
   active,
   bound,
-}: NodeViewProps & { readonly bound: { readonly ready: boolean; readonly data?: unknown; readonly error?: string } }) {
+}: NodeViewProps & {
+  readonly bound: { readonly ready: boolean; readonly data?: JsonValue; readonly error?: string };
+}) {
   const entry = env.components.get(node.componentId);
   if (!entry)
     return (

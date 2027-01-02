@@ -80,7 +80,7 @@ export function flattenSlotEntries(
   assertUniqueComponents(out.map((item) => item.module));
   return uniqueExtensions(out);
 }
-type Hasher = { update(data: string): unknown };
+type Hasher = { update(data: string): void };
 function hashThemeParts(hasher: Hasher, mod: Extract<UiModule, { readonly slot: "theme" }>): void {
   hasher.update(mod.css ?? "");
   for (const [k, v] of Object.entries(mod.stylesheets ?? {}).sort(([a], [b]) => a.localeCompare(b)))
