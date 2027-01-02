@@ -1,26 +1,6 @@
-import { storageGrant } from "@madarch/plugin-postgres";
+import type { PostgresWorkspaceStorageOptions } from "@madarch/plugin-workspace-storage";
 
-export interface WorkspaceSqlTx {
-  query(
-    statement: string,
-    params?: readonly unknown[],
-  ): Promise<{ readonly rows: ReadonlyArray<Readonly<Record<string, unknown>>> }>;
-}
-
-export interface WorkspaceSqlStorage {
-  transaction<T>(
-    signal: AbortSignal,
-    work: (tx: WorkspaceSqlTx, handle: symbol) => Promise<T>,
-  ): Promise<
-    | { readonly outcome: "committed"; readonly value: T }
-    | { readonly outcome: "rolled_back"; readonly cause: unknown }
-    | { readonly outcome: "unknown"; readonly cause: unknown }
-  >;
-}
-
-type KernelStorageUser = {
-  use<R>(token: typeof storageGrant, work: (svc: WorkspaceSqlStorage) => R | Promise<R>): Promise<R>;
-};
+export type WorkspaceSqlTx = Parameters<NonNullable<PostgresWorkspaceStorageOptions["onBeforeDelete"]>>[0];
 
 const WORKSPACE_SCOPED_DELETES: readonly { readonly table: string; readonly sql: string }[] = [
   { table: "madarch_graph_justifications", sql: "DELETE FROM madarch_graph_justifications WHERE graph_id = $1" },
@@ -52,23 +32,4 @@ export async function purgeWorkspaceRowsInTx(tx: WorkspaceSqlTx, workspaceId: st
     const reg = await tx.query("SELECT to_regclass($1) AS oid", [table]);
     if (reg.rows[0]?.oid) await tx.query(sql, [workspaceId]);
   }
-}
-
-export async function purgeWorkspaceRows(
-  storage: WorkspaceSqlStorage,
-  workspaceId: string,
-  signal: AbortSignal,
-): Promise<void> {
-  const result = await storage.transaction(signal, (tx) => purgeWorkspaceRowsInTx(tx, workspaceId));
-  if (result.outcome !== "committed") {
-    throw result.cause instanceof Error ? result.cause : new Error("Failed to purge workspace data");
-  }
-}
-
-export async function purgeWorkspacePostgres(
-  kernel: KernelStorageUser,
-  workspaceId: string,
-  signal: AbortSignal,
-): Promise<void> {
-  await kernel.use(storageGrant, (storage) => purgeWorkspaceRows(storage, workspaceId, signal));
 }

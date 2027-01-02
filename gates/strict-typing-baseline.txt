@@ -5,10 +5,6 @@ apps/madarch/src/catalog-dependencies.ts	strict-typing/unknown	b4cf14681df70b29f
 apps/madarch/src/client.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 apps/madarch/src/host.ts	strict-typing/unknown	0d71ca60e5174379b05e2069
 apps/madarch/src/main.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-apps/madarch/src/workspace-cleanup.ts	strict-typing/unknown	17e3b3a0b648af716900edc5
-apps/madarch/src/workspace-cleanup.ts	strict-typing/unknown	643ae024ef7d88d40b1a753e
-apps/madarch/src/workspace-cleanup.ts	strict-typing/unknown	8a812fc0b04cd1b39355315c
-apps/madarch/src/workspace-cleanup.ts	strict-typing/unknown	8a812fc0b04cd1b39355315c
 packages/ai-run-support/src/budget.ts	strict-typing/unknown	5b2ec8ef3ba7593ba59d0753
 packages/contracts/ai/src/index.ts	strict-typing/unknown	19ebc302ed300389921ce7a1
 packages/contracts/ai/src/index.ts	strict-typing/unknown	7ba668c182b0e97298dd0cf3
