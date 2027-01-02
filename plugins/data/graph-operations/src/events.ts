@@ -141,6 +141,14 @@ async function eventLabels(
     members: (memberTargets[index] ?? []).map((memberRow) => formatEventLabels(memberRow, visible)),
   }));
 }
+const enrichWithLabels = (event: ProjectedEvent, label: ReturnType<typeof formatEventLabels>): ProjectedEvent => {
+  const resolved = event.entityType === "statement" && event.entityId ? label?.labels[event.entityId] : undefined;
+  return {
+    ...event,
+    ...label,
+    ...(resolved ? { summary: resolved } : {}),
+  };
+};
 function eventHandler(backend: Graph, resolve: (c: OperationContext) => Scope, life: AbortSignal) {
   return async ({ technical, ...query }: EventsListInput, context: OperationContext) => {
     const sig = AbortSignal.any([life, context.signal]);
@@ -159,8 +167,10 @@ function eventHandler(backend: Graph, resolve: (c: OperationContext) => Scope, l
       ...page,
       items: items.map((event, index) => {
         const entry = labels[index];
-        const groupEvents = event.groupEvents?.map((member, mIndex) => ({ ...member, ...entry?.members[mIndex] }));
-        return { ...event, ...entry?.label, ...(groupEvents?.length && { groupEvents }) };
+        const groupEvents = event.groupEvents?.map((member, mIndex) =>
+          enrichWithLabels(member, entry?.members[mIndex]),
+        );
+        return { ...enrichWithLabels(event, entry?.label), ...(groupEvents?.length && { groupEvents }) };
       }),
     });
   };

@@ -17,41 +17,52 @@ void test("publicGraphTitle does not strip hex suffix from non-statement entitie
   assert.equal(publicGraphTitle("task", raw), raw);
 });
 
-void test("proposedStatementName cuts at word boundary with ellipsis and strips dangling quote/bracket", () => {
+void test("proposedStatementName preserves legacy 80-grapheme key format for stable identity", () => {
+  const text = "Таблица «События» отображает 8 колонок с разделением «Событие», «Операция» и «Результат» операции";
+  assert.equal(
+    proposedStatementName(text, DIGEST),
+    `Таблица «События» отображает 8 колонок с разделением «Событие», «Операция» и «Ре (${HEX})`,
+  );
+});
+
+void test("publicGraphTitle cuts long statement text at word boundary with ellipsis and strips dangling quote/bracket", () => {
   const text1 = "Таблица «События» отображает 8 колонок с разделением «Событие», «Операция» и «Результат» операции";
   const name1 = proposedStatementName(text1, DIGEST);
-  assert.equal(name1, `Таблица «События» отображает 8 колонок с разделением «Событие», «Операция» и… (${HEX})`);
   assert.equal(
-    publicGraphTitle("statement", name1),
+    publicGraphTitle("statement", name1, text1),
     "Таблица «События» отображает 8 колонок с разделением «Событие», «Операция» и…",
   );
 
   const text2 = "Поле всегда должно быть заполнено существенным (обязательным) значением и проверяться сервером";
   const name2 = proposedStatementName(text2, DIGEST);
-  assert.ok(name2.endsWith(`… (${HEX})`));
-  assert.doesNotMatch(publicGraphTitle("statement", name2), /\($/);
+  const label2 = publicGraphTitle("statement", name2, text2);
+  assert.ok(label2.endsWith("…"));
+  assert.doesNotMatch(label2, /\(…$/);
 
   const text3 = "Подпись утверждения должна оставаться читаемой и аккуратной, и пользователь никогда не видит хэш";
   const name3 = proposedStatementName(text3, DIGEST);
-  assert.doesNotMatch(publicGraphTitle("statement", name3), /никог…$/);
-  assert.ok(publicGraphTitle("statement", name3).endsWith("…"));
+  const label3 = publicGraphTitle("statement", name3, text3);
+  assert.doesNotMatch(label3, /никог…$/);
+  assert.ok(label3.endsWith("…"));
 });
 
-void test("publicGraphTitle cleans legacy 80-grapheme hard-cut statement summary without text", () => {
-  const legacy = `Таблица «События» отображает 8 колонок с разделением «Событие», «Операция» и «Ре (${HEX})`;
-  assert.equal(
-    publicGraphTitle("statement", legacy),
-    "Таблица «События» отображает 8 колонок с разделением «Событие», «Операция» и…",
-  );
-  const legacyParen = `${"а".repeat(64)} существенным ( (${HEX})`;
-  assert.equal(publicGraphTitle("statement", legacyParen), `${"а".repeat(64)} существенным…`);
+void test("publicGraphTitle without text strips only digest suffix and never drops a full word from an 80-grapheme title", () => {
+  const exact80 = `${"а".repeat(75)} итог`;
+  assert.equal(exact80.length, 80);
+  const name = proposedStatementName(exact80, DIGEST);
+  assert.equal(publicGraphTitle("statement", name), exact80);
+  assert.equal(publicGraphTitle("statement", name, exact80), exact80);
 });
 
-void test("excerpt leaves exact 80-grapheme text untouched and falls back cleanly on single long token", () => {
+void test("publicGraphTitle with text leaves exact 80-grapheme text untouched and falls back cleanly on single long token", () => {
   const exact = "a".repeat(80);
   assert.equal(proposedStatementName(exact, DIGEST), `${exact} (${HEX})`);
   assert.equal(publicGraphTitle("statement", `${exact} (${HEX})`, exact), exact);
 
   const longToken = "x".repeat(95);
-  assert.equal(proposedStatementName(longToken, DIGEST), `${"x".repeat(80)}… (${HEX})`);
+  assert.equal(proposedStatementName(longToken, DIGEST), `${"x".repeat(80)} (${HEX})`);
+  assert.equal(
+    publicGraphTitle("statement", proposedStatementName(longToken, DIGEST), longToken),
+    `${"x".repeat(80)}…`,
+  );
 });

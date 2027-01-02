@@ -238,11 +238,20 @@ function edgeTitle(ctx: UiComponentContext, item: EventItem, catalog?: EventCata
 }
 const cleanGraphTitle = (type: string | undefined, value: string | undefined) =>
   value ? publicGraphTitle(type, value) : undefined;
+const pickRecordTitle = (
+  type: string | undefined,
+  summary: string | undefined,
+  id: string,
+  resolved: string | undefined,
+) => {
+  if (type === "statement" && resolved) return resolved;
+  return summary && summary !== id ? summary : resolved;
+};
 function eventRecordTitle(item: EventItem, id: string, raw: string | undefined, names?: Names) {
   const rec = eventRecord(item, id);
-  const summary = nonEmpty(raw);
-  const rawTitle = summary && summary !== id ? summary : (names?.get(id) ?? nonEmpty(rec?.title));
-  return lookupRecordTitle(cleanGraphTitle(item.entityType ?? nonEmpty(rec?.type), rawTitle), id);
+  const type = item.entityType ?? nonEmpty(rec?.type);
+  const resolved = names?.get(id) ?? nonEmpty(rec?.title);
+  return lookupRecordTitle(cleanGraphTitle(type, pickRecordTitle(type, nonEmpty(raw), id, resolved)), id);
 }
 const automationRunTitle = (i: EventItem, automations?: AutomationTitles) =>
   i.entityType === "automation.run" ? localizedRuleTitle(automations, ruleIdOf(i)) : undefined;
