@@ -1,3 +1,4 @@
+import { storedSourceConnection, storedSourceConnectionId, storedSourceConnectionKey } from "@madarch/contract-source";
 import type { FillPlanEvent } from "@madarch/contract-fill";
 import { hasAutomationTopicInterest } from "@madarch/plugin-automation-storage";
 import { readOptionalWorkspaceSettings } from "@madarch/plugin-workspace-storage";
@@ -199,6 +200,31 @@ const entityGraph = (model: ReturnType<typeof compileEntityModel>, enabled: (ws:
     model.entityReferencePolicy,
   );
 
+export function fillConnectionStore(
+  sources: ReturnType<typeof buildStartWiring>["workspace"]["sources"],
+): Parameters<typeof buildFillWiring>[2] {
+  return {
+    list: (workspace) =>
+      sources.list(workspace).flatMap((raw) => {
+        const item = storedSourceConnection.safeParse(raw);
+        return item.success ? [item.data] : [];
+      }),
+    findKey: (workspace, id) =>
+      sources
+        .list(workspace)
+        .map((raw) => storedSourceConnectionKey.safeParse(raw))
+        .find((item) => item.success && item.data.id === id)?.data,
+    append: (workspace, source) => sources.update(workspace, (items) => [...items, source]),
+    remove: (workspace, id) =>
+      sources.update(workspace, (items) =>
+        items.filter((raw) => {
+          const key = storedSourceConnectionId.safeParse(raw);
+          return !key.success || key.data.id !== id;
+        }),
+      ),
+  };
+}
+
 function graphFill(
   start: ReturnType<typeof buildStartWiring>,
   enabled: (ws: string, id: string) => boolean,
@@ -207,7 +233,7 @@ function graphFill(
   return buildFillWiring(
     process.env,
     start.stateDir,
-    start.workspace.sources,
+    fillConnectionStore(start.workspace.sources),
     progressiveReadToolSchemas(),
     start.workspace.contentLanguage,
     enabled,

@@ -61,6 +61,27 @@ export interface SourceConnection {
   readonly inspection: SourceInspection;
   readonly branch?: string;
 }
+const storedConnectionShape = z.object({
+  id: z.string(),
+  type: z.string(),
+  location: z.string(),
+  branch: z.string().optional(),
+  inspection: z.object({
+    repositoryName: z.string().optional(),
+    title: z.string(),
+    branch: z.string().nullable().optional(),
+    commit: z.string().optional(),
+    url: z.string().nullable().optional(),
+    redirectType: z.string().optional(),
+    alternatives: z.array(z.string()).optional(),
+  }),
+});
+/** Validate persisted records without stripping fields owned by the connector. */
+export const storedSourceConnection = z.custom<SourceConnection>(
+  (value) => storedConnectionShape.safeParse(value).success,
+);
+export const storedSourceConnectionId = storedConnectionShape.pick({ id: true });
+export const storedSourceConnectionKey = storedConnectionShape.pick({ id: true, type: true });
 export interface SourceConnector extends SourceProvider {
   readonly type: SourceType;
   readonly supportsRevision?: boolean;
