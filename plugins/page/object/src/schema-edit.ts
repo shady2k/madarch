@@ -172,8 +172,7 @@ export function buildPatch(
   return patch;
 }
 
-export function parseCreateSchema(rawSchema: unknown, md: Readonly<Record<string, string>> = {}): ParsedEditSchema {
-  const raw = jsonObject(isJsonValue(rawSchema) ? rawSchema : undefined) ?? {};
+export function parseCreateSchema(raw: JsonObject, md: Readonly<Record<string, string>> = {}): ParsedEditSchema {
   const schema = editSchema(raw, md);
   const createFields = jsonObject(raw.createFields) ?? {};
   const fields = Object.entries(extractFieldRules({ fieldRules: createFields })).map(([name, rule]) => ({

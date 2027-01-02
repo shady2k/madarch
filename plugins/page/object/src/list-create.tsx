@@ -1,7 +1,10 @@
+import { isJsonValue } from "@madarch/contract-object";
+import { graphOperation } from "@madarch/contract-graph/operations";
 import { useEffect, useState, type ReactElement } from "react";
 import { lookupLabel } from "@madarch/contract-i18n";
 import {
-  record,
+  jsonObject,
+  type JsonObject,
   type UiAlertProps,
   type UiButtonProps,
   type UiChoiceMenuOption,
@@ -51,8 +54,8 @@ interface OwnerState {
   readonly onPageChange: (next: number) => void;
 }
 
-function requiredOwnerFromSchema(rawSchema: unknown): string | undefined {
-  const keyEdge = record(record(rawSchema)?.keyEdge);
+function requiredOwnerFromSchema(rawSchema: JsonObject): string | undefined {
+  const keyEdge = jsonObject(rawSchema.keyEdge);
   if (!keyEdge || keyEdge.optional === true) return undefined;
   return typeof keyEdge.target === "string" && keyEdge.target.trim() ? keyEdge.target.trim() : undefined;
 }
@@ -78,10 +81,11 @@ function useCreateSchema(p: CreateProps) {
   useEffect(() => {
     const abort = new AbortController();
     const requestSignal = AbortSignal.any([signal, abort.signal]);
-    void invoke("graph.types", { type }, requestSignal).then(
+    void graphOperation.types.call({ invoke: (name, input) => invoke(name, input, requestSignal) }, { type }).then(
       (raw) => {
         if (requestSignal.aborted) return;
-        const metadata = record(record(raw)?.schema);
+        const schema = "schema" in raw ? raw.schema : undefined;
+        const metadata = isJsonValue(schema) ? jsonObject(schema) : undefined;
         if (!metadata) {
           setFailed(true);
           return;
