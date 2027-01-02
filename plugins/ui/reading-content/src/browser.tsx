@@ -1,5 +1,5 @@
 import { t } from "./messages.ts";
-import { useEffect, useRef, type ReactElement } from "react";
+import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
 import {
   cn,
   record,
@@ -13,7 +13,7 @@ interface TocItem {
   readonly label: string;
 }
 
-function parseToc(raw: unknown): readonly TocItem[] {
+function parseToc(raw: object | undefined): readonly TocItem[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((entry) => {
     const row = record(entry);
@@ -21,7 +21,7 @@ function parseToc(raw: unknown): readonly TocItem[] {
   });
 }
 
-function resolveSource(context: UiReactComponentProps["context"], source: unknown): string {
+function resolveSource(context: UiReactComponentProps["context"], source: string | undefined): string {
   const data = record(context.data);
   for (const candidate of [source, data?.content, context.data]) {
     if (typeof candidate === "string") return candidate;
@@ -29,19 +29,39 @@ function resolveSource(context: UiReactComponentProps["context"], source: unknow
   return "";
 }
 
+function syncActiveFragment(root: HTMLElement | null, activeFragmentId: string | undefined): void {
+  if (!root) return;
+  for (const el of root.querySelectorAll("[data-fragment-id]")) {
+    const isActive = activeFragmentId !== undefined && el.getAttribute("data-fragment-id") === activeFragmentId;
+    if (isActive) {
+      el.setAttribute("data-current", "fragment");
+      el.setAttribute("aria-current", "true");
+    } else {
+      el.removeAttribute("data-current");
+      el.removeAttribute("aria-current");
+    }
+  }
+}
+
+interface RenderedBlockProps {
+  readonly format: string;
+  readonly source: string;
+  readonly renderBlock: UiReactComponentProps["context"]["renderBlock"];
+  readonly invoke: UiReactComponentProps["context"]["invoke"];
+  readonly compact: boolean;
+  readonly onActivate: UiReadingContentProps["onActivate"];
+  readonly activeFragmentId?: string | undefined;
+}
+
 function RenderedBlock({
   format,
   source,
   renderBlock,
+  invoke,
   compact,
   onActivate,
-}: {
-  format: string;
-  source: string;
-  renderBlock: UiReactComponentProps["context"]["renderBlock"];
-  compact: boolean;
-  onActivate: UiReadingContentProps["onActivate"];
-}): ReactElement {
+  activeFragmentId,
+}: RenderedBlockProps): ReactElement {
   const ref = useRef<HTMLDivElement>(null);
   const activationRef = useRef(onActivate);
   useEffect(() => {
@@ -49,13 +69,58 @@ function RenderedBlock({
   }, [onActivate]);
   const interactive = onActivate !== undefined;
   useEffect(() => {
-    const options: UiRenderOptions | undefined = interactive
-      ? { onActivate: (binding) => activationRef.current?.(binding) }
-      : undefined;
-    if (ref.current) ref.current.replaceChildren(renderBlock(format, source, options));
-  }, [format, source, renderBlock, interactive]);
-
+    const controller = new AbortController();
+    const options: UiRenderOptions = {
+      invoke,
+      signal: controller.signal,
+      ...(interactive ? { onActivate: (b) => activationRef.current?.(b) } : {}),
+    };
+    const block = renderBlock(format, source, options);
+    if (format === "markdown" && block.tagName === "PRE") {
+      block.className = "m-0 whitespace-pre-wrap break-words font-sans text-body text-ink";
+    }
+    ref.current?.replaceChildren(block);
+    return () => {
+      controller.abort();
+    };
+  }, [format, source, renderBlock, interactive, invoke]);
+  useEffect(() => {
+    syncActiveFragment(ref.current, activeFragmentId);
+  }, [activeFragmentId, format, source]);
   return <div ref={ref} className="ui-reading-content reading" data-compact={compact || undefined} />;
+}
+
+interface ReadingBodyProps {
+  readonly context: UiReactComponentProps["context"];
+  readonly format: string;
+  readonly source: string;
+  readonly compact: boolean;
+  readonly onActivate: UiReadingContentProps["onActivate"];
+  readonly activeFragmentId?: string | undefined;
+  readonly children: ReactNode;
+}
+
+function ReadingBody({
+  context,
+  format,
+  source,
+  compact,
+  onActivate,
+  activeFragmentId,
+  children,
+}: ReadingBodyProps): ReactElement {
+  if (children !== undefined && children !== null) return <div className="min-w-0">{children}</div>;
+  return (
+    <RenderedBlock
+      format={format}
+      source={source}
+      renderBlock={context.renderBlock}
+      invoke={context.invoke}
+      compact={compact}
+      onActivate={onActivate}
+      activeFragmentId={activeFragmentId}
+    />
+  );
 }
 
 function TocSidebar({ toc }: { readonly toc: readonly TocItem[] }): ReactElement | null {
@@ -82,24 +147,34 @@ function TocSidebar({ toc }: { readonly toc: readonly TocItem[] }): ReactElement
   );
 }
 
+function readingToc(context: UiReactComponentProps["context"], input: object): readonly TocItem[] {
+  const toc = record(input)?.toc ?? record(context.data)?.toc;
+  return parseToc(Array.isArray(toc) ? toc : undefined);
+}
+
+const readingProps = (context: UiReactComponentProps["context"], props?: UiReadingContentProps) => {
+  const input = props ?? context.props ?? {};
+  return {
+    source: resolveSource(context, typeof input.source === "string" ? input.source : undefined),
+    format: typeof input.format === "string" ? input.format : "markdown",
+    compact: input.compact === true,
+    toc: readingToc(context, input),
+    onActivate: props?.onActivate,
+    activeFragmentId: props?.activeFragmentId,
+    children: input.children as ReactNode,
+  };
+};
+
 export default function ReadingContentComponent({
   context,
   props,
 }: UiReactComponentProps<UiReadingContentProps>): ReactElement {
-  const input = props ?? context.props ?? {};
-  const source = resolveSource(context, input.source);
-  const format = typeof input.format === "string" ? input.format : "markdown";
-  const compact = input.compact === true;
-  const toc = parseToc(input.toc ?? record(context.data)?.toc);
+  const { toc, children, ...bodyProps } = readingProps(context, props);
   return (
     <div className={cn("ui-reading-layout", toc.length > 0 && "grid grid-cols-1 gap-6 lg:grid-cols-[1fr_14rem]")}>
-      <RenderedBlock
-        format={format}
-        source={source}
-        renderBlock={context.renderBlock}
-        compact={compact}
-        onActivate={props?.onActivate}
-      />
+      <ReadingBody context={context} {...bodyProps}>
+        {children}
+      </ReadingBody>
       <TocSidebar toc={toc} />
     </div>
   );

@@ -6,7 +6,9 @@ import type {
   ObjectBodyField,
   ObjectLayout,
   ObjectRef,
+  ObjectPresentation,
 } from "@madarch/contract-object";
+import type { JsonObject } from "./helpers.ts";
 
 export type UiLayout = ObjectLayout;
 
@@ -18,9 +20,17 @@ export interface UiObjectSchema {
   readonly fieldRules: Readonly<Record<string, FieldRule>>;
   readonly bodyFields: readonly ObjectBodyField[];
   readonly acceptsBlocks: boolean;
+  readonly relationSections?: ObjectPresentation["relationSections"];
   readonly selfEmbed?: true;
   readonly navigationSourceField?: string;
   readonly layout?: UiLayout;
+  readonly grounding?: {
+    readonly blocks: readonly {
+      readonly field: string;
+      readonly kind: "field" | "step-list" | "text-list";
+      readonly required?: true;
+    }[];
+  };
 }
 
 export interface UiRelation {
@@ -28,10 +38,18 @@ export interface UiRelation {
   readonly key: string;
   readonly target: ObjectRef;
   readonly label: string;
+  readonly note?: string;
 }
 
 export type UiBodyItem =
-  | { readonly kind: "value"; readonly id: string; readonly format: string; readonly value: JsonValue }
+  | {
+      readonly kind: "value";
+      readonly id: string;
+      readonly format: string;
+      readonly value: JsonValue;
+      readonly language?: string;
+      readonly sequenceParticipants?: JsonValue;
+    }
   | { readonly kind: "embed"; readonly id: string; readonly ref: BlockRef; readonly navigationOperation?: string };
 
 export interface UiObjectModel {
@@ -43,20 +61,26 @@ export interface UiObjectModel {
   readonly properties: Readonly<Record<string, JsonValue>>;
   readonly body: readonly UiBodyItem[];
   readonly relations: readonly UiRelation[];
+  readonly fragmentStatements?: readonly JsonObject[];
+  readonly recordSources?: JsonObject;
+  readonly evidence?: JsonValue;
 }
 
 export interface UiObjectBinding {
   readonly owner: string;
   readonly entityKind: string;
+  readonly entityType?: string | undefined;
   readonly listOperation: string;
-  readonly schemaOperation: string;
+  readonly schemaOperation?: string | undefined;
   readonly detail: NonNullable<NonNullable<OperationDescriptor["collection"]>["detail"]>;
   readonly collection: NonNullable<OperationDescriptor["collection"]>;
   readonly canUpdate: boolean;
 }
 
-const schemaOpName = (op: OperationDescriptor): string =>
-  op.collection?.schemaOperation ?? `${op.name.replace(/\.list$/, "")}.schema`;
+const declaredSchemaOp = (op: OperationDescriptor): string | undefined => op.collection?.schemaOperation;
+const schemaOpFor = (op: OperationDescriptor, entityType: string | undefined): string | undefined =>
+  entityType === undefined ? declaredSchemaOp(op) : undefined;
+const optionalSchema = (op: string | undefined) => (op === undefined ? {} : { schemaOperation: op });
 
 function detailSignature(detail: NonNullable<NonNullable<OperationDescriptor["collection"]>["detail"]>): string {
   return JSON.stringify([
@@ -73,12 +97,12 @@ function detailSignature(detail: NonNullable<NonNullable<OperationDescriptor["co
 function consistentCandidates(candidates: readonly OperationDescriptor[]): boolean {
   const first = candidates[0];
   if (!first?.collection?.detail) return false;
-  const [owner, schemaOp, sig] = [first.owner, schemaOpName(first), detailSignature(first.collection.detail)];
+  const [owner, schemaOp, sig] = [first.owner, declaredSchemaOp(first), detailSignature(first.collection.detail)];
   return candidates.every(
     (c) =>
       c.owner === owner &&
       c.collection?.detail !== undefined &&
-      schemaOpName(c) === schemaOp &&
+      declaredSchemaOp(c) === schemaOp &&
       detailSignature(c.collection.detail) === sig,
   );
 }
@@ -87,13 +111,26 @@ function hasOwnedOp(operations: readonly OperationDescriptor[], name: string, ow
   return operations.some((op) => op.name === name && op.owner === owner);
 }
 
-function hasSchemaAndDetail(
+function canReadBinding(
   operations: readonly OperationDescriptor[],
-  schemaOp: string,
-  detailOp: string,
+  entityType: string | undefined,
+  schema: string | undefined,
+  detail: string,
   owner: string,
 ): boolean {
-  return hasOwnedOp(operations, schemaOp, owner) && hasOwnedOp(operations, detailOp, owner);
+  if (entityType !== undefined) return true;
+  return schema !== undefined && hasOwnedOp(operations, schema, owner) && hasOwnedOp(operations, detail, owner);
+}
+
+export function supportsCollectionAction(
+  operations: readonly OperationDescriptor[],
+  listOperation: string,
+  owner: string,
+  actions: NonNullable<OperationDescriptor["collection"]>["actions"],
+  action: NonNullable<NonNullable<OperationDescriptor["collection"]>["actions"]>[number],
+): boolean {
+  if (actions) return actions.includes(action) && operations.some((op) => op.name === "graph.write");
+  return hasOwnedOp(operations, `${listOperation.replace(/\.list$/, "")}.${action}`, owner);
 }
 
 export function resolveObjectBinding(
@@ -104,14 +141,22 @@ export function resolveObjectBinding(
   const primary = candidates[0];
   const detail = primary?.collection?.detail;
   if (!primary?.collection || !detail || !consistentCandidates(candidates)) return undefined;
-  const schemaOperation = schemaOpName(primary);
-  if (!hasSchemaAndDetail(operations, schemaOperation, detail.operation, primary.owner)) return undefined;
-  const canUpdate = hasOwnedOp(operations, `${primary.name.replace(/\.list$/, "")}.update`, primary.owner);
+  const entityType = primary.entityType;
+  const schemaOperation = schemaOpFor(primary, entityType);
+  if (!canReadBinding(operations, entityType, schemaOperation, detail.operation, primary.owner)) return undefined;
+  const canUpdate = supportsCollectionAction(
+    operations,
+    primary.name,
+    primary.owner,
+    primary.collection.actions,
+    "update",
+  );
   return {
     owner: primary.owner,
     entityKind,
+    entityType,
     listOperation: primary.name,
-    schemaOperation,
+    ...optionalSchema(schemaOperation),
     detail,
     collection: primary.collection,
     canUpdate,

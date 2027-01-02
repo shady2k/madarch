@@ -2,18 +2,27 @@ import { useRef, useState, type ReactElement } from "react";
 import {
   invokeFormWrite,
   type UiAlertProps,
+  type UiButtonProps,
   type UiComponentContext,
   type UiPageHeaderProps,
   type UiPluginDirectoryProps,
 } from "@madarch/contract-ui";
 import { SECTION_CLS } from "./layout.ts";
 import { t } from "./messages.ts";
-import { pluginGroups, readWorkspacePlugins, pluginWriteOperation, type PluginEntry } from "./plugin-model.ts";
+import { sectionHref } from "./sections.ts";
+import {
+  pluginGroups,
+  pluginText,
+  readWorkspacePlugins,
+  pluginWriteOperation,
+  type PluginEntry,
+} from "./plugin-model.ts";
 
 type Props = {
   readonly context: UiComponentContext;
   readonly plugins: readonly PluginEntry[] | null;
   readonly onSaved: (nextPlugins: readonly PluginEntry[] | null) => void;
+  readonly headingId: string;
 };
 type FilterState = { readonly query: string; readonly facets: Readonly<Record<string, string>> };
 
@@ -52,7 +61,9 @@ function matches(plugin: PluginEntry, { query, facets }: FilterState) {
   const value = query.trim().toLocaleLowerCase();
   if (facets.status === "enabled" && !plugin.enabled) return false;
   if (facets.status === "disabled" && plugin.enabled) return false;
-  return [plugin.title, plugin.id, plugin.description].some((text) => text.toLocaleLowerCase().includes(value));
+  return [pluginText(plugin, "title"), plugin.id, pluginText(plugin, "description")].some((text) =>
+    text.toLocaleLowerCase().includes(value),
+  );
 }
 
 function PluginControls({
@@ -91,9 +102,26 @@ function PluginControls({
   );
 }
 
+function PluginsHeader(props: Pick<Props, "context" | "headingId">): ReactElement {
+  const PageHeader = props.context.component<UiPageHeaderProps>("ui.page-header");
+  const Button = props.context.component<UiButtonProps>("ui.button");
+  return (
+    <PageHeader
+      id={props.headingId}
+      title={t("plugins")}
+      description={t("plugins-desc")}
+      className="mb-3"
+      actions={
+        <Button href={sectionHref("catalogs")} variant="outline" size="sm">
+          {t("plugin-catalog-link")}
+        </Button>
+      }
+    />
+  );
+}
+
 export function PluginsSection(props: Props): ReactElement {
   const { context, plugins } = props;
-  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
   const Directory = context.component<UiPluginDirectoryProps>("ui.plugin-directory");
   const Alert = context.component<UiAlertProps>("ui.alert");
   const [filter, setFilter] = useState<FilterState>({ query: "", facets: {} });
@@ -102,7 +130,7 @@ export function PluginsSection(props: Props): ReactElement {
   const visible = all?.filter((plugin) => matches(plugin, filter)) ?? [];
   return (
     <section className={SECTION_CLS}>
-      <PageHeader variant="section" title={t("plugins")} description={t("plugins-desc")} className="mb-3" />
+      <PluginsHeader context={context} headingId={props.headingId} />
       {update.error ? <Alert variant="problem">{t("plugin-update-failed")}</Alert> : null}
       {all ? (
         <Directory

@@ -1,5 +1,5 @@
-import { parseNavigation } from "@madarch/contract-workspace-state";
-import { record, type UiNavigationSnapshot, type UiTabState } from "@madarch/contract-ui";
+import { workspaceNavigationOperation } from "@madarch/contract-workspace-state";
+import type { UiNavigationSnapshot, UiTabState } from "@madarch/contract-ui";
 import { invoke } from "./operations-client.ts";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { pageAllowed } from "./slot-routes.ts";
@@ -104,7 +104,7 @@ export function useTabStates(scope: number, enabled: boolean, activeKey: string 
   return { tabState, tabStates, setTabState, setTabStateFor, clearTabState };
 }
 
-export function useWorkspaceExtra<T extends Readonly<Record<string, unknown>>>(fields: T): T {
+export function useWorkspaceExtra<T extends object>(fields: T): T {
   const vals = Object.values(fields);
   return useMemo(() => fields, vals);
 }
@@ -124,27 +124,17 @@ export function useAllowedPages(
   }, [slots, pagesVersion, language, operations, current]);
 }
 
-function parseNavigationSnapshot(raw: unknown): UiNavigationSnapshot | undefined {
-  const value = record(raw);
-  if (typeof value?.workspaceId !== "string" || typeof value.principalId !== "string") return undefined;
-  try {
-    const navigation = value.navigation === null ? null : parseNavigation(value.navigation);
-    return { workspaceId: value.workspaceId, principalId: value.principalId, navigation };
-  } catch {
-    return undefined;
-  }
-}
-
 export function useWorkspaceNavigation(
   ops: ReturnType<typeof useWorkspaceOperations>,
 ): UiNavigationSnapshot | undefined {
   const { current, operations, signal } = ops;
   const [result, setResult] = useState<{ signal: AbortSignal; navigation?: UiNavigationSnapshot }>();
   useEffect(() => {
-    if (!current || !operations.some(({ name }) => name === "workspace.navigation")) return;
+    if (!current || !operations.some(({ name }) => name === workspaceNavigationOperation.name)) return;
     let active = true;
-    void invoke("workspace.navigation", {}, signal)
-      .then(parseNavigationSnapshot, () => undefined)
+    void workspaceNavigationOperation
+      .call({ invoke: (name, input) => invoke(name, input, signal) }, {}, signal)
+      .catch(() => undefined)
       .then((navigation) => {
         if (active && !signal.aborted) setResult({ signal, ...(navigation ? { navigation } : {}) });
       });

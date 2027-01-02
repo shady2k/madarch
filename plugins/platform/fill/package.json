@@ -12,7 +12,8 @@
     "@madarch/contract-queue": "workspace:*",
     "@madarch/fill-plan": "workspace:*",
     "@madarch/plugin-api": "workspace:*",
-    "@madarch/contract-source": "workspace:*"
+    "@madarch/contract-source": "workspace:*",
+    "zod": "4.6.7"
   },
   "madarch": {
     "id": "fill",
@@ -31,6 +32,16 @@
         "name": "fill",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Координация заполнения",
+        "description": "Модуль приложения «Координация заполнения»."
+      },
+      "en": {
+        "title": "Fill",
+        "description": "Application plugin for fill."
+      }
+    }
   }
 }

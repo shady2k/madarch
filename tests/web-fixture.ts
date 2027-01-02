@@ -141,7 +141,6 @@ function sampleOperations(onAvailabilityRead: () => void): Plugin {
         revision: "1",
         permissions: ["read"],
         signal: new AbortController().signal,
-        opaque: undefined,
       }),
       subscribe: () => () => {},
     },

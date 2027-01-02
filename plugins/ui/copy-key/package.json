@@ -18,6 +18,16 @@
         "name": "ui.copy-key",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Копирование ключа",
+        "description": "Компонент интерфейса «Копирование ключа»."
+      },
+      "en": {
+        "title": "Copy key",
+        "description": "Interface component for copy key."
+      }
+    }
   }
 }

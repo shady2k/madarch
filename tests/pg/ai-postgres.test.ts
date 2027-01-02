@@ -20,7 +20,6 @@ function makeHost(workspaceId: string) {
     workspaceId,
     revision: "1",
     permissions: ["ai.use"],
-    opaque: undefined,
     signal: NO_ABORT(),
   };
   return { current: () => snap, subscribe: () => () => undefined, setWorkspace: () => undefined };
@@ -109,7 +108,7 @@ async function runOneSession(ai: Ai, runId: string, workspaceId: string): Promis
     assert.equal(res.usage.overshoot, 5);
     await assert.rejects(
       () => s.run({ onEvent: () => undefined }, NO_ABORT()),
-      (e: unknown) => e instanceof AiError && e.code === "session_busy",
+      (e) => e instanceof AiError && e.code === "session_busy",
     );
   } finally {
     await s.close();
@@ -119,7 +118,7 @@ async function runOneSession(ai: Ai, runId: string, workspaceId: string): Promis
 async function expectDisabled(ai: Ai, runId: string): Promise<void> {
   await assert.rejects(
     () => ai.open({ runId, goal: "hi", tools: [] }, NO_ABORT()),
-    (e: unknown) => e instanceof AiError && e.code === "ai_disabled",
+    (e) => e instanceof AiError && e.code === "ai_disabled",
   );
 }
 

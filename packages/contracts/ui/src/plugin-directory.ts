@@ -1,3 +1,5 @@
+import type { ReactNode } from "./runtime.ts";
+
 export interface UiPluginDependency {
   readonly id: string;
   readonly label: string;
@@ -21,6 +23,10 @@ export interface UiPluginSwitchProps {
   };
   /** Ask before disabling a type and explain that its records and relations are retained. */
   readonly retainsRecords?: boolean;
+  /** Retention explanation for the disable confirmation; overrides the built-in type wording. */
+  readonly retainedMessage?: string;
+  /** Show blocking dependency details only after attempting to toggle the switch. */
+  readonly detailsOnRequest?: boolean;
 }
 
 export interface UiPluginDirectoryItem extends Omit<UiPluginSwitchProps, "label" | "onChange" | "state"> {
@@ -32,9 +38,9 @@ export interface UiPluginDirectoryItem extends Omit<UiPluginSwitchProps, "label"
   readonly aboutHref?: string;
   readonly onAbout?: (trigger: HTMLButtonElement) => void;
   readonly state?: UiPluginSwitchState;
-  readonly meta?: unknown;
+  readonly meta?: ReactNode;
   /** Trailing fixed-axis control such as pinning, shown before the switch. */
-  readonly pin?: unknown;
+  readonly pin?: ReactNode;
   readonly testId?: string;
 }
 
@@ -49,10 +55,23 @@ export interface UiPluginDirectoryProps {
   readonly selected?: readonly string[];
   readonly onToggle?: (id: string) => void;
   readonly onSelectAll?: (ids: readonly string[]) => void;
-  readonly onClearSelection?: () => void;
+  readonly onClearSelection?: (ids: readonly string[]) => void;
   readonly onChange?: (id: string, enabled: boolean) => void;
-  readonly controls?: unknown;
+  readonly controls?: ReactNode;
   /** Column heading for item.meta on wide rows. */
   readonly metaLabel?: string;
+  /** Optional column headings for wide table rows. */
+  readonly columns?: {
+    readonly type?: string;
+    readonly description?: string;
+    readonly meta?: string;
+    readonly enabled?: string;
+  };
+  /** Hide inline info (i) buttons on directory rows. */
+  readonly hideAbout?: boolean;
+  /** Suppress permanent underlines on row title links (underline on hover). */
+  readonly plainLinks?: boolean;
+  /** Forward detailsOnRequest to each row's ui.plugin-switch. */
+  readonly detailsOnRequest?: boolean;
   readonly emptyMessage?: string;
 }

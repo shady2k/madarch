@@ -1,3 +1,4 @@
+import type { WebhookPayload } from "./inbound-types.ts";
 import type { NetworkGateway } from "@madarch/contract-network";
 import type { Logger } from "@madarch/plugin-api";
 import type { WebhookDeliveryStore } from "./delivery-store.ts";
@@ -18,7 +19,7 @@ export interface OutboundWebhookEvent {
   readonly eventId: string;
   readonly workspaceId: string;
   readonly eventType: string;
-  readonly payload: Readonly<Record<string, unknown>>;
+  readonly payload: WebhookPayload;
   readonly occurredAt?: string;
 }
 
@@ -28,7 +29,7 @@ export interface OutboundWebhookJob {
   readonly subscriptionId: string;
   readonly workspaceId: string;
   readonly eventType: string;
-  readonly payload: Readonly<Record<string, unknown>>;
+  readonly payload: WebhookPayload;
   readonly occurredAt: string;
   readonly attempt: number;
 }

@@ -19,5 +19,6 @@
   "home": "Главная",
   "close-tab": "Закрыть {{name}}",
   "fill-action": "Заполнить…",
+  "loading": "Загрузка…",
   "version": "v2"
 }

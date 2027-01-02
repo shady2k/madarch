@@ -1,9 +1,20 @@
-import { digestAuditValue } from "./redact.ts";
+import { DEFAULT_RECEIPT_RESPONSE_MAX_BYTES, digestAuditValue, redactResponseValue } from "./redact.ts";
 import type * as O from "@madarch/contract-operations";
 import type { Actor, Via } from "@madarch/contract-audit";
-import type { OperationReceipt } from "@madarch/contract-operation-receipt";
+import type { OperationReceipt, ReceiptResponse } from "@madarch/contract-operation-receipt";
 type CR = Readonly<{ actions: readonly string[]; types: readonly string[] }>;
-type ClientGrant = Readonly<Record<string, unknown>>;
+type ClientGrant = Readonly<{
+  readonly live?: () => boolean;
+  readonly actions?: readonly string[];
+  readonly types?: readonly string[];
+  readonly principalId?: string;
+  readonly grantId?: string | undefined;
+  readonly revision?: string;
+  readonly workspaceId?: string | null;
+  readonly via?: string | undefined;
+  readonly name?: string;
+  readonly issuedBy?: string;
+}>;
 type Op = { scope: O.OperationScope; descriptor: O.OperationDescriptor };
 type RA = O.RuleAuthority;
 const NF = "Operation not found",
@@ -18,8 +29,16 @@ interface AccessLike {
   readonly issuedBy?: string | undefined;
 }
 type HostLike<A extends AccessLike, C> = { current(): A; subscribe(listener: (change?: C) => void): () => void };
-const ne = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
-const strs = (v: unknown, n = 0, star = false): readonly string[] | undefined =>
+type ScopeValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly ScopeValue[]
+  | { readonly [key: string]: ScopeValue };
+const ne = (v: ScopeValue): v is string => typeof v === "string" && v.trim().length > 0;
+const strs = (v: ScopeValue, n = 0, star = false): readonly string[] | undefined =>
   Array.isArray(v) && v.length >= n && v.every((s) => typeof s === "string" && s !== "" && (star || !s.includes("*")))
     ? freeze(v.slice())
     : undefined;
@@ -30,13 +49,28 @@ const okIds = (a: RA, rp: O.RunPrincipal): boolean =>
   (["runId", "workspaceId", "principalId"] as const).every((k) => rp[k] === a[k]) &&
   rp.automationId === a.ruleId;
 const runProvenance = (a: RA) => a.audit && { audit: a.audit };
-export function bindAuthority(a: RA): RA | undefined {
-  const rp = (a as Partial<RA> | null)?.runPrincipal as O.RunPrincipal | null | undefined;
+function bindRunPrincipal(a: RA) {
+  const rp = (a as Partial<RA> | null)?.runPrincipal;
   if (!rp || typeof rp !== "object" || !okIds(a, rp) || !isLive(rp)) return;
-  const [allowedOperations, writeOperations] = [strs(rp.allowedOperations), strs(rp.writeOperations)];
-  if (!allowedOperations || !writeOperations) return;
   const { runId, workspaceId, automationId, principalId, expiresAt } = rp;
-  const p = freeze({ runId, workspaceId, automationId, principalId, expiresAt, allowedOperations, writeOperations });
+  const allowedOperations = strs(rp.allowedOperations);
+  const writeOperations = strs(rp.writeOperations);
+  return allowedOperations && writeOperations
+    ? bindRunEntityTypes(
+        { runId, workspaceId, automationId, principalId, expiresAt, allowedOperations, writeOperations },
+        rp.entityTypes,
+      )
+    : undefined;
+}
+function bindRunEntityTypes(principal: O.RunPrincipal, types: ScopeValue) {
+  if (types === undefined) return freeze(principal);
+  const entityTypes = strs(types);
+  return entityTypes && freeze({ ...principal, entityTypes });
+}
+export function bindAuthority(a: RA): RA | undefined {
+  const p = bindRunPrincipal(a);
+  if (!p) return;
+  const { workspaceId, principalId, runId } = p;
   return freeze({ ruleId: a.ruleId, workspaceId, principalId, runId, runPrincipal: p, ...runProvenance(a) });
 }
 export const canOp = (rp: O.RunPrincipal, n: string, m: "read" | "write") =>
@@ -52,28 +86,61 @@ export function scopedHost<A extends AccessLike, C>(h: HostLike<A, C>, au: RA, p
     },
   };
 }
-export async function buildReceipt(r: Omit<OperationReceipt, "resultDigest" | "occurredAt">, result: unknown) {
-  return freeze({ ...r, resultDigest: await digestAuditValue(result), occurredAt: new Date().toISOString() });
+const hasResponseBody = (kind: ReceiptResponse["kind"]) => kind === "object" || kind === "array" || kind === "value";
+export async function buildReceipt(
+  r: Omit<OperationReceipt, "resultDigest" | "occurredAt">,
+  result: unknown,
+  maxResponseBytes = DEFAULT_RECEIPT_RESPONSE_MAX_BYTES,
+) {
+  const response = r.response
+    ? freeze(
+        hasResponseBody(r.response.kind) && !Object.hasOwn(r.response, "body")
+          ? { ...r.response, ...redactResponseValue(result, r.operation, maxResponseBytes) }
+          : { ...r.response },
+      )
+    : undefined;
+  return freeze({
+    ...r,
+    ...(response && { response }),
+    resultDigest: await digestAuditValue(result),
+    occurredAt: new Date().toISOString(),
+  });
 }
+export {
+  DEFAULT_RECEIPT_RESPONSE_MAX_BYTES,
+  redactResponseValue,
+  safeErrorCode,
+  sanitizeErrorMessage,
+} from "./redact.ts";
 export { safeArgsFrom } from "./safe-args.ts";
 const A = Object.fromEntries(
   "list=read get=read search=read schema=read show=read text=read relation.list=read create=create relation.link=create upsert=create,update update=update delete=delete relation.unlink=delete"
     .split(" ")
     .map((x) => x.split("=") as [string, string]),
 );
-const opActs = (op: string) => A[op]?.split(",");
-const TYPES =
-  /^(adr|diagram|rule|document|statement|requirement|use-case|milestone|open-question|component|glossary-term|person|task)$/;
-const okOp = (acts: readonly string[] | undefined, t: string, r: CR): boolean =>
-  acts !== undefined &&
-  acts.every((a) => r.actions.includes(a)) &&
-  (t === "graph" ? acts.every((a) => a === "read") : TYPES.test(t) && (r.types.includes("*") || r.types.includes(t)));
+const opActs = (prefix: string, op: string) => {
+  if (prefix === "graph" && ["neighbors", "batch_get", "types", "impact"].includes(op)) return ["read"];
+  return A[op]?.split(",");
+};
+
+const okOp = (acts: readonly string[] | undefined, t: string, descriptor: O.OperationDescriptor, r: CR): boolean => {
+  // The batch operation delegates every write to this same scoped operation facade.
+  if (descriptor.name === "graph.write") return r.actions.some((action) => action !== "read");
+  const kind = descriptor.registeredEntityKind;
+  return (
+    acts !== undefined &&
+    acts.every((a) => r.actions.includes(a)) &&
+    (t === "graph"
+      ? acts.every((a) => a === "read")
+      : kind !== undefined && kind.length > 0 && (r.types.includes("*") || r.types.includes(kind)))
+  );
+};
 export const clientOperation = ({ scope, descriptor }: Op, r?: CR): boolean => {
   const m = scope === "workspace" ? /^([a-z][a-z0-9-]*)\.(.+)$/.exec(descriptor.name) : null;
   if (!m) return false;
   const [, t, op] = m;
   if (!t || !op || !r || !r.actions.length || !r.types.length) return false;
-  return okOp(opActs(op), t, r);
+  return okOp(opActs(t, op), t, descriptor, r);
 };
 const grants = (g: ClientGrant | null | undefined) => {
   if (!g || typeof g.live !== "function" || !(g.live as () => boolean)()) throw new Error(NF);
@@ -82,7 +149,7 @@ const grants = (g: ClientGrant | null | undefined) => {
     throw new Error(NF);
   return { g, actions: a, types: t };
 };
-export function clientHost<A extends AccessLike & { revision: string; opaque: unknown }, C>(
+export function clientHost<A extends AccessLike & { revision: string }, C>(
   base: HostLike<A, C> & { permissionsFor?: (id: string, ws: string, rev: string) => readonly string[] | undefined },
   grant: ClientGrant | null | undefined,
   browser = false,
@@ -96,7 +163,14 @@ export function clientHost<A extends AccessLike & { revision: string; opaque: un
       const p = base.permissionsFor?.(g.principalId as string, g.workspaceId, g.revision);
       const s = p ?? (a.principal.id === g.principalId ? a.permissions : []);
       if (browser) {
-        return { ...a, principal: { id: g.principalId as string }, permissions: s, via: "web" as const };
+        const id = g.principalId as string;
+        return {
+          ...a,
+          principal: { id },
+          permissions: s,
+          actor: { kind: "user" as const, id, name: id === "local" ? "Local owner" : id },
+          via: "web" as const,
+        };
       }
       return clientAccess(a, g, { actions, types }, s);
     },
@@ -111,11 +185,17 @@ function clientAccess<A extends AccessLike>(a: A, g: ClientGrant, rights: CR, s:
   const id = g.principalId as string;
   const via = g.via === "mcp" ? "mcp" : "cli";
   if (!a.workspaceId) throw new Error(NF);
-  const actor = { kind: "agent", id: g.grantId as string, name: via === "mcp" ? "MCP client" : "CLI client" } as const;
+  const name = typeof g.name === "string" && g.name.trim() ? g.name.trim() : undefined;
+  const actor = {
+    kind: "agent",
+    id: g.grantId as string,
+    name: name ?? (via === "mcp" ? "MCP client" : "CLI client"),
+  } as const;
   return {
     ...a,
-    principal: { id, types },
+    // Host-specific data belongs to the original principal.
     opaque: undefined,
+    principal: { id, types },
     permissions,
     clientRights: { actions, types },
     issuedBy: typeof g.issuedBy === "string" ? g.issuedBy : undefined,

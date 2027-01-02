@@ -2,12 +2,15 @@ import { t } from "./messages.ts";
 import { Fragment, type ReactElement } from "react";
 import { record, type UiBadgeProps, type UiReactComponentProps } from "@madarch/contract-ui";
 
-const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
+function readText(source: object | undefined, key: string): string | undefined {
+  const value = record(source)?.[key];
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
 
 function readFileProps(context: UiReactComponentProps["context"]) {
   const data = record(context.data);
   const props = context.props;
-  const pick = (key: string) => str(props?.[key]) ?? str(data?.[key]);
+  const pick = (key: string) => readText(props, key) ?? readText(data, key);
   const rawContent = props?.content ?? data?.content;
   return {
     path: pick("path") ?? t("unknown"),

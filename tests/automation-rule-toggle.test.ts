@@ -5,14 +5,20 @@ import {
   type AutomationRule,
   type AutomationStore,
 } from "../packages/contracts/automation/src/index.ts";
-import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
+import { defineOperation, operations, type Operations } from "../packages/contracts/operations/src/index.ts";
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import {
   automationOperations,
   createAutomationOperations,
 } from "../plugins/platform/automation-operations/src/index.ts";
+import { createAutomationRule } from "../plugins/platform/automation-operations/src/write-operations.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
+
+function unexpectedStoreCall(): never {
+  throw new Error("Unexpected automation storage call in rule toggle test");
+}
 
 function memoryStore(): AutomationStore {
   const rules = new Map<string, AutomationRule>();
@@ -40,10 +46,18 @@ function memoryStore(): AutomationStore {
       rules.delete(ruleId);
       return Promise.resolve(true);
     },
-    listRuns: () => Promise.resolve([]),
-    getRun: () => Promise.resolve(undefined),
-    listProgress: () => Promise.resolve([]),
-  } as unknown as AutomationStore;
+    schedules: unexpectedStoreCall,
+    cancelRunningRun: unexpectedStoreCall,
+    listRuns: unexpectedStoreCall,
+    getRun: unexpectedStoreCall,
+    createRun: unexpectedStoreCall,
+    queueRun: unexpectedStoreCall,
+    claimRun: unexpectedStoreCall,
+    cancelQueuedRun: unexpectedStoreCall,
+    finishRun: unexpectedStoreCall,
+    appendProgress: unexpectedStoreCall,
+    listProgress: unexpectedStoreCall,
+  };
 }
 
 function makeKernel(store: AutomationStore, principalId: () => string, permissions: readonly string[]) {
@@ -65,7 +79,6 @@ function makeKernel(store: AutomationStore, principalId: () => string, permissio
             revision: "1",
             permissions,
             signal: new AbortController().signal,
-            opaque: undefined,
           }),
           subscribe: () => () => undefined,
         },
@@ -80,40 +93,54 @@ function makeKernel(store: AutomationStore, principalId: () => string, permissio
   });
 }
 
+type RuleUpdate = { id: string; revision: string; enabled: boolean } & (
+  | { name: string; trigger: { topic: string }; operation: string }
+  | { name?: never }
+);
+
+const updateRule = defineOperation<RuleUpdate, { value: ReturnType<typeof graphRow.parse> & { revision: string } }>(
+  "automation.rule.update",
+  (raw) => {
+    const receipt = graphRow.parse(raw);
+    assert.equal(receipt.outcome, "committed");
+    const value = graphRow.parse(receipt.value);
+    assert.ok(typeof value.revision === "string");
+    return { value: { ...value, revision: value.revision } };
+  },
+);
+
 async function exerciseToggle(ops: Operations, setActor: (id: string) => void) {
-  const created = (await ops.invoke("automation.rule.create", {
+  const created = await createAutomationRule.call(ops, {
     name: "Sources sync",
     enabled: true,
     trigger: { topic: "source.changed" },
     operation: "fill.run",
     input: { revision: "HEAD", extra: 42 },
-  })) as { value: AutomationRule };
+  });
   const { ruleId: id, revision } = created.value;
-  const toggled = (await ops.invoke("automation.rule.update", {
+  const toggled = await updateRule.call(ops, {
     id,
     revision,
     enabled: false,
-  })) as { value: AutomationRule };
+  });
   assert.equal(toggled.value.enabled, false);
   assert.equal(toggled.value.name, "Sources sync");
   assert.deepEqual(toggled.value.trigger, { topic: "source.changed" });
   assert.equal(toggled.value.operation, "fill.run");
   assert.deepEqual(toggled.value.input, { revision: "HEAD", extra: 42 });
   assert.notEqual(toggled.value.revision, revision);
-  await assert.rejects(() => ops.invoke("automation.rule.update", { id, revision, enabled: true }));
+  await assert.rejects(() => updateRule.call(ops, { id, revision, enabled: true }));
   setActor("mallory");
-  await assert.rejects(() =>
-    ops.invoke("automation.rule.update", { id, revision: toggled.value.revision, enabled: true }),
-  );
+  await assert.rejects(() => updateRule.call(ops, { id, revision: toggled.value.revision, enabled: true }));
   setActor("alice");
-  const fullCleared = (await ops.invoke("automation.rule.update", {
+  const fullCleared = await updateRule.call(ops, {
     id,
     revision: toggled.value.revision,
     name: "Sources sync",
     enabled: true,
     trigger: { topic: "source.changed" },
     operation: "fill.run",
-  })) as { value: AutomationRule };
+  });
   assert.equal(fullCleared.value.enabled, true);
   assert.equal(Object.hasOwn(fullCleared.value, "input"), false);
 }

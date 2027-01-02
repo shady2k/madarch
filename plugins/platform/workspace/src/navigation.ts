@@ -1,5 +1,10 @@
 import type { OperationSpec } from "@madarch/contract-operations";
-import { parseNavigation, type WorkspaceNavigation } from "@madarch/contract-workspace-state";
+import {
+  parseNavigation,
+  workspaceNavigationOperation,
+  workspaceUpdateNavigationOperation,
+  type WorkspaceNavigation,
+} from "@madarch/contract-workspace-state";
 import { emptySchema, updateNavigationSchema } from "./workspace.operation-schemas.ts";
 import type { WorkspaceStore } from "./store.ts";
 
@@ -10,7 +15,7 @@ export interface NavigationOptions {
 
 function readNavigation({ store, navigationDefaults }: NavigationOptions): OperationSpec {
   return {
-    name: "workspace.navigation",
+    name: workspaceNavigationOperation.name,
     description: "Read the current workspace shared navigation and the personal pin scope",
     locales: { en: { title: "Read workspace navigation" }, ru: { title: "Навигация пространства" } },
     permission: "workspace.read",
@@ -33,7 +38,7 @@ function readNavigation({ store, navigationDefaults }: NavigationOptions): Opera
 
 function writeNavigation({ store }: NavigationOptions): OperationSpec {
   return {
-    name: "workspace.update-navigation",
+    name: workspaceUpdateNavigationOperation.name,
     description: "Replace the ordered pages and collection view keys in the current workspace shared menu",
     locales: { en: { title: "Update workspace navigation" }, ru: { title: "Изменение навигации пространства" } },
     permission: "workspace.write",
@@ -41,6 +46,7 @@ function writeNavigation({ store }: NavigationOptions): OperationSpec {
     mode: "write",
     inputSchema: updateNavigationSchema,
     validate: (input) => {
+      if (input === null || typeof input !== "object") return false;
       try {
         parseNavigation(input);
         return true;
@@ -50,12 +56,12 @@ function writeNavigation({ store }: NavigationOptions): OperationSpec {
     },
     inputDescription: "Object with ordered pages (page IDs) and views (operation and view key pairs)",
     inputExample: { pages: ["catalog"], views: [{ operation: "task.list", view: "board" }] },
-    handler(input, ctx) {
+    async handler(input, ctx) {
       ctx.signal.throwIfAborted();
       const inputNav = input as WorkspaceNavigation;
-      const updated = store.updateSettings(ctx.workspaceId, { navigation: inputNav });
+      const updated = await store.updateSettingsAsync(ctx.workspaceId, { navigation: inputNav }, ctx.signal);
       const navigation = updated.navigation ?? parseNavigation(inputNav);
-      return Promise.resolve({ outcome: "committed" as const, value: navigation });
+      return { outcome: "committed" as const, value: navigation };
     },
   };
 }

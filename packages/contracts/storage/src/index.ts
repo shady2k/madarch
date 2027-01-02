@@ -1,14 +1,27 @@
+import type { EventOperationCode, EventPresentation, EventResultCode } from "@madarch/contract-event-log";
 import type { EventLogEntry } from "@madarch/contract-event-log";
 import type { ServiceToken } from "@madarch/plugin-api";
+type SqlValue =
+  | string
+  | number
+  | boolean
+  | bigint
+  | null
+  | undefined
+  | Date
+  | Uint8Array
+  | readonly SqlValue[]
+  | { readonly [key: string]: SqlValue };
 export interface StorageTransaction {
   query(
     statement: string,
-    params?: readonly unknown[],
-  ): Promise<{ readonly rows: ReadonlyArray<Readonly<Record<string, unknown>>> }>;
+    params?: readonly SqlValue[],
+  ): Promise<{ readonly rows: ReadonlyArray<Readonly<Record<string, SqlValue>>> }>;
 }
 export interface OutboxEntry {
   readonly key: string;
   readonly payload: string;
+  readonly coalesce?: boolean;
 }
 interface EventLogQuery {
   readonly id?: string | undefined;
@@ -17,17 +30,23 @@ interface EventLogQuery {
   readonly entityType?: string | undefined;
   readonly entityId?: string | undefined;
   readonly search?: string | undefined;
-  readonly category?: "changes" | "errors" | "technical" | "all" | undefined;
-  readonly outcome?: "success" | "error" | "in-progress" | undefined;
+  readonly category?: "changes" | "runs" | "errors" | "technical" | "all" | undefined;
+  readonly outcome?: EventResultCode | undefined;
+  readonly operation?: EventOperationCode | undefined;
   readonly runId?: string | undefined;
   readonly actor?: string | undefined;
   readonly via?: string | undefined;
   readonly until?: string | undefined;
   readonly since?: string | undefined;
   readonly cursor?: string | undefined;
+  readonly afterSnapshot?: string | undefined;
   readonly limit?: number | undefined;
 }
-type EventLogRecord = EventLogEntry & { readonly seq: number };
+type EventLogRecord = EventLogEntry & {
+  readonly seq: number;
+  readonly presentation?: EventPresentation;
+  readonly groupEvents?: readonly EventLogRecord[];
+};
 export interface Storage {
   transaction<T>(
     signal: AbortSignal,
@@ -42,7 +61,7 @@ export interface Storage {
     initialize(): Promise<void>;
     stage(transaction: symbol, entries: readonly OutboxEntry[]): Promise<void>;
     relay(transaction: symbol, deliver: (payloads: readonly string[]) => Promise<void>): Promise<number>;
-    execute(statement: string, params?: readonly unknown[]): ReturnType<StorageTransaction["query"]>;
+    execute: StorageTransaction["query"];
   };
   readonly eventLog?: {
     initialize(): Promise<void>;
@@ -50,7 +69,12 @@ export interface Storage {
     list(
       q: EventLogQuery,
       signal?: AbortSignal,
-    ): Promise<{ readonly items: readonly EventLogRecord[]; readonly cursor?: string }>;
+    ): Promise<{
+      readonly items: readonly EventLogRecord[];
+      readonly cursor?: string;
+      readonly snapshot?: string;
+      readonly total?: number;
+    }>;
   };
   migrate(id: string, checksum: string, work: (tx: StorageTransaction) => Promise<void>): Promise<void>;
 }

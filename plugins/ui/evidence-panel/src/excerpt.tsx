@@ -36,21 +36,29 @@ async function fetchExcerpt(ctx: UiComponentContext, source: OpenSource, binding
   const input = { path, commitSha, statementId: source.statementId, sourceId: source.target, ...selectionFor(source) };
   return record(await ctx.invoke(op, input, ctx.signal).catch(() => null)) ?? null;
 }
-function numbered(content: string, lines: readonly unknown[]): string {
+function numbered(content: string, lines: readonly (number | undefined)[]): string {
   return content
     .split("\n")
-    .map((text, i) => `${typeof lines[i] === "number" ? String(lines[i]) : ""}  ${text}`)
+    .map((text, i) => `${lines[i] === undefined ? "" : String(lines[i])}  ${text}`)
     .join("\n");
 }
-function readExcerpt(value: Record<string, unknown>, f: Bindings["excerptFields"]) {
-  if (!f) return null;
-  const [content, lines] = [value[f.content], value[f.lines]];
+function excerptText(row: object, key: string): string | undefined {
+  const text = record(row)?.[key];
+  return typeof text === "string" ? text : undefined;
+}
+function readExcerpt(value: object, f: Bindings["excerptFields"]) {
+  const row = record(value);
+  if (!f || !row) return null;
+  const [content, lines] = [row[f.content], row[f.lines]];
   if (typeof content !== "string" || !Array.isArray(lines)) return null;
   return {
-    path: value[f.path],
-    content: numbered(content, lines),
-    commitSha: value[f.commitSha],
-    digest: value.digest,
+    path: excerptText(row, f.path),
+    content: numbered(
+      content,
+      lines.map((line) => (typeof line === "number" ? line : undefined)),
+    ),
+    commitSha: excerptText(row, f.commitSha),
+    digest: excerptText(row, "digest"),
   };
 }
 type ExcerptProps = { context: UiComponentContext; source: OpenSource; bindings?: Bindings | undefined };
@@ -65,7 +73,7 @@ export function Excerpt({ context, source, bindings }: ExcerptProps) {
       active = false;
     };
   }, [context.operations, context.invoke, context.signal, source, bindings]);
-  if (value === undefined) return <p>{t("loading")}</p>;
+  if (value === undefined) return <span className="ui-visually-hidden">{t("loading")}</span>;
   if (value?.binary === true) return <p>{t("binary")}</p>;
   const excerpt = value ? readExcerpt(value, bindings?.excerptFields) : null;
   if (!excerpt) return <p>{t("excerpt-unavailable")}</p>;

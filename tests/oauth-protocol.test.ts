@@ -1,3 +1,4 @@
+import type { GraphValue } from "../packages/contracts/graph/src/index.ts";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import { sessionCookie } from "../plugins/interface/web/src/oauth-session.ts";
@@ -15,7 +16,7 @@ beforeAll(async () => {
 afterAll(() => fixture.stop());
 const urlFor = (path: string) => `${origin}${path}`;
 const jsonGet = (path: string) => fetch(urlFor(path), { headers: { accept: "application/json" } });
-const jsonPost = (path: string, body: unknown, headers: Record<string, string> = {}) =>
+const jsonPost = (path: string, body: GraphValue, headers: Record<string, string> = {}) =>
   fetch(urlFor(path), {
     method: "POST",
     headers: { "content-type": "application/json", accept: "application/json", ...headers },

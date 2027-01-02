@@ -50,9 +50,9 @@ function spyStore(onTx?: (n: number) => void): Plugin {
     manifest: inner.manifest,
     setup(ctx) {
       const cap = Object.create(ctx) as typeof ctx;
-      cap.provide = ((t: unknown, s: GraphStorage) => {
+      cap.provide = ((t: typeof graphStorage, s: GraphStorage) => {
         const listEvents = s.listEvents?.bind(s);
-        ctx.provide(t as typeof graphStorage, {
+        ctx.provide(t, {
           ...(listEvents && { listEvents }),
           transaction: async (sc, sg, w) => {
             const r = await s.transaction(sc, sg, w);
@@ -85,7 +85,6 @@ function makeEnv(bad: boolean, onTx?: (n: number) => void) {
       workspaceId: SCOPE.graphId,
       revision: "1",
       permissions: ["fill.read", "fill.write", "repository.read", "repository.write"],
-      opaque: undefined,
       signal: new AbortController().signal,
     }),
     subscribe: () => () => {},

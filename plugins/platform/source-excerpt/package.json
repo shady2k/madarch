@@ -21,6 +21,16 @@
         "name": "source.git",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Фрагменты источников",
+        "description": "Модуль приложения «Фрагменты источников»."
+      },
+      "en": {
+        "title": "Source excerpt",
+        "description": "Application plugin for source excerpt."
+      }
+    }
   }
 }

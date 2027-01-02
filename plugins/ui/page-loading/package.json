@@ -17,6 +17,16 @@
         "name": "ui.page-loading",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Индикатор загрузки страницы",
+        "description": "Компонент интерфейса «Индикатор загрузки страницы»."
+      },
+      "en": {
+        "title": "Page loading",
+        "description": "Interface component for page loading."
+      }
+    }
   }
 }

@@ -10,5 +10,15 @@
   "field-sourceOperation": "Операция источника",
   "menu": "Коллекции",
   "space": "Сущности",
-  "title": "Коллекция"
+  "title": "Коллекция",
+  "field-defaultColumns-purpose": "Колонки, отображаемые в таблице по умолчанию.",
+  "field-defaultFilterJson-purpose": "Фильтр по умолчанию в формате JSON.",
+  "field-defaultSortJson-purpose": "Сортировка по умолчанию в формате JSON.",
+  "field-description-purpose": "Какие записи показывает эта коллекция.",
+  "field-name-purpose": "Название коллекции данных.",
+  "field-slug-purpose": "Уникальный символьный код коллекции для URL.",
+  "field-sourceKind-purpose": "Тип источника данных коллекции.",
+  "field-sourceOperation-purpose": "Операция загрузки записей коллекции.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

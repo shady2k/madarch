@@ -36,7 +36,7 @@ function isoDate(text: string): string | undefined {
   const date = new Date(`${key}T00:00:00Z`);
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === key ? key : undefined;
 }
-export function calendarWindow(from: unknown, to: unknown): CalendarWindow | undefined {
+export function calendarWindow(from: string | undefined, to: string | undefined): CalendarWindow | undefined {
   if (typeof from !== "string" || typeof to !== "string") return undefined;
   const start = isoDate(from);
   const end = isoDate(to);

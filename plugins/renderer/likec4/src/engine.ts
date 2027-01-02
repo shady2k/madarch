@@ -1,11 +1,10 @@
 import { LikeC4 } from "likec4";
 import type { RenderDiagnostic } from "@madarch/contract-renderer";
 
-interface LikeC4EngineResult {
-  readonly ok: boolean;
-  readonly model?: unknown;
-  readonly diagnostics: readonly RenderDiagnostic[];
-}
+type LayoutedModel = Awaited<ReturnType<Awaited<ReturnType<typeof LikeC4.fromSource>>["layoutedModel"]>>;
+type LikeC4EngineResult =
+  | { readonly ok: true; readonly model: LayoutedModel["$data"]; readonly diagnostics: readonly RenderDiagnostic[] }
+  | { readonly ok: false; readonly diagnostics: readonly RenderDiagnostic[] };
 
 function mapErrors(errors: readonly { readonly message: string }[]): RenderDiagnostic[] {
   return errors.map((item) =>

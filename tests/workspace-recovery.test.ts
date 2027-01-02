@@ -1,3 +1,9 @@
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
+import { z } from "zod";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { entityRegressionCalls } from "../test-support/entity-regression-operations.ts";
+import { startOperations } from "../test-support/start-flow-operations.ts";
+import { browserWorkspaceOps } from "../test-support/browser-workspace-operations.ts";
 import { workspaceState } from "../packages/contracts/workspace-state/src/index.ts";
 import { network } from "../packages/contracts/network/src/index.ts";
 import { marketplaceCatalog } from "../packages/contracts/marketplace/src/index.ts";
@@ -31,7 +37,6 @@ function makeHost(permissions: string[], workspaceId: string) {
         workspaceId: active,
         revision: "1",
         permissions: Object.freeze([...permissions]),
-        opaque: undefined,
         signal,
       }),
     subscribe: (listener: (c?: { workspaceId?: string }) => void) => (
@@ -62,6 +67,15 @@ const grants = {
   },
   operations: { read: [workspaceOperations], provide: [operations] },
 };
+const updateSettings = defineEntityTestOperation("workspace.update-settings", graphRow);
+const currentWorkspace = defineEntityTestOperation(
+  "workspace.current",
+  z.object({
+    workspace: z.object({ contentLanguage: z.string() }),
+  }),
+);
+const savedWorkspaces = z.object({ workspaces: z.array(z.object({ contentLanguage: z.string().nullable() })) });
+
 async function bootRecovery(dir: string, workspaceId: string) {
   const host = makeHost(["workspace.read", "workspace.write"], workspaceId);
   const storage = createWorkspaceStorage();
@@ -90,8 +104,7 @@ async function bootRecovery(dir: string, workspaceId: string) {
     grants,
   });
   await kernel.start();
-  const call = <T>(name: string, input: unknown) =>
-    kernel.use(operations, (api) => api.invoke(name, input)) as Promise<T>;
+  const call = entityRegressionCalls(kernel);
   return { kernel, call, workspace };
 }
 
@@ -110,7 +123,7 @@ void test("corrupted contentLanguage does not block list, plugin checks, or API 
   );
   const env = await bootRecovery(dir, "corrupt");
   try {
-    const listed = await env.call<{ workspaces: { id: string; contentLanguage: string }[] }>("workspace.list", {});
+    const listed = await env.call(startOperations.list, {});
     assert.deepEqual(
       listed.workspaces.map((w) => [w.id, w.contentLanguage]),
       [
@@ -119,12 +132,12 @@ void test("corrupted contentLanguage does not block list, plugin checks, or API 
       ],
     );
     assert.deepEqual([...(env.workspace.enabledPlugins("corrupt") ?? [])], ["graph"]);
-    await env.call("workspace.update-plugins", { disable: ["graph"] });
-    const rawBefore = JSON.parse(fs.readFileSync(file, "utf8")) as { workspaces: { contentLanguage: unknown }[] };
+    await env.call(browserWorkspaceOps.updatePlugins, { disable: ["graph"] });
+    const rawBefore = savedWorkspaces.parse(JSON.parse(fs.readFileSync(file, "utf8")));
     assert.equal(rawBefore.workspaces[0]?.contentLanguage, null);
-    await env.call("workspace.update-settings", { contentLanguage: "x-team" });
-    await env.call("workspace.open", { workspaceId: "corrupt" });
-    const cur = await env.call<{ workspace: { contentLanguage: string } }>("workspace.current", {});
+    await env.call(updateSettings, { contentLanguage: "x-team" });
+    await env.call(startOperations.open, { workspaceId: "corrupt" });
+    const cur = await env.call(currentWorkspace, {});
     assert.equal(cur.workspace.contentLanguage, "x-team");
   } finally {
     await env.kernel.stop();
@@ -147,7 +160,7 @@ void test("workspace.open validates record before saving lastWorkspaceId", async
   );
   const env = await bootRecovery(dir, "good");
   try {
-    await assert.rejects(() => env.call("workspace.open", { workspaceId: "bad" }));
+    await assert.rejects(() => env.call(startOperations.open, { workspaceId: "bad" }));
     assert.equal(env.workspace.lastWorkspaceId(), "good");
     const disk = JSON.parse(fs.readFileSync(file, "utf8")) as { lastWorkspaceId: string };
     assert.equal(disk.lastWorkspaceId, "good");

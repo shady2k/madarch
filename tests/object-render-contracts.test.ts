@@ -3,6 +3,8 @@ import type { OperationDescriptor } from "../packages/contracts/operations/src/i
 import { extractSchemaIdentity, isJsonValue, parseRawBodyItems } from "../packages/contracts/object/src/index.ts";
 import {
   parseTarget,
+  resolveCardReference,
+  resolveGraphReference,
   resolveObjectBinding,
   selectLayout,
   targetHref,
@@ -28,7 +30,7 @@ const SCHEMA: UiObjectSchema = {
 };
 
 const AVAILABLE: LayoutAvailable = {
-  formats: new Set(["text", "markdown", "mermaid"]),
+  formats: new Set(["text", "markdown", "mermaid", "archify", "likec4"]),
   extensions: new Set(["ext.work"]),
 };
 
@@ -106,6 +108,83 @@ describe("targetHref and parseTarget", () => {
   });
 });
 
+const resolveOperation = {
+  name: "milestone.resolve",
+  owner: "milestone",
+  description: "resolve",
+  entityKind: "milestone",
+};
+
+describe("resolveCardReference", () => {
+  test("shares exact lookups on a route, without sharing across owners or routes", async () => {
+    let requests = 0;
+    const context = {
+      operations: [...makeOps(), resolveOperation],
+      signal: new AbortController().signal,
+      invoke: () => {
+        requests += 1;
+        return Promise.resolve({ entity: { id: "result" } });
+      },
+    };
+    const key = { name: "file", ownerId: "first" };
+    const first = resolveCardReference(context, "milestone", key);
+    expect(resolveCardReference(context, "milestone", { ownerId: "first", name: "file" })).toBe(first);
+    await resolveCardReference(context, "milestone", { ...key, ownerId: "second" });
+    await resolveCardReference({ ...context, signal: new AbortController().signal }, "milestone", key);
+    expect(requests).toBe(3);
+  });
+});
+
+test("looks up registered types without a type-specific operation and rejects ambiguous matches", async () => {
+  const signal = new AbortController().signal;
+  const key = { name: "Sample" };
+  const operations = makeOps().map((op) => ({ ...op, entityType: "milestone" }));
+  const invoke: Parameters<typeof resolveGraphReference>[0]["invoke"] = (name, input) => {
+    expect(name).toBe("graph.search");
+    expect(input).toEqual({ type: "milestone", fields: key, limit: 2 });
+    return Promise.resolve({ items: [{ id: "one" }, { id: "two" }] });
+  };
+  expect(await resolveGraphReference({ operations, invoke }, "milestone", key, signal)).toBeUndefined();
+});
+
+describe("resolveGraphReference", () => {
+  test("passes the exact key and owner and uses the returned card ID", async () => {
+    const signal = new AbortController().signal;
+    const key = { name: "Sample", ownerId: "workspace-owner" };
+    const invoke: Parameters<typeof resolveGraphReference>[0]["invoke"] = (name, input, actualSignal) => {
+      expect(name).toBe(resolveOperation.name);
+      expect(input).toEqual(key);
+      expect(actualSignal).toBe(signal);
+      return Promise.resolve({ entity: { id: "actual/id" } });
+    };
+    expect(
+      await resolveGraphReference({ operations: [...makeOps(), resolveOperation], invoke }, "milestone", key, signal),
+    ).toEqual({ id: "actual/id", href: "#object/milestone/actual%2Fid" });
+  });
+
+  test("does not invent a card URL for absent entities or undiscoverable cards", async () => {
+    const signal = new AbortController().signal;
+    const key = { name: "Absent" };
+    expect(
+      await resolveGraphReference(
+        { operations: [...makeOps(), resolveOperation], invoke: () => Promise.resolve(null) },
+        "milestone",
+        key,
+        signal,
+      ),
+    ).toBeUndefined();
+    let invoked = false;
+    const invoke = () => {
+      invoked = true;
+      return Promise.resolve(null);
+    };
+    expect(
+      await resolveGraphReference({ operations: [resolveOperation], invoke }, "milestone", key, signal),
+    ).toBeUndefined();
+    expect(invoked).toBe(false);
+  });
+});
+
 describe("resolveObjectBinding", () => {
   test("resolves single confirmed owner and rejects ambiguity or missing ops", () => {
     const bound = resolveObjectBinding(makeOps(), "milestone");
@@ -180,8 +259,9 @@ test("validateLayout rejects invalid version, unknown field, empty group, and un
 });
 
 test("validateLayout rejects cycles, unsafe props/binding keys, and excessive depth", () => {
-  const cyc: Record<string, unknown> = { kind: "group", instanceId: "c1", axis: "column", children: [] };
-  (cyc.children as unknown[]).push(cyc);
+  const children: LayoutNode[] = [];
+  const cyc: LayoutNode = { kind: "group", instanceId: "c1", axis: "column", children };
+  children.push(cyc);
   const cycRes = validateLayout({ version: "1.0.0", root: cyc }, SCHEMA, AVAILABLE);
   expect(cycRes.ok).toBe(false);
   if (!cycRes.ok) expect(cycRes.reason.code).toBe("cycle");

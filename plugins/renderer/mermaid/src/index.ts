@@ -63,6 +63,6 @@ export function createMermaidUi() {
     slot: "renderer",
     version: "1.0.0",
     entry: new URL("./browser.ts", import.meta.url).pathname,
-    formats: ["mermaid", "mermaid-sequence"],
+    formats: ["mermaid", "mermaid-sequence", "mermaid-erd"],
   });
 }

@@ -1,15 +1,15 @@
 import { subscribeEvent } from "./event-client.ts";
 import { useEffect, useState } from "react";
 import type { OperationDescriptor } from "@madarch/contract-operations";
-import type { UiComponentContext, UiComponentNode } from "@madarch/contract-ui";
+import type { JsonValue, UiComponentContext, UiComponentNode } from "@madarch/contract-ui";
 import type { loadSlots } from "./slots.ts";
 import { resolveRendererComponent } from "./react-registry.tsx";
 import { resolveBinding } from "./binding.ts";
 import { renderNode, renderNodeChildren, type ComposeEnv } from "./compose.ts";
 
-function pickDefined<T extends object>(source: T, keys: readonly (keyof T)[]): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
-  for (const key of keys) if (source[key] !== undefined) out[key as string] = source[key];
+function pickDefined<T extends object, K extends keyof T>(source: T, keys: readonly K[]): Partial<Pick<T, K>> {
+  const out: Partial<Pick<T, K>> = {};
+  for (const key of keys) if (source[key] !== undefined) out[key] = source[key];
   return out;
 }
 
@@ -90,7 +90,7 @@ export function buildNodeContext(
   env: ComposeEnv,
   depth: number,
   active: ReadonlySet<string>,
-  resolved: { readonly data?: unknown; readonly children?: readonly HTMLElement[] },
+  resolved: { readonly data?: JsonValue; readonly children?: readonly HTMLElement[] },
 ): UiComponentContext {
   const next = new Set(active);
   next.add(node.instanceId);
@@ -119,7 +119,7 @@ export function buildNodeContext(
 
 export function useBinding(node: UiComponentNode, env: Pick<ComposeEnv, "operations" | "invoke" | "signal">) {
   const { operations, invoke, signal } = env;
-  const [bound, setBound] = useState<{ readonly ready: boolean; readonly data?: unknown; readonly error?: string }>(
+  const [bound, setBound] = useState<{ readonly ready: boolean; readonly data?: JsonValue; readonly error?: string }>(
     () => ({ ready: !node.binding }),
   );
   useEffect(() => {

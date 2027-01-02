@@ -37,10 +37,10 @@ const nextRouteState = (prev: RouteState, route: readonly string[], env: Compose
     ? { loading: false, route: prev.route, entry, env }
     : { loading: false, route, ...(entry ? { entry } : {}), env };
 
-const routeErr = (route: readonly string[], env: ComposeEnv, err: unknown): RouteState => ({
+const routeErr = (route: readonly string[], env: ComposeEnv, err: Error | undefined): RouteState => ({
   loading: false,
   route,
-  error: err instanceof Error ? err.message : t("loading-failed"),
+  error: err?.message ?? t("loading-failed"),
   env,
 });
 
@@ -81,6 +81,7 @@ export function useActiveRoute(
   base: RouteExtra,
   malformed: boolean,
   activeTab: UiActiveTab | undefined,
+  pagesVersion: number,
 ): RouteState {
   const { route: currentRoute } = base;
   const [pageState, setPageState] = useState<RouteState>({ loading: true, route: currentRoute });
@@ -97,20 +98,18 @@ export function useActiveRoute(
     }
     if (!ops.loaded) return;
     const ctrl = new AbortController();
-    const env = slots.envFor(ops.operations, invoke, ctrl.signal, extra);
+    const env = slots.envFor(ops.operations, invoke, ctrl.signal);
     setPageState((p) => (p.route.join("/") === routeKey && p.entry ? p : { loading: true, route: currentRoute, env }));
-    void slots.resolveRouteEntry(currentRoute, ops.operations, invoke, ctrl.signal, extra).then(
+    void slots.resolveRouteEntry(currentRoute, ops.operations, invoke, ctrl.signal).then(
       (entry) => {
         if (!ctrl.signal.aborted) setPageState((p) => nextRouteState(p, currentRoute, env, entry));
       },
       (err: unknown) => {
-        if (!ctrl.signal.aborted) setPageState(routeErr(currentRoute, env, err));
+        if (!ctrl.signal.aborted) setPageState(routeErr(currentRoute, env, err instanceof Error ? err : undefined));
       },
     );
-    return () => {
-      ctrl.abort();
-    };
-  }, [currentRoute, extra, malformed, ops.error, ops.loaded, ops.operations, routeKey, slots]);
+    return ctrl.abort.bind(ctrl);
+  }, [currentRoute, malformed, ops.error, ops.loaded, ops.operations, pagesVersion, routeKey, slots]);
   const env = usePageEnv(pageState, routeKey, activeTab);
-  return visibleRoute(env ? { ...pageState, env } : pageState, slots, ops, currentRoute);
+  return visibleRoute(env ? { ...pageState, env: { ...env, ...extra } } : pageState, slots, ops, currentRoute);
 }

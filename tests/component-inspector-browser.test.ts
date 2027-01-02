@@ -1,10 +1,11 @@
+import { browserWorkspaceCalls, browserWorkspaceOps } from "../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
 
 const panel = '[data-testid="component-inspector"]';
 const exists = `Boolean(document.querySelector(${JSON.stringify(panel)}))`;
-const key = (key: string, init: Record<string, unknown> = {}) =>
+const key = (key: string, init: KeyboardEventInit = {}) =>
   `window.dispatchEvent(new KeyboardEvent('keydown', ${JSON.stringify({ key, ...init })}))`;
 const toggle = key("I", { code: "KeyI", altKey: true, shiftKey: true });
 const button = (label: string, scope = "body") =>
@@ -129,9 +130,9 @@ async function checkTreeScroll(page: CdpPage) {
     `new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))`,
   );
   const before = await page.evalJs<{ readonly found: boolean; readonly scrollTop: number }>(`(() => {
-    const section = document.querySelector('[data-testid="component-inspector-columns"] > section');
+    const section = document.querySelector('[data-testid="component-inspector-columns"] > section ul');
     const box = section.getBoundingClientRect();
-    const rows = [...section.querySelectorAll('ul li button')];
+    const rows = [...section.querySelectorAll('li button')];
     const row = rows.find((candidate) => candidate.getBoundingClientRect().bottom > box.bottom + 1);
     if (!row) return { found: false, scrollTop: section.scrollTop };
     const scrollTop = section.scrollTop;
@@ -140,7 +141,7 @@ async function checkTreeScroll(page: CdpPage) {
   })()`);
   assert.ok(before.found, "expected a tree row below the visible tree viewport");
   await page.waitFor(`(() => {
-    const section = document.querySelector('[data-testid="component-inspector-columns"] > section');
+    const section = document.querySelector('[data-testid="component-inspector-columns"] > section ul');
     const active = section.querySelector('[aria-current="true"]');
     if (!active) return false;
     const box = section.getBoundingClientRect();
@@ -149,7 +150,7 @@ async function checkTreeScroll(page: CdpPage) {
   })()`);
   assert.ok(
     (await page.evalJs<number>(
-      `document.querySelector('[data-testid="component-inspector-columns"] > section').scrollTop`,
+      `document.querySelector('[data-testid="component-inspector-columns"] > section ul').scrollTop`,
     )) > before.scrollTop,
   );
 }
@@ -223,6 +224,16 @@ async function desktop(page: CdpPage, url: string) {
     ),
     3,
   );
+  assert.equal(
+    await page.evalJs(`(() => {
+      const panel = document.querySelector('[data-testid="component-inspector-panel"]');
+      const bounds = panel.getBoundingClientRect();
+      const search = panel.querySelector('input[type="search"]');
+      const copy = document.querySelector('[data-testid="component-inspector-columns"] > section:last-child button');
+      return search.getBoundingClientRect().top >= bounds.top && copy.getBoundingClientRect().bottom <= bounds.bottom;
+    })()`),
+    true,
+  );
   await checkOverlay(page);
   const copy = await page.evalJs<string>(`document.querySelector('${panel} pre').textContent`);
   assert.match(copy, /madarch · .* · 1440 × 850/);
@@ -272,12 +283,12 @@ void test(
   async () => {
     const server = await startMemoryWebServer();
     try {
-      await server.invoke("workspace.create", { name: "Private record text 5489" });
+      await browserWorkspaceCalls(server)(browserWorkspaceOps.create, { name: "Private record text 5489" });
       const page = await launchCdpPage();
       try {
         await desktop(page, server.url);
         await mobile(page);
-        await server.invoke("workspace.update-plugins", { disable: ["component-inspector"] });
+        await browserWorkspaceCalls(server)(browserWorkspaceOps.updatePlugins, { disable: ["component-inspector"] });
         await page.navigate(server.url);
         await page.waitFor("Boolean(document.querySelector('[data-testid=ui-shell]'))");
         await page.evalJs(toggle);

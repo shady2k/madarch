@@ -18,7 +18,7 @@ void test("thin statement pages never query graph edges", async () => {
       },
       scope: { graphId: "graph", subject: "fixture", revision: "1" },
       signal,
-      context: { principal: { id: "fixture" }, workspaceId: "graph", revision: "1", opaque: null, signal },
+      context: { principal: { id: "fixture" }, workspaceId: "graph", revision: "1", signal },
       now: () => "2026-01-01T00:00:00Z",
     },
     { page: "home", includeRelations: false },

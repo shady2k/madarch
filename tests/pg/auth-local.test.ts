@@ -101,3 +101,56 @@ test("a lost commit acknowledgement neither returns a secret nor repeats issuanc
     await proxy.close();
   }
 });
+
+test("a workspace pairing records one decision across concurrent confirmation and rejection", async () => {
+  const kernel = await start();
+  try {
+    await kernel.use(auth, async (svc) => {
+      const signal = NO_ABORT();
+      const workspaceId = crypto.randomUUID();
+      const session = await svc.openLocalSession(signal);
+      const operator = await svc.authenticate(session, "browser", signal);
+      assert.ok(operator);
+      const pair = await svc.createPairing(signal, { adapter: "cli", workspaceId });
+      const decide = () => svc.pairingDecision?.(pair.claim, workspaceId, signal);
+      expect(await decide()).toBe("pending");
+      await assertPending(svc, workspaceId, signal, pair);
+      expect(await svc.pairingDecision?.(pair.claim, "other", signal)).toBeUndefined();
+      const delegation = {
+        principalId: operator.principalId,
+        workspaceId,
+        name: "Client",
+        actions: ["read"],
+        types: ["note"],
+      } as const;
+      const [approved, rejected] = await Promise.all([
+        svc.approvePairing(pair.code, delegation, signal),
+        svc.rejectPairing(pair.code, operator.principalId, signal, workspaceId),
+      ]);
+      expect(Number(approved) + Number(rejected)).toBe(1);
+      expect(await decide()).toBe(approved ? "approved" : "rejected");
+      expect(await svc.pendingPairing?.(workspaceId, signal)).toBeUndefined();
+      const claims = await Promise.all([
+        svc.claimPairing(pair.claim, signal, workspaceId),
+        svc.claimPairing(pair.claim, signal, workspaceId),
+      ]);
+      expect(claims.filter(Boolean)).toHaveLength(Number(approved));
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+async function assertPending(
+  svc: Auth,
+  workspace: string,
+  signal: AbortSignal,
+  pair: { code: string; expiresAt: string },
+) {
+  expect(await svc.pendingPairing?.(workspace, signal)).toEqual({
+    code: pair.code,
+    adapter: "cli",
+    expiresAt: pair.expiresAt,
+  });
+  expect(await svc.pendingPairing?.("other", signal)).toBeUndefined();
+}

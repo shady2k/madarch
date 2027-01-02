@@ -1,3 +1,4 @@
+import type { GraphRow } from "../packages/contracts/graph/src/index.ts";
 import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { auth, authStore, type AuthStore } from "../packages/contracts/auth/src/index.ts";
@@ -111,11 +112,11 @@ function authInputs(code: string) {
 }
 function checkAuthOp(
   op: NonNullable<typeof authOperations.type>["operations"][number],
-  input: Record<string, unknown>,
+  input: GraphRow,
   checkExpiry: boolean,
 ) {
   const assertInput = createContractValidator().compile(op.inputSchema);
-  const parse = (raw: unknown) => {
+  const parse = (raw: GraphRow) => {
     assertInput(raw);
     if (op.validate && !op.validate(raw)) throw new Error("Invalid input");
     return raw;
@@ -133,7 +134,7 @@ test("auth operations delegate only for a direct principal and validate expiry d
   try {
     const signal = new AbortController().signal;
     const { code } = await kernel.use(auth, (svc) => svc.createPairing(signal));
-    const ctx = { principal: { id: "owner" }, workspaceId: "test-ws", revision: "r", opaque: null, signal };
+    const ctx = { principal: { id: "owner" }, workspaceId: "test-ws", revision: "r", signal };
     const inputs = authInputs(code);
     await kernel.use(authOperations, async ({ operations }) => {
       expect(operations.map((op) => op.name)).toEqual([

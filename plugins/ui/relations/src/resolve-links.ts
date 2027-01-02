@@ -1,6 +1,9 @@
 import { recordTitle } from "@madarch/contract-i18n";
 import { objectHrefForOperation, record, type UiComponentContext } from "@madarch/contract-ui";
 
+const titleText = (value: NonNullable<ReturnType<typeof record>>[string]) =>
+  typeof value === "string" ? value : undefined;
+
 export interface ResolvedLink {
   readonly href: string;
   readonly owner: string;
@@ -31,11 +34,11 @@ type DetailOp = CollectionOp & {
 };
 
 function isDetailOp(op: CollectionOp): op is DetailOp {
-  return Boolean(op.collection?.detail && op.name.endsWith(".list"));
+  return Boolean(op.collection?.detail);
 }
 
 function opPrefix(op: DetailOp): string {
-  return op.name.slice(0, -5);
+  return op.entityType ?? op.name.replace(/\.list$/, "");
 }
 
 function matchesDeclaredPrefix(op: DetailOp, id: string): boolean {
@@ -55,35 +58,33 @@ function orderOpsForId(ops: readonly DetailOp[], id: string): readonly DetailOp[
   return [...preferred, ...ops.filter((op) => !preferredSet.has(op))];
 }
 
-function extractEntity(raw: unknown, op: DetailOp, id: string): Record<string, unknown> | undefined {
-  const body = record(raw);
-  if (!body) return undefined;
+function detailTitleField(op: DetailOp): string | undefined {
+  return op.collection.detail.titleField ?? op.collection.titleField ?? op.collection.columns[0];
+}
+
+function extractTitle(body: object | undefined, op: DetailOp, id: string): string | undefined {
+  const data = record(body);
+  if (!data) return undefined;
   const { detail } = op.collection;
-  const entity = detail.entityField ? record(body[detail.entityField]) : body;
-  if (!entity) return undefined;
-  const idField = detail.idField || "id";
-  return entity[idField] === id ? entity : undefined;
+  const entity = detail.entityField ? record(data[detail.entityField]) : data;
+  if (entity?.[detail.idField || "id"] !== id) return undefined;
+  const titleField = detailTitleField(op);
+  return recordTitle(op.owner, titleField ? titleText(entity[titleField]) : undefined, id);
 }
 
-function entityTitle(entity: Readonly<Record<string, unknown>>, op: DetailOp, id: string): string {
-  const titleField = op.collection.detail.titleField ?? op.collection.titleField ?? op.collection.columns[0];
-  const value = titleField ? entity[titleField] : undefined;
-  return recordTitle(op.owner, value, id);
-}
-
-function isNotFoundError(err: unknown): boolean {
-  if (typeof err !== "object" || err === null) return false;
-  return (err as { status?: unknown }).status === 404;
-}
-
-function batchLink(context: UiComponentContext, byPrefix: ReadonlyMap<string, DetailOp>, id: string, raw: unknown) {
+function batchLink(
+  context: UiComponentContext,
+  byPrefix: ReadonlyMap<string, DetailOp>,
+  id: string,
+  raw: object | undefined,
+) {
   const node = record(raw);
   const entityType = node?.["entityType"];
   if (typeof entityType !== "string") return undefined;
   const op = byPrefix.get(entityType);
   if (!op) return undefined;
   const href = objectHrefForOperation(context.operations, op.name, id);
-  return href ? { href, owner: op.owner, title: recordTitle(op.owner, node?.["title"], id) } : undefined;
+  return href ? { href, owner: op.owner, title: recordTitle(op.owner, titleText(node?.["title"]), id) } : undefined;
 }
 
 async function resolveWithBatch(
@@ -95,25 +96,44 @@ async function resolveWithBatch(
 ): Promise<RelationResolution> {
   const links = new Map<string, ResolvedLink>();
   const settled = new Set<string>();
-  const byPrefix = new Map(ops.map((op) => [opPrefix(op), op]));
+  const byPrefix = new Map(ops.map((op) => [op.entityType ?? opPrefix(op), op]));
   for (let i = 0; i < ids.length; i += BATCH_SIZE) {
     if (signal.aborted) break;
     const chunk = ids.slice(i, i + BATCH_SIZE);
-    let raw: unknown;
+    let body: object | undefined;
     try {
-      raw = await context.invoke(operation, { ids: chunk }, signal);
+      body = record(await context.invoke(operation, { ids: chunk }, signal));
     } catch {
       break;
     }
-    const body = record(raw);
-    if (!body) continue;
+    const rows = record(body);
+    if (!rows) continue;
     for (const id of chunk) {
       settled.add(id);
-      const link = batchLink(context, byPrefix, id, body[id]);
+      const link = batchLink(context, byPrefix, id, record(rows[id]));
       if (link) links.set(id, link);
     }
   }
   return { links, settled };
+}
+
+async function resolveRegistered(
+  context: UiComponentContext,
+  ops: readonly DetailOp[],
+  id: string,
+  signal: AbortSignal,
+) {
+  const registered = ops.filter((op) => op.entityType !== undefined);
+  if (!registered.length) return undefined;
+  const shown = record(await context.invoke("graph.show", { id }, signal).catch(() => null));
+  const link =
+    shown?.status === "found" && shown.id === id
+      ? batchLink(context, new Map(registered.map((op) => [op.entityType ?? opPrefix(op), op])), id, {
+          entityType: shown.type,
+          title: shown.title,
+        })
+      : undefined;
+  return link ? { link, settled: true } : undefined;
 }
 
 async function resolveOne(
@@ -122,20 +142,20 @@ async function resolveOne(
   id: string,
   signal: AbortSignal,
 ): Promise<{ readonly link?: ResolvedLink; readonly settled: boolean }> {
-  for (const op of orderOpsForId(ops, id)) {
+  for (const op of orderOpsForId(ops, id).filter((entry) => !entry.entityType)) {
     if (signal.aborted) return { settled: false };
     const { detail } = op.collection;
-    let raw: unknown;
+    let body: object | undefined;
     try {
-      raw = await context.invoke(detail.operation, { [detail.inputField]: id }, signal);
+      body = record(await context.invoke(detail.operation, { [detail.inputField]: id }, signal));
     } catch (err) {
-      if (isNotFoundError(err)) continue;
+      if (record(err)?.status === 404) continue;
       return { settled: false };
     }
-    const entity = extractEntity(raw, op, id);
-    if (entity) {
+    const title = extractTitle(body, op, id);
+    if (title !== undefined) {
       const href = objectHrefForOperation(context.operations, op.name, id);
-      if (href) return { link: { href, owner: op.owner, title: entityTitle(entity, op, id) }, settled: true };
+      if (href) return { link: { href, owner: op.owner, title }, settled: true };
     }
   }
   return { settled: !signal.aborted };
@@ -168,10 +188,11 @@ async function resolveFallback(
   signal: AbortSignal,
   { links, settled }: { links: Map<string, ResolvedLink>; settled: Set<string> },
 ) {
-  const resolved = await mapWithConcurrency(unique, MAX_CONCURRENCY, signal, async (id) => ({
-    id,
-    ...(await resolveOne(context, ops, id, signal)),
-  }));
+  const useGraph = context.operations.some((op) => op.name === "graph.show");
+  const resolved = await mapWithConcurrency(unique, MAX_CONCURRENCY, signal, async (id) => {
+    const registered = useGraph ? await resolveRegistered(context, ops, id, signal) : undefined;
+    return { id, ...(registered ?? (await resolveOne(context, ops, id, signal))) };
+  });
   for (const entry of resolved) {
     if (entry.settled) settled.add(entry.id);
     if (entry.link) links.set(entry.id, entry.link);

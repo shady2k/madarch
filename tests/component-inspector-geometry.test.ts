@@ -1,3 +1,4 @@
+import { browserWorkspaceCalls, browserWorkspaceOps } from "../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer, type CdpPage } from "./ui-browser-cdp.test.ts";
@@ -92,7 +93,7 @@ void test(
   async () => {
     const server = await startMemoryWebServer();
     try {
-      await server.invoke("workspace.create", { name: "Geometry fixture" });
+      await browserWorkspaceCalls(server)(browserWorkspaceOps.create, { name: "Geometry fixture" });
       const page = await launchCdpPage();
       try {
         await geometryScenario(page, server.url);

@@ -7,10 +7,12 @@
   "menu": "Задачи CI",
   "rel-code.ci-job-workflow:forward": "Задача в процессе CI",
   "rel-code.ci-job-workflow:inverse": "Содержит задачу CI",
-  "rel-hasPart:forward": "Содержит часть",
-  "rel-hasPart:inverse": "Является частью",
-  "rel-partOf:forward": "Является частью",
-  "rel-partOf:inverse": "Содержит часть",
   "space": "Сущности",
-  "title": "Задача CI"
+  "title": "Задача CI",
+  "field-name-purpose": "Название задания CI.",
+  "field-steps-purpose": "Последовательность шагов и команд задания.",
+  "field-uses-purpose": "Переиспользуемый воркфлоу или действие.",
+  "field-working_directory-purpose": "Рабочий каталог для выполнения команд задания.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

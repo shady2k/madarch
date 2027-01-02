@@ -53,15 +53,15 @@ function FacetRow({
   );
 }
 
-function readQuery(props: Readonly<Record<string, unknown>> | undefined): string {
-  return typeof props?.query === "string" ? props.query : "";
-}
-
-function useFilterState(props: Readonly<Record<string, unknown>> | undefined, groups: readonly FacetGroup[]) {
-  const [local, setLocal] = useState<FilterState>(() => ({ query: readQuery(props), facets: {} }));
-  const onChange = typeof props?.onChange === "function" ? (props.onChange as (next: FilterState) => void) : undefined;
-  const query = onChange ? readQuery(props) : local.query;
-  const selected = onChange ? ((props?.selected as FilterState["facets"] | undefined) ?? local.facets) : local.facets;
+function useFilterState(
+  queryProp: string,
+  onChange: ((next: FilterState) => void) | undefined,
+  selectedProp: FilterState["facets"] | undefined,
+  groups: readonly FacetGroup[],
+) {
+  const [local, setLocal] = useState<FilterState>(() => ({ query: queryProp, facets: {} }));
+  const query = onChange ? queryProp : local.query;
+  const selected = onChange ? (selectedProp ?? local.facets) : local.facets;
   const update = onChange ?? setLocal;
   const toggleFacet = (groupId: string, option: string) => {
     const multi = groups.find((group) => group.id === groupId)?.multi === true;
@@ -73,10 +73,36 @@ function useFilterState(props: Readonly<Record<string, unknown>> | undefined, gr
   return { query, selected, toggleFacet, onQueryChange };
 }
 
+function readFacetInput(context: UiComponentContext): readonly object[] | undefined {
+  const facets = context.props?.facets ?? record(context.data)?.facets;
+  return Array.isArray(facets) ? facets : undefined;
+}
+
+function filterInput(context: UiComponentContext) {
+  const props = context.props;
+  const candidate = record(props?.selected);
+  const selected =
+    candidate &&
+    Object.fromEntries(
+      Object.entries(candidate).filter((entry): entry is [string, string] => typeof entry[1] === "string"),
+    );
+  return {
+    query: typeof props?.query === "string" ? props.query : "",
+    onChange: typeof props?.onChange === "function" ? (props.onChange as (next: FilterState) => void) : undefined,
+    selected,
+  };
+}
+
 export default function FilterBarComponent({ context }: UiReactComponentProps): ReactElement {
   const placeholder = typeof context.props?.placeholder === "string" ? context.props.placeholder : t("filter-records");
-  const groups = readGroups(context.props?.facets ?? record(context.data)?.facets);
-  const { query, selected, toggleFacet, onQueryChange } = useFilterState(context.props, groups);
+  const groups = readGroups(readFacetInput(context));
+  const input = filterInput(context);
+  const { query, selected, toggleFacet, onQueryChange } = useFilterState(
+    input.query,
+    input.onChange,
+    input.selected,
+    groups,
+  );
   const shared = { context, placeholder, groups, query, selected, onQueryChange, onToggle: toggleFacet };
   if (context.props?.collapsible === true) return <CollapsibleFilterBar {...shared} />;
   const Input = context.component<UiInputProps>("ui.input");

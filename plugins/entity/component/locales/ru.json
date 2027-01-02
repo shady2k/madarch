@@ -1,4 +1,8 @@
 {
+  "rel-verifies:inverse": "Проверяется",
+  "rel-verifies:forward": "Проверяет",
+  "rel-affects:inverse": "Влияет на",
+  "rel-affects:forward": "Влияет на",
   "description": "Части системы и их назначение",
   "field-body": "Текст",
   "field-componentKind": "Вид компонента",
@@ -15,7 +19,7 @@
   "rel-component.implemented-by:forward": "Реализуется модулем",
   "rel-component.implemented-by:inverse": "Реализует компонент",
   "rel-container.contains-component:forward": "Содержит компонент",
-  "rel-container.contains-component:inverse": "Входящая: Содержит компонент",
+  "rel-container.contains-component:inverse": "Содержит компонент",
   "rel-decides:forward": "Определяет решение",
   "rel-decides:inverse": "Определено решением",
   "rel-depends_on:forward": "Зависит от",
@@ -34,5 +38,14 @@
   "value-planned": "Запланировано",
   "value-plugin": "Плагин",
   "value-service": "Сервис",
-  "value-tool": "Инструмент"
+  "value-tool": "Инструмент",
+  "field-body-purpose": "Подробное описание и устройство компонента.",
+  "field-componentKind-purpose": "Категория или вид компонента.",
+  "field-contracts-purpose": "Интерфейсы и контракты компонента.",
+  "field-description-purpose": "Назначение и роль компонента в системе.",
+  "field-name-purpose": "Имя компонента.",
+  "field-status-purpose": "Текущий статус жизненного цикла компонента.",
+  "field-summary-purpose": "Краткое описание ответственности компонента.",
+  "field-tags-purpose": "Теги для классификации компонента.",
+  "field-title-purpose": "Отображаемый заголовок компонента."
 }

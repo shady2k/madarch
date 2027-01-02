@@ -1,3 +1,4 @@
+import type { KernelValue } from "../packages/kernel/src/observability.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -5,12 +6,12 @@ import type { Plugin } from "../packages/plugin-api/src/index.ts";
 
 void test("redacts nested secrets and handles special values and cycles", () => {
   const kernel = createKernel();
-  let fields: Readonly<Record<string, unknown>> = {};
+  let fields: Readonly<Record<string, KernelValue>> = {};
   kernel.observability.logs.subscribe((entry) => {
     fields = entry.fields;
   });
   const repeated = { safe: 42, cookie: "hidden" };
-  const cyclic: Record<string, unknown> = { repeated };
+  const cyclic: { repeated: typeof repeated; self?: KernelValue } = { repeated };
   cyclic.self = cyclic;
   const error = Object.assign(new Error("timeout"), { credentials: "hidden" });
   const date = new Date("2020-01-01T00:00:00Z");

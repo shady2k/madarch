@@ -12,7 +12,7 @@ import {
 } from "./code.ts";
 import type { SourceFile } from "@madarch/contract-source";
 import { sha256Hex, type RepoMeta } from "./git.ts";
-import { createImportResolver, languageOf } from "./resolve.ts";
+import { createImportResolver, languageOf, parsePackageManifest } from "./resolve.ts";
 import { isCodeFile } from "./symbols.ts";
 
 const PRODUCER_ID = "repo";
@@ -55,27 +55,24 @@ function addHierarchy(ctx: BuildCtx): void {
     const parent = parentDirOf(dir);
     const parentRef = parent ? refFor(ctx.kinds.directory, ctx.meta.name, parent) : ctx.repoRef;
     const parentKind = parent ? ctx.kinds.directory : ctx.kinds.repository;
-    addRelation(ctx, ctx.relations.contains, parentRef, parentKind, dirRef, ctx.kinds.directory, dirEv);
-  }
-}
-
-function moduleNameFor(relDir: string, content: string): string {
-  try {
-    const parsed = JSON.parse(content) as { name?: unknown };
-    return typeof parsed.name === "string" && parsed.name.trim() ? parsed.name.trim() : relDir;
-  } catch {
-    return relDir;
+    addRelation(
+      ctx,
+      ctx.relations.codeContains ?? ctx.relations.contains,
+      parentRef,
+      parentKind,
+      dirRef,
+      ctx.kinds.directory,
+      dirEv,
+    );
   }
 }
 
 function maybeAddModule(ctx: BuildCtx, rel: string, parent: string, content: string, ev: FillEvidence): void {
   if (rel !== "package.json" && !rel.endsWith("/package.json")) return;
-  const modName = moduleNameFor(parent || ctx.meta.name, content);
+  const modName = parsePackageManifest(content)?.name.trim() ?? (parent || ctx.meta.name);
   const modRef = refFor(ctx.kinds.module, modName);
   const targetRef = parent ? refFor(ctx.kinds.directory, ctx.meta.name, parent) : ctx.repoRef;
-  const targetKind = parent ? ctx.kinds.directory : ctx.kinds.repository;
-  addEntity(ctx, ctx.kinds.module, modRef, { name: modName }, ev);
-  addRelation(ctx, ctx.relations.contains, modRef, ctx.kinds.module, targetRef, targetKind, ev);
+  addEntity(ctx, ctx.kinds.module, modRef, { name: modName }, ev, { ref: ctx.repoRef, kind: ctx.kinds.repository });
   if (parent)
     addRelation(ctx, ctx.relations.moduleFolder, modRef, ctx.kinds.module, targetRef, ctx.kinds.directory, ev);
 }
@@ -102,7 +99,7 @@ function addOneFile(ctx: BuildCtx, file: SourceFile): void {
   const ownerRef = parent ? refFor(ctx.kinds.directory, ctx.meta.name, parent) : ctx.repoRef;
   addRelation(
     ctx,
-    ctx.relations.contains,
+    ctx.relations.codeContains ?? ctx.relations.contains,
     ownerRef,
     parent ? ctx.kinds.directory : ctx.kinds.repository,
     fileRef,
@@ -123,7 +120,9 @@ export function buildRepoBatch(
 ): FillBatch {
   const repoRef = refFor(kinds.repository, meta.name);
   const fileRefs = new Map(meta.files.map(({ path }) => [path, refFor(kinds.file, meta.name, path)]));
-  const [fileSet, seenRelations, intents] = [new Set(fileRefs.keys()), new Set<string>(), [] as BuildCtx["intents"]];
+  const fileSet = new Set(fileRefs.keys());
+  const seenRelations = new Set<string>();
+  const intents: BuildCtx["intents"] = [];
   const resolveImport = createImportResolver(meta.files, fileSet);
   const ctx: BuildCtx = {
     kinds,

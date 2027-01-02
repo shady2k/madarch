@@ -11,6 +11,16 @@
     "marked": "16.4.1"
   },
   "madarch": {
-    "id": "renderer-markdown"
+    "id": "renderer-markdown",
+    "locales": {
+      "ru": {
+        "title": "Отображение Markdown",
+        "description": "Средство визуализации «Отображение Markdown»."
+      },
+      "en": {
+        "title": "Markdown",
+        "description": "Renderer for markdown."
+      }
+    }
   }
 }
