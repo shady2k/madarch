@@ -134,10 +134,6 @@ packages/kernel/src/bootstrap.ts	strict-typing/unknown	6abd8935734428fb10a8660c
 packages/kernel/src/bootstrap.ts	strict-typing/unknown	f6a8685a56590b834bc94f2d
 packages/kernel/src/supervisor.ts	strict-typing/unknown	0e9d2b89efca965d83a84f38
 packages/kernel/src/tracing.ts	strict-typing/unknown	034458e9f3ec909ba143ecd1
-packages/kernel/src/tracing.ts	strict-typing/unknown	0b01a1924c4b9ec3d743567b
-packages/kernel/src/tracing.ts	strict-typing/unknown	0fac63e0f3c46a1b59abd392
-packages/kernel/src/tracing.ts	strict-typing/unknown	89a751a8c66359b36714798e
-packages/kernel/src/tracing.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 packages/operation-scope/src/index.ts	strict-typing/unknown	a9168972526280ccbd6593e9
 packages/operation-scope/src/redact.ts	strict-typing/string-operation-filter	35bdfc47af9cc7cd0c1868b5
 packages/operation-scope/src/redact.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7

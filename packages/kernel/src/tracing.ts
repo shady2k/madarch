@@ -3,7 +3,7 @@ import type { Logger, ServiceCall, ServiceToken } from "@madarch/plugin-api";
 import type { KernelValue, Observability } from "./observability.ts";
 
 type Fields = Readonly<Record<string, KernelValue>>;
-type AnyFn = (...args: readonly KernelValue[]) => KernelValue;
+type ServiceMethod = (...args: readonly KernelValue[]) => KernelValue | Thenable;
 type ErrorLike = { name?: KernelValue; code?: KernelValue };
 type Thenable = PromiseLike<KernelValue>;
 type SpanContext = {
@@ -38,7 +38,7 @@ type Boundary = {
   plugin: string;
   intercept?: ((call: ServiceCall) => void) | undefined;
 };
-function invoke(boundary: Boundary, method: string, args: unknown[], fn: () => unknown): unknown {
+function invoke<T>(boundary: Boundary, method: string, args: ServiceCall["args"], fn: () => T): T | Thenable {
   const { token, run, plugin, intercept } = boundary;
   const service = token.name;
   return run(
@@ -47,26 +47,26 @@ function invoke(boundary: Boundary, method: string, args: unknown[], fn: () => u
       intercept?.({ service, method, args, controls: token.contract?.controls?.[method] });
       const result = fn();
       if (!token.contract?.facades?.includes(method)) return result;
-      const wrap = (value: unknown) => wrapValue(boundary, value, `${method}()`);
-      return isPromiseLike(result) ? result.then(wrap) : wrap(result);
+      const wrap = (value: KernelValue) => wrapValue(boundary, value, `${method}()`);
+      return isPromiseLike(result) ? result.then(wrap) : wrapValue(boundary, result, `${method}()`);
     },
     { plugin, service, method },
   );
 }
 function wrapObject<T extends object>(target: T, boundary: Boundary, path: string): T {
-  const cache = new Map<PropertyKey, { raw: KernelValue; wrapped: KernelValue | AnyFn }>();
-  const bind = (prop: PropertyKey, raw: KernelValue): KernelValue | AnyFn => {
+  const cache = new Map<PropertyKey, { raw: KernelValue; wrapped: KernelValue | ServiceMethod }>();
+  const bind = (prop: PropertyKey, raw: KernelValue): KernelValue | ServiceMethod => {
     const method = path ? `${path}.${String(prop)}` : String(prop);
     if (typeof raw === "function" && prop !== "then") {
-      const fn = raw as AnyFn;
-      return (...args: KernelValue[]) => invoke(boundary, method, args, () => fn.apply(target, args)) as KernelValue;
+      const fn = raw as ServiceMethod;
+      return (...args: KernelValue[]) => invoke(boundary, method, args, () => fn.apply(target, args));
     }
     if (boundary.token.contract?.nested?.includes(method) && isWrappableObject(raw)) {
       return wrapObject(raw, boundary, method);
     }
     return raw;
   };
-  const member = (prop: PropertyKey, raw: KernelValue): KernelValue | AnyFn => {
+  const member = (prop: PropertyKey, raw: KernelValue): KernelValue | ServiceMethod => {
     const cached = cache.get(prop);
     if (cached && cached.raw === raw) return cached.wrapped;
     const wrapped = bind(prop, raw);
@@ -95,7 +95,7 @@ function wrapValue<T>(boundary: Boundary, value: T, path = ""): T {
   if (typeof value === "function") {
     return new Proxy(value as object, {
       apply: (t, thisArg: KernelValue, args: KernelValue[]) =>
-        invoke(boundary, path, args, () => Reflect.apply(t as (...a: KernelValue[]) => KernelValue, thisArg, args)),
+        invoke(boundary, path, args, () => Reflect.apply(t as ServiceMethod, thisArg, args)),
     }) as T;
   }
   return isWrappableObject(value as KernelValue) ? (wrapObject(value as object, boundary, path) as T) : value;
