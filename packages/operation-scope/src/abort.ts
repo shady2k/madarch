@@ -1,5 +1,9 @@
-export async function awaitWithSignal(v: unknown, sig: AbortSignal): Promise<unknown> {
-  if (typeof (v as PromiseLike<unknown> | null)?.then !== "function") return v;
+function hasThen(value: object): boolean {
+  return "then" in value && typeof value.then === "function";
+}
+
+export async function awaitWithSignal<T>(v: T, sig: AbortSignal): Promise<Awaited<T>> {
+  if (v === null || (typeof v !== "object" && typeof v !== "function") || !hasThen(v)) return await v;
   const pending = Promise.resolve(v);
   const aborted = new Error("Aborted");
   if (sig.aborted) return Promise.race([Promise.reject(aborted), pending]);

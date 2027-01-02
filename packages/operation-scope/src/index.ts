@@ -149,7 +149,7 @@ const grants = (g: ClientGrant | null | undefined) => {
     throw new Error(NF);
   return { g, actions: a, types: t };
 };
-export function clientHost<A extends AccessLike & { revision: string; opaque: unknown }, C>(
+export function clientHost<A extends AccessLike & { revision: string }, C>(
   base: HostLike<A, C> & { permissionsFor?: (id: string, ws: string, rev: string) => readonly string[] | undefined },
   grant: ClientGrant | null | undefined,
   browser = false,

@@ -34,7 +34,7 @@ const assertStr = (v: SpecValue, l: string, n: string, ns = false) => {
   if (typeof v !== "string" || !v.trim() || (ns && /\s/.test(v))) throw new Error(`Invalid operation ${l}: ${n}`);
 };
 type Compile = (schema: unknown) => (input: unknown) => void;
-function snapshotInput(value: unknown): unknown {
+function snapshotInput<T>(value: T): T {
   if (value === null || typeof value !== "object") return value;
   return structuredClone(value);
 }
