@@ -212,8 +212,6 @@ plugins/page/catalog/src/dependency-diagram.ts	strict-typing/unknown	6e22299ee28
 plugins/page/catalog/src/dependency-section.tsx	strict-typing/string-invoke	b215d65adefdfe855c0e2fe4
 plugins/page/catalog/src/dependency-section.tsx	strict-typing/unknown	c2212d71df27515076a6fae1
 plugins/page/catalog/src/schema-diagram.ts	strict-typing/unknown	377c77f98b0d1e41e5cb882d
-plugins/page/settings/src/pairing-clients.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
-plugins/page/settings/src/pairing-clients.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
 plugins/page/settings/src/pairing-model.ts	strict-typing/string-operation-filter	2d6979fd8c189d8d8de2f609
 plugins/page/settings/src/pairing-model.ts	strict-typing/string-operation-filter	a23c40e298036a32af6c58ee
 plugins/page/settings/src/pairing-model.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
