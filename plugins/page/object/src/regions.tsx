@@ -113,7 +113,7 @@ function withSourceLink(label: string, href: string | undefined) {
 
 function sourceFromStatement(
   operations: UiComponentContext["operations"],
-  statements: readonly unknown[],
+  statements: readonly JsonObject[],
   rawSource: string,
 ): ProvenanceSource | undefined {
   const row = findFragmentStatement(statements, rawSource);
@@ -263,7 +263,7 @@ function renderHeaderMetadata(
   return <MetadataLine className="w-full">{content}</MetadataLine>;
 }
 
-function readPageId(entry: unknown): string | undefined {
+function readPageId(entry: object | undefined): string | undefined {
   const pageId = record(record(entry)?.navigation)?.pageId;
   return typeof pageId === "string" && pageId.trim() ? pageId : undefined;
 }
@@ -272,7 +272,7 @@ function catalogCollectionPageId(pages: UiComponentContext["pages"], listOperati
   const catalog = (pages ?? []).flatMap((p) => p.page.nodes).find((c) => c.componentId === "page.catalog");
   if (!catalog?.props) return undefined;
   const collections = record(record(catalog.props.catalog)?.collections ?? catalog.props.collections);
-  return collections ? readPageId(collections[listOperation]) : undefined;
+  return collections ? readPageId(record(collections[listOperation])) : undefined;
 }
 
 function staticCollectionHref(context: UiComponentContext, listOperation: string): string | undefined {
@@ -701,7 +701,7 @@ function GroundableTextList(props: {
   readonly field: string;
   readonly label: string;
   readonly items: readonly string[];
-  readonly statements: readonly unknown[];
+  readonly statements: readonly JsonObject[];
   readonly onFragment: (address: FragmentAddress) => void;
   readonly selectedFragment?: FragmentAddress | undefined;
 }): ReactElement {

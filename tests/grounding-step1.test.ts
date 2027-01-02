@@ -11,6 +11,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Audit } from "../packages/contracts/audit/src/index.ts";
 import type { GraphTransaction, Justification, Scope } from "../packages/contracts/graph/src/index.ts";
 import type {
+  JsonObject,
   UiAlertProps,
   UiBadgeProps,
   UiInlineContentProps,
@@ -881,7 +882,7 @@ test("FragmentInspector renders all 4 RU states and hides Confirm when ungrounde
   });
   try {
     const render = (
-      fragmentStatements: readonly GraphRow[],
+      fragmentStatements: readonly JsonObject[],
       address = { field: "summary", fragmentId: "summary", text: "Управляет пространством" },
     ) =>
       renderToStaticMarkup(
@@ -1777,7 +1778,7 @@ test("rejects mixed file+external evidence in verifier, statement details, and F
 
   // FragmentInspector renders strictly from resolvedKind/resolvedEvidence, ignoring spoofed raw evidence fields
   const dFrag = "a".repeat(64);
-  const renderInspector = (ground: GraphRow) =>
+  const renderInspector = (ground: JsonObject) =>
     renderToStaticMarkup(
       createElement(FragmentInspector, {
         context: uiCtx(true),

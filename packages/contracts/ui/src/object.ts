@@ -61,7 +61,7 @@ export interface UiObjectModel {
   readonly properties: Readonly<Record<string, JsonValue>>;
   readonly body: readonly UiBodyItem[];
   readonly relations: readonly UiRelation[];
-  readonly fragmentStatements?: readonly unknown[];
+  readonly fragmentStatements?: readonly JsonObject[];
   readonly recordSources?: JsonObject;
   readonly evidence?: JsonValue;
 }
