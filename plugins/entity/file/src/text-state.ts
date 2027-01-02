@@ -157,7 +157,7 @@ function startLineFor(current: FileTextState, response: FileSourceResponse, requ
   return tail ? tail.number + 1 : 1;
 }
 
-function keepString(existing: string | undefined, incoming: unknown): string | undefined {
+function keepString(existing: string | undefined, incoming: string | null | undefined): string | undefined {
   return existing ?? (typeof incoming === "string" && incoming ? incoming : undefined);
 }
 
