@@ -9,7 +9,8 @@ import {
   type UiSchemaViewProps,
 } from "@madarch/contract-ui";
 
-const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
+const str = (value: string | undefined): string | undefined =>
+  typeof value === "string" && value.trim() ? value : undefined;
 
 function SectionTitle({
   context,
@@ -91,7 +92,7 @@ function SchemaColumns({
   return (
     <div className="grid min-w-0 grid-cols-1 gap-5 min-[741px]:grid-cols-2">
       <Section context={context} slot="fields" title={str(raw.fieldsTitle)} body={fieldsBody as ReactNode} />
-      <Section context={context} slot="relations" title={str(raw.relationsTitle)} body={raw.relations as ReactNode} />
+      <Section context={context} slot="relations" title={str(raw.relationsTitle)} body={raw.relations} />
     </div>
   );
 }
@@ -113,14 +114,14 @@ function AboutSection({
   title,
 }: {
   readonly context: UiComponentContext;
-  readonly about: unknown;
+  readonly about: ReactNode;
   readonly title: string | undefined;
 }): ReactNode {
   if (about === undefined) return null;
   return (
     <section data-slot="about" className="flex min-w-0 flex-col gap-2">
       <SectionTitle context={context} title={title} />
-      {about as ReactNode}
+      {about}
     </section>
   );
 }

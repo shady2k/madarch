@@ -11,6 +11,15 @@ export const archifyPreviewOperation = defineOperation<{ readonly source: string
   },
 );
 
+export const likec4PreviewOperation = defineOperation<{ readonly source: string }, object | undefined>(
+  "likec4.preview",
+  (raw) => {
+    if (!raw || typeof raw !== "object" || !("status" in raw) || raw.status !== "ok") return undefined;
+    if (!("model" in raw) || !raw.model || typeof raw.model !== "object") return undefined;
+    return raw.model;
+  },
+);
+
 export type DiagramFormat = "mermaid" | "likec4" | "archify";
 export type RenderSurface = "card" | "markdown";
 

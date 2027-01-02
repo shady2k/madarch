@@ -28,7 +28,7 @@ interface EmbedQueryState {
   readonly tick: number;
 }
 
-function parseViewsResponse(raw: unknown): readonly SavedViewItem[] {
+function parseViewsResponse(raw: object | undefined): readonly SavedViewItem[] {
   const list = record(raw)?.views;
   if (!Array.isArray(list)) return [];
   return list
@@ -94,7 +94,10 @@ function fetchEmbedCycle(
   signal: AbortSignal,
 ): Promise<LoadResult> {
   const loadViews = p.viewsOpName
-    ? p.context.invoke(p.viewsOpName, { source: p.source }, signal).then(parseViewsResponse, () => [])
+    ? p.context.invoke(p.viewsOpName, { source: p.source }, signal).then(
+        (raw) => parseViewsResponse(record(raw)),
+        () => [],
+      )
     : Promise.resolve<readonly SavedViewItem[]>([]);
   const rowsInput = {
     id: p.source.id,
