@@ -234,10 +234,6 @@ plugins/auth/local/src/index.ts	strict-typing/unknown	e2ac9d2bdaf22f04fd034ffa
 plugins/entity/file/src/source.tsx	strict-typing/string-invoke	341126aca9b26a8cfba55a54
 plugins/entity/file/src/source.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/entity/file/src/text-state.ts	strict-typing/unknown	17e42f6beea944d5b1ff46d1
-plugins/entity/milestone/src/work-parts.tsx	strict-typing/unknown	6208dd8fbb309336639f2792
-plugins/entity/milestone/src/work-parts.tsx	strict-typing/unknown	bb6e9e940dc6641daee37303
-plugins/entity/milestone/src/work-parts.tsx	strict-typing/unknown	c0360c1c3feea190125406a2
-plugins/entity/milestone/src/work-parts.tsx	strict-typing/unknown	c2b9b95fa1652c04d53e9148
 plugins/entity/milestone/src/work.tsx	strict-typing/unknown	0568b2b423082fc5479def55
 plugins/entity/person/src/tasks.tsx	strict-typing/unknown	759a21fa791581e44b1bbf71
 plugins/entity/task/src/move-stage.tsx	strict-typing/string-invoke	612612c38106b4cfc0052b19
