@@ -8,8 +8,8 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { ApplyOutcome, Graph, GraphRow, GraphValue, GraphWriteResult, Scope } from "@madarch/contract-graph";
 import {
+  readCallerValidationIssues,
   readOperationErrorCode,
-  readOperationValidationIssues,
   readRollbackValidation,
   type EntityWriteAction,
   type EntityWritePrimitive,
@@ -78,6 +78,31 @@ async function bindingInput(entry: Entry, writes: readonly Entry[], backend: Gra
   return { fragmentField: binding.field, fragmentId: binding.id, fragmentStepId: binding.id, fragmentDigest: digest };
 }
 
+function issuePathToPointer(raw: string): string {
+  if (!raw || raw === "/" || raw === "$") return "";
+  if (raw.startsWith("/")) return raw;
+  if (!raw.startsWith("$")) return `/${raw}`;
+  const segments: string[] = [];
+  let i = 1;
+  while (i < raw.length) {
+    if (raw[i] === ".") {
+      i += 1;
+      const start = i;
+      while (i < raw.length && raw[i] !== "." && raw[i] !== "[") i += 1;
+      segments.push(raw.slice(start, i));
+    } else if (raw[i] === "[") {
+      const end = raw.indexOf("]", i);
+      if (end === -1) break;
+      const token = raw.slice(i + 1, end);
+      i = end + 1;
+      segments.push(token.startsWith('"') && token.endsWith('"') ? token.slice(1, -1) : token);
+    } else {
+      break;
+    }
+  }
+  return segments.length ? `/${segments.map((s) => s.replace(/~/g, "~0").replace(/\//g, "~1")).join("/")}` : "";
+}
+
 function evidenceTargetProblem(code: string, path: string, type: string) {
   if (code === "statement_evidence_target_person_or_account") {
     return [
@@ -112,12 +137,12 @@ function issuesFor(error: object | null, path: string, type: string): Problem[] 
         "Use @local:<label>:<type> with a matching label from an earlier entity write.",
       ),
     ];
-  const issues = readOperationValidationIssues(error);
+  const issues = readCallerValidationIssues(error);
   if (issues) {
     return issues.map((issue) =>
       problem(
         issue.code,
-        `${path}${issue.path === "/" ? "" : issue.path}`,
+        `${path}${issuePathToPointer(issue.path)}`,
         issue.message,
         `${issue.fix} ${typeGuide(type)}`,
         issue.expected,
@@ -137,7 +162,7 @@ function issuesFor(error: object | null, path: string, type: string): Problem[] 
   ];
 }
 
-const managedFields = [
+export const managedFields = [
   "requestId",
   "approval",
   "fragmentDigest",
@@ -145,7 +170,7 @@ const managedFields = [
   "fragmentId",
   "fragmentStepId",
   "fragmentRefs",
-];
+] as const;
 function reservedFields(data: GraphRow, path: string) {
   return managedFields
     .filter((key) => Object.hasOwn(data, key))
@@ -154,7 +179,7 @@ function reservedFields(data: GraphRow, path: string) {
 const entityLabelAction = (action: EntityWriteAction) => action === "create" || action === "update";
 
 const validVersion = (value: GraphValue | undefined) => Number.isSafeInteger(value) && Number(value) > 0;
-const versioned = (action: EntityWriteAction) => action === "update" || action === "confirm";
+export const versioned = (action: EntityWriteAction) => action === "update" || action === "confirm";
 const humanWeb = ({ audit, runPrincipal }: OperationContext) =>
   !runPrincipal && audit?.actor.kind === "user" && audit.via === "web" && !audit.causedBy;
 
@@ -223,17 +248,30 @@ function previewPayload(input: GraphRow) {
 }
 type Planned = Pick<Entry, "type" | "action"> & {
   path: string;
+  inputPath: string;
   payload: GraphRow;
   label: Entry["label"];
   fragments: Entry["fragments"];
   referenceFields?: readonly string[];
 };
+function resolveWriteParser(
+  type: string,
+  action: EntityWriteAction,
+  context: OperationContext,
+): EntityWritePrimitive["parse"] | undefined {
+  const primitive = context.resolveEntityWrite?.(type, action);
+  if (primitive) return primitive.parse;
+  if (!context.canPlanEntityWrite?.(type, action)) return undefined;
+  return context.describeEntityWrites?.(type)?.[action]?.parse;
+}
+
 async function planEntry(
   entry: Entry,
   path: string,
+  inputPath: string,
   writes: readonly Entry[],
   context: OperationContext,
-  backend: Graph,
+  backend?: Graph,
 ) {
   const { type, action, input: raw } = entry;
   if (action === "confirm" && !humanWeb(context))
@@ -242,8 +280,8 @@ async function planEntry(
         problem("forbidden", path, "Confirmation requires a direct human web session.", "Confirm in the web UI."),
       ],
     };
-  const primitive = context.resolveEntityWrite?.(type, action);
-  if (!primitive)
+  const parse = resolveWriteParser(type, action, context);
+  if (!parse)
     return {
       problems: [
         problem(
@@ -256,25 +294,26 @@ async function planEntry(
     };
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
     return {
-      problems: [problem("invalid_input", `${path}/input`, "Expected an object.", "Supply an entity payload object.")],
+      problems: [problem("invalid_input", inputPath, "Expected an object.", "Supply an entity payload object.")],
     };
-  return buildPlan(entry, asObject(raw), path, writes, primitive.parse, backend);
+  return buildPlan(entry, asObject(raw), path, inputPath, writes, parse, backend);
 }
 async function buildPlan(
   entry: Entry,
   input: GraphRow,
   path: string,
+  inputPath: string,
   writes: readonly Entry[],
   parse: EntityWritePrimitive["parse"],
-  backend: Graph,
+  backend?: Graph,
 ) {
   const { type, action, label, fragments } = entry;
   const problems = [
-    ...reservedFields(input, `${path}/input`),
-    ...reservedFields(asObject(input["patch"]), `${path}/input/patch`),
+    ...reservedFields(input, inputPath),
+    ...reservedFields(asObject(input["patch"]), `${inputPath}/patch`),
     ...preconditions(entry, input, path, writes),
   ];
-  const anchor = await bindingInput(entry, writes, backend);
+  const anchor = backend ? await bindingInput(entry, writes, backend) : {};
   if (!anchor)
     problems.push(
       problem(
@@ -288,17 +327,32 @@ async function buildPlan(
   try {
     parse(previewPayload(payload));
   } catch (error) {
-    problems.push(...issuesFor(typeof error === "object" ? error : null, `${path}/input`, type));
+    problems.push(...issuesFor(typeof error === "object" ? error : null, inputPath, type));
   }
-  const planned: Planned = { type, action, path, payload, label, fragments };
+  const planned: Planned = { type, action, path, inputPath, payload, label, fragments };
   return problems.length ? { problems } : { planned };
 }
-async function plan({ writes }: Input, context: OperationContext, backend: Graph, problems: Problem[]) {
+function entryPaths(entry: Entry, index: number, grounded: boolean): { path: string; inputPath: string } {
+  if (!grounded) {
+    const path = `/writes/${String(index)}`;
+    return { path, inputPath: `${path}/input` };
+  }
+  if (entry.label === "quote") return { path: "/create/grounding", inputPath: "/create/grounding" };
+  return { path: "/create", inputPath: "/create/input" };
+}
+
+async function plan(
+  { writes }: Input,
+  context: OperationContext,
+  backend: Graph | undefined,
+  problems: Problem[],
+  grounded = false,
+) {
   const planned: Planned[] = [];
   const labels = new Set<string>();
   for (const [index, entry] of writes.entries()) {
     const { label, action } = entry;
-    const path = `/writes/${String(index)}`;
+    const { path, inputPath } = entryPaths(entry, index, grounded);
     if (label !== undefined && (labels.has(label) || !entityLabelAction(action))) {
       problems.push(
         problem(
@@ -311,7 +365,7 @@ async function plan({ writes }: Input, context: OperationContext, backend: Graph
       continue;
     }
     if (label !== undefined) labels.add(label);
-    const result = await planEntry(entry, path, writes, context, backend);
+    const result = await planEntry(entry, path, inputPath, writes, context, backend);
     if (result.problems) problems.push(...result.problems);
     else planned.push(result.planned);
   }
@@ -347,7 +401,7 @@ async function checkFragments(
 function resolveWriteOutcome(write: Planned, result: ApplyOutcome) {
   return result.outcome === "committed"
     ? { entity: writtenEntity(result), result: itemResult(write, result) }
-    : { problems: refusalFor(result, `${write.path}/input`, write.type, write.action) };
+    : { problems: refusalFor(result, write.inputPath, write.type, write.action) };
 }
 
 async function executeWrite(
@@ -358,7 +412,7 @@ async function executeWrite(
   scope: Scope,
   signal: AbortSignal,
 ) {
-  const { type, action, path, payload } = write;
+  const { type, action, inputPath, payload } = write;
   const primitive = context.resolveEntityWrite?.(type, action);
   if (!primitive) throw new Error("Write permission changed");
   try {
@@ -371,7 +425,7 @@ async function executeWrite(
     const result = (await primitive.write(input, context)) as ApplyOutcome;
     return resolveWriteOutcome(write, result);
   } catch (error) {
-    return { problems: issuesFor(typeof error === "object" ? error : null, `${path}/input`, type) };
+    return { problems: issuesFor(typeof error === "object" ? error : null, inputPath, type) };
   }
 }
 
@@ -581,6 +635,22 @@ function completeJournalTarget(
     journalObject(context, target, outcome.results?.[writes.indexOf(target)]?.id);
 }
 
+export async function prepareWrite(
+  input: GraphWriteEnvelope,
+  context: OperationContext,
+  backend?: Graph,
+  referenceFields?: (type: string) => readonly string[],
+  schema?: import("@madarch/contract-operations").EntitySchemaMetadata,
+) {
+  const problems: Problem[] = [];
+  const grounded = !("writes" in input);
+  const entries = "writes" in input ? input.writes : groundedEntries(input, context, problems, schema);
+  const writes = (await plan({ ...input, writes: entries }, context, backend, problems, grounded)).map((write) =>
+    referenceFields ? { ...write, referenceFields: referenceFields(write.type) } : write,
+  );
+  return { problems, writes };
+}
+
 const primaryRequestIdFor = (input: GraphWriteEnvelope, target: Planned | undefined, count: number) =>
   "create" in input && target && count > 1 && typeof target.payload.requestId === "string"
     ? target.payload.requestId
@@ -599,11 +669,7 @@ export function writeOperation(
     inputSchema: writeSchema,
     parseInput: (raw) => graphWriteInput.parse(raw),
     async handler(input, context) {
-      const problems: Problem[] = [];
-      const entries = "writes" in input ? input.writes : groundedEntries(input, context, problems);
-      const writes = (await plan({ ...input, writes: entries }, context, backend, problems)).map((write) =>
-        referenceFields ? { ...write, referenceFields: referenceFields(write.type) } : write,
-      );
+      const { problems, writes } = await prepareWrite(input, context, backend, referenceFields);
       if (problems.length) return refused(problems);
       const target = prepareJournalTarget(input, writes, context);
       if (!backend.atomic) throw new Error("Missing graph transaction");

@@ -30,8 +30,10 @@ function compile(schema: unknown): (input: unknown) => void {
   return (input) => {
     assertRuntimeInput(input);
     if (validator(input)) return;
+    const rawErrors = "errors" in validator ? validator.errors : undefined;
     throw validationFailure(
-      validationIssuesFrom("errors" in validator ? validator.errors : undefined, input, declaredNames),
+      validationIssuesFrom(rawErrors, input, declaredNames, schema, false),
+      validationIssuesFrom(rawErrors, input, declaredNames, schema, true),
     );
   };
 }

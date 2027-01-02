@@ -2,6 +2,7 @@ import { isJsonArray, isJsonObject, readOwnData, type JsonData, type RawJsonInpu
 
 type IssueParams = {
   readonly missingProperty?: string;
+  readonly additionalProperty?: string;
   readonly type?: string | readonly string[];
   readonly limit?: number;
 };
@@ -39,7 +40,9 @@ const MAX_TEXT_LENGTH = 240;
 const MAX_SCHEMA_DEPTH = 32;
 const ARRAY_INDEX_RE = /^(0|[1-9][0-9]*)$/;
 const SAFE_FIELD_RE = /^[A-Za-z_$][A-Za-z0-9_$-]*$/;
+const SENSITIVE_FIELD_RE = /(password|passwd|secret|token|api[-_]?key|auth|cookie|credential)/i;
 const ALLOWED_TYPE_RE = /^[a-z| -]+$/;
+const CALLER_ISSUES_SYMBOL = Symbol.for("madarch.callerValidationIssues");
 const SCHEMA_MAP_KEYS = new Set(["properties", "definitions", "$defs", "dependentSchemas", "patternProperties"]);
 const SCHEMA_NAME_ARRAY_KEYS = new Set(["required"]);
 const SCHEMA_NESTED_KEYS = new Set(["items", "additionalProperties", "not", "if", "then", "else", "contains"]);
@@ -233,15 +236,92 @@ function requiredIssue(context: IssueContext, params: IssueParams): ValidationIs
   );
 }
 
-function additionalPropertyIssue(context: IssueContext): ValidationIssue {
-  return baseIssue(
-    formatPath([...context.segments, "<field>"], context.declaredNames),
-    "additionalProperties",
-    "unknown field",
-    "remove the unknown field or use a declared field",
-    "declared field",
-    "unknown field",
-  );
+function formatJsonPointer(segments: readonly PathSegment[]): string {
+  if (!segments.length) return "/";
+  return `/${segments.map((segment) => String(segment).replace(/~/g, "~0").replace(/\//g, "~1")).join("/")}`;
+}
+
+function safeCallerField(name: string | undefined): string {
+  if (!name) return "<field>";
+  return SAFE_FIELD_RE.test(name) && name.length <= MAX_SEGMENT_LENGTH && !SENSITIVE_FIELD_RE.test(name)
+    ? name
+    : "<field>";
+}
+
+function schemaNodeAt(schema: JsonData | undefined, schemaPath: string): JsonData | undefined {
+  if (!schema || typeof schema !== "object") return undefined;
+  const trimmed = schemaPath.startsWith("#") ? schemaPath.slice(1) : schemaPath;
+  if (!trimmed || trimmed === "/") return schema;
+  const segments = pointerSegments(trimmed);
+  let current: JsonData | undefined = schema;
+  for (const segment of segments) {
+    if (isJsonArray(current)) current = arrayStep(current, segment);
+    else if (isJsonObject(current) && Object.hasOwn(current, segment)) current = current[segment];
+    else return undefined;
+  }
+  return current;
+}
+
+function declaredDiscriminant(branch: JsonData | undefined): { key: string; value: string } | undefined {
+  if (!isJsonObject(branch)) return undefined;
+  const props = branch["properties"];
+  if (!isJsonObject(props)) return undefined;
+  for (const [key, def] of Object.entries(props)) {
+    if (!isJsonObject(def)) continue;
+    if (typeof def["const"] === "string") return { key, value: def["const"] };
+    const values = def["enum"];
+    if (isJsonArray(values) && values.length === 1 && typeof values[0] === "string") {
+      return { key, value: values[0] };
+    }
+  }
+  return undefined;
+}
+
+function discriminantMatchesInput(branch: JsonData | undefined, input: JsonData, instancePath: string): boolean {
+  const disc = declaredDiscriminant(branch);
+  if (!disc) return false;
+  const target = valueAt(input, pointerSegments(instancePath));
+  return isJsonObject(target) && Object.hasOwn(target, disc.key) && target[disc.key] === disc.value;
+}
+
+function branchHint(
+  rootSchema: JsonData | undefined,
+  error: ValidationError,
+  input: JsonData,
+): { expected?: string; fixSuffix?: string } {
+  const keywordIdx = error.schemaPath.lastIndexOf("/");
+  if (keywordIdx <= 0) return {};
+  const parentSchema = schemaNodeAt(rootSchema, error.schemaPath.slice(0, keywordIdx));
+  if (!isJsonObject(parentSchema)) return {};
+  const props = parentSchema["properties"];
+  if (!isJsonObject(props)) return {};
+  const allowed = Object.keys(props).sort();
+  if (!allowed.length) return {};
+  const disc = declaredDiscriminant(parentSchema);
+  if (disc && discriminantMatchesInput(parentSchema, input, error.instancePath)) {
+    const label = `${disc.key}="${disc.value}"`;
+    return {
+      expected: `allowed for ${label}: ${allowed.join(", ")}`,
+      fixSuffix: `; for ${label}, allowed fields are: ${allowed.join(", ")}`,
+    };
+  }
+  return {};
+}
+
+function additionalPropertyIssue(
+  context: IssueContext,
+  params: IssueParams,
+  hint: { expected?: string; fixSuffix?: string },
+  caller: boolean,
+): ValidationIssue {
+  const field = caller ? safeCallerField(params.additionalProperty) : "<field>";
+  const path = caller
+    ? formatJsonPointer([...context.segments, field])
+    : formatPath([...context.segments, "<field>"], context.declaredNames);
+  const message = caller && field !== "<field>" ? `unknown field "${field}"` : "unknown field";
+  const expected = hint.expected ? `declared field (${hint.expected})` : "declared field";
+  const fix = `remove the unknown field or use a declared field${hint.fixSuffix ?? ""}`;
+  return baseIssue(path, "additionalProperties", message, fix, expected, "unknown field");
 }
 
 function typeIssue(context: IssueContext, params: IssueParams): ValidationIssue {
@@ -377,7 +457,7 @@ function defaultIssue(context: IssueContext, keyword: string): ValidationIssue {
 
 const ISSUE_BUILDERS: Readonly<Record<string, IssueBuilder>> = {
   required: (context, _keyword, params) => requiredIssue(context, params),
-  additionalProperties: (context) => additionalPropertyIssue(context),
+  additionalProperties: (context, _keyword, params) => additionalPropertyIssue(context, params, {}, false),
   type: (context, _keyword, params) => typeIssue(context, params),
   enum: (context, keyword) => enumIssue(context, keyword),
   const: (context, keyword) => enumIssue(context, keyword),
@@ -397,11 +477,30 @@ function issueForAjvError(
   input: JsonData,
   error: ValidationError,
   declaredNames?: ReadonlySet<string>,
+  rootSchema?: JsonData,
+  caller = false,
 ): ValidationIssue {
   const keyword = text(error.keyword, "validation");
   const context = issueContext(input, error, declaredNames);
+  const hint = branchHint(rootSchema, error, input);
+  if (keyword === "additionalProperties") return additionalPropertyIssue(context, error.params, hint, caller);
   const build = ISSUE_BUILDERS[keyword];
-  return build ? build(context, keyword, error.params) : defaultIssue(context, keyword);
+  const issue = build ? build(context, keyword, error.params) : defaultIssue(context, keyword);
+  if (!caller && !hint.fixSuffix) return issue;
+  return baseIssue(
+    caller
+      ? formatJsonPointer(
+          keyword === "required"
+            ? segmentsForPath(context.rawSegments, error.params.missingProperty)
+            : context.segments,
+        )
+      : issue.path,
+    issue.code,
+    issue.message,
+    hint.fixSuffix ? `${issue.fix}${hint.fixSuffix}` : issue.fix,
+    issue.expected,
+    issue.received,
+  );
 }
 
 function schemaPathOf(error: ValidationError): string {
@@ -426,26 +525,77 @@ function branchGroups(errors: readonly ValidationError[], prefix: string): Reado
   return groups;
 }
 
-function bestBranchErrors(errors: readonly ValidationError[], prefix: string): readonly ValidationError[] {
-  return [...branchGroups(errors, prefix).values()].sort((a, b) => a.length - b.length)[0] ?? [];
+function uniqueRequiredScore(
+  branch: JsonData | undefined,
+  input: JsonData,
+  instancePath: string,
+  allBranchRequired: readonly ReadonlySet<string>[],
+): number {
+  if (!isJsonObject(branch)) return 0;
+  const target = valueAt(input, pointerSegments(instancePath));
+  if (!isJsonObject(target)) return 0;
+  const req = branch["required"];
+  if (!isJsonArray(req)) return 0;
+  const presentKeys = req.filter((k): k is string => typeof k === "string" && Object.hasOwn(target, k));
+  let score = 0;
+  for (const key of presentKeys) {
+    const othersHave = allBranchRequired.some((set) => !set.has(key));
+    if (othersHave) score += 1;
+  }
+  return score;
 }
 
-function applyAnyOf(selected: readonly ValidationError[], anyOf: ValidationError): readonly ValidationError[] {
+function bestBranchErrors(
+  errors: readonly ValidationError[],
+  prefix: string,
+  input: JsonData,
+  instancePath: string,
+  rootSchema?: JsonData,
+): readonly ValidationError[] {
+  const groups = [...branchGroups(errors, prefix).entries()];
+  const branchSchemas = groups.map(([branch]) => schemaNodeAt(rootSchema, `${prefix}${branch}`));
+  const valueMatched = groups.filter((_, i) => discriminantMatchesInput(branchSchemas[i], input, instancePath));
+  if (valueMatched.length) {
+    return valueMatched.map(([, list]) => list).sort((a, b) => a.length - b.length)[0] ?? [];
+  }
+  const allRequired = branchSchemas.map((s) => {
+    const req = isJsonObject(s) ? s["required"] : undefined;
+    return new Set(isJsonArray(req) ? req.filter((k): k is string => typeof k === "string") : []);
+  });
+  const scored = groups.map(([, list], i) => ({
+    list,
+    score: uniqueRequiredScore(branchSchemas[i], input, instancePath, allRequired),
+  }));
+  const maxScore = Math.max(0, ...scored.map((entry) => entry.score));
+  const best = maxScore > 0 ? scored.filter((entry) => entry.score === maxScore) : scored;
+  return best.map((entry) => entry.list).sort((a, b) => a.length - b.length)[0] ?? [];
+}
+
+function applyAnyOf(
+  selected: readonly ValidationError[],
+  anyOf: ValidationError,
+  input: JsonData,
+  rootSchema?: JsonData,
+): readonly ValidationError[] {
   const schemaPath = schemaPathOf(anyOf);
   const prefix = `${schemaPath}/`;
   if (!schemaPath || !selected.includes(anyOf)) return selected;
   const branchErrors = selected.filter((error) => error !== anyOf && schemaPathOf(error).startsWith(prefix));
   if (!branchErrors.length) return selected;
-  const best = bestBranchErrors(branchErrors, prefix);
+  const best = bestBranchErrors(branchErrors, prefix, input, anyOf.instancePath, rootSchema);
   if (!best.length) return selected;
   const keep = new Set<ValidationError>([...best, anyOf]);
   const next = selected.filter((error) => !branchErrors.includes(error) || keep.has(error));
   return best.some((error) => text(error.keyword) !== "anyOf") ? next.filter((error) => error !== anyOf) : next;
 }
 
-function selectAnyOfBranches(errors: readonly ValidationError[]): readonly ValidationError[] {
+function selectAnyOfBranches(
+  errors: readonly ValidationError[],
+  input: JsonData,
+  rootSchema?: JsonData,
+): readonly ValidationError[] {
   let selected: readonly ValidationError[] = [...errors];
-  for (const anyOf of anyOfErrors(errors)) selected = applyAnyOf(selected, anyOf);
+  for (const anyOf of anyOfErrors(errors)) selected = applyAnyOf(selected, anyOf, input, rootSchema);
   return selected;
 }
 
@@ -471,10 +621,12 @@ function readExpectedType(raw: RawJsonInput): IssueParams["type"] {
 function decodeIssueParams(raw: RawJsonInput): IssueParams {
   if (raw === null || typeof raw !== "object") return {};
   const missing = readOwnData(raw, "missingProperty");
+  const additional = readOwnData(raw, "additionalProperty");
   const type = readExpectedType(readOwnData(raw, "type"));
   const limit = readOwnData(raw, "limit");
   return {
     ...(typeof missing === "string" ? { missingProperty: missing } : {}),
+    ...(typeof additional === "string" ? { additionalProperty: additional } : {}),
     ...(type === undefined ? {} : { type }),
     ...(typeof limit === "number" ? { limit } : {}),
   };
@@ -499,14 +651,18 @@ export function validationIssuesFrom(
   rawErrors: RawJsonInput,
   input: JsonData,
   declaredNames?: ReadonlySet<string>,
+  rootSchema?: JsonData,
+  caller = false,
 ): readonly ValidationIssue[] {
   const errors = Array.isArray(rawErrors) ? rawErrors.slice(0, MAX_RAW_ERRORS).map(decodeAjvError) : [];
-  const selected = selectAnyOfBranches(errors);
-  const issues = dedupeIssues(selected.map((error) => issueForAjvError(input, error, declaredNames)));
+  const selected = selectAnyOfBranches(errors, input, rootSchema);
+  const issues = dedupeIssues(
+    selected.map((error) => issueForAjvError(input, error, declaredNames, rootSchema, caller)),
+  );
   if (!issues.length) {
     return Object.freeze([
       baseIssue(
-        "$",
+        caller ? "/" : "$",
         "validation",
         "input does not match the operation schema",
         "check the operation input fields and types",
@@ -540,7 +696,10 @@ export function inputTooLargeFailure(): Error {
   ]);
 }
 
-export function validationFailure(issues: readonly ValidationIssue[]): Error {
+export function validationFailure(
+  issues: readonly ValidationIssue[],
+  callerIssues?: readonly ValidationIssue[],
+): Error {
   const total = issues.length;
   const shown = issues.slice(0, MAX_ISSUES);
   const suffix = total > shown.length ? `; and ${String(total - shown.length)} more issue(s)` : "";
@@ -552,5 +711,13 @@ export function validationFailure(issues: readonly ValidationIssue[]): Error {
     writable: false,
     configurable: false,
   });
+  if (callerIssues?.length) {
+    Object.defineProperty(error, CALLER_ISSUES_SYMBOL, {
+      value: Object.freeze(callerIssues.slice(0, MAX_ISSUES)),
+      enumerable: false,
+      writable: false,
+      configurable: false,
+    });
+  }
   return error;
 }

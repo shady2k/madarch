@@ -33,13 +33,67 @@ const prerequisite = z.object({
   relation: string,
   targetTypes: string.array(),
   minCount: count,
-  requiredWhen: z.enum(["always", "fill"]),
+  requiredWhen: z.enum(["always", "fill", "lifecycle"]),
+  requiredFor: string.array().optional(),
+  direction: z.enum(["in", "out"]).optional(),
+  parent: z.boolean().optional(),
   dependsOn: string.optional(),
+});
+const nativeActionInput = z.object({
+  operation: string,
+  required: string.array(),
+  optional: string.array().optional(),
+  relationField: string.optional(),
+});
+const actionInput = z.object({
+  action: string,
+  operation: string,
+  contract: z.enum(["generic", "native"]).optional(),
+  required: string.array(),
+  optional: string.array().optional(),
+  enums: z.record(string, string.array()).optional(),
+  requiredRelations: z
+    .record(
+      string,
+      z.object({
+        count,
+        targetTypes: string.array(),
+        dependsOn: string.optional(),
+      }),
+    )
+    .optional(),
+  relationField: string.optional(),
+  native: nativeActionInput.optional(),
+});
+const groundingInfo = z.object({
+  kinds: z.object({ kind: string, required: string.array() }).array(),
+  fields: string.array().optional(),
+  publication: z.object({ field: string.optional(), values: string.array() }).optional(),
+  allowedReferenceTargets: z.record(string, string.array()).optional(),
 });
 const typeDetail = z.object({
   type: string,
   prerequisites: prerequisite.array(),
   relations: relation.array(),
+});
+const examplePlaceholder = z.object({
+  path: string,
+  kind: z.enum(["owner", "relation", "target"]),
+  targetTypes: string.array(),
+  count: count.optional(),
+  dependsOn: string.optional(),
+});
+const batchExample = z.object({
+  input: z.object({
+    key: string,
+    writes: z.object({ type: string, action: string, input: jsonObject }).array(),
+  }),
+  placeholders: examplePlaceholder.array().optional(),
+});
+const nativeExample = z.object({
+  operation: string,
+  input: jsonObject,
+  placeholders: examplePlaceholder.array().optional(),
 });
 const compactTypeDetail = typeDetail.extend({
   title: string,
@@ -55,13 +109,19 @@ const compactTypeDetail = typeDetail.extend({
     })
     .array(),
   grounding: z
-    .discriminatedUnion("kind", [
-      z.object({ kind: z.literal("structural") }),
-      z.object({ kind: z.literal("text"), fields: string.array() }),
+    .union([
+      groundingInfo,
+      z.discriminatedUnion("kind", [
+        z.object({ kind: z.literal("structural") }),
+        z.object({ kind: z.literal("text"), fields: string.array() }),
+      ]),
     ])
     .optional(),
   writeExample: graphGroundedWriteInput.optional(),
+  batchExample: batchExample.optional(),
+  nativeExample: nativeExample.optional(),
   examples: z.object({ cli: string }).optional(),
+  actions: actionInput.array().optional(),
 });
 const typeUnavailable = z.object({
   status: z.literal("unavailable"),

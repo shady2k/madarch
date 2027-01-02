@@ -240,6 +240,34 @@ export interface OperationValidationIssue {
   readonly fix: string;
 }
 const rollbackIssues = new WeakMap<object, Readonly<OperationValidationIssue>>();
+const callerValidationIssues = new WeakMap<object, readonly OperationValidationIssue[]>();
+const CALLER_ISSUES_SYMBOL = Symbol.for("madarch.callerValidationIssues");
+
+function readSafeIssues(raw: unknown): readonly OperationValidationIssue[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const issues = raw
+    .slice(0, MAX_VALIDATION_ISSUES)
+    .map((item) => readIssue(item as RefusalValue))
+    .filter((issue): issue is OperationValidationIssue => issue !== undefined);
+  return issues.length ? Object.freeze(issues.map((issue) => Object.freeze(issue))) : undefined;
+}
+
+export function attachCallerValidationIssues<T extends object>(
+  target: T,
+  issues: readonly OperationValidationIssue[],
+): T {
+  const safe = readSafeIssues(issues);
+  if (safe) callerValidationIssues.set(target, safe);
+  return target;
+}
+
+export function readCallerValidationIssues(error: unknown): readonly OperationValidationIssue[] | undefined {
+  if (!error || typeof error !== "object") return undefined;
+  const mapped = callerValidationIssues.get(error);
+  if (mapped) return mapped;
+  const fromSymbol = readSafeIssues((error as Record<symbol, unknown>)[CALLER_ISSUES_SYMBOL]);
+  return fromSymbol ?? readOperationValidationIssues(error);
+}
 
 export function withRollbackValidation<T extends object>(result: T, issue: OperationValidationIssue): T {
   rollbackIssues.set(result, Object.freeze({ ...issue }));
