@@ -9,8 +9,10 @@ import {
 import { isFacetActive, type FacetGroup } from "./facets.ts";
 import { t } from "./messages.ts";
 
-const strProp = (raw: Readonly<Record<string, unknown>> | undefined, key: string): string =>
-  typeof raw?.[key] === "string" ? raw[key] : "";
+function countLabel(context: UiComponentContext): string {
+  const label = context.props?.countLabel;
+  return typeof label === "string" ? label : "";
+}
 
 const allSelected = (group: FacetGroup, value?: string) =>
   Boolean(
@@ -77,23 +79,29 @@ function CountSpan({ label }: { readonly label: string }): ReactElement | null {
   return <span className="shrink-0 whitespace-nowrap text-small text-secondary tabular-nums">{label}</span>;
 }
 
-function readToggleMeta(raw: Readonly<Record<string, unknown>> | undefined) {
+function readToggleMeta(context: UiComponentContext) {
+  const raw = context.props;
   const active = Boolean(raw?.filterActive);
-  const label = strProp(raw, "filterLabel");
+  const label = typeof raw?.filterLabel === "string" ? raw.filterLabel : "";
   return {
-    countLabel: strProp(raw, "countLabel"),
+    countLabel: countLabel(context),
     active,
     buttonText: active && label ? label : t("filters"),
     onToggleFilter: raw?.onToggleFilter as () => void,
   };
 }
 
+function searchLabels(context: UiComponentContext) {
+  const label = context.props?.searchLabel;
+  const help = context.props?.searchHelp;
+  return { label: typeof label === "string" ? label : "", help: typeof help === "string" ? help : "" };
+}
+
 function ToggleToolbar({ context, placeholder, query, onQueryChange }: CollapsibleProps): ReactElement {
   const Input = context.component<UiInputProps>("ui.input");
   const Button = context.component<UiButtonProps>("ui.button");
-  const meta = readToggleMeta(context.props);
-  const label = strProp(context.props, "searchLabel");
-  const help = strProp(context.props, "searchHelp");
+  const meta = readToggleMeta(context);
+  const { label, help } = searchLabels(context);
   const descriptionId = useId();
   return (
     <div className={cn("ui-filter-bar mt-4 flex flex-col gap-1", help ? "mb-2" : "mb-4")}>
@@ -194,7 +202,7 @@ export function CollapsibleFilterBar(props: CollapsibleProps): ReactElement {
           value={query}
           onChange={onQueryChange}
         />
-        <CountSpan label={strProp(context.props, "countLabel")} />
+        <CountSpan label={countLabel(context)} />
         <ExpandButton
           context={context}
           activeCount={countActive(groups, selected)}

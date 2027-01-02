@@ -286,10 +286,6 @@ plugins/ui/evidence-panel/src/excerpt.tsx	strict-typing/unknown	18fd69fcc7e1757d
 plugins/ui/evidence-panel/src/excerpt.tsx	strict-typing/unknown	5ff9d4a69876264cc2acfd86
 plugins/ui/field-heading/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/file-card/src/browser.tsx	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/ui/filter-bar/src/browser.tsx	strict-typing/unknown	5f7294fb615a0e29813ae099
-plugins/ui/filter-bar/src/browser.tsx	strict-typing/unknown	5f7294fb615a0e29813ae099
-plugins/ui/filter-bar/src/toolbar.tsx	strict-typing/unknown	0568b2b423082fc5479def55
-plugins/ui/filter-bar/src/toolbar.tsx	strict-typing/unknown	0568b2b423082fc5479def55
 plugins/ui/metadata-line/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/offline-action/src/browser.tsx	strict-typing/unknown	0344e80feb180c7afd6850e2
 plugins/ui/page-header/src/browser.tsx	strict-typing/unknown	f8e5e5dc0efe5ad492ea4499
