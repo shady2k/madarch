@@ -12,13 +12,17 @@ import {
 } from "@madarch/contract-ui";
 import { TabRow, adjacentTabId, findTabElement, moveTabFocus, tabHref } from "./tab-item.tsx";
 
-const nonEmpty = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
+const nonEmpty = (v: string | undefined): string | undefined => (typeof v === "string" && v ? v : undefined);
 
-type TabInput = Partial<Record<keyof UiTabItem, unknown>>;
+function tabText(row: object, key: "href" | "label" | "id"): string | undefined {
+  const value = record(row)?.[key];
+  return typeof value === "string" ? nonEmpty(value) : undefined;
+}
 
-function optionalTabProps(row: TabInput) {
+function optionalTabProps(input: object) {
+  const row = record(input) ?? {};
   const parts = Array.isArray(row.path) ? row.path.filter((p): p is string => typeof p === "string") : [];
-  const href = nonEmpty(row.href);
+  const href = tabText(row, "href");
   return {
     ...(parts.length ? { path: parts } : {}),
     ...(href ? { href } : {}),
@@ -27,11 +31,11 @@ function optionalTabProps(row: TabInput) {
   };
 }
 
-function parseTab(raw: unknown): UiTabItem | undefined {
-  const row: TabInput | undefined = record(raw);
-  const label = row ? nonEmpty(row.label)?.trim() : undefined;
+function parseTab(raw: object): UiTabItem | undefined {
+  const row = record(raw);
+  const label = row ? tabText(row, "label")?.trim() : undefined;
   if (!row || !label) return undefined;
-  return { id: nonEmpty(row.id) ?? label, label, ...optionalTabProps(row) };
+  return { id: tabText(row, "id") ?? label, label, ...optionalTabProps(row) };
 }
 
 function resolveTabs(ctx: UiComponentContext, rawProps: UiTabsProps): UiTabItem[] {
