@@ -44,7 +44,7 @@ function InspectorFacts({
       items={facts.map((fact, index) => ({
         id: fact.id ?? String(index),
         label: fact.label,
-        value: fact.value as ReactNode,
+        value: fact.value,
       }))}
     />
   );
@@ -67,13 +67,13 @@ function InspectorSource({
   source,
 }: {
   readonly context: UiComponentContext;
-  readonly source: unknown;
+  readonly source: ReactNode;
 }): ReactElement | null {
   if (source === undefined || source === null) return null;
   const Card = context.component("ui.card");
   return (
     <Card title={t("source")} variant="reading">
-      {source as ReactNode}
+      {source}
     </Card>
   );
 }
@@ -93,7 +93,7 @@ export default function RecordInspectorPlugin({
       <InspectorFacts context={context} facts={facts} />
       <InspectorProgress context={context} raw={raw} />
       <InspectorSource context={context} source={raw.source} />
-      {raw.children as ReactNode}
+      {raw.children}
     </div>
   );
 }

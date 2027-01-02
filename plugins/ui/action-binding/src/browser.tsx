@@ -9,7 +9,8 @@ import {
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
-const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
+const str = (value: string | undefined): string | undefined =>
+  typeof value === "string" && value.trim() ? value : undefined;
 
 function commandOf(raw: UiActionBindingProps): string | undefined {
   return str(raw.command) ?? str(raw.operation);
@@ -77,7 +78,7 @@ function buttonProps(raw: UiActionBindingProps) {
 }
 
 function actionContent(raw: UiActionBindingProps): ReactNode {
-  return (raw.children ?? raw.label) as ReactNode;
+  return raw.children ?? raw.label;
 }
 
 function BoundAction({
