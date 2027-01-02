@@ -1,13 +1,15 @@
 import { extractRelationMeta } from "@madarch/contract-object";
 import {
   resolveObjectBinding,
+  type JsonObject,
+  type JsonValue,
   type UiComponentContext,
   type UiObjectBinding,
   type UiRelation,
 } from "@madarch/contract-ui";
 
 function collectDirection(
-  rawList: unknown,
+  rawList: JsonValue | undefined,
   direction: "in" | "out",
   kindByType: ReadonlyMap<string, string>,
   kindById: (id: string) => string | undefined,
@@ -58,7 +60,7 @@ export function readableRelationTarget(operations: UiComponentContext["operation
 }
 
 export function parseRelations(
-  response: Readonly<Record<string, unknown>>,
+  response: JsonObject,
   detail: UiObjectBinding["detail"],
   operations: UiComponentContext["operations"],
 ): readonly UiRelation[] {
