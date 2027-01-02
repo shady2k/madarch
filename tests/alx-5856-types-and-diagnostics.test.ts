@@ -290,7 +290,7 @@ void test("compact types matches real write schemas and distinguishes generic vs
   assert.doesNotMatch(JSON.stringify(requirement), /"(?:schema|locales|schemaOperation|detail|requestId|evidence)":/);
   assert.deepEqual(
     requirement.grounding?.kinds.map((k) => k.kind),
-    ["quote", "quote-ref", "citation"],
+    ["quote", "quote-ref", "citation", "structural"],
   );
 
   const adr = await describe(context, "adr");
