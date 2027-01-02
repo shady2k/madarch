@@ -6,6 +6,8 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "zod": "4.6.7",
+    "@madarch/contract-operations": "workspace:*",
     "@madarch/plugin-api": "workspace:*"
   },
   "version": "1.0.0"

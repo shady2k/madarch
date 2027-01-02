@@ -8,6 +8,8 @@ import {
   assertSafeRelativePath,
   assertSafeRevision,
   isPathWithinDir,
+  type JsonObject,
+  type JsonValue,
 } from "./security.ts";
 import type { SnapshotComponent } from "./types.ts";
 
@@ -16,7 +18,7 @@ export type DoopStateRaw = {
   components: SnapshotComponent[];
 };
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
+function isPlainRecord(value: JsonValue | undefined): value is JsonObject {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
@@ -41,21 +43,21 @@ function readOptionalConfigCanvas(
   readFile: (p: string) => string,
 ): string | null {
   if (!assertRegularFileWithin(baseDir, configPath, label)) return null;
-  const obj = assertSafeJsonObject(JSON.parse(readFile(configPath)), label);
+  const obj = assertSafeJsonObject(JSON.parse(readFile(configPath)) as JsonValue, label);
   const rawCanvas = obj.canvas;
   if (rawCanvas === undefined || rawCanvas === null) return null;
   if (typeof rawCanvas !== "string") throw new Error(`Expected string for ${label}.canvas`);
   return assertSafeCanvasId(rawCanvas);
 }
 
-function optionalText(obj: Record<string, unknown>, key: string, label: string): string | null {
+function optionalText(obj: JsonObject, key: string, label: string): string | null {
   const val = obj[key];
   if (val === undefined || val === null) return null;
   if (typeof val !== "string") throw new Error(`Expected string or null for ${label}.${key}`);
   return assertNoControlChars(val, `${label}.${key}`, key === "description");
 }
 
-function parseStateEntry(base: string, raw: unknown, index: number): SnapshotComponent {
+function parseStateEntry(base: string, raw: JsonValue | undefined, index: number): SnapshotComponent {
   const label = `pull.state.components[${String(index)}]`;
   const safeBase = assertSafeRelativePath(base, `${label}.path`);
   assertSafePluginPath(safeBase);
@@ -70,15 +72,15 @@ function parseStateEntry(base: string, raw: unknown, index: number): SnapshotCom
   return { id, name, description, sourcePath: `${safeBase}.html`, revision };
 }
 
-export function isDoopStateObject(obj: Record<string, unknown>): boolean {
+export function isDoopStateObject(obj: JsonObject): boolean {
   return isPlainRecord(obj.components);
 }
 
-export function isDoopCliEnvelope(obj: Record<string, unknown>): boolean {
+export function isDoopCliEnvelope(obj: JsonObject): boolean {
   return typeof obj.ok === "boolean" && "data" in obj;
 }
 
-export function parseDoopStateObject(obj: Record<string, unknown>, canvasId: string | null): DoopStateRaw {
+export function parseDoopStateObject(obj: JsonObject, canvasId: string | null): DoopStateRaw {
   if (!isPlainRecord(obj.components)) throw new Error("Expected object map for pull.components");
   const entries = Object.entries(obj.components).sort(([a], [b]) => a.localeCompare(b));
   const components = entries.map(([base, raw], idx) => parseStateEntry(base, raw, idx));
@@ -101,7 +103,7 @@ export function tryReadDoopDirState(dirPath: string, readFile: (p: string) => st
   if (!assertRegularFileWithin(dirPath, statePath, ".doop/state.json")) return null;
   const configPath = path.join(doopDir, "config.json");
   const canvasId = readOptionalConfigCanvas(dirPath, configPath, ".doop/config.json", readFile);
-  const stateObj = assertSafeJsonObject(JSON.parse(readFile(statePath)), ".doop/state.json");
+  const stateObj = assertSafeJsonObject(JSON.parse(readFile(statePath)) as JsonValue, ".doop/state.json");
   return parseDoopStateObject(stateObj, canvasId);
 }
 

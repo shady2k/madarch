@@ -1,10 +1,10 @@
-import { graph } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphValue, type GraphValue } from "../packages/contracts/graph/src/index.ts";
 import type { ApplyOutcome, Change, Graph, Page, Query, Scope } from "../packages/contracts/graph/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 
 interface StoredRecord {
   readonly kind: string;
-  readonly value: unknown;
+  readonly value: GraphValue;
 }
 
 interface CursorEntry {
@@ -23,7 +23,7 @@ interface GraphState {
 
 function recordKey(change: Change): string {
   if (typeof change.value === "object" && change.value !== null && "id" in change.value) {
-    const id = (change.value as { id?: unknown }).id;
+    const id = change.value.id;
     if (typeof id === "string") return `${change.kind}:${id}`;
   }
   return `${change.kind}:${crypto.randomUUID()}`;
@@ -43,7 +43,8 @@ function writeAll(state: GraphState, graphId: string, changes: readonly Change[]
     target = new Map<string, StoredRecord>();
     state.graphs.set(graphId, target);
   }
-  for (const change of changes) target.set(recordKey(change), { kind: change.kind, value: change.value });
+  for (const change of changes)
+    target.set(recordKey(change), { kind: change.kind, value: graphValue.parse(change.value) });
 }
 
 function applyChanges(
@@ -81,7 +82,13 @@ function readPage(state: GraphState, scope: Scope, query: Query, signal: AbortSi
   signal.throwIfAborted();
   const sk = cursorScope(scope);
   const offset = resolveOffset(state, sk, query.cursor);
-  const rows = [...(state.graphs.get(scope.graphId)?.values() ?? [])];
+  const records = state.graphs.get(scope.graphId);
+  const rows = query.ids
+    ? query.ids.flatMap((id) => {
+        const row = records?.get(id);
+        return row ? [row] : [];
+      })
+    : [...(records?.values() ?? [])];
   const limit = query.limit ?? 100;
   const items = rows.slice(offset, offset + limit);
   const nextOffset = offset + items.length;
@@ -91,7 +98,7 @@ function readPage(state: GraphState, scope: Scope, query: Query, signal: AbortSi
   return Promise.resolve({ items, cursor: token });
 }
 
-export function createMemoryGraph() {
+export function createMemoryGraph(causeGraph?: string) {
   const state: GraphState = {
     graphs: new Map(),
     receipts: new Map(),
@@ -100,6 +107,8 @@ export function createMemoryGraph() {
     applyHook: undefined,
     applies: 0,
   };
+  if (causeGraph)
+    writeAll(state, causeGraph, [{ kind: "node", value: { id: "fixture-cause", entityType: "requirement" } }]);
   const backend: Graph = {
     apply: (scope, requestId, changes, signal) => applyChanges(state, scope, requestId, changes, signal),
     read: (scope, query, signal) => readPage(state, scope, query, signal),
@@ -139,7 +148,6 @@ export function createTestHost(
     workspaceId: state.workspaceId,
     revision: state.revision,
     permissions: state.permissions,
-    opaque: undefined,
     signal: abort.signal,
   });
   const subscribe = (listener: () => void) => {

@@ -1,8 +1,19 @@
+import { pairingRequested, pairingResolved, tokensChanged } from "@madarch/contract-auth";
 import { uiPlugin, type UiToken } from "@madarch/contract-ui";
 import { pageLocales, t } from "./messages.ts";
 export const settingsUi: UiToken = { name: "page.settings", version: "1.0.0" };
+const events = {
+  name: "events",
+  version: "1.0.0",
+  extensions: [pairingRequested, pairingResolved, tokensChanged].map(({ id, eventVersion }) => ({
+    slot: "event.subscription",
+    id,
+    eventVersion,
+    accessOperation: "auth.tokens.list",
+  })),
+};
 export function createSettings() {
-  return uiPlugin(settingsUi, [
+  const view = uiPlugin(settingsUi, [
     {
       slot: "component",
       version: "1.0.0",
@@ -18,6 +29,13 @@ export function createSettings() {
       entry: new URL("./sidebar.tsx", import.meta.url).pathname,
     },
     {
+      slot: "component",
+      version: "1.0.0",
+      componentId: "page.settings.pairing-consent",
+      framework: "react",
+      entry: new URL("./pairing-live.tsx", import.meta.url).pathname,
+    },
+    {
       slot: "page",
       version: "1.0.0",
       pageId: "settings",
@@ -31,4 +49,5 @@ export function createSettings() {
       },
     },
   ]);
+  return { ...view, manifest: { ...view.manifest, optional: [events] } };
 }

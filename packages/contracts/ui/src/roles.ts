@@ -1,4 +1,6 @@
-import { record } from "./helpers.ts";
+import { isJsonValue } from "@madarch/contract-object";
+import { jsonObject, record, type JsonObject } from "./helpers.ts";
+import type { UiComponentNode, UiPageDefinition } from "./page.ts";
 import { readPresentation, type UiPresentation } from "./type-presentation.ts";
 
 export interface UiRoleDefinition {
@@ -28,19 +30,28 @@ export interface UiReaderRoleRuntime {
   readonly sync: () => void;
 }
 
-const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
-const strList = (v: unknown): readonly string[] | undefined =>
+type RoleValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly RoleValue[]
+  | { readonly [key: string]: RoleValue };
+
+const str = (v: RoleValue): string | undefined => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+const strList = (v: RoleValue): readonly string[] | undefined =>
   Array.isArray(v) ? v.filter((item): item is string => typeof item === "string" && item.trim().length > 0) : undefined;
 
-function readRole(raw: unknown): UiRoleDefinition | undefined {
+function readRole(raw: RoleValue): UiRoleDefinition | undefined {
   const row = record(raw);
   if (!row) return undefined;
-  const [id, labelKey] = [str(row.id), str(row.labelKey)];
+  const [id, labelKey] = [str(row.id as RoleValue), str(row.labelKey as RoleValue)];
   if (!id || !labelKey) return undefined;
   const [descriptionKey, navGroupOrder, expandSections] = [
-    str(row.descriptionKey),
-    strList(row.navGroupOrder),
-    strList(row.expandSections),
+    str(row.descriptionKey as RoleValue),
+    strList(row.navGroupOrder as RoleValue),
+    strList(row.expandSections as RoleValue),
   ];
   return {
     id,
@@ -51,10 +62,10 @@ function readRole(raw: unknown): UiRoleDefinition | undefined {
   };
 }
 
-function readRoleList(value: unknown): readonly UiRoleDefinition[] | undefined {
+function readRoleList(value: RoleValue): readonly UiRoleDefinition[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const roles = value.flatMap((item) => {
-    const role = readRole(item);
+    const role = readRole(item as RoleValue);
     return role ? [role] : [];
   });
   return roles.length ? roles : undefined;
@@ -64,39 +75,48 @@ function readDefaultRole(roles: readonly UiRoleDefinition[], requested: string |
   return requested && roles.some((role) => role.id === requested) ? requested : roles[0]?.id;
 }
 
-function readRoleSet(raw: unknown): UiRoleSet | undefined {
+function readRoleSet(raw: RoleValue): UiRoleSet | undefined {
   const row = record(raw);
   const presentation = readPresentation(row?.presentation);
-  const roles = readRoleList(row?.roles);
-  const defaultRole = roles ? readDefaultRole(roles, str(row?.defaultRole)) : undefined;
+  const roles = readRoleList(row?.roles as RoleValue);
+  const defaultRole = roles ? readDefaultRole(roles, str(row?.defaultRole as RoleValue)) : undefined;
   return presentation && roles && defaultRole ? { defaultRole, roles, presentation } : undefined;
 }
 
 export interface UiRoleSource {
   readonly operation: string;
-  readonly input?: Readonly<Record<string, unknown>>;
+  readonly input?: JsonObject;
 }
 
-function readRoleSource(raw: unknown): UiRoleSource | undefined {
+function readRoleSource(raw: RoleValue): UiRoleSource | undefined {
   const row = record(raw);
-  const operation = str(row?.operation);
+  const operation = str(row?.operation as RoleValue);
   if (!operation) return undefined;
-  const input = record(row?.input);
-  return { operation, ...(input ? { input } : {}) };
+  const rawInput = row?.input;
+  if (rawInput === undefined) return { operation };
+  const input = isJsonValue(rawInput) ? jsonObject(rawInput) : undefined;
+  return input ? { operation, input } : undefined;
 }
 
 export function roleSetFromState(raw: unknown): UiRoleSet | undefined {
   const row = record(raw);
   if (row?.applied !== true) return undefined;
-  return readRoleSet(record(record(record(row.preset)?.views)?.roles));
+  return readRoleSet(record(record(record(row.preset)?.views)?.roles) as RoleValue);
 }
 
-function scanRoleSource(nodes: unknown, depth: number): UiRoleSource | undefined {
-  if (!Array.isArray(nodes) || depth > 8) return undefined;
-  for (const raw of nodes) {
-    const node = record(raw);
-    if (!node) continue;
-    const direct = readRoleSource(record(node.props)?.roleSource);
+function isNodeList(nodes: readonly UiComponentNode[]): boolean {
+  return Array.isArray(nodes);
+}
+
+function roleSourceForNode(node: UiComponentNode): UiRoleSource | undefined {
+  return readRoleSource(node.props?.roleSource as RoleValue);
+}
+
+function scanRoleSource(nodes: readonly UiComponentNode[] | undefined, depth: number): UiRoleSource | undefined {
+  if (!nodes || depth > 8 || !isNodeList(nodes)) return undefined;
+  for (const node of nodes) {
+    if (!record(node)) continue;
+    const direct = roleSourceForNode(node);
     if (direct) return direct;
     const nested = scanRoleSource(node.children, depth + 1);
     if (nested) return nested;
@@ -104,7 +124,7 @@ function scanRoleSource(nodes: unknown, depth: number): UiRoleSource | undefined
   return undefined;
 }
 
-export function roleSourceFromPages(pages: ReadonlyArray<{ readonly page: { readonly nodes: unknown } }> | undefined) {
+export function roleSourceFromPages(pages: readonly { readonly page: Pick<UiPageDefinition, "nodes"> }[] | undefined) {
   if (!pages) return undefined;
   for (const entry of pages) {
     const source = scanRoleSource(entry.page.nodes, 0);

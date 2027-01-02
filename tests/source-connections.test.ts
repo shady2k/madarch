@@ -1,3 +1,10 @@
+import { fillConnectionStore } from "../apps/madarch/src/graph-wiring.ts";
+import { createConnections } from "../plugins/platform/fill/src/connections.ts";
+import { storedSourceConnection } from "../packages/contracts/source/src/index.ts";
+import { z } from "zod";
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { defineOperation, type TypedOperation } from "../packages/contracts/operations/src/index.ts";
+import { fillRun } from "../test-support/fill-test-operations.ts";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -6,95 +13,199 @@ import { dirname, join, parse } from "node:path";
 import { test } from "node:test";
 import { callApp, withAppServer } from "../test-support/app-server.ts";
 
+void test("stored source connections reject invalid records and preserve connector fields", () => {
+  const item = {
+    id: "source-1",
+    type: "source.git",
+    location: "repo",
+    inspection: { title: "Repository", branch: null, connectorMetadata: { revision: "main" } },
+  };
+  assert.deepEqual(storedSourceConnection.parse(item), item);
+  assert.equal(storedSourceConnection.safeParse({ ...item, inspection: { title: 42 } }).success, false);
+});
+
+function testConnector(removed: string[]) {
+  const unexpected = () => Promise.reject(new Error("Unexpected snapshot"));
+  return {
+    type: { title: {}, field: {} },
+    inspect: () => Promise.resolve({ title: "New" }),
+    snapshot: unexpected,
+    snapshotAt: unexpected,
+    remove(cache: string) {
+      removed.push(cache);
+      return Promise.resolve();
+    },
+  };
+}
+
+void test("connection operations work with a mixed stored list and can remove a damaged record", async () => {
+  const broken = { id: "broken", type: "source.git" };
+  const valid = { id: "valid", type: "source.git", location: "repo", inspection: { title: "Valid" } };
+  let items: ReturnType<Parameters<typeof fillConnectionStore>[0]["list"]> = [broken, valid];
+  const store = fillConnectionStore({
+    list: () => items,
+    update(_workspace, change) {
+      items = change(items);
+      return Promise.resolve();
+    },
+  });
+  const removed: string[] = [];
+  const { provider } = createConnections(
+    { store, enabled: () => true, cachePath: (_workspace, id) => id },
+    new Map([["source.git", testConnector(removed)]]),
+  );
+  const context = {
+    workspaceId: "ws",
+    revision: "1",
+    principal: { id: "owner" },
+    signal: new AbortController().signal,
+  };
+  const invoke = (name: string, input: GraphRow) => {
+    const operation = provider.operations.find((entry) => entry.name === name);
+    assert.ok(operation);
+    return operation.handler(input, context);
+  };
+  assert.deepEqual(
+    sourceList.parse(await invoke(list.name, {})).items.map(({ id }) => id),
+    ["valid"],
+  );
+  await invoke(connect.name, { type: "source.git", location: "new" });
+  assert.equal(items[0], broken);
+  await invoke(remove.name, { id: "broken" });
+  assert.deepEqual(removed, ["broken"]);
+  assert.equal(items.length, 2);
+  assert.equal(items[0], valid);
+});
+
+const folderListing = z.object({
+  path: z.string().nullable(),
+  parent: z.string().nullable(),
+  roots: z.array(z.string()),
+  items: z.array(z.object({ name: z.string(), path: z.string() })),
+});
+const sourceDetails = z.object({
+  id: z.string(),
+  connectorId: z.string(),
+  branch: z.string().nullish(),
+  commit: z.string().nullish(),
+  supportsRevision: z.boolean(),
+  alternatives: z.array(z.string()).optional(),
+});
+const connectedSource = z.object({ value: sourceDetails });
+const sourceList = graphRow.and(
+  z.object({ items: z.array(z.object({ id: z.string(), supportsRevision: z.boolean() })) }),
+);
+const sourceTypes = z.object({ items: z.array(z.object({ id: z.string() })) });
+const folders = defineOperation<GraphRow, z.infer<typeof folderListing>>("connections.folders", (raw) =>
+  folderListing.parse(raw),
+);
+const connect = defineOperation<GraphRow, z.infer<typeof connectedSource>>("connections.connect", (raw) =>
+  connectedSource.parse(raw),
+);
+const list = defineOperation<GraphRow, z.infer<typeof sourceList>>("connections.list", (raw) => sourceList.parse(raw));
+const types = defineOperation<GraphRow, z.infer<typeof sourceTypes>>("connections.types", (raw) =>
+  sourceTypes.parse(raw),
+);
+const remove = defineOperation<GraphRow, GraphRow>("connections.remove", (raw) => graphRow.parse(raw));
+
+function sourceCalls(origin: string) {
+  const request = (name: string, input: GraphRow) => callApp(origin, ["invoke", name, JSON.stringify(input)]);
+  return {
+    call<Result>(operation: Pick<TypedOperation<GraphRow, Result>, "call">, input: GraphRow = {}) {
+      return operation.call(
+        {
+          async invoke(name) {
+            const response = await request(name, input);
+            assert.equal(response.status, 0, JSON.stringify(response.output));
+            return response.output;
+          },
+        },
+        input,
+      );
+    },
+    async expectFailure(operation: { readonly name: string }, input: GraphRow) {
+      const response = await request(operation.name, input);
+      assert.equal(response.status, 1, JSON.stringify(response.output));
+      return graphRow.parse(response.output);
+    },
+  };
+}
+type SourceCalls = ReturnType<typeof sourceCalls>;
+
 async function checkDeniedConnection(origin: string, location: string) {
-  const denied = await fetch(`${origin}/api/operations/invoke?name=connections.connect`, {
+  const denied = await fetch(`${origin}/api/operations/invoke?${new URLSearchParams({ name: connect.name })}`, {
     method: "POST",
     headers: { "content-type": "application/json", "x-madarch-request": "invoke" },
     body: JSON.stringify({ type: "source.worktree", location }),
   });
   assert.equal(denied.status, 422);
   assert.deepEqual(await denied.json(), {
-    error: "Operation failed. Check the input and current access.",
+    error: "The source is outside the allowed roots",
     code: "source_root_not_allowed",
   });
 }
 
-type Invoke = (name: string, data?: unknown) => Promise<{ status: number; output: unknown }>;
-
-async function checkUnrestrictedFolderListing(invoke: Invoke, folder: string) {
+async function checkUnrestrictedFolderListing(api: SourceCalls, folder: string) {
   const home = realpathSync(homedir());
-  const initial = await invoke("connections.folders", {});
-  assert.equal(initial.status, 0, JSON.stringify(initial.output));
-  assert.equal((initial.output as { path: string }).path, home);
-  assert.equal((initial.output as { parent: string | null }).parent, home === parse(home).root ? null : dirname(home));
-  assert.deepEqual((initial.output as { roots: string[] }).roots, []);
+  const initial = await api.call(folders);
+  assert.equal(initial.path, home);
+  assert.equal(initial.parent, home === parse(home).root ? null : dirname(home));
+  assert.deepEqual(initial.roots, []);
   const canonicalFolder = realpathSync(folder);
-  const listed = await invoke("connections.folders", { path: folder });
-  assert.equal(listed.status, 0, JSON.stringify(listed.output));
-  assert.equal((listed.output as { path: string }).path, canonicalFolder);
-  assert.equal((listed.output as { parent: string | null }).parent, dirname(canonicalFolder));
+  const listed = await api.call(folders, { path: folder });
+  assert.equal(listed.path, canonicalFolder);
+  assert.equal(listed.parent, dirname(canonicalFolder));
   assert.deepEqual(
-    (listed.output as { items: { name: string; path: string }[] }).items.map((item) => item.name),
+    listed.items.map((item) => item.name),
     ["nested"],
   );
   const root = parse(canonicalFolder).root;
-  const rootListing = await invoke("connections.folders", { path: root });
-  assert.equal(rootListing.status, 0, JSON.stringify(rootListing.output));
-  assert.equal((rootListing.output as { path: string }).path, root);
-  assert.equal((rootListing.output as { parent: string | null }).parent, null);
-  const missing = await invoke("connections.folders", { path: join(folder, "missing") });
-  assert.equal(missing.status, 1);
-  assert.equal((missing.output as { code: string }).code, "source_location_unavailable");
-  const relative = await invoke("connections.folders", { path: "relative/path" });
-  assert.equal(relative.status, 1);
-  assert.equal((relative.output as { code: string }).code, "source_absolute_path_required");
+  const rootListing = await api.call(folders, { path: root });
+  assert.equal(rootListing.path, root);
+  assert.equal(rootListing.parent, null);
+  const missing = await api.expectFailure(folders, { path: join(folder, "missing") });
+  assert.equal(missing.code, "source_location_unavailable");
+  const relative = await api.expectFailure(folders, { path: "relative/path" });
+  assert.equal(relative.code, "source_absolute_path_required");
 }
 
-async function checkFolderListing(invoke: Invoke, root: string) {
-  const listed = await invoke("connections.folders", { path: root });
-  assert.equal(listed.status, 0, JSON.stringify(listed.output));
-  assert.equal((listed.output as { path: string }).path, realpathSync(root));
+async function checkFolderListing(api: SourceCalls, root: string) {
+  const listed = await api.call(folders, { path: root });
+  assert.equal(listed.path, realpathSync(root));
   assert.deepEqual(
-    (listed.output as { items: { name: string; path: string }[] }).items.map((item) => item.name),
+    listed.items.map((item) => item.name),
     ["repo"],
   );
-  const denied = await invoke("connections.folders", { path: join(root, "outside") });
-  assert.equal(denied.status, 1);
-  assert.equal((denied.output as { code: string }).code, "source_root_not_allowed");
+  const denied = await api.expectFailure(folders, { path: join(root, "outside") });
+  assert.equal(denied.code, "source_root_not_allowed");
 }
 
 async function checkConnections(origin: string, root: string, repo: string, sha: string) {
-  const invoke = (name: string, data: unknown = {}) => callApp(origin, ["invoke", name, JSON.stringify(data)]);
-  assert.deepEqual((await invoke("connections.list")).output, { items: [] });
-  assert.equal((await invoke("fill.run", { source: { revision: "HEAD" } })).status, 1);
-  const types = (await invoke("connections.types")).output as { items: { id: string }[] };
-  assert.deepEqual(types.items.map((item) => item.id).sort(), ["source.git", "source.worktree"]);
+  const api = sourceCalls(origin);
+  assert.deepEqual(await api.call(list), { items: [] });
+  await api.expectFailure(fillRun, { source: { revision: "HEAD" } });
+  const sourceTypes = await api.call(types);
+  assert.deepEqual(sourceTypes.items.map((item) => item.id).sort(), ["source.git", "source.worktree"]);
   symlinkSync(tmpdir(), join(root, "outside"));
   await checkDeniedConnection(origin, join(root, "outside"));
-  await checkFolderListing(invoke, root);
-  const folder = await invoke("connections.connect", { type: "source.worktree", location: root });
-  assert.equal(folder.status, 0, JSON.stringify(folder.output));
-  assert.deepEqual((folder.output as { value: { alternatives: string[] } }).value.alternatives, ["repo"]);
-  assert.equal((folder.output as { value: { supportsRevision: boolean } }).value.supportsRevision, false);
-  const connected = await invoke("connections.connect", { type: "source.worktree", location: repo });
-  assert.equal(connected.status, 0, JSON.stringify(connected.output));
-  const { value: source } = connected.output as {
-    value: { id: string; connectorId: string; branch: string; commit: string; supportsRevision: boolean };
-  };
+  await checkFolderListing(api, root);
+  const folder = await api.call(connect, { type: "source.worktree", location: root });
+  assert.deepEqual(folder.value.alternatives, ["repo"]);
+  assert.equal(folder.value.supportsRevision, false);
+  const { value: source } = await api.call(connect, { type: "source.worktree", location: repo });
   assert.equal(source.connectorId, "source.git");
   assert.equal(source.branch, "sample");
   assert.equal(source.commit, sha);
   assert.equal(source.supportsRevision, true);
-  const listed = (await invoke("connections.list")).output as { items: { id: string; supportsRevision: boolean }[] };
+  const listed = await api.call(list);
   assert.equal(listed.items.find((item) => item.id === source.id)?.supportsRevision, true);
   const payload = { source: { id: source.id } };
-  const run = await invoke("fill.run", payload);
-  assert.equal(run.status, 0, JSON.stringify(run.output));
-  assert.equal((run.output as { value: { commitSha: string } }).value.commitSha, sha);
+  const run = await api.call(fillRun, payload);
+  assert.equal(run.value.commitSha, sha);
   renameSync(repo, join(root, "moved"));
-  assert.equal((await invoke("fill.run", payload)).status, 1);
-  assert.equal((await invoke("connections.remove", { id: source.id })).status, 0);
-  assert.equal((await invoke("fill.run", payload)).status, 1);
+  await api.expectFailure(fillRun, payload);
+  await api.call(remove, { id: source.id });
+  await api.expectFailure(fillRun, payload);
 }
 
 void test(
@@ -118,10 +229,7 @@ void test(
           MADARCH_SOURCE_LOCAL_ROOTS: "",
           MADARCH_FILL_DISABLED: "agent",
         },
-        async ({ origin }) => {
-          const invoke = (name: string, data: unknown = {}) => callApp(origin, ["invoke", name, JSON.stringify(data)]);
-          await checkUnrestrictedFolderListing(invoke, folder);
-        },
+        ({ origin }) => checkUnrestrictedFolderListing(sourceCalls(origin), folder),
         { compiled: process.env.MADARCH_SOURCE_TEST_COMPILED === "1", workspace: { id, plugins: ["graph"] } },
       );
     } finally {

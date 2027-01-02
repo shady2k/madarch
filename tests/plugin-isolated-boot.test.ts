@@ -1,3 +1,4 @@
+import { z } from "zod";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
@@ -10,17 +11,30 @@ import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { assertActiveDisposed, assertSelfBoot, checkReject } from "./plugin-isolated-boot-support.ts";
 
-type Mod = Record<string, unknown>;
+const exportsSchema = z.looseObject({});
+type Mod = z.infer<typeof exportsSchema>;
+type FactoryArgs = readonly (object | string)[];
 type Loader = (mod: Mod, tmpDir: string) => readonly Plugin[];
 type PkgMeta = { readonly rel: string; readonly entry: string };
 const ROOT = path.resolve(import.meta.dirname, "..");
-const call = (mod: Mod, name: string, args: readonly unknown[] = []): Plugin => {
-  const fn = mod[name];
-  assert.equal(typeof fn, "function", `missing exported factory ${name}`);
-  return (fn as (...a: unknown[]) => Plugin)(...args);
-};
-const wrapped = (mod: Mod, name: string, args: readonly unknown[]): readonly Plugin[] => [
-  (call(mod, name, args) as unknown as { plugin: Plugin }).plugin,
+const capability = z.object({ name: z.string(), version: z.string() });
+const pluginSurface = z.object({
+  manifest: z.object({
+    id: z.string(),
+    version: z.string(),
+    requires: capability.array(),
+    provides: capability.array(),
+  }),
+  setup: z.custom<Plugin["setup"]>((value) => typeof value === "function"),
+});
+const pluginResult = z.custom<Plugin>((value) => pluginSurface.safeParse(value).success);
+const wrappedResult = z.object({ plugin: pluginResult });
+const factory = z.custom<(...args: FactoryArgs) => object>((value) => typeof value === "function");
+
+const call = (mod: Mod, name: string, args: FactoryArgs = []): Plugin =>
+  pluginResult.parse(factory.parse(mod[name])(...args));
+const wrapped = (mod: Mod, name: string, args: FactoryArgs): readonly Plugin[] => [
+  wrappedResult.parse(factory.parse(mod[name])(...args)).plugin,
 ];
 const scope = () => ({ resolveScope: () => ({ graphId: "iso", subject: "iso", revision: "1" }) });
 const noop = (): undefined => undefined;
@@ -94,13 +108,15 @@ const ADAPTERS: Readonly<Record<string, Loader>> = {
   "plugins/storage/workspace": (m) => wrapped(m, "createWorkspaceStorage", []),
 };
 
+const packageEntry = z.object({
+  exports: z.looseObject({ ".": z.string().optional() }).optional(),
+  main: z.string().optional(),
+});
+
 function readPackageEntry(rel: string): string {
-  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, rel, "package.json"), "utf8")) as {
-    readonly exports?: Readonly<Record<string, unknown>>;
-    readonly main?: unknown;
-  };
+  const pkg = packageEntry.parse(JSON.parse(fs.readFileSync(path.join(ROOT, rel, "package.json"), "utf8")));
   const dot = pkg.exports?.["."];
-  const relEntry = typeof dot === "string" ? dot : typeof pkg.main === "string" ? pkg.main : undefined;
+  const relEntry = dot ?? pkg.main;
   assert.ok(relEntry, `${rel} package.json must declare exports["."] or main`);
   const full = path.resolve(ROOT, rel, relEntry);
   assert.ok(fs.existsSync(full), `${rel} declared entry missing: ${relEntry}`);
@@ -128,7 +144,7 @@ function buildProductPluginIndex(): Map<string, Plugin> {
   const plugins = [
     ...workspaceUiPlugins().plugins,
     ...buildEntityWiring(s, "product-management").plugins,
-    ...buildEntityWiring(s, "dev-workspace").plugins,
+    ...buildEntityWiring(s, "tracker").plugins,
   ];
   const byProvide = new Map<string, Plugin>();
   for (const plugin of plugins) {
@@ -200,7 +216,7 @@ function resolveLoadedPlugins(pkgRel: string, mod: Mod, idx: ReadonlyMap<string,
 }
 
 async function checkOne(pkg: PkgMeta, idx: ReadonlyMap<string, Plugin>, dir: string, counts: Record<string, number>) {
-  const mod = (await import(pkg.entry)) as Mod;
+  const mod = exportsSchema.parse(await import(pkg.entry));
   if (pkg.rel === "plugins/storage/postgres") {
     bump(counts, await checkPostgres(mod, process.env.MADARCH_TEST_PG_URL?.trim() || undefined));
     return;
@@ -217,12 +233,15 @@ void describe("isolated kernel boot for all plugins/*/* packages", () => {
     assert.ok(plugins.length >= 111, `expected >= 111 plugins, found ${String(plugins.length)}`);
     const productIndex = buildProductPluginIndex();
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-iso-boot-"));
-    const [unhandled, counts] = [[] as unknown[], {} as Record<string, number>];
-    const onUnhandled = (reason: unknown) => unhandled.push(reason);
+    let unhandled = 0;
+    const counts: Record<string, number> = {};
+    const onUnhandled = () => {
+      unhandled += 1;
+    };
     process.on("unhandledRejection", onUnhandled);
     try {
       for (const pkg of plugins) await checkOne(pkg, productIndex, tmpDir, counts);
-      assert.deepEqual(unhandled, []);
+      assert.equal(unhandled, 0);
       assert.ok(Object.values(counts).reduce((a, b) => a + b, 0) >= plugins.length);
       assert.ok((counts["active-disposed"] ?? 0) > 0);
       assert.ok((counts["pending-and-cycled"] ?? 0) >= 40);

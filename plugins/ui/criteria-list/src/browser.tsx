@@ -1,20 +1,20 @@
 import type { ReactElement, ReactNode } from "react";
 import { cn, type UiCriteriaItem, type UiCriteriaListProps, type UiReactComponentProps } from "@madarch/contract-ui";
 
-const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
+const str = (value: string | undefined): string | undefined =>
+  typeof value === "string" && value.trim() ? value : undefined;
 
 interface CriteriaEntry {
   readonly id?: string;
   readonly label: ReactNode;
 }
 
-function objectEntry(raw: object, index: number): CriteriaEntry | undefined {
-  const item = raw as Partial<Record<keyof UiCriteriaItem, unknown>>;
+function objectEntry(item: UiCriteriaItem, index: number): CriteriaEntry | undefined {
   const label = str(item.label) ?? str(item.text) ?? str(item.content);
   return label ? { id: str(item.id) ?? String(index), label } : undefined;
 }
 
-function parseEntry(raw: unknown, index: number): CriteriaEntry | undefined {
+function parseEntry(raw: string | UiCriteriaItem | null | undefined, index: number): CriteriaEntry | undefined {
   if (typeof raw === "string") {
     const label = str(raw);
     return label ? { id: String(index), label } : undefined;

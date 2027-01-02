@@ -1,9 +1,18 @@
 {
+  "card-fields": "Поля карточки",
   "columns": "Столбцы",
+  "configure": "Настроить",
   "count": "{{shown}} из {{total}}",
+  "display": "Режим показа",
+  "display-board": "Доска",
+  "display-list": "Список",
   "filters": "Фильтры",
   "group": "Группы",
-  "search-placeholder": "Найти запись…",
+  "search-placeholder": "Название или код",
   "sort": "Сортировка",
+  "total_few": "{{count}} записи",
+  "total_many": "{{count}} записей",
+  "total_one": "{{count}} запись",
+  "total_other": "{{count}} записи",
   "view": "Вид"
 }

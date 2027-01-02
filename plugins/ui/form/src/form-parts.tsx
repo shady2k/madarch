@@ -9,11 +9,18 @@ import {
 } from "react";
 import { cn, type UiFormFieldProps, type UiFormLayoutProps } from "@madarch/contract-ui";
 
-type FieldChild = ReactElement<Record<string, unknown>>;
+interface FieldControlProps {
+  id?: string;
+  placeholder?: string;
+  "aria-invalid"?: boolean;
+  "aria-describedby"?: string;
+}
 
-function singleChild(children: unknown): FieldChild | undefined {
-  const list = Children.toArray(children as ReactNode);
-  return list.length === 1 && isValidElement(list[0]) ? (list[0] as FieldChild) : undefined;
+type FieldChild = ReactElement<FieldControlProps>;
+
+function singleChild(children: ReactNode): FieldChild | undefined {
+  const list = Children.toArray(children);
+  return list.length === 1 && isValidElement<FieldControlProps>(list[0]) ? list[0] : undefined;
 }
 
 function trimmed(value: string | undefined): string | undefined {
@@ -21,10 +28,14 @@ function trimmed(value: string | undefined): string | undefined {
 }
 
 export function renderFormLayout(raw: UiFormLayoutProps): ReactElement {
-  const { className, children, ...rest } = raw;
+  const { className, variant = "default", children, ...rest } = raw;
   return (
-    <div className={cn("ui-form-layout", className)} {...(rest as HTMLAttributes<HTMLDivElement>)}>
-      {children as ReactNode}
+    <div
+      className={cn("ui-form-layout", className)}
+      data-variant={variant}
+      {...(rest as HTMLAttributes<HTMLDivElement>)}
+    >
+      {children}
     </div>
   );
 }
@@ -49,9 +60,9 @@ function fieldExtraProps(
   placeholder: string | undefined,
   describedBy: string | undefined,
   invalid: boolean,
-): Record<string, unknown> {
+): FieldControlProps {
   if (!child) return {};
-  const extra: Record<string, unknown> = {};
+  const extra: FieldControlProps = {};
   if (typeof child.props.id !== "string" || child.props.id === "") extra.id = controlId;
   if (placeholder !== undefined && child.props.placeholder === undefined) extra.placeholder = placeholder;
   if (invalid) extra["aria-invalid"] = true;
@@ -101,7 +112,7 @@ function FieldMessages(p: {
 
 export function FormField(raw: UiFormFieldProps): ReactElement {
   const generatedId = useId();
-  const { label, placeholder, hint, error, required, className, children, ...rest } = raw;
+  const { label, placeholder, hint, error, required, layout, className, children, ...rest } = raw;
   const hintText = trimmed(hint);
   const errorText = trimmed(error);
   const child = singleChild(children);
@@ -110,11 +121,15 @@ export function FormField(raw: UiFormFieldProps): ReactElement {
   const errorId = `${generatedId}-error`;
   const describedBy = mergeDescribedBy(child, [hintText ? hintId : undefined, errorText ? errorId : undefined]);
   const extra = fieldExtraProps(child, controlId, placeholder, describedBy, errorText !== undefined);
-  const control = child ? cloneElement(child, extra) : (children as ReactNode);
+  const control = child ? cloneElement(child, extra) : children;
   const { id: _id, ...wrapperRest } = rest;
   void _id;
   return (
-    <div className={cn("ui-form-field", className)} {...(wrapperRest as HTMLAttributes<HTMLDivElement>)}>
+    <div
+      className={cn("ui-form-field", className)}
+      data-field-layout={layout === "compact" ? "compact" : undefined}
+      {...(wrapperRest as HTMLAttributes<HTMLDivElement>)}
+    >
       <FieldLabelPart label={label} required={required} htmlFor={controlId} />
       {control}
       <FieldMessages hintText={hintText} errorText={errorText} hintId={hintId} errorId={errorId} />

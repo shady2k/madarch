@@ -1,13 +1,20 @@
+import { isJsonValue } from "@madarch/contract-object";
+import { connectionsListOperation } from "@madarch/contract-fill";
 import { useEffect, useState, type ReactElement } from "react";
 import {
   objectHrefForOperation,
   record,
+  jsonObject,
+  type JsonObject,
+  type JsonValue,
   staticCollection,
   text,
+  type UiCollectionMessageProps,
   type UiCollectionViewProps,
   type UiComponentContext,
   type UiInputProps,
   type UiPageHeaderProps,
+  type UiPageLoadingProps,
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
 import { Connections } from "./connections.tsx";
@@ -28,14 +35,13 @@ interface Source {
   readonly reference?: string;
 }
 
-const optStr = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
-const strList = (v: unknown): readonly string[] =>
+const optStr = (v: JsonValue | undefined): string | undefined => (typeof v === "string" && v ? v : undefined);
+const strList = (v: JsonValue | undefined): readonly string[] =>
   Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
-const firstStr = (row: Record<string, unknown>, keys: readonly string[]) =>
+const firstStr = (row: JsonObject, keys: readonly string[]) =>
   keys.map((k) => row[k]).find((v): v is string => typeof v === "string");
 
-function readSection(raw: unknown): SourceSectionConfig | undefined {
-  const row = record(raw);
+function readSection(row: JsonObject | undefined): SourceSectionConfig | undefined {
   const operation = optStr(row?.operation);
   if (!row || !operation) return undefined;
   const [titleField, labelKey, emptyKey] = [optStr(row.titleField), optStr(row.labelKey), optStr(row.emptyKey)];
@@ -49,17 +55,21 @@ function readSection(raw: unknown): SourceSectionConfig | undefined {
   };
 }
 
-function readSections(raw: unknown): readonly SourceSectionConfig[] {
+function readSections(raw: object | undefined): readonly SourceSectionConfig[] {
   const sections = record(raw)?.sections;
-  return Array.isArray(sections) ? sections.flatMap((entry) => readSection(entry) ?? []) : [];
+  return Array.isArray(sections)
+    ? sections.flatMap((entry) => readSection(isJsonValue(entry) ? jsonObject(entry) : undefined) ?? [])
+    : [];
 }
 
-function parseSources(raw: unknown, section: SourceSectionConfig, titleField?: string): readonly Source[] | null {
-  const items: unknown = record(raw)?.items ?? raw;
-  if (!Array.isArray(items)) return null;
+function parseSources(
+  items: readonly JsonValue[],
+  section: SourceSectionConfig,
+  titleField?: string,
+): readonly Source[] | null {
   const refKeys = section.referenceFields ?? [];
   return items.flatMap((item) => {
-    const row = record(item);
+    const row = jsonObject(item);
     if (!row || typeof row.id !== "string") return [];
     const title = titleField ? row[titleField] : firstStr(row, ["title", "name"]);
     if (typeof title !== "string") return [];
@@ -80,7 +90,16 @@ function useSources(context: UiComponentContext, section: SourceSectionConfig) {
     void context
       .invoke(section.operation, {}, signal)
       .then(
-        (res) => parseSources(res, section, titleField),
+        (res) => {
+          const items = record(res)?.items ?? res;
+          return Array.isArray(items)
+            ? parseSources(
+                items.filter((item) => isJsonValue(item)),
+                section,
+                titleField,
+              )
+            : null;
+        },
         () => null,
       )
       .then((res) => {
@@ -102,14 +121,15 @@ type ListProps = {
 
 function SourceList({ context, section, sources, query }: ListProps): ReactElement {
   const Collection = context.component<UiCollectionViewProps>("ui.collection-view");
-  const Skeleton = context.component("ui.skeleton");
-  if (sources === undefined) return <Skeleton label={t("loading")} />;
-  if (sources === null) return <p role="status">{t("unavailable")}</p>;
+  const Message = context.component<UiCollectionMessageProps>("ui.collection-message");
+  const PageLoading = context.component<UiPageLoadingProps>("ui.page-loading");
+  if (sources === undefined) return <PageLoading label={t("loading")} variant="strip" />;
+  if (sources === null) return <Message kind="message" text={t("unavailable")} />;
   if (!sources.length) return <p>{section.emptyKey ? tKey(section.emptyKey) : t("empty")}</p>;
   const matches = sources.filter(({ title, reference }) =>
     [title, reference].some((v) => v?.toLowerCase().includes(query)),
   );
-  if (!matches.length) return <p role="status">{t("no-match")}</p>;
+  if (!matches.length) return <Message kind="filter" text={t("no-match")} />;
   const rows = matches.map(({ id, title, reference }) => ({ id, title, reference: reference ?? "" }));
   return (
     <Collection
@@ -135,6 +155,7 @@ function SourceSection(p: Omit<ListProps, "sources">): ReactElement {
 
 function CatalogSources({ context, props }: UiReactComponentProps): ReactElement {
   const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
+  const Message = context.component<UiCollectionMessageProps>("ui.collection-message");
   const Input = context.component<UiInputProps>("ui.input");
   const [query, setQuery] = useState("");
   const enabled = readSections(props ?? context.props).filter((s) =>
@@ -144,7 +165,7 @@ function CatalogSources({ context, props }: UiReactComponentProps): ReactElement
     return (
       <section>
         <PageHeader title={t("title")} />
-        <p role="status">{t("unavailable")}</p>
+        <Message kind="message" text={t("unavailable")} />
       </section>
     );
   }
@@ -170,12 +191,7 @@ function CatalogSources({ context, props }: UiReactComponentProps): ReactElement
 
 export default function Sources(props: UiReactComponentProps): ReactElement {
   const { context } = props;
-  if (!context.operations.some(({ name }) => name === "connections.list")) return <CatalogSources {...props} />;
-  const PageHeader = context.component<UiPageHeaderProps>("ui.page-header");
-  return (
-    <section className="grid gap-3">
-      <PageHeader title={t("title")} />
-      <Connections context={context} />
-    </section>
-  );
+  if (!context.operations.some(({ name }) => name === connectionsListOperation.name))
+    return <CatalogSources {...props} />;
+  return <Connections context={context} />;
 }

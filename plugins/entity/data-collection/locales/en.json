@@ -10,5 +10,15 @@
   "field-sourceOperation": "Source operation",
   "menu": "Collections",
   "space": "Entities",
-  "title": "Collection"
+  "title": "Collection",
+  "field-defaultColumns-purpose": "Columns displayed by default in the table view.",
+  "field-defaultFilterJson-purpose": "Default filter expression serialized as JSON.",
+  "field-defaultSortJson-purpose": "Default sort order serialized as JSON.",
+  "field-description-purpose": "What records this collection exposes.",
+  "field-name-purpose": "Display name of the data collection.",
+  "field-slug-purpose": "URL-friendly unique identifier of the collection.",
+  "field-sourceKind-purpose": "Kind of backing data source for the collection.",
+  "field-sourceOperation-purpose": "Operation invoked to load collection records.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

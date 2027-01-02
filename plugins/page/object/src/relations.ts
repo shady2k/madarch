@@ -1,13 +1,15 @@
 import { extractRelationMeta } from "@madarch/contract-object";
 import {
   resolveObjectBinding,
+  type JsonObject,
+  type JsonValue,
   type UiComponentContext,
   type UiObjectBinding,
   type UiRelation,
 } from "@madarch/contract-ui";
 
 function collectDirection(
-  rawList: unknown,
+  rawList: JsonValue | undefined,
   direction: "in" | "out",
   kindByType: ReadonlyMap<string, string>,
   kindById: (id: string) => string | undefined,
@@ -18,7 +20,13 @@ function collectDirection(
   for (const item of rawList) {
     const meta = extractRelationMeta(item, direction, kindByType, kindById);
     if (!meta || !accessibleKinds.has(meta.entityKind)) continue;
-    out.push({ direction, key: meta.key, target: { entityKind: meta.entityKind, id: meta.id }, label: meta.label });
+    out.push({
+      direction,
+      key: meta.key,
+      target: { entityKind: meta.entityKind, id: meta.id },
+      label: meta.label,
+      ...(meta.note ? { note: meta.note } : {}),
+    });
   }
   return out;
 }
@@ -45,8 +53,14 @@ function relationKinds(operations: UiComponentContext["operations"]) {
   return { kindByType, kindById, accessibleKinds };
 }
 
+export function readableRelationTarget(operations: UiComponentContext["operations"], id: string) {
+  const { kindById, accessibleKinds } = relationKinds(operations);
+  const entityKind = kindById(id);
+  return entityKind && accessibleKinds.has(entityKind) ? { entityKind, id } : undefined;
+}
+
 export function parseRelations(
-  response: Readonly<Record<string, unknown>>,
+  response: JsonObject,
   detail: UiObjectBinding["detail"],
   operations: UiComponentContext["operations"],
 ): readonly UiRelation[] {

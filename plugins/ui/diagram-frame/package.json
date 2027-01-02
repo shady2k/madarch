@@ -12,6 +12,22 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "ui.diagram-frame"
+    "id": "ui.diagram-frame",
+    "provides": [
+      {
+        "name": "ui.diagram-frame",
+        "version": "1.0.0"
+      }
+    ],
+    "locales": {
+      "ru": {
+        "title": "Область диаграммы",
+        "description": "Компонент интерфейса «Область диаграммы»."
+      },
+      "en": {
+        "title": "Diagram frame",
+        "description": "Interface component for diagram frame."
+      }
+    }
   }
 }

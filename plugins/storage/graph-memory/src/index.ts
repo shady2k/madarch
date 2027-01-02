@@ -1,8 +1,20 @@
+import { isEventError, projectEventPresentation, type EventPresentation } from "@madarch/contract-event-log";
 import type { Plugin } from "@madarch/plugin-api";
-import { graphStorage, type GraphStorage, type GraphTransaction, type Justification } from "@madarch/contract-graph";
+import {
+  graphRow,
+  graphStorage,
+  type GraphStorage,
+  type GraphTransaction,
+  type Justification,
+} from "@madarch/contract-graph";
 type EventEntry = NonNullable<Parameters<GraphTransaction["record"]>[2]>[number];
 type Progress = { runId: string; processed: number; total: number };
-type EventRecord = EventEntry & { readonly seq: number; readonly progress?: Progress };
+type EventRecord = EventEntry & {
+  readonly seq: number;
+  readonly progress?: Progress;
+  readonly presentation?: EventPresentation;
+  readonly groupEvents?: readonly EventRecord[];
+};
 type EventQuery = Parameters<NonNullable<GraphStorage["listEvents"]>>[1];
 const MAX_BIGINT = 9223372036854775807n;
 function findStart(all: readonly EventRecord[], before: bigint | undefined): number {
@@ -18,29 +30,35 @@ function findStart(all: readonly EventRecord[], before: bigint | undefined): num
 }
 const CHUNK = "fill.chunk.completed";
 type Payload = Partial<Progress> & {
-  mode?: string;
-  outcome?: string;
   operation?: string;
   producerId?: string;
 };
 const eventPayload = (e: EventRecord) => e.payload as Payload | undefined;
 const isReceipt = (e: EventRecord) => e.topic === "operation.receipt";
-const receiptOutcome = (e: EventRecord) =>
-  isReceipt(e) ? e.summary?.toLowerCase().match(/\(([a-z_]+)\)$/)?.[1] : undefined;
-function outcome(e: EventRecord): NonNullable<EventQuery["outcome"]> {
-  const result = eventPayload(e)?.outcome || receiptOutcome(e);
-  if (!result) return e.topic === CHUNK || /\.(queued|started)$/.test(e.topic) ? "in-progress" : "success";
-  if (["failed", "denied", "rolled_back", "error"].includes(result)) return "error";
-  return ["committed", "success", "succeeded", "completed"].includes(result) ? "success" : "in-progress";
-}
-const isRead = (e: EventRecord) => isReceipt(e) && eventPayload(e)?.mode === "read";
+const presentationOf = (event: EventRecord) => event.presentation ?? projectEventPresentation(event);
+const isError = (event: EventRecord) => isEventError(presentationOf(event).result);
+const isRead = (event: EventRecord) => presentationOf(event).operation === "read";
+const isSystemReceipt = (e: Parameters<typeof isRead>[0]) =>
+  e.topic === "operation.receipt" && e.audit?.via === "system";
+const isRunEvent = (e: EventRecord) => Boolean(e.audit?.runId ?? eventPayload(e)?.runId);
+const receiptOperation = (e: EventRecord) =>
+  isReceipt(e)
+    ? eventPayload(e)?.operation || e.summary?.match(/^([a-z][a-z0-9_.-]*)\s*\([a-z_]+\)$/i)?.[1]
+    : undefined;
+const isGraphWriteReceipt = (e: EventRecord) => receiptOperation(e) === "graph.write";
+const isInitialization = (e: EventRecord) => e.purpose === "system-initialization";
+const isTechnical = (e: EventRecord) =>
+  isRead(e) || isGraphWriteReceipt(e) || isSystemReceipt(e) || isInitialization(e);
+const matchesChanges = (e: EventRecord, latest: ReadonlySet<number>) =>
+  !isRead(e) &&
+  !isGraphWriteReceipt(e) &&
+  ((!isSystemReceipt(e) && !isInitialization(e)) || isError(e)) &&
+  latestOrRegular(e, latest);
 function matchesCategory(e: EventRecord, category: EventQuery["category"], latest: ReadonlySet<number>) {
-  const reading = isRead(e);
-  const chunk = e.topic === CHUNK;
-  if (category === "errors") return outcome(e) === "error";
-  if (category === "technical") return reading || chunk;
-  if (category !== "changes") return true;
-  return (!reading || outcome(e) === "error") && latestOrRegular(e, latest);
+  if (category === "errors") return isError(e);
+  if (category === "technical") return isTechnical(e) || e.topic === CHUNK;
+  if (category !== "changes") return category === "runs" ? isRunEvent(e) : true;
+  return matchesChanges(e, latest);
 }
 const latestOrRegular = (e: EventRecord, latest: ReadonlySet<number>) =>
   e.topic !== CHUNK || !e.entityId || latest.has(e.seq);
@@ -52,12 +70,49 @@ function okMeta(e: EventRecord, q: EventQuery) {
     (!q.via || e.audit?.via === q.via)
   );
 }
+const matchesCodes = (e: EventRecord, q: EventQuery) =>
+  (!q.outcome || presentationOf(e).result === q.outcome) &&
+  (!q.operation || presentationOf(e).operation === q.operation);
 const okRunAndOutcome = (e: EventRecord, q: EventQuery) =>
   (!q.runId || [e.entityId, e.audit?.runId, eventPayload(e)?.runId, e.progress?.runId].includes(q.runId)) &&
-  (!q.outcome || outcome(e) === q.outcome);
+  matchesCodes(e, q);
+function collectPayloadText(value: unknown, out: string[]): void {
+  if (value === undefined || value === null) return;
+  if (typeof value === "string") {
+    if (value) out.push(value);
+    return;
+  }
+  if (typeof value === "number" || typeof value === "boolean") {
+    out.push(String(value));
+    return;
+  }
+  if (Array.isArray(value)) {
+    for (const item of value) collectPayloadText(item, out);
+    return;
+  }
+  if (typeof value === "object") {
+    for (const item of Object.values(value)) collectPayloadText(item, out);
+  }
+}
+function payloadText(payload: unknown): string {
+  const out: string[] = [];
+  collectPayloadText(payload, out);
+  return out.join(" ");
+}
 const okText = (e: EventRecord, needle?: string) =>
   !needle ||
-  [e.topic, e.summary, e.entityType, e.entityId, e.id, e.actor, e.audit?.actor.id, e.audit?.actor.name, e.audit?.via]
+  [
+    e.topic,
+    e.summary,
+    e.entityType,
+    e.entityId,
+    e.id,
+    e.actor,
+    e.audit?.actor.id,
+    e.audit?.actor.name,
+    e.audit?.via,
+    payloadText(e.payload),
+  ]
     .filter(Boolean)
     .join(" ")
     .toLowerCase()
@@ -153,20 +208,81 @@ function matcher(q: EventQuery, until: number, latest: ReadonlySet<number>) {
     );
   };
 }
-function queryEvents(all: readonly EventRecord[] = [], q: EventQuery) {
+function buildEventPage(items: EventRecord[], lim: number, hasMore: boolean, total: number, before?: bigint) {
+  const cursor = hasMore ? String(items[lim - 1]?.seq) : undefined;
+  return {
+    items,
+    ...(cursor !== undefined ? { cursor } : {}),
+    ...(before === undefined ? { total } : {}),
+  };
+}
+const isBetterGroupRep = (prev: EventRecord | undefined, next: EventRecord): boolean => {
+  if (!prev) return true;
+  if (next.primary === true && prev.primary !== true) return true;
+  return Boolean(next.primary) === Boolean(prev.primary) && next.seq > prev.seq;
+};
+function collectGroupMembers(all: readonly EventRecord[], until: number): Map<string, EventRecord[]> {
+  const byGroup = new Map<string, EventRecord[]>();
+  for (const e of all) {
+    if (!e.groupId || Date.parse(e.occurredAt) > until) continue;
+    const list = byGroup.get(e.groupId) ?? [];
+    list.push(e);
+    byGroup.set(e.groupId, list);
+  }
+  return byGroup;
+}
+function attachMemoryGroupMembers(items: readonly EventRecord[], byGroup: ReadonlyMap<string, readonly EventRecord[]>) {
+  return items.map((item) => {
+    const members = item.groupId ? (byGroup.get(item.groupId) ?? []).filter((m) => m.id !== item.id) : [];
+    return members.length ? { ...item, groupEvents: members } : item;
+  });
+}
+function pickGroupedReps(all: readonly EventRecord[], q: EventQuery, until: number): EventRecord[] {
+  const index = indexChunks(all, until);
+  const matches = matcher(q, until, visibleChunks(index));
+  const matchedGroups = new Set<string>();
+  const ungrouped: EventRecord[] = [];
+  for (const e of all) {
+    const item = projectProgress(e, q, index);
+    if (!matches(item)) continue;
+    if (item.groupId) matchedGroups.add(item.groupId);
+    else ungrouped.push(item);
+  }
+  const reps = new Map<string, EventRecord>();
+  for (const e of all) {
+    if (!e.groupId || !matchedGroups.has(e.groupId) || Date.parse(e.occurredAt) > until) continue;
+    const item = projectProgress(e, q, index);
+    if (isBetterGroupRep(reps.get(e.groupId), item)) reps.set(e.groupId, item);
+  }
+  return [...ungrouped, ...reps.values()].sort((a, b) => b.seq - a.seq);
+}
+function queryGroupedEvents(all: readonly EventRecord[], q: EventQuery) {
+  const [lim, before, until] = [normLimit(q.limit), parseCursor(q.cursor), parseSince(q.until) ?? Infinity];
+  const ordered = pickGroupedReps(all, q, until);
+  const filtered = before === undefined ? ordered : ordered.filter((e) => BigInt(e.seq) < before);
+  const items = attachMemoryGroupMembers(filtered.slice(0, lim), collectGroupMembers(all, until));
+  return buildEventPage(items, lim, filtered.length > lim, filtered.length, before);
+}
+function queryFlatEvents(all: readonly EventRecord[], q: EventQuery) {
   const [lim, before, until] = [normLimit(q.limit), parseCursor(q.cursor), parseSince(q.until) ?? Infinity];
   const index = indexChunks(all, until);
   const matches = matcher(q, until, visibleChunks(index));
   const items: EventRecord[] = [];
+  let hasMore = false;
+  let total = 0;
   for (let i = findStart(all, before); i >= 0; i--) {
     const e = all[i];
     if (!e) continue;
     const item = projectProgress(e, q, index);
     if (!matches(item)) continue;
-    if (items.length === lim) return { items, cursor: String(items[lim - 1]?.seq) };
-    items.push(item);
+    total++;
+    if (items.length < lim) items.push(item);
+    else hasMore = true;
   }
-  return { items };
+  return buildEventPage(items, lim, hasMore, total, before);
+}
+function queryEvents(all: readonly EventRecord[] = [], q: EventQuery) {
+  return q.category === "changes" && !q.id ? queryGroupedEvents(all, q) : queryFlatEvents(all, q);
 }
 interface MemoryGraphSeed {
   readonly graphId: string;
@@ -191,18 +307,16 @@ function mergeInto<V>(target: Map<string, Map<string, V>>, id: string, pending: 
 const live = (row: Justification, at: number) =>
   !(Date.parse(row.validFrom) > at || (row.revokedAt && Date.parse(row.revokedAt) <= at));
 function liveEdge(row: Justification, id: string, at: number): boolean {
-  const fact = row.fact as { kind?: unknown; value?: Record<string, unknown> } | null;
-  const { active, fromId, toId } = fact?.value ?? {};
-  return fact?.kind === "edge" && active !== false && (fromId === id || toId === id) && live(row, at);
+  const edge = edgeValue(row);
+  return edge !== undefined && edge.active !== false && (edge.fromId === id || edge.toId === id) && live(row, at);
+}
+function edgeValue(row: Justification) {
+  const fact = graphRow.safeParse(row.fact).data;
+  return fact?.kind === "edge" ? graphRow.safeParse(fact.value).data : undefined;
 }
 const orderedEdge = (r: Justification, id: string, type: string, inc: boolean): boolean => {
-  const f = r.fact as { kind?: unknown; value?: Record<string, unknown> } | null;
-  return (
-    f?.kind === "edge" &&
-    f.value?.active === true &&
-    f.value.relationType === type &&
-    f.value[inc ? "toId" : "fromId"] === id
-  );
+  const edge = edgeValue(r);
+  return edge?.active === true && edge.relationType === type && edge[inc ? "toId" : "fromId"] === id;
 };
 function makeTx(
   committedRows: Map<string, Justification> | undefined,
@@ -211,17 +325,14 @@ function makeTx(
   pendingReceipts: Map<string, string>,
   pendingEvents: EventEntry[],
 ): GraphTransaction {
+  const all = () => [...new Map([...(committedRows ?? []), ...pendingRows]).values()];
   const incident = (id: string, at: string) =>
-    [...(committedRows?.values() ?? [])].filter(
-      (r) => (r.id.startsWith("edge:") || r.id.startsWith("node:")) && liveEdge(r, id, Date.parse(at)),
-    );
+    all().filter((r) => (r.id.startsWith("edge:") || r.id.startsWith("node:")) && liveEdge(r, id, Date.parse(at)));
   return {
+    read: () => Promise.resolve(all()),
     liveEdges: (id, at) => Promise.resolve(incident(id, at)),
     hasLiveEdges: (id, at) => Promise.resolve(incident(id, at).length > 0),
-    orderedEdges: (id, type, inc) =>
-      Promise.resolve(
-        [...new Map([...(committedRows ?? []), ...pendingRows]).values()].filter((r) => orderedEdge(r, id, type, inc)),
-      ),
+    orderedEdges: (id, type, inc) => Promise.resolve(all().filter((r) => orderedEdge(r, id, type, inc))),
     getByIds: (ids) => {
       const found: Justification[] = [];
       for (const id of ids) {
@@ -245,8 +356,7 @@ function makeTx(
 function createMemoryStorage(seed?: MemoryGraphSeed): GraphStorage {
   const rows = new Map<string, Map<string, Justification>>();
   const receipts = new Map<string, Map<string, string>>();
-  const events = new Map<string, EventRecord[]>(),
-    acquire = createGraphLock();
+  const [events, acquire] = [new Map<string, EventRecord[]>(), createGraphLock()];
   let seq = 0;
   if (seed?.items.length) rows.set(seed.graphId, new Map(seed.items.map((item) => [item.id, item])));
   return {
@@ -260,7 +370,7 @@ function createMemoryStorage(seed?: MemoryGraphSeed): GraphStorage {
         mergeInto(receipts, scope.graphId, pRecs);
         if (pEvs.length) {
           const b = events.get(scope.graphId) ?? (events.set(scope.graphId, []).get(scope.graphId) as EventRecord[]);
-          for (const e of pEvs) b.push({ ...e, seq: ++seq });
+          for (const e of pEvs) b.push({ ...e, seq: ++seq, presentation: projectEventPresentation(e) });
         }
         return { outcome: "committed" };
       } finally {
@@ -269,6 +379,16 @@ function createMemoryStorage(seed?: MemoryGraphSeed): GraphStorage {
     },
     read: (scope) => Promise.resolve([...(rows.get(scope.graphId)?.values() ?? [])]),
     getByIds: ({ graphId }, ids) => Promise.resolve(ids.flatMap((id) => rows.get(graphId)?.get(id) ?? [])),
+    getByIdPrefix: ({ graphId }, prefix, _signal, page) => {
+      if (!prefix.length) return Promise.resolve([]);
+      const { at, afterId, limit } = page ?? {};
+      const items = [...(rows.get(graphId)?.values() ?? [])]
+        .filter((r) => r.id.startsWith(prefix) && (at === undefined || live(r, at)))
+        .sort((a, b) => Buffer.compare(Buffer.from(a.id), Buffer.from(b.id)));
+      const after = afterId === undefined ? undefined : Buffer.from(afterId);
+      const filtered = after ? items.filter((r) => Buffer.compare(Buffer.from(r.id), after) > 0) : items;
+      return Promise.resolve(limit !== undefined ? filtered.slice(0, limit) : filtered);
+    },
     listEvents: (scope, q) => Promise.resolve(queryEvents(events.get(scope.graphId), q)),
   };
 }

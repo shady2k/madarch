@@ -16,26 +16,33 @@ interface MasterItem {
   readonly detail?: string;
 }
 
-const str = (v: unknown): string | undefined => (typeof v === "string" && v.trim() ? v : undefined);
+function stringField(row: object, key: "id" | "title" | "label" | "summary" | "description"): string | undefined {
+  const value = record(row)?.[key];
+  return typeof value === "string" && value.trim() ? value : undefined;
+}
 
-type MasterItemInput = Partial<Record<keyof MasterItem | "label" | "description", unknown>>;
-
-function itemOptional(row: MasterItemInput) {
-  const summary = str(row.summary) ?? str(row.description);
-  const detail = row.detail !== undefined ? text(row.detail) : summary;
+function itemOptional(row: object) {
+  const summary = stringField(row, "summary") ?? stringField(row, "description");
+  const rawDetail = record(row)?.detail;
+  const detail =
+    rawDetail === undefined
+      ? summary
+      : rawDetail === null || typeof rawDetail === "string"
+        ? text(rawDetail)
+        : JSON.stringify(rawDetail, undefined, 2);
   return { ...(summary ? { summary } : {}), ...(detail ? { detail } : {}) };
 }
 
-function parseItem(raw: unknown, idx: number): MasterItem | undefined {
-  const row: MasterItemInput | undefined = record(raw);
+function parseItem(raw: object, idx: number): MasterItem | undefined {
+  const row = record(raw);
   if (!row) return undefined;
-  const title = str(row.title) ?? str(row.label) ?? str(row.id);
-  if (!title) return undefined;
-  return { id: str(row.id) ?? String(idx), title, ...itemOptional(row) };
+  const id = stringField(row, "id");
+  const title = stringField(row, "title") ?? stringField(row, "label") ?? id;
+  return title ? { id: id ?? String(idx), title, ...itemOptional(row) } : undefined;
 }
 
 function readItems(context: UiReactComponentProps["context"]): readonly MasterItem[] {
-  const raw: unknown = context.props?.items ?? record(context.data)?.items ?? context.data;
+  const raw = context.props?.items ?? record(context.data)?.items ?? context.data;
   return Array.isArray(raw) ? raw.map(parseItem).filter((item): item is MasterItem => item !== undefined) : [];
 }
 
@@ -94,7 +101,7 @@ export default function MasterDetailComponent({ context }: UiReactComponentProps
       <section className="rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-4">
         {active ? (
           <div className="flex flex-col gap-2">
-            <h2 className="m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-serif)]">
+            <h2 className="m-0 text-h2 font-semibold leading-[var(--fs-h2-line)] text-ink [font-family:var(--font-sans)]">
               {active.title}
             </h2>
             <p className="m-0 text-small text-secondary">{active.detail ?? t("no-details")}</p>

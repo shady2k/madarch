@@ -4,17 +4,16 @@ import { PLATFORM_IMPORT_MAP, PLATFORM_MODULES, PLATFORM_RUNTIME_PATH, type Plat
 
 const IDENT_RE = /^[A-Za-z_$][A-Za-z0-9_$]*$/;
 const RESERVED = new Set(["default", "__esModule", "class", "function", "return", "var", "let", "const", "export"]);
-function collectObjectKeys(mod: unknown): string[] {
+function collectObjectKeys(mod: object): string[] {
   const keys = new Set<string>();
-  const add = (value: unknown): void => {
-    if (typeof value !== "object" || value === null) return;
+  const add = (value: object): void => {
     for (const key of Object.keys(value)) {
       if (IDENT_RE.test(key) && !RESERVED.has(key)) keys.add(key);
     }
   };
   add(mod);
-  if (typeof mod === "object" && mod !== null && "default" in mod) {
-    add((mod as { readonly default?: unknown }).default);
+  if ("default" in mod && typeof mod.default === "object" && mod.default !== null) {
+    add(mod.default);
   }
   return [...keys].sort();
 }

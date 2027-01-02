@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { record } from "@madarch/contract-ui";
 
 interface Item {
@@ -11,59 +12,73 @@ interface Item {
 
 interface Step extends Item {
   readonly order: number;
-  readonly from: string;
-  readonly to: string;
+  readonly from?: string;
+  readonly to?: string;
 }
 
-function array(value: unknown): unknown[] {
-  if (typeof value === "string") {
-    try {
-      const parsed: unknown = JSON.parse(value);
-      return Array.isArray(parsed) ? parsed : [];
-    } catch {
-      return [];
-    }
+function rows(input: object | undefined, key: "participants" | "steps"): readonly object[] {
+  const props = record(input);
+  const value = key === "participants" ? (props?.participants ?? props?.actors) : props?.steps;
+  if (typeof value === "string") return parseRows(value);
+  return Array.isArray(value) ? objectRows(value) : [];
+}
+
+const jsonRows = z.array(
+  z
+    .custom<object>((entry) => record(entry) !== undefined)
+    .optional()
+    .catch(undefined),
+);
+
+function parseRows(value: string): readonly object[] {
+  try {
+    return jsonRows.parse(JSON.parse(value)).filter((entry): entry is object => entry !== undefined);
+  } catch {
+    return [];
   }
-  return Array.isArray(value) ? value : [];
 }
 
-function link(href: unknown): { href?: string } {
-  return typeof href === "string" && /^(?:#|\/(?!\/)|https?:\/\/[^/])/i.test(href) && !/[\s\\\p{Cc}]/u.test(href)
-    ? { href }
-    : {};
+function objectRows(items: readonly object[]): readonly object[] {
+  return items.map(record).filter((row) => row !== undefined);
 }
 
-function item(raw: unknown): Item | undefined {
-  const row: Partial<Record<keyof Item, unknown>> | undefined = record(raw);
+function link(href: string): { href?: string } {
+  return /^(?:#|\/(?!\/)|https?:\/\/[^/])/i.test(href) && !/[\s\\\p{Cc}]/u.test(href) ? { href } : {};
+}
+
+function item(raw: object): Item | undefined {
+  const row = record(raw);
   if (typeof row?.id !== "string" || typeof row.label !== "string") return undefined;
   const { id, label, href, targetRef, title, note } = row;
   return {
     id,
     label,
-    ...link(href),
+    ...(typeof href === "string" ? link(href) : {}),
     ...(typeof title === "string" ? { title } : {}),
     ...(typeof targetRef === "string" ? { targetRef } : {}),
     ...(typeof note === "string" ? { note } : {}),
   };
 }
 
-function step(raw: unknown): Step | undefined {
+function step(raw: object): Step | undefined {
   const entry = item(raw);
-  const row: Partial<Record<keyof Step, unknown>> | undefined = record(raw);
-  if (!entry || typeof row?.from !== "string" || typeof row.to !== "string" || typeof row.order !== "number")
-    return undefined;
-  return { ...entry, from: row.from, to: row.to, order: row.order };
+  const row = record(raw);
+  if (!entry || typeof row?.order !== "number") return undefined;
+  const endpoints = typeof row.from === "string" && typeof row.to === "string" ? { from: row.from, to: row.to } : {};
+  return { ...entry, ...endpoints, order: row.order };
 }
 
-export function readSequence(props: Record<string, unknown> | undefined) {
-  const participants = array(props?.participants ?? props?.actors).flatMap((raw) => item(raw) ?? []);
+export function readSequence(props: object | undefined) {
+  const participants = rows(props, "participants").flatMap((raw) => item(raw) ?? []);
   const labels = new Map(participants.map((p) => [p.id, p.label]));
-  const steps = array(props?.steps)
+  const steps = rows(props, "steps")
     .flatMap((raw) => step(raw) ?? [])
-    .filter(({ from, to }) => labels.has(from) && labels.has(to))
     .sort((a, b) => a.order - b.order);
-  if (!participants.length || !steps.length) return undefined;
-  return { participants, steps, labels };
+  if (!steps.length) return undefined;
+  const diagramSteps = steps.filter(
+    ({ from, to }) => from !== undefined && to !== undefined && labels.has(from) && labels.has(to),
+  );
+  return { participants, steps, diagramSteps };
 }
 
 export type Sequence = NonNullable<ReturnType<typeof readSequence>>;

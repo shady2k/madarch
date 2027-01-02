@@ -1,6 +1,7 @@
 import { catalogAreas } from "./catalog.ts";
 import { presentation } from "./messages.ts";
-import { automations, evidencePanel, glossary, relations } from "./profiles.ts";
+import { evidencePanel, glossary, relations } from "./profiles.ts";
+import { automations } from "@madarch/contract-automation";
 import { roles } from "./roles.ts";
 
 const repository = { operation: "repository.list", titleField: "name" };

@@ -18,7 +18,15 @@ function normalizeLocales(slot: string, locales: ExtensionDeclaration["locales"]
     Object.fromEntries(Object.entries(locales).map(([lang, entry]) => [lang, normalizeLocaleEntry(slot, lang, entry)])),
   );
 }
-function checkMetadata(slot: string, description: unknown, triggerable: unknown): void {
+type EventMetaValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly EventMetaValue[]
+  | { readonly [key: string]: EventMetaValue };
+function checkMetadata(slot: string, description: EventMetaValue, triggerable: EventMetaValue): void {
   if (description !== undefined && typeof description !== "string")
     throw new Error(`Invalid extension description for slot: ${slot}`);
   if (triggerable !== undefined && typeof triggerable !== "boolean")
@@ -94,11 +102,11 @@ export function visibleEvents(events: readonly ManifestEvent[], active: (owner: 
   const visible = events.filter(({ owner }) => active(owner));
   return visible.length === events.length ? events : Object.freeze(visible);
 }
-export function scopedService(
-  entry: { value: unknown; scoped?: ((binding: ServiceConsumer) => unknown) | undefined } | undefined,
+export function scopedService<T>(
+  entry: { value: T; scoped?: ((binding: ServiceConsumer) => T) | undefined } | undefined,
   binding: Omit<ServiceConsumer, "extensions">,
   extensions: ServiceConsumer["extensions"] = Object.freeze([]),
-): unknown {
+): T | undefined {
   return entry?.scoped ? entry.scoped(Object.freeze({ ...binding, extensions })) : entry?.value;
 }
 type Capability = PluginManifest["requires"][number];

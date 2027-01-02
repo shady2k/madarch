@@ -2,6 +2,7 @@
   "description": "Переиспользуемый запрос сущностей с фильтром и контекстом родителя",
   "field-defaultColumns": "Столбцы",
   "field-description": "Описание",
+  "field-isDefault": "Системный запрос",
   "field-filterJson": "Фильтр",
   "field-slug": "Ключ",
   "field-requiredParentKind": "Обязательный тип родителя",
@@ -12,5 +13,18 @@
   "field-title": "Название",
   "menu": "Запросы",
   "space": "Сущности",
-  "title": "Запрос"
+  "title": "Запрос",
+  "field-defaultColumns-purpose": "Колонки результатов запроса по умолчанию.",
+  "field-description-purpose": "Назначение и область выборки запроса.",
+  "field-filterJson-purpose": "Условия фильтрации в формате JSON.",
+  "field-isDefault-purpose": "Отмечает запрос, созданный системой для коллекции сущностей.",
+  "field-requiredParentKind-purpose": "Тип родительской сущности, обязательный для запроса.",
+  "field-requiredParentRelation-purpose": "Тип связи с обязательной родительской сущностью.",
+  "field-slug-purpose": "Уникальный символьный код запроса для URL.",
+  "field-sortJson-purpose": "Правила сортировки в формате JSON.",
+  "field-sourceKind-purpose": "Тип источника данных запроса.",
+  "field-sourceOperation-purpose": "Операция выполнения запроса.",
+  "field-title-purpose": "Название запроса.",
+  "rel-has-statement:forward": "Имеет утверждение",
+  "rel-has-statement:inverse": "Утверждение для"
 }

@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
 import assert from "node:assert/strict";
 import { expect, test } from "bun:test";
 import {
@@ -13,7 +15,9 @@ import { entityInputs } from "../packages/entity-runtime/src/entity-inputs.ts";
 import { schema as useCaseSchema } from "../plugins/entity/use-case/src/schema.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 
-const token: ServiceToken<{ nested: { write(input: unknown): string }; open(): { write(input: unknown): string } }> = {
+type WriteFixtureInput = { id: string } | { fn: () => number } | Map<string, string>;
+type WriteFixture = { write(input: WriteFixtureInput): string };
+const token: ServiceToken<{ nested: WriteFixture; open(): WriteFixture }> = {
   name: "example",
   version: "1.0.0",
   contract: { requiredMethods: ["nested.write", "open"], nested: ["nested"], facades: ["open"] },
@@ -107,7 +111,8 @@ test("provide rejects a missing required method before publication", async () =>
   const incomplete: Plugin = {
     manifest: { version: "0.1.0", id: "example", requires: [], provides: [token] },
     setup(ctx) {
-      ctx.provide(token, { nested: {}, open() {} } as unknown as NonNullable<typeof token.type>);
+      const incompleteToken: ServiceToken<{ nested: object; open(): void }> = token;
+      ctx.provide(incompleteToken, { nested: {}, open() {} });
     },
   };
   const kernel = createKernel({ plugins: [incomplete], grants: { example: { provide: [token] } } });
@@ -134,6 +139,7 @@ function operationProvider(
           {
             name: "example.write",
             description: "Write example",
+            locales: { en: { title: "Write example" }, ru: { title: "Запись примера" } },
             permission: "example.write",
             mode: "write",
             inputSchema,
@@ -151,12 +157,13 @@ const registryTestHost = {
     principal: { id: "example" },
     workspaceId: "workspace",
     revision: "1",
-    opaque: null,
     signal: new AbortController().signal,
     permissions: ["example.write"],
   }),
   subscribe: () => () => {},
 };
+
+const exampleWrite = defineEntityTestOperation("example.write", z.string());
 
 test("boundary runs a declarative schema before additional validation and dispatch", async () => {
   const calls: string[] = [];
@@ -179,15 +186,15 @@ test("boundary runs a declarative schema before additional validation and dispat
     await kernel.start();
     await kernel.use(operations, async (service) => {
       await assert.rejects(
-        service.invoke("example.write", { id: "one", requestId: "one", patch: { unexpected: 42 } }),
+        exampleWrite.call(service, { id: "one", requestId: "one", patch: { unexpected: 42 } }),
         /Invalid input/,
       );
       await assert.rejects(
-        service.invoke("example.write", { id: "one", requestId: "one", patch: { steps: null }, extraField: true }),
+        exampleWrite.call(service, { id: "one", requestId: "one", patch: { steps: null }, extraField: true }),
         /Invalid input/,
       );
       expect(calls).toEqual([]);
-      expect(await service.invoke("example.write", { id: "one", requestId: "one", patch: { steps: null } })).toBe("ok");
+      expect(await exampleWrite.call(service, { id: "one", requestId: "one", patch: { steps: null } })).toBe("ok");
       expect(calls).toEqual(["validate", "handler"]);
     });
   } finally {

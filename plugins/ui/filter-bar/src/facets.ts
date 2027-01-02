@@ -10,7 +10,7 @@ export interface FacetGroup {
 
 export type FilterState = { readonly query: string; readonly facets: Readonly<Record<string, string>> };
 
-function parseOption(raw: unknown) {
+function parseOption(raw: string | object) {
   if (typeof raw === "string") return [{ value: raw, label: raw }];
   const option = record(raw);
   return typeof option?.value === "string" && typeof option.label === "string"
@@ -18,14 +18,21 @@ function parseOption(raw: unknown) {
     : [];
 }
 
-function parseFacetGroup(raw: unknown): FacetGroup | undefined {
-  const row: Partial<Record<keyof FacetGroup, unknown>> | undefined = record(raw);
+function parseOptions(rows: readonly (string | object)[]) {
+  return rows.flatMap((entry) => {
+    if (typeof entry === "string") return parseOption(entry);
+    const option = record(entry);
+    return option ? parseOption(option) : [];
+  });
+}
+
+function parseFacetGroup(raw: object): FacetGroup | undefined {
+  const row = record(raw);
   if (!row || typeof row.id !== "string" || typeof row.label !== "string") return undefined;
-  const options = Array.isArray(row.options) ? row.options.flatMap(parseOption) : [];
   return {
     id: row.id,
     label: row.label,
-    options,
+    options: parseOptions(Array.isArray(row.options) ? row.options : []),
     ...(row.multi === true ? { multi: true } : {}),
     ...(typeof row.allSelectedLabel === "string" ? { allSelectedLabel: row.allSelectedLabel } : {}),
   };
@@ -44,6 +51,7 @@ export function toggleFacetValue(value: string | undefined, option: string, mult
   return [...set].join(",");
 }
 
-export function readGroups(raw: unknown): readonly FacetGroup[] {
-  return Array.isArray(raw) ? raw.map(parseFacetGroup).filter((g): g is FacetGroup => g !== undefined) : [];
+export function readGroups(rows: object | null | undefined): readonly FacetGroup[] {
+  if (!Array.isArray(rows)) return [];
+  return rows.map(parseFacetGroup).filter((g): g is FacetGroup => g !== undefined);
 }

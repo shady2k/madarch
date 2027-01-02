@@ -1,4 +1,4 @@
-import type { UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
+import type { JsonValue, UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
 import { localization } from "@madarch/contract-i18n";
 import { type ReactElement } from "react";
 import { t } from "./messages.ts";
@@ -25,7 +25,10 @@ function optionalSize(props: UiComponentContext["props"]): { readonly width?: nu
   };
 }
 function windowOf(props: UiComponentContext["props"]): CalendarWindow | undefined {
-  return calendarWindow(props?.from ?? props?.start, props?.to ?? props?.end);
+  const { from, start, to, end } = props ?? {};
+  const lower = from ?? start;
+  const upper = to ?? end;
+  return calendarWindow(typeof lower === "string" ? lower : undefined, typeof upper === "string" ? upper : undefined);
 }
 function heatSource(title: string, matrix: ChartMatrix, printValues: boolean, props: UiComponentContext["props"]) {
   return JSON.stringify({ kind: "heatmap", title, matrix, printValues, ...optionalSize(props) });
@@ -135,13 +138,14 @@ function CalendarFigure({ context, title, days, activity, window }: CalendarFigu
 }
 export function CalendarChart({ context, props }: UiReactComponentProps): ReactElement {
   const title = strProp(props, "title", t("chart"));
-  const days = parseDays(props?.days ?? context.data);
-  const activity = normalizeKind(props?.kind ?? context.props?.kind ?? "calendar") === "activity";
+  const days = parseDays((props?.days ?? context.data) as JsonValue | undefined);
+  const activity =
+    normalizeKind((props?.kind ?? context.props?.kind ?? "calendar") as JsonValue | undefined) === "activity";
   return <CalendarFigure context={context} title={title} days={days} activity={activity} window={windowOf(props)} />;
 }
 export function HeatmapChart({ context, props }: UiReactComponentProps): ReactElement {
   const title = strProp(props, "title", t("chart"));
-  const matrix = parseMatrix(props?.matrix ?? context.data);
+  const matrix = parseMatrix((props?.matrix ?? context.data) as JsonValue | undefined);
   if (!matrix || !matrix.values.some((row) => row.some((value) => value > 0))) {
     return (
       <ChartShell>

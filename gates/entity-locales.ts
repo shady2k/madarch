@@ -1,8 +1,8 @@
 import path from "node:path";
 import ts from "typescript";
 import { entityLabelKeys, missingEntityLabels } from "../packages/contracts/i18n/src/entity.ts";
-import { RELATION_LABEL_KEY_RE } from "../packages/contracts/ui/src/type-presentation.ts";
-import { add, loadTsOptions, type Violation } from "./scan.ts";
+import { RELATION_LABEL_KEY_RE, schemaPresentation } from "../packages/contracts/ui/src/type-presentation.ts";
+import { add, loadTsOptions, type JsonObject, type Violation } from "./scan.ts";
 
 function strings(type: ts.Type, checker: ts.TypeChecker): string[] {
   if (type.flags & ts.TypeFlags.Never) return [];
@@ -60,7 +60,7 @@ const schemaDeclaration = (node: ts.Node): node is ts.VariableDeclaration =>
   ts.isVariableStatement(node.parent.parent) &&
   node.parent.parent.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword) === true;
 
-type Dictionaries = ReadonlyMap<string, Readonly<Record<string, unknown>>>;
+type Dictionaries = ReadonlyMap<string, JsonObject>;
 
 export function runEntityLocales(root: string, files: readonly string[], plugins: ReadonlyMap<string, Dictionaries>) {
   const out: Violation[] = [];
@@ -98,7 +98,7 @@ function declarations(source: ts.SourceFile | undefined): ts.VariableDeclaration
 
 function checkOwnedRelationKeys(
   allowed: ReadonlySet<string>,
-  dictionaries: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
+  dictionaries: Readonly<Record<string, JsonObject>>,
   dir: string,
   out: Violation[],
 ): void {
@@ -137,12 +137,7 @@ export function checkForeignRelationLabels(plugins: ReadonlyMap<string, Dictiona
   }
 }
 
-function checkNonEntityDictionary(
-  dir: string,
-  language: string,
-  dict: Readonly<Record<string, unknown>>,
-  out: Violation[],
-): void {
+function checkNonEntityDictionary(dir: string, language: string, dict: JsonObject, out: Violation[]): void {
   for (const key of Object.keys(dict)) {
     if (!RELATION_LABEL_KEY_RE.test(key)) continue;
     add(
@@ -165,10 +160,70 @@ function declaredRelations(schema: ts.Type, node: ts.Node, checker: ts.TypeCheck
   ]);
 }
 
+function hasNonEmpty(dict: JsonObject | undefined, key: string): boolean {
+  const value = dict && Object.hasOwn(dict, key) ? dict[key] : undefined;
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+function checkFieldPurposes(
+  fields: readonly string[],
+  dictionaries: Readonly<Record<string, JsonObject>>,
+  dir: string,
+  out: Violation[],
+): void {
+  for (const language of ["en", "ru"] as const) {
+    const local = dictionaries[language];
+    const shared = schemaPresentation.locales[language] as JsonObject;
+    for (const field of fields) {
+      const key = `field-${encodeURIComponent(field)}-purpose`;
+      if (!hasNonEmpty(local, key) && !hasNonEmpty(shared, key)) {
+        add(out, "i18n/missing-field-purpose", `${dir}/locales/${language}.json`, 1, `Missing field purpose: ${key}`);
+      }
+    }
+  }
+}
+
+function collectBaseFieldKeys(locales: Readonly<Record<string, JsonObject>>): Set<string> {
+  const keys = new Set<string>();
+  for (const language of ["en", "ru"] as const) {
+    for (const key of Object.keys(locales[language] ?? {})) {
+      if (key.startsWith("field-") && !key.endsWith("-purpose")) keys.add(key);
+    }
+  }
+  return keys;
+}
+
+export function checkSchemaPresentationFieldPurposes(
+  out: Violation[],
+  locales: Readonly<Record<string, JsonObject>> = schemaPresentation.locales,
+): void {
+  const baseKeys = collectBaseFieldKeys(locales);
+  for (const language of ["en", "ru"] as const) {
+    for (const key of baseKeys) {
+      const purposeKey = `${key}-purpose`;
+      if (hasNonEmpty(locales[language], purposeKey)) continue;
+      add(
+        out,
+        "i18n/missing-field-purpose",
+        "packages/contracts/ui/src/type-presentation.ts",
+        1,
+        `Missing shared field purpose (${language}): ${purposeKey}`,
+      );
+    }
+  }
+}
+
+function declaredFields(schema: ts.Type, node: ts.Node, checker: ts.TypeChecker): readonly string[] {
+  const { prop } = schemaReader(node, checker);
+  const fields = prop(schema, "fields");
+  if (!fields) return [];
+  return fieldLabels(schema, fields, node, checker).names;
+}
+
 function checkSchema(
   node: ts.VariableDeclaration,
   checker: ts.TypeChecker,
-  dictionaries: Readonly<Record<string, Readonly<Record<string, unknown>>>>,
+  dictionaries: Readonly<Record<string, JsonObject>>,
   dir: string,
   out: Violation[],
 ): void {
@@ -178,6 +233,7 @@ function checkSchema(
     for (const { language, key } of missingEntityLabels(required, dictionaries)) {
       add(out, "i18n/missing-entity-label", `${dir}/locales/${language}.json`, 1, `Missing translation: ${key}`);
     }
+    checkFieldPurposes(declaredFields(type, node, checker), dictionaries, dir, out);
     checkOwnedRelationKeys(declaredRelations(type, node, checker), dictionaries, dir, out);
   } catch (error) {
     const file = `${dir}/src/${path.basename(node.getSourceFile().fileName)}`;

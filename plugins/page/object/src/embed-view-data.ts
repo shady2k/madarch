@@ -1,5 +1,8 @@
+import { parseViewSpec } from "@madarch/contract-object";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import {
+  graphCountTopic,
+  graphCountVersion,
   record,
   type ObjectRef,
   type RelationScope,
@@ -25,26 +28,19 @@ interface EmbedQueryState {
   readonly tick: number;
 }
 
-interface RawSavedView {
-  readonly ref?: unknown;
-  readonly title?: unknown;
-  readonly settings?: unknown;
-  readonly isDefault?: unknown;
-}
-
-function parseViewsResponse(raw: unknown): readonly SavedViewItem[] {
+function parseViewsResponse(raw: object | undefined): readonly SavedViewItem[] {
   const list = record(raw)?.views;
   if (!Array.isArray(list)) return [];
   return list
     .map((entry) => {
-      const obj = record(entry) as RawSavedView | undefined;
+      const obj = record(entry);
       const refObj = record(obj?.ref);
       if (!obj || !refObj || typeof refObj.entityKind !== "string" || typeof refObj.id !== "string") return undefined;
       return {
         ref: { entityKind: refObj.entityKind, id: refObj.id },
         title: typeof obj.title === "string" ? obj.title : refObj.id,
         isDefault: obj.isDefault === true,
-        settings: (record(obj.settings) as ViewSpec | undefined) ?? {},
+        settings: parseViewSpec(obj.settings) ?? {},
       };
     })
     .filter((item): item is SavedViewItem => item !== undefined);
@@ -98,7 +94,10 @@ function fetchEmbedCycle(
   signal: AbortSignal,
 ): Promise<LoadResult> {
   const loadViews = p.viewsOpName
-    ? p.context.invoke(p.viewsOpName, { source: p.source }, signal).then(parseViewsResponse, () => [])
+    ? p.context.invoke(p.viewsOpName, { source: p.source }, signal).then(
+        (raw) => parseViewsResponse(record(raw)),
+        () => [],
+      )
     : Promise.resolve<readonly SavedViewItem[]>([]);
   const rowsInput = {
     id: p.source.id,
@@ -133,7 +132,8 @@ function initialEmbedQuery(p: EmbedDataArgs, viewKey: string | undefined): Embed
 }
 
 function useListState(p: EmbedDataArgs, query: EmbedQueryState, viewKey: string | undefined, data: RowsResult | null) {
-  const initialQuery = useRef(query);
+  const persistKey = JSON.stringify([query.search, query.offset, query.settings, query.active]);
+  const lastPersistKey = useRef(persistKey);
   const { setTabState, scroll } = p.context;
   const saved = p.context.tabState?.collection;
   const restoreTop = useRef(p.list && saved?.viewKey === viewKey ? saved?.scrollTop : undefined);
@@ -155,8 +155,11 @@ function useListState(p: EmbedDataArgs, query: EmbedQueryState, viewKey: string 
     remember();
   });
   useEffect(() => {
-    if (query !== initialQuery.current) persist();
-  }, [query]);
+    if (persistKey !== lastPersistKey.current) {
+      lastPersistKey.current = persistKey;
+      persist();
+    }
+  }, [persistKey]);
   useLayoutEffect(() => {
     if (!data || restoreTop.current === undefined || !scroll) return;
     scroll.to(restoreTop.current);
@@ -172,6 +175,14 @@ function useEmbedRows(p: EmbedDataArgs, query: EmbedQueryState) {
   const [busy, setBusy] = useState(true);
   const limit = 25;
   const { invoke, signal: contextSignal } = p.context;
+  const relationKey = p.relationScope
+    ? JSON.stringify([
+        p.relationScope.origin.entityKind,
+        p.relationScope.origin.id,
+        p.relationScope.key,
+        p.relationScope.direction,
+      ])
+    : "";
   useEffect(() => {
     const ctrl = new AbortController();
     const signal = AbortSignal.any([contextSignal, ctrl.signal]);
@@ -185,10 +196,12 @@ function useEmbedRows(p: EmbedDataArgs, query: EmbedQueryState) {
     return () => {
       ctrl.abort();
     };
-  }, [invoke, contextSignal, p.source.id, p.contextRef?.id, p.relationScope, p.rowsOpName, p.viewsOpName, query]);
+  }, [invoke, contextSignal, p.source.id, p.contextRef?.id, relationKey, p.rowsOpName, p.viewsOpName, query]);
 
   return { ...res, busy, limit };
 }
+
+const LIVE_DEBOUNCE_MS = 200;
 
 export function useEmbedData(p: EmbedDataArgs) {
   const target = p.context.activeTarget;
@@ -202,5 +215,31 @@ export function useEmbedData(p: EmbedDataArgs) {
   const reload = useCallback(() => {
     setQuery((prev) => ({ ...prev, tick: prev.tick + 1 }));
   }, []);
+  const liveRevision = useRef<string | undefined>(undefined);
+  const { subscribeEvent, signal } = p.context;
+  useEffect(() => {
+    if (!subscribeEvent) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const schedule = () => {
+      if (signal.aborted) return;
+      if (timer !== undefined) clearTimeout(timer);
+      timer = setTimeout(() => {
+        timer = undefined;
+        if (!signal.aborted) reload();
+      }, LIVE_DEBOUNCE_MS);
+    };
+    const offCounts = subscribeEvent(graphCountTopic, graphCountVersion, (payload) => {
+      const next = record(payload)?.revision;
+      if (signal.aborted || typeof next !== "string" || next === liveRevision.current) return;
+      liveRevision.current = next;
+      reload();
+    });
+    const offFill = subscribeEvent("fill.changed", "1.0.0", schedule);
+    return () => {
+      if (timer !== undefined) clearTimeout(timer);
+      offFill();
+      offCounts();
+    };
+  }, [subscribeEvent, signal, reload]);
   return { query, patch, reload, rememberPosition, ...rows };
 }

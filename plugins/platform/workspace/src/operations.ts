@@ -1,8 +1,19 @@
-import { parseCreate, parseOpen, parseUpdatePlugins, parseUpdateSettings } from "./input.ts";
+import {
+  workspaceCreateOperation,
+  workspaceCurrentOperation,
+  workspaceDeleteOperation,
+  workspaceListOperation,
+  workspaceOpenOperation,
+  workspaceRenameOperation,
+  workspaceUpdateSettingsOperation,
+} from "@madarch/contract-workspace-state";
+import { parseCreate, parseDelete, parseOpen, parseRename, parseUpdatePlugins, parseUpdateSettings } from "./input.ts";
 import {
   createSchema,
   emptySchema,
+  deleteSchema,
   openSchema,
+  renameSchema,
   updatePluginsSchema,
   updateSettingsSchema,
 } from "./workspace.operation-schemas.ts";
@@ -17,6 +28,8 @@ export interface WorkspaceOptions extends NavigationOptions {
   readonly policy?: PluginPolicy;
   readonly available: ReadonlySet<string>;
   readonly onActiveChange?: (workspace: WorkspaceRecord) => void | Promise<void>;
+  readonly onActiveClear?: () => void | Promise<void>;
+  readonly onDelete?: (workspaceId: string, signal: AbortSignal) => void | Promise<void>;
 }
 
 const WS_LOC = {
@@ -66,11 +79,15 @@ export function readOps(options: WorkspaceOptions, catalog: CatalogLookup): read
   return [
     pluginsOp(options, catalog),
     navigationOps(options).read,
-    readOp("workspace.list", "List workspaces and the last opened workspace id", WS_LOC.list, "app", () =>
+    readOp(workspaceListOperation.name, "List workspaces and the last opened workspace id", WS_LOC.list, "app", () =>
       Promise.resolve({ activeWorkspaceId: store.lastWorkspaceId(), workspaces: store.list() }),
     ),
-    readOp("workspace.current", "Return the currently open workspace or null", WS_LOC.current, "app", (_i, ctx) =>
-      Promise.resolve({ workspace: ctx.workspaceId ? (store.get(ctx.workspaceId) ?? null) : null }),
+    readOp(
+      workspaceCurrentOperation.name,
+      "Return the currently open workspace or null",
+      WS_LOC.current,
+      "app",
+      (_i, ctx) => Promise.resolve({ workspace: ctx.workspaceId ? (store.get(ctx.workspaceId) ?? null) : null }),
     ),
     readOp(
       "workspace.translation-settings",
@@ -115,11 +132,14 @@ function createWorkspace(
   const create = async (selection: { enable?: readonly string[] }) => {
     ctx.signal.throwIfAborted();
     const navigation = navigationDefaults?.(request.template);
-    const record = store.create({
-      ...request,
-      plugins: selection.enable ?? [],
-      ...(navigation ? { navigation } : {}),
-    });
+    const record = await store.createAsync(
+      {
+        ...request,
+        plugins: selection.enable ?? [],
+        ...(navigation ? { navigation } : {}),
+      },
+      ctx.signal,
+    );
     await onActiveChange?.(record);
     return { outcome: "committed" as const, value: record };
   };
@@ -131,7 +151,7 @@ function createWorkspace(
 function createOp(options: WorkspaceOptions, catalog: CatalogLookup): OperationSpec {
   const { store, available, policy, onActiveChange, navigationDefaults } = options;
   return {
-    name: "workspace.create",
+    name: workspaceCreateOperation.name,
     description: "Create a workspace, remember it on disk, and open it",
     locales: { en: { title: "Create workspace" }, ru: { title: "Создание пространства" } },
     permission: "workspace.write",
@@ -146,7 +166,7 @@ function createOp(options: WorkspaceOptions, catalog: CatalogLookup): OperationS
       "Object with name and optional id, template, contentLanguage, translationLanguages, timeZone, plugins",
     inputExample: {
       name: "My Space",
-      template: "dev-workspace",
+      template: "tracker",
       contentLanguage: "en",
       translationLanguages: ["ru"],
       timeZone: "Europe/Moscow",
@@ -163,7 +183,7 @@ function createOp(options: WorkspaceOptions, catalog: CatalogLookup): OperationS
 
 function openOp({ store, onActiveChange }: WorkspaceOptions, catalog: CatalogLookup): OperationSpec {
   return {
-    name: "workspace.open",
+    name: workspaceOpenOperation.name,
     description: "Open an existing workspace and remember it as last opened",
     locales: { en: { title: "Open workspace" }, ru: { title: "Открытие пространства" } },
     permission: "workspace.write",
@@ -178,7 +198,7 @@ function openOp({ store, onActiveChange }: WorkspaceOptions, catalog: CatalogLoo
     inputExample: { workspaceId: "my-space" },
     handler: (input, ctx) =>
       readCatalog(catalog, ctx.signal, async () => {
-        const record = store.open(parseOpen(input).workspaceId);
+        const record = await store.openAsync(parseOpen(input).workspaceId, ctx.signal);
         await onActiveChange?.(record);
         return { outcome: "committed" as const, value: record };
       }),
@@ -203,12 +223,18 @@ function updatePluginsOp(
     },
     handler: (input, ctx) =>
       readCatalog(catalog, ctx.signal, async (snapshot) => {
-        const record = store.updatePlugins(ctx.workspaceId, (current) =>
-          resolveComposition(
-            { catalog: snapshot, available, policy },
-            { ...current, plugins: selectedPlugins(current, () => snapshot.templates.filter((item) => item.builtin)) },
-            parseUpdatePlugins(input),
-          ),
+        const record = await store.updatePluginsAsync(
+          ctx.workspaceId,
+          (current) =>
+            resolveComposition(
+              { catalog: snapshot, available, policy },
+              {
+                ...current,
+                plugins: selectedPlugins(current, () => snapshot.templates.filter((item) => item.builtin)),
+              },
+              parseUpdatePlugins(input),
+            ),
+          ctx.signal,
         );
         await onActiveChange?.(record);
         return { outcome: "committed" as const, value: record };
@@ -218,8 +244,9 @@ function updatePluginsOp(
 
 function updateSettingsOp({ store, onActiveChange }: WorkspaceOptions): OperationSpec {
   return {
-    name: "workspace.update-settings",
-    description: "Update the source language, translation languages, and time zone for the current workspace",
+    name: workspaceUpdateSettingsOperation.name,
+    description:
+      "Update the source language, translation languages, time zone, and reference ID prefixes for the current workspace",
     locales: { en: { title: "Update workspace settings" }, ru: { title: "Обновление настроек пространства" } },
     permission: "workspace.write",
     scope: "workspace",
@@ -230,13 +257,88 @@ function updateSettingsOp({ store, onActiveChange }: WorkspaceOptions): Operatio
       return true;
     },
     inputDescription:
-      "Object with contentLanguage (BCP 47 tag), translationLanguages (BCP 47 tag list), and/or timeZone (IANA time zone)",
-    inputExample: { contentLanguage: "en", translationLanguages: ["ru"], timeZone: "Europe/Moscow" },
+      "Object with contentLanguage (BCP 47 tag), translationLanguages (BCP 47 tag list), timeZone (IANA time zone), and/or idPrefixes (entity type to uppercase prefix)",
+    inputExample: {
+      contentLanguage: "en",
+      translationLanguages: ["ru"],
+      timeZone: "Europe/Moscow",
+      idPrefixes: { requirement: "NEED", adr: "DEC" },
+    },
     async handler(input, ctx) {
       ctx.signal.throwIfAborted();
-      const record = store.updateSettings(ctx.workspaceId, parseUpdateSettings(input));
+      const record = await store.updateSettingsAsync(ctx.workspaceId, parseUpdateSettings(input), ctx.signal);
       await onActiveChange?.(record);
       return { outcome: "committed" as const, value: record };
+    },
+  };
+}
+
+function renameOp({ store, onActiveChange }: WorkspaceOptions): OperationSpec {
+  return {
+    name: workspaceRenameOperation.name,
+    description: "Rename an existing workspace",
+    locales: { en: { title: "Rename workspace" }, ru: { title: "Переименование пространства" } },
+    permission: "workspace.write",
+    scope: "app",
+    mode: "write",
+    inputSchema: renameSchema,
+    validate: (input) => {
+      parseRename(input);
+      return true;
+    },
+    inputDescription: "Object with workspaceId and name",
+    inputExample: { workspaceId: "my-space", name: "Renamed Space" },
+    async handler(input, ctx) {
+      ctx.signal.throwIfAborted();
+      const { workspaceId, name } = parseRename(input);
+      const record = await store.renameAsync(workspaceId, name, ctx.signal);
+      if (ctx.workspaceId === workspaceId) await onActiveChange?.(record);
+      return { outcome: "committed" as const, value: record };
+    },
+  };
+}
+
+async function applyPostDelete(
+  options: Pick<WorkspaceOptions, "onActiveChange" | "onActiveClear">,
+  next: WorkspaceRecord | null,
+): Promise<void> {
+  if (next) await options.onActiveChange?.(next);
+  else await options.onActiveClear?.();
+}
+
+function deleteOp(options: WorkspaceOptions): OperationSpec {
+  const { store, onDelete } = options;
+  return {
+    name: workspaceDeleteOperation.name,
+    description: "Delete a workspace and clean up all of its data",
+    locales: { en: { title: "Delete workspace" }, ru: { title: "Удаление пространства" } },
+    permission: "workspace.write",
+    scope: "app",
+    mode: "write",
+    inputSchema: deleteSchema,
+    validate: (input) => {
+      parseDelete(input);
+      return true;
+    },
+    inputDescription: "Object with workspaceId",
+    inputExample: { workspaceId: "my-space" },
+    async handler(input, ctx) {
+      ctx.signal.throwIfAborted();
+      const { workspaceId } = parseDelete(input);
+      if (!store.get(workspaceId)) throw new Error("Workspace not found");
+      await onDelete?.(workspaceId, ctx.signal);
+      ctx.signal.throwIfAborted();
+      const removed = await store.removeAsync(workspaceId, ctx.signal);
+      const wasActive = ctx.workspaceId === workspaceId || removed.previousLastId === workspaceId;
+      if (wasActive) await applyPostDelete(options, removed.next);
+      return {
+        outcome: "committed" as const,
+        value: {
+          deletedWorkspaceId: workspaceId,
+          activeWorkspaceId: removed.next?.id ?? null,
+          workspaces: removed.workspaces,
+        },
+      };
     },
   };
 }
@@ -244,6 +346,8 @@ function updateSettingsOp({ store, onActiveChange }: WorkspaceOptions): Operatio
 export const writeOps = (options: WorkspaceOptions, catalog: CatalogLookup): readonly OperationSpec[] => [
   createOp(options, catalog),
   openOp(options, catalog),
+  renameOp(options),
+  deleteOp(options),
   updatePluginsOp(options, catalog),
   updateSettingsOp(options),
   navigationOps(options).write,

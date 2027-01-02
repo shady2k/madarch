@@ -9,9 +9,20 @@
   "dependencies": {
     "@madarch/contract-i18n": "workspace:*",
     "@madarch/contract-ui": "workspace:*",
-    "react": "19.3.0"
+    "react": "19.3.0",
+    "zod": "4.6.7"
   },
   "madarch": {
-    "id": "ui.sequence-view"
+    "id": "ui.sequence-view",
+    "locales": {
+      "ru": {
+        "title": "Диаграмма последовательности",
+        "description": "Компонент интерфейса «Диаграмма последовательности»."
+      },
+      "en": {
+        "title": "Sequence view",
+        "description": "Interface component for sequence view."
+      }
+    }
   }
 }

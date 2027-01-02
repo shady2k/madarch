@@ -1,3 +1,4 @@
+import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -26,7 +27,7 @@ import CardComponent from "../plugins/ui/card/src/browser.tsx";
 import SearchComponent from "../plugins/ui/search/src/browser.tsx";
 import SpaceSwitcherComponent from "../plugins/ui/space-switcher/src/browser.tsx";
 import type { UiComponentNode, UiReactComponent } from "../packages/contracts/ui/src/index.ts";
-import { createProductManagementRuntime } from "./product-management-template.test.ts";
+import { createProductManagementRuntime, templateOps } from "./product-management-template.test.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -36,7 +37,6 @@ const emptyHost = {
     workspaceId: "pm-space-1",
     revision: "1",
     permissions: [],
-    opaque: undefined,
     signal: new AbortController().signal,
   }),
   subscribe: () => () => {},
@@ -92,7 +92,7 @@ const lookupComponent = createComponentLookup(
 
 function makeRenderer(
   operations: Awaited<ReturnType<ReturnType<typeof createProductManagementRuntime>["describeAll"]>>,
-  invoke: (op: string, input: unknown) => Promise<unknown>,
+  invoke: UiComponentContext["invoke"],
   signal: AbortSignal,
   renderBlock: (_format: string, source: string) => HTMLElement,
 ) {
@@ -117,7 +117,7 @@ function makeRenderer(
 }
 
 async function renderPmViews(rt: ReturnType<typeof createProductManagementRuntime>) {
-  await rt.call("template.apply", { requestId: "apply-home" });
+  await rt.call(templateOps.apply, { requestId: "apply-home" });
   const descriptors = await rt.describeAll();
   const signal = new AbortController().signal;
   const renderBlock = (_format: string, source: string) => {
@@ -125,7 +125,7 @@ async function renderPmViews(rt: ReturnType<typeof createProductManagementRuntim
     p.textContent = source;
     return p;
   };
-  const invoke = (op: string, input: unknown) => rt.call(op, input);
+  const invoke = rt.invoke;
   const renderComponent = makeRenderer(descriptors, invoke, signal, renderBlock);
   let navEl: HTMLElement | undefined;
   let homeEl: HTMLElement | undefined;

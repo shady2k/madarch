@@ -50,13 +50,13 @@ async function invokeScoped(
     signal.throwIfAborted();
     return result;
   } catch (err) {
-    if (!signal.aborted && isDiscoveryError(err)) invalidate?.();
+    if (!signal.aborted && typeof err === "object" && err !== null && isDiscoveryError(err)) invalidate?.();
     throw err;
   }
 }
 
-function isDiscoveryError(err: unknown): boolean {
-  return typeof err === "object" && err !== null && "status" in err && [403, 404, 422].includes(Number(err.status));
+function isDiscoveryError(err: object): boolean {
+  return "status" in err && [403, 404, 422].includes(Number(err.status));
 }
 
 export function ObjectExtensionNode(props: Props): ReactElement | null {

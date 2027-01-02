@@ -1,8 +1,14 @@
+import { z } from "zod";
+import {
+  defineEntityTestOperation,
+  entityTestOperations,
+  type EntityCall,
+} from "../test-support/entity-test-operations.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphRow, graphStorage, GRAPH_EVENTS, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createEntityExternalSystem, entityExternalSystem } from "../plugins/entity/external-system/src/index.ts";
@@ -22,18 +28,33 @@ type Entry = readonly [
   prefix: string,
   token: typeof entityStateMachine,
   create: typeof createEntityStateMachine,
-  sample: Readonly<Record<string, unknown>>,
+  sample: GraphRow,
   ownerPrefix?: string,
 ];
-type Call = <T>(name: string, input: unknown) => Promise<T>;
-type SchemaInfo = {
-  entityType: string;
-  catalogId: string;
-  kind: string;
-  idPrefix: string;
-  locales: { en: Record<string, string>; ru: Record<string, string> };
+const outcomeReply = z.object({ outcome: z.string() });
+const edgeList = z.object({ outgoing: z.array(z.object({ relationType: z.string(), toId: z.string() })) });
+const entityOps = (prefix: string) => ({
+  ...entityTestOperations(prefix),
+  create: defineEntityTestOperation(
+    `${prefix}.create`,
+    outcomeReply.extend({ value: z.object({ entity: z.object({ id: z.string() }) }).optional() }),
+  ),
+  get: defineEntityTestOperation(`${prefix}.get`, edgeList),
+  unlink: defineEntityTestOperation(`${prefix}.relation.unlink`, graphRow),
+});
+const transition = {
+  ...entityOps("transition"),
+  batch: defineEntityTestOperation("transition.upsert-batch", outcomeReply),
+  upsert: defineEntityTestOperation("transition.upsert", outcomeReply),
 };
-type EdgeList = { outgoing: Array<{ relationType: string; toId: string }> };
+const stateEventSchema = defineEntityTestOperation(
+  "state-event.schema",
+  z.object({
+    catalogId: z.string(),
+    kind: z.string(),
+    locales: z.object({ en: z.record(z.string(), z.string()), ru: z.record(z.string(), z.string()) }),
+  }),
+);
 
 const PLUGINS: readonly Entry[] = [
   ["state-machine", entityStateMachine, createEntityStateMachine, { name: "TaskLifeCycle", lifecycle_of: "task" }],
@@ -95,17 +116,17 @@ async function bootSubset(entries: readonly Entry[]) {
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
   });
   await kernel.start();
-  const call = <T>(name: string, input: unknown) =>
-    kernel.use(operations, (api) => api.invoke(name, input)) as Promise<T>;
+  const call: EntityCall = (operation, input) => kernel.use(operations, (api) => operation.call(api, input));
   return { kernel, call };
 }
 
-async function createEntity(call: Call, prefix: string, fields: Readonly<Record<string, unknown>>, requestId: string) {
-  const res = await call<{ outcome: string; value: { entity: { id: string } } }>(`${prefix}.create`, {
+async function createEntity(call: EntityCall, prefix: string, fields: GraphRow, requestId: string) {
+  const res = await call(entityOps(prefix).create, {
     requestId,
     ...fields,
   });
   assert.equal(res.outcome, "committed");
+  assert.ok(res.value);
   return res.value.entity.id;
 }
 
@@ -115,9 +136,8 @@ async function verifyIsolated(entry: Entry): Promise<void> {
   if (prefix === "transition") dependencies.push(requireEntry("state"));
   const env = await bootSubset([...dependencies, entry]);
   try {
-    const schema = await env.call<SchemaInfo>(`${prefix}.schema`, {});
+    const schema = await env.call(entityOps(prefix).schema, {});
     assert.equal(schema.entityType, prefix);
-    assert.ok(schema.idPrefix.endsWith("-"));
     assert.ok(schema.locales.en["title"] && schema.locales.ru["title"]);
     let owner: { ownerId: string } | undefined;
     if (ownerPrefix) {
@@ -140,7 +160,7 @@ async function verifyIsolated(entry: Entry): Promise<void> {
       },
       `iso-${prefix}`,
     );
-    const listed = await env.call<{ items: Array<{ id: string }> }>(`${prefix}.list`, {});
+    const listed = await env.call(entityOps(prefix).list, {});
     assert.equal(listed.items.length, 1);
     assert.equal(listed.items[0]?.id, id);
   } finally {
@@ -150,8 +170,8 @@ async function verifyIsolated(entry: Entry): Promise<void> {
 
 const transitionTargets = (from: string, to = from) => ({ "transition-from": [from], "transition-to": [to] });
 
-async function verifyTransitionBatch(call: Call, row: Record<string, unknown>, toId: string, requestId: string) {
-  const batch = await call<{ outcome: string }>("transition.upsert-batch", {
+async function verifyTransitionBatch(call: EntityCall, row: GraphRow, toId: string, requestId: string) {
+  const batch = await call(transition.batch, {
     requestId,
     items: [{ ...row, requiredRelations: transitionTargets(toId) }],
     progress: { runId: "fixture", producerId: "fixture", processed: 1, total: 1 },
@@ -160,14 +180,14 @@ async function verifyTransitionBatch(call: Call, row: Record<string, unknown>, t
 }
 
 async function verifyEndpointWrites(
-  call: Call,
+  call: EntityCall,
   nextId: (tag: string) => string,
-  row: Record<string, unknown>,
+  row: GraphRow,
   trId: string,
   fromId: string,
   toId: string,
 ) {
-  const read = () => call<EdgeList>("transition.get", { id: trId });
+  const read = () => call(transition.get, { id: trId });
   const endpoints = async () =>
     Object.fromEntries(
       (await read()).outgoing
@@ -178,7 +198,7 @@ async function verifyEndpointWrites(
   for (const prefix of ["transition", "state"]) {
     await assert.rejects(
       () =>
-        call(`${prefix}.relation.unlink`, {
+        call(entityOps(prefix).unlink, {
           requestId: nextId("unlink"),
           relationType: "transition-from",
           fromId: trId,
@@ -188,7 +208,7 @@ async function verifyEndpointWrites(
     );
   }
   const upsert = (requiredRelations: ReturnType<typeof transitionTargets>) =>
-    call<{ outcome: string }>("transition.upsert", { ...row, requestId: nextId("upsert"), requiredRelations });
+    call(transition.upsert, { ...row, requestId: nextId("upsert"), requiredRelations });
   const choices = [transitionTargets(toId, fromId), transitionTargets(fromId, toId)];
   await upsert(transitionTargets(fromId));
   const results = await Promise.all(choices.map(upsert));
@@ -199,9 +219,9 @@ async function verifyEndpointWrites(
   assert.deepEqual(await endpoints(), transitionTargets(toId));
 }
 
-async function verifyStateMachineLinks(call: Call, nextId: (tag: string) => string): Promise<void> {
+async function verifyStateMachineLinks(call: EntityCall, nextId: (tag: string) => string): Promise<void> {
   const link = (p: string, relationType: string, fromId: string, toId: string) =>
-    call(`${p}.relation.link`, { requestId: nextId("l"), relationType, fromId, toId, evidence: "test" });
+    call(entityOps(p).link, { requestId: nextId("l"), relationType, fromId, toId, evidence: "test" });
   const smId = await createEntity(call, "state-machine", { name: "TaskLifeCycle" }, nextId("sm"));
   const fromId = await createEntity(call, "state", { name: "open", ownerId: smId, initial: true }, nextId("st"));
   const toId = await createEntity(call, "state", { name: "closed", ownerId: smId, final: true }, nextId("st"));
@@ -217,7 +237,7 @@ async function verifyStateMachineLinks(call: Call, nextId: (tag: string) => stri
     { ...row, requiredRelations: transitionTargets(fromId, foreign) },
   ])
     await assert.rejects(() => createEntity(call, "transition", invalid, nextId("invalid")));
-  assert.equal((await call<{ total: number }>("transition.list", {})).total, 0);
+  assert.equal((await call(transition.list, {})).total, 0);
   const trId = await createEntity(
     call,
     "transition",
@@ -229,7 +249,7 @@ async function verifyStateMachineLinks(call: Call, nextId: (tag: string) => stri
   await assert.rejects(() => link("state-machine", "state-belongs-to-machine", fromId, smId));
   await assert.rejects(() => link("transition", "transition-machine", trId, smId));
   await assert.rejects(() => link("transition", "transition-from", fromId, trId));
-  const trView = await call<EdgeList>("transition.get", { id: trId });
+  const trView = await call(transition.get, { id: trId });
   assert.deepEqual(trView.outgoing.map((e) => e.relationType).sort(), [
     "transition-event",
     "transition-from",
@@ -238,9 +258,9 @@ async function verifyStateMachineLinks(call: Call, nextId: (tag: string) => stri
   ]);
 }
 
-async function verifyScenarioAndCatalogLinks(call: Call, nextId: (tag: string) => string): Promise<void> {
+async function verifyScenarioAndCatalogLinks(call: EntityCall, nextId: (tag: string) => string): Promise<void> {
   const link = (p: string, relationType: string, fromId: string, toId: string) =>
-    call(`${p}.relation.link`, { requestId: nextId("l"), relationType, fromId, toId, evidence: "test" });
+    call(entityOps(p).link, { requestId: nextId("l"), relationType, fromId, toId, evidence: "test" });
   const rsId = await createEntity(call, "runtime-scenario", { name: "Checkout" }, nextId("rs"));
   const stepId = await createEntity(
     call,
@@ -249,7 +269,7 @@ async function verifyScenarioAndCatalogLinks(call: Call, nextId: (tag: string) =
     nextId("step"),
   );
   await assert.rejects(() => link("runtime-scenario", "scenario-step-scenario", stepId, rsId));
-  const stepView = await call<EdgeList>("scenario-step.get", { id: stepId });
+  const stepView = await call(entityOps("scenario-step").get, { id: stepId });
   assert.deepEqual(
     stepView.outgoing.map((e) => [e.relationType, e.toId]),
     [["scenario-step-scenario", rsId]],
@@ -260,12 +280,12 @@ async function verifyScenarioAndCatalogLinks(call: Call, nextId: (tag: string) =
   const techA = await createEntity(call, "technology", { name: "Bun", techVersion: "1.4" }, nextId("tech"));
   const techB = await createEntity(call, "technology", { name: "SQLite" }, nextId("tech"));
   await link("technology", "dependsOn", techA, techB);
-  const extView = await call<EdgeList>("external-system.get", { id: extA });
+  const extView = await call(entityOps("external-system").get, { id: extA });
   assert.deepEqual(
     extView.outgoing.map((e) => [e.relationType, e.toId]),
     [["c4.uses", extB]],
   );
-  const techView = await call<EdgeList>("technology.get", { id: techA });
+  const techView = await call(entityOps("technology").get, { id: techA });
   assert.deepEqual(
     techView.outgoing.map((e) => [e.relationType, e.toId]),
     [["dependsOn", techB]],
@@ -276,13 +296,10 @@ void it("boots each of the 8 architecture and behaviour entity plugins in isolat
   for (const entry of PLUGINS) await verifyIsolated(entry);
   const env = await bootSubset(PLUGINS);
   try {
-    const prefixes = new Set<string>();
     for (const [prefix] of PLUGINS) {
-      const schema = await env.call<SchemaInfo>(`${prefix}.schema`, {});
-      assert.ok(!prefixes.has(schema.idPrefix), `Duplicate idPrefix: ${schema.idPrefix}`);
-      prefixes.add(schema.idPrefix);
+      const schema = await env.call(entityOps(prefix).schema, {});
+      assert.equal(schema.idPrefix, undefined);
     }
-    assert.equal(prefixes.size, PLUGINS.length);
   } finally {
     await env.kernel.stop();
   }
@@ -291,7 +308,7 @@ void it("boots each of the 8 architecture and behaviour entity plugins in isolat
 void it("uses unambiguous en/ru labels for state-event", async () => {
   const env = await bootSubset([requireEntry("state-event")]);
   try {
-    const schema = await env.call<SchemaInfo>("state-event.schema", {});
+    const schema = await env.call(stateEventSchema, {});
     assert.equal(schema.catalogId, "uml.event");
     assert.equal(schema.kind, "uml.event");
     assert.equal(schema.locales.en["title"], "State event");
