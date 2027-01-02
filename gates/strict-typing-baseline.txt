@@ -296,6 +296,14 @@ plugins/page/settings/src/pairing-model.ts	strict-typing/unknown	c703f7f57275e80
 plugins/page/settings/src/pairing-ui.tsx	strict-typing/string-invoke	76189e1cbcf197a266759394
 plugins/page/settings/src/pairing-ui.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/page/settings/src/pairing-ui.tsx	strict-typing/unknown	fea575c40194cc89eed34ca7
+plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
+plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
+plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
+plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
+plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	d2fa6679552f6d12307299ea
+plugins/platform/contract-validator/src/json-data.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
+plugins/platform/contract-validator/src/json-data.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
+plugins/platform/contract-validator/src/json-data.ts	strict-typing/unknown	d4253d7607a1b77859f18ac8
 plugins/platform/fill/src/connections.ts	strict-typing/unknown	1c44421906200895161096a6
 plugins/platform/fill/src/connections.ts	strict-typing/unknown	54d5b6ddd1072eefe3d3977b
 plugins/platform/fill/src/connections.ts	strict-typing/unknown	e9315cee58a0f5f537f3d589

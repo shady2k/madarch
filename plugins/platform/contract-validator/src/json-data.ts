@@ -34,7 +34,7 @@ function assertDataDescriptors(value: object, path: string, keys: readonly strin
   }
 }
 
-function isJsonPrimitive(value: RawJsonInput): value is null | string | boolean {
+function isJsonPrimitive(value: unknown): value is null | string | boolean {
   return value === null || typeof value === "string" || typeof value === "boolean";
 }
 
@@ -43,7 +43,7 @@ function assertFiniteJsonNumber(value: number, path: string): void {
 }
 
 function walkArray(
-  value: readonly RawJsonInput[],
+  value: readonly unknown[],
   path: string,
   depth: number,
   seen: Set<object>,
@@ -72,7 +72,7 @@ function consumeBudget(path: string, budget?: WalkBudget): void {
   if (budget !== undefined && --budget.remaining < 0) throw new Error(`${path} exceeds maximum JSON node count`);
 }
 
-function walkJson(value: RawJsonInput, path: string, depth: number, seen: Set<object>, budget?: WalkBudget): void {
+function walkJson(value: unknown, path: string, depth: number, seen: Set<object>, budget?: WalkBudget): void {
   consumeBudget(path, budget);
   if (depth > MAX_JSON_DEPTH) throw new Error(`${path} exceeds maximum JSON depth`);
   if (isJsonPrimitive(value)) return;
@@ -91,13 +91,13 @@ function walkJson(value: RawJsonInput, path: string, depth: number, seen: Set<ob
   }
 }
 
-export function assertJsonData(value: RawJsonInput, path = "$", maxNodes?: number): asserts value is JsonData {
+export function assertJsonData(value: unknown, path = "$", maxNodes?: number): asserts value is JsonData {
   const budget = maxNodes === undefined ? undefined : { remaining: maxNodes };
   walkJson(value, path, 0, new Set<object>(), budget);
 }
 
 // Only the named own, enumerable data property may carry a callback; do not invoke it here.
-export function assertCallbackRecord(value: RawJsonInput, field: string, path: string): void {
+export function assertCallbackRecord(value: unknown, field: string, path: string): void {
   if (!isPlainObject(value)) {
     throw new Error(`${path} must be a plain object`);
   }
