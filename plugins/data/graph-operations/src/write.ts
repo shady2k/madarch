@@ -242,6 +242,7 @@ function previewPayload(input: GraphRow) {
 }
 type Planned = Pick<Entry, "type" | "action"> & {
   path: string;
+  inputPath: string;
   payload: GraphRow;
   label: Entry["label"];
   fragments: Entry["fragments"];
@@ -250,6 +251,7 @@ type Planned = Pick<Entry, "type" | "action"> & {
 async function planEntry(
   entry: Entry,
   path: string,
+  inputPath: string,
   writes: readonly Entry[],
   context: OperationContext,
   backend: Graph,
@@ -275,22 +277,23 @@ async function planEntry(
     };
   if (!raw || typeof raw !== "object" || Array.isArray(raw))
     return {
-      problems: [problem("invalid_input", `${path}/input`, "Expected an object.", "Supply an entity payload object.")],
+      problems: [problem("invalid_input", inputPath, "Expected an object.", "Supply an entity payload object.")],
     };
-  return buildPlan(entry, asObject(raw), path, writes, primitive.parse, backend);
+  return buildPlan(entry, asObject(raw), path, inputPath, writes, primitive.parse, backend);
 }
 async function buildPlan(
   entry: Entry,
   input: GraphRow,
   path: string,
+  inputPath: string,
   writes: readonly Entry[],
   parse: EntityWritePrimitive["parse"],
   backend: Graph,
 ) {
   const { type, action, label, fragments } = entry;
   const problems = [
-    ...reservedFields(input, `${path}/input`),
-    ...reservedFields(asObject(input["patch"]), `${path}/input/patch`),
+    ...reservedFields(input, inputPath),
+    ...reservedFields(asObject(input["patch"]), `${inputPath}/patch`),
     ...preconditions(entry, input, path, writes),
   ];
   const anchor = await bindingInput(entry, writes, backend);
@@ -307,14 +310,18 @@ async function buildPlan(
   try {
     parse(previewPayload(payload));
   } catch (error) {
-    problems.push(...issuesFor(typeof error === "object" ? error : null, `${path}/input`, type));
+    problems.push(...issuesFor(typeof error === "object" ? error : null, inputPath, type));
   }
-  const planned: Planned = { type, action, path, payload, label, fragments };
+  const planned: Planned = { type, action, path, inputPath, payload, label, fragments };
   return problems.length ? { problems } : { planned };
 }
-function entryPath(entry: Entry, index: number, grounded: boolean): string {
-  if (!grounded) return `/writes/${String(index)}`;
-  return entry.label === "quote" ? "/create/grounding" : "/create";
+function entryPaths(entry: Entry, index: number, grounded: boolean): { path: string; inputPath: string } {
+  if (!grounded) {
+    const path = `/writes/${String(index)}`;
+    return { path, inputPath: `${path}/input` };
+  }
+  if (entry.label === "quote") return { path: "/create/grounding", inputPath: "/create/grounding" };
+  return { path: "/create", inputPath: "/create/input" };
 }
 
 async function plan(
@@ -328,7 +335,7 @@ async function plan(
   const labels = new Set<string>();
   for (const [index, entry] of writes.entries()) {
     const { label, action } = entry;
-    const path = entryPath(entry, index, grounded);
+    const { path, inputPath } = entryPaths(entry, index, grounded);
     if (label !== undefined && (labels.has(label) || !entityLabelAction(action))) {
       problems.push(
         problem(
@@ -341,7 +348,7 @@ async function plan(
       continue;
     }
     if (label !== undefined) labels.add(label);
-    const result = await planEntry(entry, path, writes, context, backend);
+    const result = await planEntry(entry, path, inputPath, writes, context, backend);
     if (result.problems) problems.push(...result.problems);
     else planned.push(result.planned);
   }
@@ -377,7 +384,7 @@ async function checkFragments(
 function resolveWriteOutcome(write: Planned, result: ApplyOutcome) {
   return result.outcome === "committed"
     ? { entity: writtenEntity(result), result: itemResult(write, result) }
-    : { problems: refusalFor(result, `${write.path}/input`, write.type, write.action) };
+    : { problems: refusalFor(result, write.inputPath, write.type, write.action) };
 }
 
 async function executeWrite(
@@ -388,7 +395,7 @@ async function executeWrite(
   scope: Scope,
   signal: AbortSignal,
 ) {
-  const { type, action, path, payload } = write;
+  const { type, action, inputPath, payload } = write;
   const primitive = context.resolveEntityWrite?.(type, action);
   if (!primitive) throw new Error("Write permission changed");
   try {
@@ -401,7 +408,7 @@ async function executeWrite(
     const result = (await primitive.write(input, context)) as ApplyOutcome;
     return resolveWriteOutcome(write, result);
   } catch (error) {
-    return { problems: issuesFor(typeof error === "object" ? error : null, `${path}/input`, type) };
+    return { problems: issuesFor(typeof error === "object" ? error : null, inputPath, type) };
   }
 }
 

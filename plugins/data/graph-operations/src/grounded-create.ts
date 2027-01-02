@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { proposedStatementName } from "@madarch/contract-graph";
 import type { GraphWriteEnvelope, GroundedWriteInput } from "@madarch/contract-graph/operations";
-import type { OperationContext } from "@madarch/contract-operations";
+import type { EntitySchemaMetadata, OperationContext } from "@madarch/contract-operations";
 
 type Entry = Extract<GraphWriteEnvelope, { writes: unknown }>["writes"][number];
 type Grounding = GroundedWriteInput["create"]["grounding"];
@@ -32,8 +32,10 @@ function groundingSource(grounding: Grounding): {
 }
 
 const plainField = ({ kind }: { kind: string }) => kind !== "step-list" && kind !== "text-list";
+export const plainGroundableFields = (schema: EntitySchemaMetadata | undefined) =>
+  (schema?.grounding?.blocks ?? []).filter(plainField);
 export const groundableFields = (type: string, context: OperationContext) =>
-  (context.visibleEntitySchemas?.().get(type)?.grounding?.blocks ?? []).filter(plainField);
+  plainGroundableFields(context.visibleEntitySchemas?.().get(type));
 function binding({ type, field, input }: GroundedWriteInput["create"], context: OperationContext) {
   const candidates = new Map<string, string>();
   for (const block of groundableFields(type, context)) {

@@ -350,3 +350,46 @@ void test("state.update dry-run enforces expectedVersion matching discovery", as
   assert.equal(receipt.outcome, "rolled_back");
   assert.ok(receipt.problems?.some((p) => p.code === "expected_version_required"));
 });
+
+void test("grounded quote validation maps blank author to /create/grounding/author", async () => {
+  const { context, writeOp } = buildRegistry();
+  const receipt = await writeOp.handler(
+    {
+      key: "alx-5856-quote-blank-author",
+      dryRun: true,
+      create: {
+        type: "requirement",
+        input: { statement: "After saving, show a receipt." },
+        grounding: {
+          kind: "quote",
+          text: "I need a receipt.",
+          author: "   ",
+          context: "Interview",
+        },
+      },
+    },
+    context,
+  );
+  assert.equal(receipt.outcome, "rolled_back");
+  const authorProblem = receipt.problems?.find((p) => p.path === "/create/grounding/author");
+  assert.ok(authorProblem, JSON.stringify(receipt.problems));
+  assert.ok(!receipt.problems?.some((p) => p.path.startsWith("/create/grounding/input/")));
+});
+
+void test("batch types discovery scans visibleEntitySchemas only once", async () => {
+  const { context } = buildRegistry();
+  let schemaCalls = 0;
+  const countingContext: OperationContext = {
+    ...context,
+    visibleEntitySchemas: () => {
+      schemaCalls += 1;
+      return context.visibleEntitySchemas?.() ?? new Map();
+    },
+  };
+  const result = (await typesOperation.handler(
+    { types: ["state", "transition", "test-case", "acceptance-criterion", "role", "use-case", "adr"] },
+    countingContext,
+  )) as { results: unknown[] };
+  assert.equal(result.results.length, 7);
+  assert.equal(schemaCalls, 1);
+});

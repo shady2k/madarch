@@ -6,7 +6,7 @@ import {
   type TypesInput,
 } from "@madarch/contract-graph/operations";
 import { typesSchema, writeSchema } from "./graph-operations.operation-schemas.ts";
-import { groundableFields, groundedEntries } from "./grounded-create.ts";
+import { groundedEntries, plainGroundableFields } from "./grounded-create.ts";
 import { managedFields, versioned } from "./write.ts";
 import type {
   EntitySchemaMetadata as Schema,
@@ -273,10 +273,10 @@ function groundingKinds(): { kind: string; required: string[] }[] {
 }
 const GROUNDING_KINDS = groundingKinds();
 
-function groundingSummary(schema: Schema, type: string, visible: ReadonlySet<string>, context: OperationContext) {
+function groundingSummary(schema: Schema, visible: ReadonlySet<string>) {
   const grounding = schema.grounding;
   if (!grounding) return undefined;
-  const fields = groundableFields(type, context).map(({ field }) => field);
+  const fields = plainGroundableFields(schema).map(({ field }) => field);
   const publication = grounding.publication?.values?.length
     ? {
         ...(grounding.publication.field ? { field: grounding.publication.field } : {}),
@@ -423,7 +423,7 @@ function detail(
   const common = { type, prerequisites: prerequisites(schema, allowed), relations: relations(schema, allowed) };
   if (!compact) return { ...common, schema: scopedSchema(schema, allowed) };
   const actions = actionInputs(schema, type, allowed, context);
-  const grounding = groundingSummary(schema, type, allowed, context);
+  const grounding = groundingSummary(schema, allowed);
   return {
     ...common,
     title: schema.title ?? schema.menu ?? type,
