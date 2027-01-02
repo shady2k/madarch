@@ -319,6 +319,15 @@ function relationIndexFor(schemas: readonly EntityDefinition[]) {
   };
 }
 
+function generatedLinkPolicy(schema: EntityDefinition | undefined) {
+  return {
+    registeredKind: schema?.kind,
+    structuralGrounding: schema?.structuralGrounding === true,
+    generatedOwner: schema?.keyEdge,
+    generatedRequired: schema?.relations.required,
+  };
+}
+
 function referencePolicyFor(byPrefix: ReadonlyMap<string, EntityDefinition>) {
   const registeredTarget = (kind: string) => byPrefix.has(kind);
   return (node: GraphRow) => {
@@ -329,6 +338,7 @@ function referencePolicyFor(byPrefix: ReadonlyMap<string, EntityDefinition>) {
       systemConfig: schema?.systemConfig === true,
       requirementCoverage: Boolean(schema?.kind.startsWith("code.")),
       ...grounding,
+      ...generatedLinkPolicy(schema),
       registeredTarget,
       requiredRelations: [...grounding.requiredRelations, ...referenceParents(schema, node, grounding.published)],
     };

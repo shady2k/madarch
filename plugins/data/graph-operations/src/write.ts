@@ -78,6 +78,30 @@ async function bindingInput(entry: Entry, writes: readonly Entry[], backend: Gra
   return { fragmentField: binding.field, fragmentId: binding.id, fragmentStepId: binding.id, fragmentDigest: digest };
 }
 
+function evidenceTargetProblem(code: string, path: string, type: string) {
+  if (code === "statement_evidence_target_person_or_account") {
+    return [
+      problem(
+        code,
+        path,
+        "Cannot ground a statement in an account or person.",
+        "Create a quote entity containing the verbatim words and ground the statement in that quote instead.",
+      ),
+    ];
+  }
+  if (code === "statement_evidence_target_invalid") {
+    return [
+      problem(
+        code,
+        path,
+        "Grounded-in target is not an allowed evidence source.",
+        `Use a supported evidence source entity for grounded-in. ${typeGuide(type)}`,
+      ),
+    ];
+  }
+  return undefined;
+}
+
 function issuesFor(error: object | null, path: string, type: string): Problem[] {
   if (error instanceof EvidenceReferenceError)
     return [
@@ -101,26 +125,8 @@ function issuesFor(error: object | null, path: string, type: string): Problem[] 
     );
   }
   const code = readOperationErrorCode(error) ?? "invalid_input";
-  if (code === "statement_evidence_target_person_or_account") {
-    return [
-      problem(
-        code,
-        path,
-        "Cannot ground a statement in an account or person.",
-        "Create a quote entity containing the verbatim words and ground the statement in that quote instead.",
-      ),
-    ];
-  }
-  if (code === "statement_evidence_target_invalid") {
-    return [
-      problem(
-        code,
-        path,
-        "Grounded-in target is not an allowed evidence source.",
-        `Use a supported evidence source entity for grounded-in. ${typeGuide(type)}`,
-      ),
-    ];
-  }
+  const specialized = evidenceTargetProblem(code, path, type);
+  if (specialized) return specialized;
   return [
     problem(
       code,
@@ -375,11 +381,21 @@ function gapProblem(
   type?: string,
   action?: Entry["action"],
 ): Problem {
+  if (gap.field?.startsWith("/")) {
+    return problem(
+      gap.code,
+      `${path}${gap.field}`,
+      gap.field === "/evidence"
+        ? "The structural source could not be verified."
+        : "A generated link could not be written.",
+      `${gap.fix} ${typeGuide(type)}`,
+    );
+  }
   if (gap.code === "unverified_evidence") {
     const subject = gap.field ? ` for ${gap.field}` : "";
     const repair =
       action === "create"
-        ? "Provide create.grounding for a new entity, or supply source-backed evidence in the batch."
+        ? "Check the source in create.grounding and match its kind to the type. For batch writes, supply source-backed evidence."
         : "Supply a source-backed statement for the affected field or link. For a fragment update, read its current digest with madarch text <id> --field <field> --json.";
     return problem(
       gap.code,
@@ -483,7 +499,15 @@ async function executeBatch(
   }
   return results;
 }
-function finish(outcome: ApplyOutcome, problems: Problem[]): GraphWriteReceipt {
+function finalProblems(outcome: ApplyOutcome, writes: readonly Planned[]) {
+  if (!outcome.gaps?.length) return refusalFor(outcome, "/writes");
+  return outcome.gaps.map((gap) => {
+    const write = gap.field?.startsWith("/") && writes.find(({ payload }) => payload.id === gap.entityId);
+    return write ? gapProblem(gap, `${write.path}/input`, write.type, write.action) : gapProblem(gap, "/writes");
+  });
+}
+
+function finish(outcome: ApplyOutcome, problems: Problem[], writes: readonly Planned[]): GraphWriteReceipt {
   if (outcome.outcome === "unknown") return { ...outcome, outcome: "unknown" };
   if (outcome.preview) return { outcome: "rolled_back", written: false, dryRun: true, valid: true };
   if (outcome.idempotencyConflict)
@@ -502,7 +526,7 @@ function finish(outcome: ApplyOutcome, problems: Problem[]): GraphWriteReceipt {
       replayed: !!outcome.replayed,
       results: [...(outcome.results ?? [])],
     };
-  return refused(problems.length ? problems : refusalFor(outcome, "/writes"));
+  return refused(problems.length ? problems : finalProblems(outcome, writes));
 }
 
 function writeIntent(input: GraphWriteEnvelope, actor: string) {
@@ -587,7 +611,7 @@ export function writeOperation(
         { key: input.key, intent, dryRun: input.dryRun === true },
       );
       completeJournalTarget(target, writes, outcome, context);
-      return finish(outcome, problems);
+      return finish(outcome, problems, writes);
     },
   });
 }

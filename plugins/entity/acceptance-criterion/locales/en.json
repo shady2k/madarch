@@ -8,6 +8,8 @@
   "rel-checks:inverse": "Checked by test",
   "rel-verifies:forward": "Verifies",
   "rel-verifies:inverse": "Verified by",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for",
   "space": "Entities",
   "title": "Acceptance criterion",
   "field-identifier-purpose": "Unique code of the acceptance criterion.",

@@ -29,6 +29,7 @@ export const schema = {
     },
   },
   key: ["name"],
+  structuralGrounding: true,
   keyEdge: {
     role: "state-belongs-to-machine",
     relationType: "state-belongs-to-machine",

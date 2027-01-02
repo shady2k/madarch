@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { z } from "zod";
 import { graph, GRAPH_EVENTS, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { results } from "../packages/contracts/graph/src/operation-results.ts";
 import type { GroundedWriteInput } from "../packages/contracts/graph/src/operations.ts";
 import {
   operationRegistry,
@@ -21,7 +22,7 @@ import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 
 type Grounding = GroundedWriteInput["create"]["grounding"];
-type GroundingKind = Grounding["kind"];
+type GroundingKind = Exclude<Grounding["kind"], "structural">;
 const NOW = "2026-12-20T00:00:00.000Z";
 const COMMIT = "b".repeat(40);
 const WORKSPACE_ID = "alx-5847-grounding-matrix-ws";
@@ -231,6 +232,38 @@ const assertAbsent = async (api: Operations, op: string, field: "name" | "identi
   }
 };
 
+function readLinks(kernel: ReturnType<typeof buildKernel>, id: string) {
+  const scope = { graphId: WORKSPACE_ID, subject: "matrix-agent", revision: "1" };
+  return kernel.use(graph, (backend) =>
+    backend.read(scope, { edgeEndpointId: id, limit: 50 }, new AbortController().signal),
+  );
+}
+
+async function assertLinks(kernel: ReturnType<typeof buildKernel>, id: string, expected: Record<string, string>) {
+  const row = z.object({
+    kind: z.literal("edge"),
+    value: z.object({ relationType: z.string(), toId: z.string(), fromId: z.string(), active: z.boolean() }),
+  });
+  const batch = await readLinks(kernel, id);
+  const actual = Object.fromEntries(
+    batch.items.flatMap((item) => {
+      const parsed = row.safeParse(item);
+      if (!parsed.success) return [];
+      const edge = parsed.data.value;
+      return edge.active && edge.fromId === id ? [[edge.relationType, edge.toId]] : [];
+    }),
+  );
+  for (const [type, target] of Object.entries(expected)) assert.equal(actual[type], target, JSON.stringify(actual));
+}
+
+async function commitGrounded(api: Operations, key: string, create: GroundedWriteInput["create"]) {
+  const receipt = results.write.parse(await api.invoke("graph.write", { key, create }));
+  assert.equal(receipt.outcome, "committed", JSON.stringify(receipt));
+  const entity = receipt.results?.find(({ ref }) => ref === "entity");
+  assert.ok(entity, JSON.stringify(receipt));
+  return entity;
+}
+
 type SubjectCase = Readonly<{ label: string; type: string; input: (s: string, t: string) => Record<string, string> }>;
 const SUBJECT_CASES: readonly SubjectCase[] = [
   { label: "software-system", type: "software-system", input: (s, t) => ({ name: `Billing ${s}`, description: t }) },
@@ -402,3 +435,283 @@ void test(
     }
   },
 );
+
+const generatedInput = {
+  role: {
+    name: "Order operator",
+    summary: "An order operator reviews pending orders.",
+    status: "draft",
+    requiredRelations: { partOf: ["system-structural"] },
+  },
+  "use-case": {
+    identifier: "UC-STRUCT",
+    name: "Review pending orders",
+    goal: "An order operator reviews pending orders.",
+    status: "draft",
+    ownerId: "system-structural",
+    participants: JSON.stringify([{ id: "operator", label: "Order operator", targetRef: "persona-structural" }]),
+  },
+};
+
+async function seedStructuralNodes(
+  kernel: ReturnType<typeof buildKernel>,
+  nodes: readonly { id: string; entityType: string; status?: string; validFrom?: string }[],
+) {
+  const scope = { graphId: WORKSPACE_ID, subject: "matrix-agent", revision: "1" };
+  await kernel.use(graphStorage, (storage) =>
+    storage.transaction(scope, new AbortController().signal, (tx) =>
+      tx.upsert(
+        nodes.map(({ validFrom, ...value }) => ({
+          id: `node:${value.id}`,
+          validFrom: validFrom ?? NOW,
+          fact: { kind: "node", value: { ...value, title: value.id, version: 1, createdBy: "local" } },
+        })),
+      ),
+    ),
+  );
+}
+
+function draftRefusalCases() {
+  return [
+    {
+      type: "role",
+      input: { ...generatedInput.role, name: "Active order operator", status: "active" },
+      code: "unverified_evidence",
+      field: "requiredRelations/partOf",
+    },
+    {
+      type: "use-case",
+      input: { ...generatedInput["use-case"], identifier: "UC-ACTIVE", status: "active" },
+      code: "unverified_evidence",
+      field: "ownerId",
+    },
+    {
+      type: "role",
+      input: { ...generatedInput.role, name: "Wrong target", requiredRelations: { partOf: ["persona-structural"] } },
+      code: "invalid_required_target",
+      field: "requiredRelations/partOf",
+    },
+    {
+      type: "use-case",
+      input: { ...generatedInput["use-case"], ownerId: "persona-structural" },
+      code: "invalid_owner",
+      field: "ownerId",
+    },
+  ];
+}
+
+async function checkDraftRefusals(api: Operations, grounding: Grounding, role: { id: string; version: number }) {
+  for (const [index, { type, input, code, field }] of draftRefusalCases().entries()) {
+    await assertRolledBackWith(
+      api,
+      `draft-refusal-${String(index)}`,
+      { create: { type, input, grounding } },
+      {
+        code,
+        path: `/writes/2/input/${field}`,
+      },
+    );
+  }
+  await assertRolledBackWith(
+    api,
+    "promote-role",
+    {
+      writes: [
+        {
+          type: "role",
+          action: "update",
+          input: { id: role.id, expectedVersion: role.version, patch: { status: "active" } },
+        },
+      ],
+    },
+    { code: "unverified_evidence", path: "/writes/0/input/requiredRelations/partOf" },
+  );
+}
+
+void test("grounded writer builds role and use-case links", async () => {
+  const kernel = buildKernel(WORKSPACE_ID);
+  await kernel.start();
+  try {
+    await seedStructuralNodes(kernel, [
+      { id: "system-structural", entityType: "software-system", status: "active" },
+      { id: "persona-structural", entityType: "persona", status: "active" },
+    ]);
+    await kernel.use(operations, async (api) => {
+      const grounding = await createQuoteRef(api, "seed-structural-quote", generatedInput.role.summary);
+      const role = await commitGrounded(api, "generated-role", { type: "role", input: generatedInput.role, grounding });
+      await assertLinks(kernel, role.id, { partOf: "system-structural" });
+      const useCase = await commitGrounded(api, "generated-use-case", {
+        type: "use-case",
+        input: generatedInput["use-case"],
+        grounding,
+      });
+      await assertLinks(kernel, useCase.id, { "doc.use-case-system": "system-structural" });
+      await checkDraftRefusals(api, grounding, role);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
+type StructuralEvidence = Extract<Grounding, { kind: "structural" }>;
+
+async function writeStatesAndTransition(
+  kernel: ReturnType<typeof buildKernel>,
+  api: Operations,
+  grounding: StructuralEvidence,
+) {
+  const queued = await commitGrounded(api, "queued", {
+    type: "state",
+    input: { name: "Queued", ownerId: "orders-machine", initial: true },
+    grounding,
+  });
+  const shipped = await commitGrounded(api, "shipped", {
+    type: "state",
+    input: { name: "Shipped", ownerId: "orders-machine", final: true },
+    grounding,
+  });
+  await assertLinks(kernel, queued.id, { "state-belongs-to-machine": "orders-machine" });
+  const input = {
+    name: "Ship order",
+    ownerId: "orders-machine",
+    requiredRelations: { "transition-from": [queued.id], "transition-to": [shipped.id] },
+  };
+  const transition = await commitGrounded(api, "ship", { type: "transition", input, grounding });
+  await assertLinks(kernel, transition.id, {
+    "transition-machine": "orders-machine",
+    "transition-from": queued.id,
+    "transition-to": shipped.id,
+  });
+  return input;
+}
+
+async function checkInvalidStructures(
+  api: Operations,
+  grounding: StructuralEvidence,
+  input: Awaited<ReturnType<typeof writeStatesAndTransition>>,
+) {
+  for (const ownerId of ["hidden-machine", "orders-requirement"]) {
+    await assertRolledBackWith(
+      api,
+      `bad-owner-${ownerId}`,
+      {
+        create: { type: "state", input: { name: "Wrong owner", ownerId }, grounding },
+      },
+      { code: "invalid_owner", path: "/writes/0/input/ownerId" },
+    );
+  }
+  await assertRolledBackWith(
+    api,
+    "other-owner",
+    {
+      create: {
+        type: "transition",
+        input: { ...input, name: "Wrong transition owner", ownerId: "other-machine" },
+        grounding,
+      },
+    },
+    { code: "invalid_target_owner", path: "/writes/0/input/requiredRelations/transition-from" },
+  );
+  await assertRolledBackWith(
+    api,
+    "bad-structure-source",
+    {
+      create: {
+        type: "state",
+        input: { name: "Unverified state", ownerId: "orders-machine" },
+        grounding: { ...grounding, digest: "0".repeat(64) },
+      },
+    },
+    { code: "unverified_evidence", path: "/writes/0/input/evidence" },
+  );
+}
+
+async function checkStructuralRollback(
+  kernel: ReturnType<typeof buildKernel>,
+  api: Operations,
+  evidence: StructuralEvidence,
+  input: Awaited<ReturnType<typeof writeStatesAndTransition>>,
+) {
+  const links = await readLinks(kernel, "orders-machine");
+  await assertRolledBackWith(
+    api,
+    "failed-batch",
+    {
+      writes: [
+        {
+          type: "state",
+          action: "create",
+          label: "state",
+          input: { name: "Rolled back state", ownerId: "orders-machine", evidence },
+        },
+        {
+          type: "transition",
+          action: "create",
+          input: {
+            ...input,
+            name: "Rolled back transition",
+            ownerId: "other-machine",
+            evidence,
+            requiredRelations: { ...input.requiredRelations, "transition-from": ["@local:state:state"] },
+          },
+        },
+      ],
+    },
+    { code: "invalid_target_owner", path: "/writes/1/input/requiredRelations/transition-from" },
+  );
+  assert.deepEqual(await readLinks(kernel, "orders-machine"), links);
+  await assertAbsent(api, "state.list", "name", ["Wrong owner", "Unverified state", "Rolled back state"]);
+  await assertAbsent(api, "transition.list", "name", ["Wrong transition owner", "Rolled back transition"]);
+}
+
+async function writeCriterionAndTestCase(
+  kernel: ReturnType<typeof buildKernel>,
+  api: Operations,
+  citation: Extract<Grounding, { kind: "citation" }>,
+) {
+  const grounding = { ...citation, kind: "structural" as const };
+  const testCase = await commitGrounded(api, "ship-test", {
+    type: "test-case",
+    input: { name: "Ships a queued order", ownerId: "structural-file" },
+    grounding,
+  });
+  await assertLinks(kernel, testCase.id, { "code.test-case-file": "structural-file" });
+  const criterion = await commitGrounded(api, "ship-criterion", {
+    type: "acceptance-criterion",
+    input: {
+      statement: "A queued order is marked Shipped after dispatch.",
+      status: "draft",
+      requiredRelations: { verifies: ["orders-requirement"] },
+    },
+    grounding: citation,
+  });
+  await assertLinks(kernel, criterion.id, { verifies: "orders-requirement" });
+}
+
+void test("graph.write validates structural citations, scoped keys and required targets atomically", async () => {
+  const kernel = buildKernel(WORKSPACE_ID);
+  await kernel.start();
+  try {
+    const citation = await seedSourceFile(
+      kernel,
+      "structural-file",
+      "An order moves from Queued to Shipped.",
+      "order.ts",
+    );
+    await seedStructuralNodes(kernel, [
+      { id: "orders-machine", entityType: "state-machine" },
+      { id: "other-machine", entityType: "state-machine" },
+      { id: "hidden-machine", entityType: "state-machine", validFrom: "2099-01-01T00:00:00.000Z" },
+      { id: "orders-requirement", entityType: "requirement", status: "active" },
+    ]);
+    await kernel.use(operations, async (api) => {
+      const grounding = { ...citation, kind: "structural" as const };
+      const input = await writeStatesAndTransition(kernel, api, grounding);
+      await writeCriterionAndTestCase(kernel, api, citation);
+      await checkInvalidStructures(api, grounding, input);
+      await checkStructuralRollback(kernel, api, grounding, input);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});

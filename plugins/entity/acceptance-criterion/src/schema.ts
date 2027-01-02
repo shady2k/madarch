@@ -66,6 +66,10 @@ export const schema = {
     },
   },
   key: ["identifier"],
+  grounding: {
+    strictAutomationDraft: true,
+    blocks: [{ field: "statement", kind: "field", required: true }],
+  },
   relations: {
     exact: [
       ...verifiableTargets.map(
@@ -77,7 +81,7 @@ export const schema = {
           }) as const,
       ),
     ],
-    out: ["verifies"],
+    out: ["verifies", "has-statement"],
     in: ["checks"],
     required: {
       verifies: { target: verifiableTargets, count: 1 },

@@ -8,6 +8,8 @@
   "rel-checks:inverse": "Проверяется тестом",
   "rel-verifies:forward": "Проверяет",
   "rel-verifies:inverse": "Проверяется",
+  "rel-has-statement:forward": "Содержит утверждение",
+  "rel-has-statement:inverse": "Утверждение для",
   "space": "Сущности",
   "title": "Критерий приёмки",
   "field-identifier-purpose": "Уникальный код критерия приёмки.",

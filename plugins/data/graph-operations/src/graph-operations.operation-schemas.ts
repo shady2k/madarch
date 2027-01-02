@@ -1,4 +1,5 @@
 import {
+  citationGroundingSchema,
   EVENT_LIST_CATEGORIES,
   EVENT_LIST_CURSOR,
   EVENT_LIST_LIMIT,
@@ -188,21 +189,14 @@ const groundedCreateSchema = {
           required: ["kind", "id"],
           properties: { kind: { type: "string", enum: ["quote-ref"] }, id: nonEmpty },
         },
-        {
-          ...closed,
-          description: "Verified file or document excerpt. The id references the existing source node.",
-          required: ["kind", "id", "source", "path", "commitSha", "lineStart", "lineEnd", "digest"],
-          properties: {
-            kind: { type: "string", enum: ["citation"] },
-            id: nonEmpty,
-            source: nonEmpty,
-            path: nonEmpty,
-            commitSha: nonEmpty,
-            lineStart: { type: "integer", minimum: 1 },
-            lineEnd: { type: "integer", minimum: 1 },
-            digest: { type: "string", pattern: GRAPH_WRITE_PATTERNS.digest.source },
-          },
-        },
+        citationGroundingSchema(
+          "citation",
+          "Verified file or document excerpt. The id references the existing source node.",
+        ),
+        citationGroundingSchema(
+          "structural",
+          "Verified excerpt for a schema-declared structural entity and its generated links. Supply ownerId and requiredRelations as declared by the type.",
+        ),
       ],
     },
   },
