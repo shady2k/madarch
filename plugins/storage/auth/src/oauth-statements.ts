@@ -28,3 +28,8 @@ export const REVOKE_GRANT = `UPDATE auth_oauth_grants SET revoked_at = COALESCE(
 export const REVOKE_GRANT_ACCESS = `UPDATE auth_access_tokens SET revoked_at = COALESCE(revoked_at, clock_timestamp()) WHERE grant_id = $1`;
 export const REVOKE_GRANT_REFRESH = `UPDATE auth_refresh_tokens SET revoked_at = COALESCE(revoked_at, clock_timestamp()) WHERE grant_id = $1`;
 export const FIND_TOKEN_GRANT = `SELECT g.id FROM auth_oauth_grants g WHERE g.client_id = $2::uuid AND (EXISTS (SELECT 1 FROM auth_access_tokens a WHERE a.grant_id = g.id AND a.secret_hash = $1) OR EXISTS (SELECT 1 FROM auth_refresh_tokens r WHERE r.grant_id = g.id AND r.secret_hash = $1)) FOR UPDATE OF g`;
+
+export const INSPECT_ACCESS = `SELECT a.grant_id, a.revoked_at, a.expires_at, g.workspace_id, g.revoked_at AS grant_revoked_at,
+  c.id AS client_id, c.name AS client_name
+  FROM auth_access_tokens a JOIN auth_oauth_grants g ON g.id = a.grant_id
+  JOIN auth_oauth_clients c ON c.id = g.client_id WHERE a.secret_hash = $1`;

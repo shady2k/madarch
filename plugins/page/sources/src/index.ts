@@ -1,3 +1,4 @@
+import { connectionsListOperation } from "@madarch/contract-fill";
 import { pageLocales, t } from "./messages.ts";
 import { uiPlugin, type UiToken } from "@madarch/contract-ui";
 
@@ -21,7 +22,7 @@ export function createSources() {
         title: t("title"),
         locales: pageLocales,
         route: { prefix: "sources" },
-        nav: { icon: "folder", section: "top", anyOperation: ["connections.list"] },
+        nav: { icon: "folder", section: "top", anyOperation: [connectionsListOperation.name] },
         nodes: [{ componentId: "page.sources", instanceId: "sources-main" }],
       },
     },

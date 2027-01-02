@@ -3,9 +3,11 @@ import { record } from "./helpers.ts";
 import type { UiNavigationView, UiNavPage } from "./page.ts";
 import { parseTarget, targetHref } from "./target.ts";
 
+type NavValue = string | number | boolean | null | undefined | readonly NavValue[] | { readonly [key: string]: NavValue };
+
 export const DEFAULT_COLLECTION_VIEW = "default";
 
-function readView(candidate: unknown): UiNavigationView | undefined {
+function readView(candidate: NavValue): UiNavigationView | undefined {
   const view = record(candidate);
   if (typeof view?.key !== "string" || !view.key.trim() || typeof view.labelKey !== "string") return undefined;
   const settings = record(view.settings) as UiNavigationView["settings"] | undefined;
@@ -16,11 +18,11 @@ function navigationNodes(pages: readonly UiNavPage[] | undefined) {
   return (pages ?? []).flatMap(({ page }) => page.nodes);
 }
 
-function collectViews(out: Map<string, UiNavigationView[]>, operation: string, binding: unknown): void {
+function collectViews(out: Map<string, UiNavigationView[]>, operation: string, binding: NavValue): void {
   const views = record(record(binding)?.navigation)?.views;
   if (!Array.isArray(views)) return;
   const entries = out.get(operation) ?? [];
-  for (const candidate of views as unknown[]) {
+  for (const candidate of views as NavValue[]) {
     const view = readView(candidate);
     if (view && !entries.some(({ key }) => key === view.key)) entries.push(view);
   }
@@ -33,7 +35,8 @@ export function readNavigationViews(
   const out = new Map<string, UiNavigationView[]>();
   for (const { props } of navigationNodes(pages)) {
     const collections = record(record(props?.catalog)?.collections ?? props?.collections);
-    for (const [operation, binding] of Object.entries(collections ?? {})) collectViews(out, operation, binding);
+    for (const [operation, binding] of Object.entries(collections ?? {}))
+      collectViews(out, operation, binding as NavValue);
   }
   return out;
 }
@@ -51,7 +54,7 @@ export function navigationViewLabel(pages: readonly UiNavPage[] | undefined, key
 }
 
 function catalogAreaId(catalog: ReturnType<typeof record>, operation: string): string | undefined {
-  const areas: readonly unknown[] = Array.isArray(catalog?.areas) ? catalog.areas : [];
+  const areas: readonly NavValue[] = Array.isArray(catalog?.areas) ? (catalog.areas as NavValue[]) : [];
   const area = areas
     .map(record)
     .find((candidate) =>

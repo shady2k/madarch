@@ -15,7 +15,7 @@ export function useRunEvents(
     const invalidate = () => {
       if (!signal.aborted) refresh((version) => version + 1);
     };
-    const listener = (payload: unknown) => {
+    const listener: Parameters<typeof subscribe>[2] = (payload) => {
       if (!runId || record(payload)?.runId === runId) invalidate();
     };
     const onReady = (source: "snapshot" | "stream") => {

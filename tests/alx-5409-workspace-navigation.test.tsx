@@ -10,6 +10,7 @@ import type {
   WorkspaceNavigation,
 } from "../packages/contracts/ui/src/index.ts";
 import { createComponentLookup, UiRuntimeContext } from "../plugins/interface/web/src/react-registry.tsx";
+import { buildNavigationOptions } from "../plugins/page/settings/src/navigation-options.ts";
 import AlertPlugin from "../plugins/ui/alert/src/browser.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import CardPlugin from "../plugins/ui/card/src/browser.tsx";
@@ -323,5 +324,17 @@ test("renders English labels and status when the interface language is English",
     expect(byText(view.host, "Save").disabled).toBe(true);
   } finally {
     view.stop();
+  }
+});
+
+test("uses a localized label for a saved view whose operation is unavailable", () => {
+  language = "ru";
+  installLocalization(i18n);
+  try {
+    const view = { operation: "product.list", view: "default" };
+    const options = buildNavigationOptions(context, { pages: [], views: [view] });
+    expect(options.views).toEqual([{ ...view, label: "Недоступное представление" }]);
+  } finally {
+    installLocalization(undefined);
   }
 });

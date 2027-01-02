@@ -1,7 +1,8 @@
+import { PublicOperationError } from "@madarch/contract-operations";
 import { readSnapshot, type Access, type Edge, type RecordData, type Runtime, type Snapshot } from "./graph.ts";
 import { edgeId, requiredEdgeId } from "./identity.ts";
 import { checkId } from "./relations.ts";
-import { sameProps, type EntitySchema } from "./schema.ts";
+import { sameProps, string, type EntitySchema } from "./schema.ts";
 
 type Meta = { updatedAt: string; updatedBy: string };
 type RequiredRules = NonNullable<EntitySchema["relations"]["required"]>;
@@ -16,7 +17,7 @@ function parseTargets(input: RecordData, rules: RequiredRules) {
     if (raw === undefined) throw new Error(`Missing required relation: ${type}`);
     if (!Array.isArray(raw) || raw.length !== rule.count)
       throw new Error(`Expected ${String(rule.count)} target(s) for ${type}`);
-    const ids = Array.from(raw, checkId);
+    const ids = Array.from(raw, (target) => checkId(string(target)));
     if (new Set(ids).size !== ids.length) throw new Error(`Duplicate targets for ${type}`);
     return ids.map((toId, slot) => ({ type, rule, toId, slot }));
   });
@@ -65,7 +66,14 @@ const targetTypes = (spec: RequiredRule) => (typeof spec.target === "string" ? [
 function checkTargetNode(type: string, toId: string, spec: RequiredRule, nodes: Snapshot["nodes"], fromId: string) {
   const allowed = targetTypes(spec);
   if (fromId === toId || !allowed.includes(nodes.get(toId)?.entityType ?? ""))
-    throw new Error(`Expected a ${allowed.join("|")} target for ${type}`);
+    throw new PublicOperationError("validation", undefined, [
+      {
+        code: "invalid_required_target",
+        path: `/requiredRelations/${type}`,
+        message: `Expected a visible ${allowed.join(" or ")} target.`,
+        fix: "Select an existing target of an allowed type.",
+      },
+    ]);
 }
 function checkTargetOwner(
   type: string,
@@ -77,7 +85,14 @@ function checkTargetOwner(
 ) {
   const link = membership ? edges.get(membership) : undefined;
   if (spec.targetOwnerRelation && !matchesOwner(link, toId, owner, spec.targetOwnerRelation))
-    throw new Error(`Target for ${type} must belong to the same owner`);
+    throw new PublicOperationError("validation", undefined, [
+      {
+        code: "invalid_target_owner",
+        path: `/requiredRelations/${type}`,
+        message: "The target must belong to the same owner.",
+        fix: "Select a target that already belongs to the owner supplied in ownerId.",
+      },
+    ]);
 }
 function checkTargets({ planned }: Plan, { nodes, edges }: Snapshot, fromId: string, owner?: string) {
   for (const { type, toId, rule, membership } of planned) {

@@ -1,3 +1,5 @@
+import { migrateWorkspace } from "../apps/madarch/src/workspace-migration.ts";
+import { startOperations as start } from "../test-support/start-flow-operations.ts";
 import { createWorkspaceStore } from "../plugins/platform/workspace/src/store.ts";
 import fs from "node:fs";
 import os from "node:os";
@@ -59,12 +61,21 @@ function makeHost(permissions: string[], workspaceId = "") {
 
 const START_AVAILABLE = new Set([
   "graph",
+  "source.git",
+  "source.worktree",
+  "statement",
+  "quote",
+  "block",
+  "product",
+  "milestone",
   "task",
+  "defect",
+  "person",
   "adr",
   "diagram",
   "component",
   "service",
-  "dev-workspace",
+  "tracker",
   "data-collection",
   "data-query",
   "saved-view",
@@ -118,23 +129,18 @@ void test("operations separates app-scope from workspace-scope and keeps workspa
   try {
     await kernel.use(operations, async (ops) => {
       const before = ops.list();
-      assert.ok(before.includes("workspace.create") && before.includes("workspace.open"));
-      assert.ok(before.includes("workspace.list") && before.includes("marketplace.list"));
-      assert.ok(!before.includes("workspace.update-plugins") && !before.includes("marketplace.enable"));
-      await assert.rejects(ops.invoke("workspace.update-plugins", { enable: ["task"] }), /Operation not found/);
-      await assert.rejects(ops.invoke("marketplace.enable", { id: "task" }), /Operation not found/);
-      const created = (await ops.invoke("workspace.create", { name: "Alpha", template: "dev-workspace" })) as {
-        outcome: string;
-        value: { id: string };
-      };
+      assert.ok(before.includes(start.create.name) && before.includes(start.open.name));
+      assert.ok(before.includes(start.list.name) && before.includes(start.catalog.name));
+      assert.ok(!before.includes(start.plugins.name) && !before.includes(start.enable.name));
+      await assert.rejects(start.plugins.call(ops, { enable: ["task"] }), /Operation not found/);
+      await assert.rejects(start.enable.call(ops, { id: "task" }), /Operation not found/);
+      const created = await start.create.call(ops, { name: "Alpha", template: "tracker" });
       assert.deepEqual({ o: created.outcome, id: created.value.id }, { o: "committed", id: "alpha" });
-      assert.ok(ops.list().includes("workspace.update-plugins"));
-      assert.ok(
-        Array.isArray(((await ops.invoke("workspace.list", undefined)) as { workspaces: unknown[] }).workspaces),
-      );
+      assert.ok(ops.list().includes(start.plugins.name));
+      assert.ok(Array.isArray((await start.list.call(ops, undefined)).workspaces));
       host.setPrincipal("");
       assert.deepEqual(ops.list(), []);
-      await assert.rejects(ops.invoke("workspace.list", {}), /Operation not found/);
+      await assert.rejects(start.list.call(ops, {}), /Operation not found/);
     });
   } finally {
     await kernel.stop();
@@ -149,7 +155,7 @@ void test("workspace plugin persists workspaces, switches, and remembers last wo
     const storage = createWorkspaceStorage();
     const store1 = createWorkspaceStore(storage.storage, file);
     const first = store1.create({ name: "First Space", plugins: ["task"] });
-    const second = store1.create({ name: "Second Space", template: "dev-workspace" });
+    const second = store1.create({ name: "Second Space", template: "tracker" });
     assert.equal(store1.lastWorkspaceId(), second.id);
     store1.open(first.id);
     assert.equal(store1.lastWorkspaceId(), first.id);
@@ -159,6 +165,38 @@ void test("workspace plugin persists workspaces, switches, and remembers last wo
       [store2.lastWorkspaceId(), store2.list().length, store2.get(first.id)?.plugins],
       [first.id, 2, ["adr", "diagram"]],
     );
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+void test("workspace store preserves custom selections and persists Tracker migration", () => {
+  const dir = makeTempDir("madarch-tracker-migration-");
+  const file = path.join(dir, "workspaces.json");
+  try {
+    const storage = createWorkspaceStorage().storage;
+    const navigation = { pages: ["catalog"], views: [{ operation: "adr.list", view: "board" }] };
+    const raw = createWorkspaceStore(storage, file).create({
+      name: "Existing space",
+      template: "dev-workspace",
+      plugins: ["graph", "task", "dev-workspace", "adr"],
+      navigation,
+    });
+    storage.transact(file, (state) => {
+      state.workspaces = [{ ...raw, disabledPlugins: ["source.worktree", "diagram"] }];
+    });
+    const store = createWorkspaceStore(storage, file, undefined, migrateWorkspace);
+    const migrated = store.get(raw.id);
+    assert.ok(migrated);
+    assert.equal(migrated.template, "tracker");
+    assert.ok(migrated.plugins.includes("adr"));
+    assert.ok(migrated.plugins.includes("product"));
+    assert.ok(migrated.plugins.includes("defect"));
+    assert.ok(!migrated.plugins.includes("source.worktree"));
+    assert.deepEqual(migrated.disabledPlugins, ["source.worktree", "diagram"]);
+    assert.deepEqual(migrated.navigation, navigation);
+    store.open(raw.id);
+    assert.deepEqual(createWorkspaceStore(storage, file).get(raw.id), migrated);
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
@@ -203,10 +241,7 @@ void test("marketplace reads metadata without executing disabled plugin code and
   await kernel.start();
   try {
     await kernel.use(operations, async (ops) => {
-      const cat = (await ops.invoke("marketplace.list", undefined)) as {
-        templates: { id: string }[];
-        plugins: { id: string }[];
-      };
+      const cat = await start.catalog.call(ops, undefined);
       assert.deepEqual(
         cat.templates.map((t) => t.id),
         ["starter"],
@@ -216,16 +251,16 @@ void test("marketplace reads metadata without executing disabled plugin code and
         ["poison"],
       );
       assert.equal(fs.existsSync(poisonFile), false);
-      await ops.invoke("marketplace.add-source", { id: "community", url: extIndex, label: "Community" });
-      assert.ok(JSON.stringify(await ops.invoke("marketplace.list", { kind: null })).includes("ext-plugin"));
+      await start.addSource.call(ops, { id: "community", url: extIndex, label: "Community" });
+      assert.ok(JSON.stringify(await start.catalog.call(ops, { kind: null })).includes("ext-plugin"));
       const ws = store.create({ name: "Catalog Space" });
       host.setWorkspace(ws.id);
-      await assert.rejects(ops.invoke("workspace.update-plugins", { template: "starter" }), /Operation failed/);
-      await assert.rejects(ops.invoke("workspace.update-plugins", { enable: ["ext-plugin"] }), /Operation failed/);
+      await assert.rejects(start.plugins.call(ops, { template: "starter" }), /Operation failed/);
+      await assert.rejects(start.plugins.call(ops, { enable: ["ext-plugin"] }), /Operation failed/);
       assert.deepEqual(store.get(ws.id)?.plugins, []);
       fs.writeFileSync(extIndex, JSON.stringify({ plugins: [{ id: "poison" }] }));
-      await assert.rejects(ops.invoke("marketplace.list", { kind: "templates" }), /Operation failed/);
-      await assert.rejects(ops.invoke("workspace.update-plugins", { enable: ["poison"] }), /Operation failed/);
+      await assert.rejects(start.catalog.call(ops, { kind: "templates" }), /Operation failed/);
+      await assert.rejects(start.plugins.call(ops, { enable: ["poison"] }), /Operation failed/);
       assert.deepEqual(store.get(ws.id)?.plugins, []);
       assert.equal(fs.existsSync(poisonFile), false);
     });
@@ -244,9 +279,9 @@ void test("marketplace grants cannot change workspace settings", async () => {
   await kernel.start();
   try {
     await kernel.use(operations, async (ops) => {
-      assert.ok(ops.list().includes("marketplace.list"));
-      await assert.rejects(ops.invoke("marketplace.enable", { id: "starter" }), /Operation not found/);
-      await assert.rejects(ops.invoke("workspace.update-plugins", { template: "starter" }), /Operation not found/);
+      assert.ok(ops.list().includes(start.catalog.name));
+      await assert.rejects(start.enable.call(ops, { id: "starter" }), /Operation not found/);
+      await assert.rejects(start.plugins.call(ops, { template: "starter" }), /Operation not found/);
       assert.deepEqual(store.get("private")?.plugins, []);
     });
   } finally {

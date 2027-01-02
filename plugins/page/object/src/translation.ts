@@ -1,4 +1,4 @@
-import type { UiComponentContext } from "@madarch/contract-ui";
+import { record, type JsonObject, type UiComponentContext } from "@madarch/contract-ui";
 import {
   parseOverlay,
   parseSettings,
@@ -57,12 +57,12 @@ async function isEntryStale(entry: FieldTranslationEntry, source: string, conten
 }
 
 async function resolveEntries(
-  rawEntity: Readonly<Record<string, unknown>>,
+  rawEntity: JsonObject,
   entries: Readonly<Record<string, FieldTranslationEntry>>,
   contentLanguage: string,
   translatableFields: readonly string[],
 ) {
-  const display: Record<string, unknown> = { ...rawEntity };
+  const display = { ...rawEntity };
   const [freshFields, staleFields]: [string[], string[]] = [[], []];
   const allowAll = translatableFields.length === 0;
   for (const [field, entry] of Object.entries(entries)) {
@@ -77,12 +77,7 @@ async function resolveEntries(
   return { display, freshFields, staleFields };
 }
 
-async function safeInvoke(
-  ctx: UiComponentContext,
-  name: string,
-  input: Readonly<Record<string, unknown>>,
-  signal: AbortSignal,
-): Promise<unknown> {
+async function safeInvoke(ctx: UiComponentContext, name: string, input: JsonObject, signal: AbortSignal) {
   try {
     return await ctx.invoke(name, input, signal);
   } catch {
@@ -112,12 +107,12 @@ async function loadOverlayState(
   context: UiComponentContext,
   prefix: string,
   refId: string,
-  rawEntity: Readonly<Record<string, unknown>>,
+  rawEntity: JsonObject,
   cfg: { contentLanguage: string; targetLang: string; translatableFields: readonly string[] },
   signal: AbortSignal,
 ) {
   const raw = await safeInvoke(context, `${prefix}.translation.read`, { id: refId, locale: cfg.targetLang }, signal);
-  const overlay = parseOverlay(raw, cfg.targetLang);
+  const overlay = parseOverlay(record(raw), cfg.targetLang);
   if (!overlay || !Object.keys(overlay.entries).length)
     return {
       translation: emptyState("missing", cfg.contentLanguage, cfg.targetLang, cfg.translatableFields),
@@ -141,19 +136,19 @@ export async function loadObjectTranslation(
   context: UiComponentContext,
   prefix: string,
   refId: string,
-  rawEntity: Readonly<Record<string, unknown>>,
-  rawSchema: Readonly<Record<string, unknown>>,
+  rawEntity: JsonObject,
+  rawSchema: JsonObject,
   readingLang: string | undefined,
   signal: AbortSignal,
 ): Promise<{
   readonly translation: ObjectTranslationState;
-  readonly displayEntity: Readonly<Record<string, unknown>>;
+  readonly displayEntity: JsonObject;
 }> {
   const targetLang = canonicalLocale(readingLang);
   const translatableFields = readTranslatableFields(rawSchema);
   const none = { translation: NO_TRANSLATION, displayEntity: rawEntity };
   if (!targetLang || !hasOps(context, prefix)) return none;
-  const settings = parseSettings(await safeInvoke(context, "workspace.translation-settings", {}, signal));
+  const settings = parseSettings(record(await safeInvoke(context, "workspace.translation-settings", {}, signal)));
   if (!settings) return none;
   const { contentLanguage, translationLanguages } = settings;
   if (sameLocale(targetLang, contentLanguage))

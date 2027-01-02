@@ -56,7 +56,7 @@ test("markdown batch emits separate number, heading, and localized status", () =
   );
   const intent = batch.intents.find((item) => item.intent === "entity" && item.entityKind === "doc.adr");
   expect(intent?.intent).toBe("entity");
-  const fields = intent?.intent === "entity" ? (intent.fields as Record<string, unknown>) : {};
+  const fields = intent?.intent === "entity" ? intent.fields : {};
   expect([fields.identifier, fields.title, fields.status, fields.context, fields.decision]).toEqual([
     "ADR-0007",
     "Граница модулей",

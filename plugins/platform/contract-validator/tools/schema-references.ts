@@ -1,4 +1,6 @@
-type Validate = (schema: unknown, path: string, atRoot: boolean) => void;
+import { isJsonObject, type JsonData } from "../src/json-data.ts";
+
+type Validate = (schema: JsonData | undefined, path: string, atRoot: boolean) => void;
 
 // Raw fragment names only: no URI encoding, pointer escapes, or nested targets.
 const DEFINITION_NAME = /^[A-Za-z_][A-Za-z0-9_-]*(?![\s\S])/u;
@@ -9,17 +11,17 @@ function isSimpleName(name: string): boolean {
   return DEFINITION_NAME.test(name) && !RESERVED_NAMES.has(name);
 }
 
-function readDefinitions(raw: unknown, path: string): ReadonlyMap<string, unknown> {
+function readDefinitions(raw: JsonData | undefined, path: string): ReadonlyMap<string, JsonData | undefined> {
   if (raw === undefined) return new Map();
-  if (raw === null || typeof raw !== "object" || Array.isArray(raw)) throw new Error(`${path} must be an object map`);
-  const entries = Object.entries(raw as Record<string, unknown>);
+  if (!isJsonObject(raw)) throw new Error(`${path} must be an object map`);
+  const entries = Object.entries(raw);
   for (const [name] of entries) {
     if (!isSimpleName(name)) throw new Error(`${path}.${name} must use a simple definition name`);
   }
   return new Map(entries);
 }
 
-function targetName(ref: unknown, path: string): string {
+function targetName(ref: JsonData | undefined, path: string): string {
   if (typeof ref === "string" && ref.startsWith(PREFIX)) {
     const name = ref.slice(PREFIX.length);
     if (isSimpleName(name)) return name;
@@ -27,7 +29,7 @@ function targetName(ref: unknown, path: string): string {
   throw new Error(`${path} must reference a simple local #/definitions/ name`);
 }
 
-export function createReferences(raw: unknown, path: string, validate: Validate) {
+export function createReferences(raw: JsonData | undefined, path: string, validate: Validate) {
   const definitions = readDefinitions(raw, path);
   const visiting = new Set<string>();
   // A definition checked as a child may still be forbidden in root position.
@@ -45,7 +47,7 @@ export function createReferences(raw: unknown, path: string, validate: Validate)
   }
 
   return {
-    follow(ref: unknown, origin: string, atRoot: boolean) {
+    follow(ref: JsonData | undefined, origin: string, atRoot: boolean) {
       check(targetName(ref, origin), atRoot, origin);
     },
     checkAll() {

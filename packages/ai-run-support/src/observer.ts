@@ -1,4 +1,14 @@
 import type * as A from "@madarch/contract-ai";
+export type RedactableValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly RedactableValue[]
+  | { readonly [key: string]: RedactableValue };
+type RedactableRecord = Readonly<Record<string, RedactableValue>>;
+type JsonSerializable = { toJSON?: () => RedactableValue };
 const SK_BASE =
   "password|passwd|passphrase|secret|authorization|proxy-authorization|api[_-]?key|cookie|credential|private[_-]?key|(?:access|auth|refresh|session|mcp|id|api|bearer|csrf|secret)[_-]?token|bearer|capability|grant";
 const SK = new RegExp(`(?:${SK_BASE}|^token$|[_.-]token$)`, "i");
@@ -15,15 +25,15 @@ const redactString = (s: string): string =>
     .replace(SV_KV, "$1[REDACTED]")
     .replace(SV_TOK, "[REDACTED]");
 const toJsonStr = (v: object) => {
-  const tj = (v as { toJSON?: unknown }).toJSON;
-  const o = typeof tj === "function" ? (tj as () => unknown).call(v) : undefined;
+  const tj = (v as JsonSerializable).toJSON;
+  const o = typeof tj === "function" ? tj.call(v) : undefined;
   return typeof o === "string" ? redactString(o) : undefined;
 };
 function redactStr(v: string, seen: WeakSet<object>, depth: number): string {
   const t = v.trim();
   if (depth < 8 && (t.startsWith("{") || t.startsWith("["))) {
     try {
-      const p: unknown = JSON.parse(t);
+      const p = JSON.parse(t) as RedactableValue;
       if (p && typeof p === "object") return JSON.stringify(redactValue(p, seen, depth + 1));
     } catch {
       /* not JSON */
@@ -31,16 +41,16 @@ function redactStr(v: string, seen: WeakSet<object>, depth: number): string {
   }
   return redactString(v);
 }
-function redactObj(v: object, seen: WeakSet<object>, depth: number): unknown {
+function redactObj(v: object, seen: WeakSet<object>, depth: number): RedactableValue {
   if (seen.has(v)) return "[Circular]";
   const j = toJsonStr(v);
   if (j !== undefined) return j;
   seen.add(v);
-  if (Array.isArray(v)) return v.map((i) => redactValue(i, seen, depth + 1));
-  const map = ([k, i]: [string, unknown]) => [k, SK.test(k) ? "[REDACTED]" : redactValue(i, seen, depth + 1)];
-  return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(map));
+  if (Array.isArray(v)) return (v as readonly RedactableValue[]).map((i) => redactValue(i, seen, depth + 1));
+  const map = ([k, i]: [string, RedactableValue]) => [k, SK.test(k) ? "[REDACTED]" : redactValue(i, seen, depth + 1)];
+  return Object.fromEntries(Object.entries(v as RedactableRecord).map(map)) as RedactableRecord;
 }
-export function redactValue(v: unknown, seen = new WeakSet(), depth = 0): unknown {
+export function redactValue(v: RedactableValue | object, seen = new WeakSet(), depth = 0): RedactableValue {
   if (typeof v === "string") return redactStr(v, seen, depth);
   return v && typeof v === "object" ? redactObj(v, seen, depth) : v;
 }
@@ -133,7 +143,8 @@ export function createDispatcher(
       return;
     }
     const safe = Object.freeze({
-      ...(redactValue(d) as typeof d),
+      ...(redactValue(d) as RedactableRecord),
+      kind: d.kind,
       runId,
       sequence: ++st.seq,
       timestamp: new Date().toISOString(),

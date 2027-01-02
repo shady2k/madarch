@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
+import { graph, graphStorage } from "../packages/contracts/graph/src/index.ts";
+import { deleteEntity } from "../packages/entity-runtime/src/delete.ts";
+import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
+import type { EntityOperationSpec } from "../packages/entity-runtime/src/operations.ts";
 import type { OperationProvider } from "../packages/contracts/operations/src/index.ts";
 import { buildEntityWiring } from "../apps/madarch/src/entities.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -44,39 +48,77 @@ void test("pre-delete receipts replay without reading or rewriting the graph", a
   });
 });
 
+void test("entity delete requires a checked version before writing to the graph", async () => {
+  const plugins = [createMemoryGraphStorage(), createGraph()];
+  const grants = Object.fromEntries(
+    plugins.map(({ manifest: m }) => [m.id, { read: m.requires, provide: m.provides }]),
+  );
+  const kernel = createKernel({ plugins, grants });
+  await kernel.start();
+  try {
+    const fact = { kind: "node", value: { id: "target", entityType: "fixture", version: 1 } };
+    const row = { id: "node:target", fact, validFrom: "2026-01-01T00:00:00Z" };
+    const seed = await kernel.use(graphStorage, (storage) =>
+      storage.transaction(scope, signal, (tx) => tx.upsert([row])),
+    );
+    assert.equal(seed.outcome, "committed");
+    await kernel.use(graph, async (backend) => {
+      const remove = deleteEntity(
+        { graph: backend, signal, scope: () => scope, now: () => "2027-01-01" },
+        { prefix: "fixture" },
+      );
+      const input = { id: "target", requestId: "delete" };
+      for (const expectedVersion of [undefined, "1", 0, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
+        assert.throws(() => remove({ ...input, expectedVersion }, { scope, signal }), /Invalid expectedVersion/);
+      }
+      assert.equal((await remove({ ...input, expectedVersion: 1 }, { scope, signal })).outcome, "committed");
+      assert.deepEqual((await backend.read(scope, { ids: [row.id] }, signal)).items, []);
+    });
+  } finally {
+    await kernel.stop();
+  }
+});
+
 for (const [template, expected] of [
-  ["product-management", ["adr.delete", "diagram.delete", "rule.delete", "statement.delete", "use-case.delete"]],
-  ["dev-workspace", ["adr.delete", "diagram.delete"]],
+  [
+    "product-management",
+    ["adr.delete", "diagram.delete", "rule.delete", "statement.delete", "use-case.delete", "user-journey.delete"],
+  ],
+  ["tracker", ["statement.delete"]],
 ] as const) {
   void test(`delete registration in ${template}`, async () => {
     const { plugins, providers, grants } = buildEntityWiring(() => scope, template);
     const fixture = [createMemoryGraphStorage(), createGraph(), ...plugins];
     const kernel = createKernel({
       plugins: fixture,
+      inspectExtensions: ({ name }) =>
+        providers.some(({ token }) => token.name === name) ? entityExtensions : undefined,
       grants: {
         ...grants,
         ...Object.fromEntries(
-          fixture.slice(0, 2).map(({ manifest }) => [
-            manifest.id,
-            {
-              read: manifest.requires,
-              provide: manifest.provides,
-            },
-          ]),
+          fixture.slice(0, 2).map(({ manifest: m }) => [m.id, { read: m.requires, provide: m.provides }]),
         ),
       },
     });
     await kernel.start();
     try {
-      const names = (
-        await Promise.all(
-          providers.map(({ token }) =>
-            kernel.use<OperationProvider, string[]>(token, (p) => p.operations.map((op) => op.name)),
-          ),
-        )
-      ).flat();
-      assert.ok(names.includes("task.update"));
-      assert.deepEqual(names.filter((name) => name.endsWith(".delete")).sort(), expected);
+      const descriptors = await Promise.all(
+        providers.map(async ({ token, prefix }) => ({
+          prefix,
+          operations: await kernel.use<OperationProvider, readonly EntityOperationSpec[]>(token, (p) => p.operations),
+        })),
+      );
+      const operations = descriptors.flatMap((provider) => provider.operations);
+      assert.ok(
+        descriptors.find(({ prefix }) => prefix === "task")?.operations.some((op) => op.recordAction === "update"),
+      );
+      assert.deepEqual(
+        operations
+          .filter((op) => op.recordAction === "delete")
+          .map((op) => op.name)
+          .sort(),
+        expected,
+      );
     } finally {
       await kernel.stop();
     }

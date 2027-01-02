@@ -1,0 +1,32 @@
+{
+  "name": "@madarch/plugin-ui-entity-row",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@madarch/contract-ui": "workspace:*",
+    "react": "19.3.0"
+  },
+  "madarch": {
+    "id": "ui-entity-row",
+    "provides": [
+      {
+        "name": "ui.entity-row",
+        "version": "1.0.0"
+      }
+    ],
+    "locales": {
+      "ru": {
+        "title": "Строка сущности",
+        "description": "Компонент интерфейса «Строка сущности»."
+      },
+      "en": {
+        "title": "Entity row",
+        "description": "Interface component for entity row."
+      }
+    }
+  }
+}

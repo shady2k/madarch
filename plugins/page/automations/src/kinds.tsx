@@ -1,13 +1,18 @@
 import { useEffect, useState } from "react";
-import { localization, messages } from "@madarch/contract-i18n";
+import { localization, lookupLabel, messages } from "@madarch/contract-i18n";
 import { t } from "./messages.ts";
 import {
+  catalogTypeLocation,
   ownerPresentation,
+  loadCollectionCounts,
   type UiAlertProps,
   type UiComponentContext,
   type UiPluginDirectoryItem,
   type UiPluginDirectoryProps,
+  type JsonValue,
 } from "@madarch/contract-ui";
+
+type Json = JsonValue | undefined;
 
 type Op = UiComponentContext["operations"][number];
 function localized(op: Op, key: string): string | undefined {
@@ -18,13 +23,14 @@ function localized(op: Op, key: string): string | undefined {
   if (dictionary === undefined) return undefined;
   return messages(source.namespace, source.locales)(key);
 }
-type KindEntry = { kind: string; label: string; description: string; space: string };
+type KindEntry = { kind: string; label: string; description: string; space: string; collection?: string };
 function kindEntry(op: Op): KindEntry | undefined {
   const { entityKind, collection } = op;
   if (!entityKind || !collection) return undefined;
   const description = localized(op, "description") ?? "";
   return {
     kind: entityKind,
+    collection: op.name,
     label: localized(op, "label") ?? localized(op, "menu") ?? collection.label,
     description,
     space: localized(op, "space") ?? t("types-group"),
@@ -34,33 +40,49 @@ function kindEntries(operations: readonly Op[], selected: readonly string[]): Ki
   const found = new Map<string, KindEntry>();
   for (const op of operations) {
     const entry = kindEntry(op);
-    if (entry && !found.has(entry.kind)) found.set(entry.kind, entry);
+    if (entry && (!found.has(entry.kind) || op.entityType !== undefined)) found.set(entry.kind, entry);
   }
   for (const kind of selected) {
     if (!found.has(kind)) found.set(kind, { kind, label: kind, description: "", space: t("types-group") });
   }
   return [...found.values()];
 }
-function kindGroups(entries: readonly KindEntry[]): readonly UiPluginDirectoryProps["groups"][number][] {
+function kindArea(entry: KindEntry, pages: UiComponentContext["pages"]) {
+  const location = entry.collection && catalogTypeLocation(pages, entry.collection);
+  if (!location || !location.areaId || !location.presentation) return { id: entry.space, title: entry.space };
+  const { namespace, locales } = location.presentation;
+  const title = lookupLabel(namespace, locales, `catalog-area-${location.areaId}`) ?? entry.space;
+  return { id: location.areaId, title };
+}
+
+function kindGroups(
+  entries: readonly KindEntry[],
+  counts: ReadonlyMap<string, number>,
+  pages: UiComponentContext["pages"],
+): readonly UiPluginDirectoryProps["groups"][number][] {
   const groups = new Map<string, UiPluginDirectoryProps["groups"][number]>();
   for (const entry of entries) {
-    const group = groups.get(entry.space) ?? { id: entry.space, title: entry.space, items: [] };
+    const area = kindArea(entry, pages);
+    const group = groups.get(area.id) ?? { ...area, items: [] };
     (group.items as UiPluginDirectoryItem[]).push({
       id: entry.kind,
       label: entry.label,
       description: entry.description,
+      meta: entry.collection ? counts.get(entry.collection) : undefined,
       testId: `kind-${entry.kind}`,
     });
-    groups.set(entry.space, group);
+    groups.set(area.id, group);
   }
   return [...groups.values()];
 }
 function withAbout(
   entries: readonly KindEntry[],
+  counts: ReadonlyMap<string, number>,
+  pages: UiComponentContext["pages"],
   disabled: boolean,
   show: (name: string, description: string) => void,
 ) {
-  return kindGroups(entries).map((group) => ({
+  return kindGroups(entries, counts, pages).map((group) => ({
     ...group,
     items: group.items.map((item) => {
       const entry = entries.find((candidate) => candidate.kind === item.id);
@@ -80,8 +102,8 @@ function withAbout(
 type Props = {
   ctx: UiComponentContext;
   label: string;
-  value: unknown;
-  change: (value: unknown) => void;
+  value: Json;
+  change: (value: Json) => void;
   disabled: boolean;
 };
 type KindDependencies = {
@@ -158,17 +180,17 @@ export function normalizeSelectedKinds(
   }
   return all.filter((id) => expanded.has(id));
 }
-export function normalizeEntityKinds(operations: readonly Op[], value: unknown): unknown {
+export function normalizeEntityKinds(operations: readonly Op[], value: Json): Json {
   if (!Array.isArray(value)) return value;
-  const initial = value.filter((id): id is string => typeof id === "string");
+  const initial = (value as readonly JsonValue[]).filter((id): id is string => typeof id === "string");
   const all = kindEntries(operations, initial).map((entry) => entry.kind);
   const normalized = normalizeSelectedKinds(all, initial, buildKindDependencies(operations));
-  return sameSelection(value, normalized) ? value : normalized;
+  return sameSelection(value, normalized) ? (value as readonly JsonValue[]) : normalized;
 }
-function sameSelection(left: readonly unknown[], right: readonly string[]): boolean {
+function sameSelection(left: readonly JsonValue[], right: readonly string[]): boolean {
   return left.length === right.length && right.every((id, index) => left[index] === id);
 }
-function kindSelection(ctx: UiComponentContext, value: unknown) {
+function kindSelection(ctx: UiComponentContext, value: Json) {
   const initial = Array.isArray(value) ? value.filter((id): id is string => typeof id === "string") : [];
   const entries = kindEntries(ctx.operations, initial);
   const all = entries.map((entry) => entry.kind);
@@ -182,7 +204,7 @@ function formatLabels(entries: readonly KindEntry[], ids: readonly string[]): st
 }
 function kindActions(
   state: ReturnType<typeof kindSelection>,
-  change: (value: unknown) => void,
+  change: (value: Json) => void,
   notify: (message: string) => void,
 ) {
   return {
@@ -201,11 +223,33 @@ function kindActions(
       notify("");
       change(next.length === state.all.length ? undefined : next);
     },
-    clear: () => {
-      notify("");
-      change([]);
+    clear: (ids: readonly string[]) => {
+      const drop = new Set(ids.flatMap((id) => [id, ...transitiveDependents(id, state.deps)]));
+      const removed = state.selected.filter((id) => drop.has(id) && !ids.includes(id));
+      notify(removed.length ? t("dependents-removed", { names: formatLabels(state.entries, removed) }) : "");
+      change(state.selected.filter((id) => !drop.has(id)));
     },
   };
+}
+function useKindCounts(ctx: UiComponentContext) {
+  const { operations, invoke, signal } = ctx;
+  const [counts, setCounts] = useState<ReadonlyMap<string, number>>(new Map());
+  useEffect(() => {
+    const controller = new AbortController();
+    const request = AbortSignal.any([signal, controller.signal]);
+    const collections = operations.filter((op) => op.entityKind && op.collection !== undefined);
+    setCounts(new Map());
+    void loadCollectionCounts(
+      { operations, invoke, signal: request },
+      collections.map((op) => op.name),
+    ).then((next) => {
+      if (!request.aborted) setCounts(next);
+    });
+    return () => {
+      controller.abort();
+    };
+  }, [operations, invoke, signal]);
+  return counts;
 }
 export function KindsField({ ctx, label, value, change, disabled }: Props) {
   const Directory = ctx.component<UiPluginDirectoryProps>("ui.plugin-directory");
@@ -213,16 +257,17 @@ export function KindsField({ ctx, label, value, change, disabled }: Props) {
   const [about, setAbout] = useState("");
   const [notice, setNotice] = useState("");
   const state = kindSelection(ctx, value);
+  const counts = useKindCounts(ctx);
   useEffect(() => {
     if (Array.isArray(value) && !sameSelection(value, state.selected)) change(state.selected);
   }, [value, state.selected, change]);
   const actions = kindActions(state, change, setNotice);
-  const groups = withAbout(state.entries, disabled, (name, description) => {
+  const groups = withAbout(state.entries, counts, ctx.pages, disabled, (name, description) => {
     setAbout(description ? `${name}: ${description}` : name);
   });
   return (
     <div className="grid gap-2">
-      <p className="m-0 text-small font-medium text-ink">{label}</p>
+      <p className="m-0! text-body font-semibold text-ink">{label}</p>
       {notice ? <Alert>{notice}</Alert> : null}
       {about ? <Alert>{about}</Alert> : null}
       <Directory

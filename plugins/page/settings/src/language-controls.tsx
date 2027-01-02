@@ -1,7 +1,8 @@
+import { workspaceUpdateSettingsOperation } from "@madarch/contract-workspace-state";
 import { useId, useRef, useState, type ReactElement } from "react";
 import {
-  invokeFormWrite,
   type UiButtonProps,
+  type UiCollectionMessageProps,
   type UiComponentContext,
   type UiFieldLabelProps,
   type UiFormProps,
@@ -37,9 +38,9 @@ const placeholderKey = (mode: Props["mode"]) =>
   mode === "single" ? "lang-code-placeholder" : mode === "zone" ? "time-zone-example" : "translation-languages-example";
 
 const canSave = (canEdit: boolean, saving: boolean, dirty: boolean) => canEdit && !saving && dirty;
-const saveStatus = (mode: Props["mode"], outcome: string) => {
-  if (mode === "zone") return outcome === "committed" ? t("time-zone-saved") : t("time-zone-save-failed");
-  return outcome === "committed" ? t("lang-saved") : t("lang-save-failed");
+const saveStatus = (mode: Props["mode"], outcome: boolean) => {
+  if (mode === "zone") return outcome ? t("time-zone-saved") : t("time-zone-save-failed");
+  return outcome ? t("lang-saved") : t("lang-save-failed");
 };
 function useEditor({ saved, mode, context, canEdit, onSaved }: Props) {
   const input = useRef<HTMLInputElement>(null);
@@ -56,10 +57,12 @@ function useEditor({ saved, mode, context, canEdit, onSaved }: Props) {
     if (!canSave(canEdit, saving, text !== saved)) return;
     const patch = languagePatch(mode, text);
     setSaving(true);
-    const outcome = await invokeFormWrite(() => context.invoke("workspace.update-settings", patch, context.signal));
+    const outcome = await workspaceUpdateSettingsOperation
+      .call({ invoke: (name, input) => context.invoke(name, input, context.signal) }, patch)
+      .catch(() => false);
     setSaving(false);
     setStatus(saveStatus(mode, outcome));
-    if (outcome === "committed") onSaved();
+    if (outcome) onSaved();
   };
   return { input, draft, status, saving, dirty: draft !== saved, cancel, setDraft, save };
 }
@@ -108,6 +111,7 @@ function EditorActions({ context, state: s }: { context: UiComponentContext; sta
 export function LanguageControls(p: Props): ReactElement {
   const s = useEditor(p);
   const Form = p.context.component<UiFormProps>("ui.form");
+  const Message = p.context.component<UiCollectionMessageProps>("ui.collection-message");
   return (
     <Form
       onSubmit={(e) => {
@@ -117,11 +121,7 @@ export function LanguageControls(p: Props): ReactElement {
     >
       <LanguageField p={p} helpId={useId()} state={s} />
       {p.canEdit && s.dirty ? <EditorActions context={p.context} state={s} /> : null}
-      {s.status ? (
-        <p role="status" className="m-0 text-small text-secondary">
-          {s.status}
-        </p>
-      ) : null}
+      {s.status ? <Message kind="message" text={s.status} className="text-secondary" /> : null}
     </Form>
   );
 }

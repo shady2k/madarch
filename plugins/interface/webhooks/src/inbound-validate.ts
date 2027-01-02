@@ -4,6 +4,8 @@ import type {
   InboundWebhookRequest,
   InboundWebhookResult,
   InboundWebhookRoute,
+  WebhookJson,
+  WebhookPayload,
 } from "./inbound-types.ts";
 import { verifyWebhookSignature, type WebhookSignatureContext } from "./signature.ts";
 
@@ -26,7 +28,8 @@ export function normalizeHeaders(headers: Readonly<Record<string, string>>): Rec
   return out;
 }
 
-const matchesOptional = (actual: unknown, expected: string): boolean => actual === undefined || actual === expected;
+const matchesOptional = (actual: WebhookJson | undefined, expected: string): boolean =>
+  actual === undefined || actual === expected;
 const findForbiddenHeader = (headers: Readonly<Record<string, string>>): string | undefined =>
   Object.keys(headers).find((key) => FORBIDDEN_HEADERS.has(key));
 const isValidHeaderId = (value: string): boolean =>
@@ -101,7 +104,7 @@ export function verifyTimestampAndSignature(
   return { timestamp };
 }
 
-function findForbiddenInArray(items: readonly unknown[], depth: number): string | undefined {
+function findForbiddenInArray(items: readonly WebhookJson[], depth: number): string | undefined {
   for (const item of items) {
     const hit = findForbiddenKey(item, depth + 1);
     if (hit) return hit;
@@ -109,11 +112,11 @@ function findForbiddenInArray(items: readonly unknown[], depth: number): string 
   return undefined;
 }
 
-function findForbiddenKey(value: unknown, depth: number): string | undefined {
+function findForbiddenKey(value: WebhookJson | undefined, depth: number): string | undefined {
   if (depth > MAX_SCAN_DEPTH) return "<depth-limit>";
   if (Array.isArray(value)) return findForbiddenInArray(value, depth);
   if (typeof value !== "object" || value === null) return undefined;
-  const record = value as Record<string, unknown>;
+  const record = value;
   for (const key of Object.getOwnPropertyNames(record)) {
     if (FORBIDDEN_KEYS.has(key.toLowerCase())) return key;
     const nested = findForbiddenKey(record[key], depth + 1);
@@ -122,18 +125,19 @@ function findForbiddenKey(value: unknown, depth: number): string | undefined {
   return undefined;
 }
 
-function decodeJsonObject(rawBytes: Uint8Array): Record<string, unknown> | undefined {
+function decodeJsonObject(rawBytes: Uint8Array): WebhookPayload | undefined {
   try {
-    const decoded: unknown = JSON.parse(DECODER.decode(rawBytes));
+    // JSON.parse validates the recursive JSON grammar; the webhook requires an object root.
+    const decoded = JSON.parse(DECODER.decode(rawBytes)) as WebhookJson;
     if (typeof decoded !== "object" || decoded === null || Array.isArray(decoded)) return undefined;
-    return decoded as Record<string, unknown>;
+    return decoded;
   } catch {
     return undefined;
   }
 }
 
 function checkPayloadBinding(
-  payload: Record<string, unknown>,
+  payload: WebhookPayload,
   route: InboundWebhookRoute,
   deliveryId: string,
   eventType: string,
@@ -158,7 +162,7 @@ export function parseAndValidatePayload(
   route: InboundWebhookRoute,
   deliveryId: string,
   eventType: string,
-): { payload: Record<string, unknown> } | InboundWebhookResult {
+): { payload: WebhookPayload } | InboundWebhookResult {
   const payload = decodeJsonObject(rawBytes);
   if (!payload) return failInbound(400, "INVALID_PAYLOAD", "Webhook body must be a UTF-8 JSON object");
   const forbidden = findForbiddenKey(payload, 0);

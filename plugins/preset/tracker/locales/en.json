@@ -1,0 +1,11 @@
+{
+  "idempotently-seed-starter-tracker-products-milestones-defects-tasks-and-people": "Idempotently seed starter tracker products, milestones, defects, tasks, and people",
+  "return-the-tracker-preset-config": "Return the tracker preset config",
+  "catalog-area-work": "Work",
+  "catalog-section-tasks": "Tasks",
+  "catalog-section-defects": "Defects",
+  "catalog-section-milestones": "Milestones",
+  "catalog-area-context": "Context",
+  "catalog-section-products": "Products",
+  "catalog-section-people": "People"
+}
