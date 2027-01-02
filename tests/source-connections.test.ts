@@ -1,4 +1,6 @@
-import { storedSourceConnections } from "../packages/contracts/source/src/index.ts";
+import { fillConnectionStore } from "../apps/madarch/src/graph-wiring.ts";
+import { createConnections } from "../plugins/platform/fill/src/connections.ts";
+import { storedSourceConnection } from "../packages/contracts/source/src/index.ts";
 import { z } from "zod";
 import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import { defineOperation, type TypedOperation } from "../packages/contracts/operations/src/index.ts";
@@ -18,8 +20,61 @@ void test("stored source connections reject invalid records and preserve connect
     location: "repo",
     inspection: { title: "Repository", branch: null, connectorMetadata: { revision: "main" } },
   };
-  assert.deepEqual(storedSourceConnections.parse([item]), [item]);
-  assert.equal(storedSourceConnections.safeParse([{ ...item, inspection: { title: 42 } }]).success, false);
+  assert.deepEqual(storedSourceConnection.parse(item), item);
+  assert.equal(storedSourceConnection.safeParse({ ...item, inspection: { title: 42 } }).success, false);
+});
+
+function testConnector(removed: string[]) {
+  const unexpected = () => Promise.reject(new Error("Unexpected snapshot"));
+  return {
+    type: { title: {}, field: {} },
+    inspect: () => Promise.resolve({ title: "New" }),
+    snapshot: unexpected,
+    snapshotAt: unexpected,
+    remove(cache: string) {
+      removed.push(cache);
+      return Promise.resolve();
+    },
+  };
+}
+
+void test("connection operations work with a mixed stored list and can remove a damaged record", async () => {
+  const broken = { id: "broken", type: "source.git" };
+  const valid = { id: "valid", type: "source.git", location: "repo", inspection: { title: "Valid" } };
+  let items: ReturnType<Parameters<typeof fillConnectionStore>[0]["list"]> = [broken, valid];
+  const store = fillConnectionStore({
+    list: () => items,
+    update(_workspace, change) {
+      items = change(items);
+      return Promise.resolve();
+    },
+  });
+  const removed: string[] = [];
+  const { provider } = createConnections(
+    { store, enabled: () => true, cachePath: (_workspace, id) => id },
+    new Map([["source.git", testConnector(removed)]]),
+  );
+  const context = {
+    workspaceId: "ws",
+    revision: "1",
+    principal: { id: "owner" },
+    signal: new AbortController().signal,
+  };
+  const invoke = (name: string, input: GraphRow) => {
+    const operation = provider.operations.find((entry) => entry.name === name);
+    assert.ok(operation);
+    return operation.handler(input, context);
+  };
+  assert.deepEqual(
+    sourceList.parse(await invoke(list.name, {})).items.map(({ id }) => id),
+    ["valid"],
+  );
+  await invoke(connect.name, { type: "source.git", location: "new" });
+  assert.equal(items[0], broken);
+  await invoke(remove.name, { id: "broken" });
+  assert.deepEqual(removed, ["broken"]);
+  assert.equal(items.length, 2);
+  assert.equal(items[0], valid);
 });
 
 const folderListing = z.object({

@@ -77,9 +77,11 @@ const storedConnectionShape = z.object({
   }),
 });
 /** Validate persisted records without stripping fields owned by the connector. */
-export const storedSourceConnections = z.array(
-  z.custom<SourceConnection>((value) => storedConnectionShape.safeParse(value).success),
+export const storedSourceConnection = z.custom<SourceConnection>(
+  (value) => storedConnectionShape.safeParse(value).success,
 );
+export const storedSourceConnectionId = storedConnectionShape.pick({ id: true });
+export const storedSourceConnectionKey = storedConnectionShape.pick({ id: true, type: true });
 export interface SourceConnector extends SourceProvider {
   readonly type: SourceType;
   readonly supportsRevision?: boolean;

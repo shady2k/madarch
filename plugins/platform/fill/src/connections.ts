@@ -31,10 +31,9 @@ export interface ConnectionOptions {
   readonly cachePath: (workspace: string, source: string) => string;
   readonly store: {
     list(workspace: string): readonly SourceConnection[];
-    update(
-      workspace: string,
-      change: (items: readonly SourceConnection[]) => readonly SourceConnection[],
-    ): void | Promise<void>;
+    findKey(workspace: string, id: string): Pick<SourceConnection, "id" | "type"> | undefined;
+    append(workspace: string, source: SourceConnection): void | Promise<void>;
+    remove(workspace: string, id: string): void | Promise<void>;
   };
   readonly enabled: (workspace: string, type: string) => boolean;
   readonly folders?: (path: string | undefined, signal: AbortSignal) => Promise<SourceFolderListing>;
@@ -88,11 +87,12 @@ export function createConnections(options: ConnectionOptions, connectors: Readon
     return item;
   }
   async function remove(workspace: string, id: string) {
-    const source = find(workspace, id);
+    const source = options.store.findKey(workspace, id);
+    if (!source) throw new Error("Connect and select a source first");
     const connector = connectors.get(source.type);
     if (!connector) throw new Error("Source type unavailable");
     await connector.remove(options.cachePath(workspace, id));
-    await options.store.update(workspace, (items) => items.filter((item) => item.id !== id));
+    await options.store.remove(workspace, id);
   }
   return {
     provider: providerFor(options, connectors, connectWith(options, connectors, available), remove, available),
@@ -159,7 +159,7 @@ function connectWith(
       signal.throwIfAborted();
       available(workspace, type);
       const source = sourceRecord(id, type, location, inspection, name, branch);
-      await options.store.update(workspace, (items) => [...items, source]);
+      await options.store.append(workspace, source);
       return { outcome: "committed", value: publicItem(source, connectors) };
     } catch (error) {
       await connector.remove(cache).catch(() => undefined);
