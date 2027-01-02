@@ -135,7 +135,6 @@ plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	b4cf14681
 plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/platform/contract-validator/src/json-data.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/platform/contract-validator/src/json-data.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/platform/contract-validator/src/json-data.ts	strict-typing/unknown	d4253d7607a1b77859f18ac8
 plugins/platform/fill/src/executor.ts	strict-typing/string-invoke	876adcedaaff3bef11f3609b
 plugins/platform/fill/src/executor.ts	strict-typing/unknown	336ebe878e0a20f51b447811
 plugins/platform/fill/src/plan.ts	strict-typing/string-operation-filter	a438f4c29f6ec5fbc5825b28
