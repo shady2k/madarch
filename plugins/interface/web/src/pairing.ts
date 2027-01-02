@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { jsonObject, type JsonObject, type JsonValue } from "@madarch/contract-ui";
 import { pairingResolved } from "@madarch/contract-auth";
 import { auditUnauthorized, type AuthAudit } from "./auth-audit.ts";
 import type { PlatformEvents } from "@madarch/contract-queue";
@@ -5,12 +7,15 @@ import { browserGrant } from "./oauth-session.ts";
 import { entityTypeMap, type Operations } from "@madarch/contract-operations";
 import type { pairingStore } from "./pairing-store.ts";
 type Pairing = NonNullable<ReturnType<typeof pairingStore>>;
-const json = (data: unknown, status: number) =>
+const json = (data: JsonValue, status: number) =>
   Response.json(data, { status, headers: { "cache-control": "no-store" } });
-type Body = Readonly<Record<string, unknown>>;
+type Body = JsonObject;
 async function readBody(request: Request): Promise<Body> {
-  const body: unknown = await request.json().catch(() => null);
-  return typeof body === "object" && body !== null && !Array.isArray(body) ? (body as Body) : {};
+  try {
+    return jsonObject(z.json().parse(await request.json())) ?? {};
+  } catch {
+    return {};
+  }
 }
 const field = (body: Body, name: string) => {
   const value = body[name];

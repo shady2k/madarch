@@ -69,7 +69,12 @@ function resolveClientIp(request: Request, audit: AuthAudit, remoteAddress?: str
   return sanitizeText(remoteAddress);
 }
 
-function requestDetails(request: Request, url: URL, audit: AuthAudit, remoteAddress?: string): Record<string, unknown> {
+function requestDetails(
+  request: Request,
+  url: URL,
+  audit: AuthAudit,
+  remoteAddress?: string,
+): Readonly<Record<string, string>> {
   const path = sanitizeText(url.pathname) ?? "/";
   const operation = sanitizeText(url.searchParams.get("name"));
   const ip = resolveClientIp(request, audit, remoteAddress);
@@ -83,7 +88,12 @@ function requestDetails(request: Request, url: URL, audit: AuthAudit, remoteAddr
   };
 }
 
-function baseEntry(url: URL, workspaceId: string, reason: "anonymous" | "invalid", payload: Record<string, unknown>) {
+function baseEntry(
+  url: URL,
+  workspaceId: string,
+  reason: "anonymous" | "invalid",
+  payload: Readonly<Record<string, string | number>>,
+) {
   const path = sanitizeText(url.pathname) ?? "/";
   return {
     id: crypto.randomUUID(),
