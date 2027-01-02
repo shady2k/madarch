@@ -16,8 +16,10 @@ export interface AcpChildProcess {
   readonly exitCode: number | null;
   readonly signalCode: NodeJS.Signals | null;
   kill(signal?: NodeJS.Signals): boolean;
-  once(ev: "exit" | "error", fn: (...a: unknown[]) => void): this;
-  off(ev: "exit" | "error", fn: (...a: unknown[]) => void): this;
+  once(ev: "exit", fn: (code: number | null, signal: NodeJS.Signals | null) => void): this;
+  once(ev: "error", fn: (error: NodeJS.ErrnoException) => void): this;
+  off(ev: "exit", fn: (code: number | null, signal: NodeJS.Signals | null) => void): this;
+  off(ev: "error", fn: (error: NodeJS.ErrnoException) => void): this;
 }
 type Opts = { cwd: string; env: NodeJS.ProcessEnv; stdio: ["pipe", "pipe", "pipe"] };
 export type AcpProcessSpawner = (cmd: string, args: readonly string[], opts: Opts) => AcpChildProcess;
@@ -35,7 +37,7 @@ const realSpawn = (p: AcpProfile, opts: Opts) => {
 export function spawnAcpChild(
   p: AcpProfile,
   custom?: AcpProcessSpawner,
-  onError?: (err: unknown) => void,
+  onError?: (err: NodeJS.ErrnoException) => void,
 ): AcpChildProcess {
   const opts: Opts = { cwd: p.cwd ?? process.cwd(), env: pickEnv(p.envAllowlist), stdio: ["pipe", "pipe", "pipe"] };
   const child: AcpChildProcess = custom ? custom(p.command, p.args ?? [], opts) : realSpawn(p, opts);
@@ -53,8 +55,8 @@ export function toWebStreams(child: AcpChildProcess) {
   const readable = (ReadableStream as typeof ReadableStream & FromBytes).from(bytes(stdout));
   return { writable: Writable.toWeb(stdin) as WritableStream<Uint8Array>, readable };
 }
-async function* bytes(source: AsyncIterable<unknown>): AsyncGenerator<Uint8Array> {
-  for await (const chunk of source) {
+async function* bytes(source: Readable): AsyncGenerator<Uint8Array> {
+  for await (const chunk of source as AsyncIterable<Uint8Array | string>) {
     if (!(chunk instanceof Uint8Array)) throw new TypeError("ACP stdout must contain bytes");
     yield chunk;
   }

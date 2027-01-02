@@ -5,8 +5,10 @@ import * as ACP from "@agentclientprotocol/sdk/unstable";
 import { adaptSessionUpdate, type EventDraft, extractUsageSample } from "./events.ts";
 import { createScopedMcp } from "./mcp.ts";
 import * as P from "./process.ts";
-const safePrompt = (goal: string, ctx: Readonly<Record<string, unknown>>) =>
+const safePrompt = (goal: string, ctx: A.AiProviderOpenInput["context"]) =>
   JSON.stringify(redactValue({ goal, context: ctx }));
+export const acpErrorCode = (error: Error | undefined): AiError["code"] =>
+  error instanceof AiError ? error.code : error instanceof ACP.RequestError ? "protocol_error" : "transport_error";
 const deny = () => Promise.reject(ACP.RequestError.methodNotFound("denied"));
 export const raceAbort = <T>(work: Promise<T>, sig: AbortSignal): Promise<T> => {
   if (sig.aborted) return Promise.reject(new AiError("cancelled", "ACP session cancelled"));
@@ -28,7 +30,7 @@ export type RunCtx = {
   obs: A.AiRunObserver;
   seq: () => number;
   chain: Promise<void>;
-  fatalErr: unknown;
+  fatalErr: AiError["code"] | undefined;
   sessionId?: string;
   child?: P.AcpChildProcess;
   mcpClose?: () => Promise<void>;
@@ -47,7 +49,9 @@ const emit = (s: RunCtx, d: EventDraft) =>
       Object.freeze({ ...d, runId: s.input.runId, sequence: s.seq(), timestamp: new Date().toISOString() }),
     ),
   );
-const push = (s: RunCtx, ac: AbortController, params: unknown) => {
+const shouldEmit = (draft: EventDraft | undefined, fromNotify: boolean): draft is EventDraft =>
+  draft !== undefined && !(fromNotify && draft.kind === "message");
+const push = (s: RunCtx, ac: AbortController, params: object) => {
   const fromNotify = Boolean(s.inNotifyPrompt);
   s.chain = s.chain.then(async () => {
     try {
@@ -55,19 +59,18 @@ const push = (s: RunCtx, ac: AbortController, params: unknown) => {
       if (sample) s.samples.push(sample);
       if (contextWindow) s.contextWindow = contextWindow;
       // Do not merge message chunks from a turn-boundary warning prompt into the main turn JSON stream.
-      if (draft && !(fromNotify && draft.kind === "message")) await emit(s, draft);
+      if (shouldEmit(draft, fromNotify)) await emit(s, draft);
     } catch (e) {
-      s.fatalErr ??= e;
+      s.fatalErr ??= acpErrorCode(e instanceof Error ? e : undefined);
       ac.abort(e);
     }
   });
 };
 const openConn = (s: RunCtx, mcp: ACP.McpOverAcpProvider, ac: AbortController, sp?: P.AcpProcessSpawner) => {
   s.child = P.spawnAcpChild(s.profile, sp, (err) => {
-    const code =
-      (err as NodeJS.ErrnoException | undefined)?.code === "ENOENT" ? "provider_unavailable" : "transport_error";
+    const code = err.code === "ENOENT" ? "provider_unavailable" : "transport_error";
     const fail = new AiError(code, "ACP child spawn failed");
-    s.fatalErr ??= fail;
+    s.fatalErr ??= fail.code;
     ac.abort(fail);
   });
   const st = P.toWebStreams(s.child);
@@ -152,7 +155,7 @@ export async function executeAcpPrompt(
         }),
         sig,
       );
-      const notifySample = extractUsageSample(notifyResp?._meta);
+      const notifySample = extractUsageSample(notifyResp._meta);
       if (notifySample) {
         s.samples.push(notifySample);
         await emit(s, { kind: "usage", usage: notifySample });
