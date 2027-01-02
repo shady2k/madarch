@@ -1,17 +1,19 @@
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { pairingRequested, pairingResolved, pendingPairingOperation } from "@madarch/contract-auth";
-import {
-  jsonObject,
-  type JsonObject,
-  type JsonValue,
-  type UiComponentContext,
-  type UiReactComponentProps,
-} from "@madarch/contract-ui";
+import { record, type JsonValue, type UiComponentContext, type UiReactComponentProps } from "@madarch/contract-ui";
 import { usePairingFlow } from "./pairing-flow.ts";
 import { PairingConsentModal } from "./pairing-ui.tsx";
 import type { PairingChannel } from "./pairing-model.ts";
 
 const isAborted = (abort: AbortSignal) => abort.aborted;
+
+function objectEvent(
+  handler: (payload: object | undefined) => void,
+): Parameters<NonNullable<UiComponentContext["subscribeEvent"]>>[2] {
+  return (payload) => {
+    handler(record(payload));
+  };
+}
 
 function useLivePairing(
   context: UiComponentContext,
@@ -21,17 +23,17 @@ function useLivePairing(
   const { subscribeEvent, signal } = context;
   const generation = useRef(0);
   const canReadPending = context.operations.some(({ name }) => name === pendingPairingOperation);
-  const requested = useEffectEvent((payload: unknown) => {
+  const requested = useEffectEvent((payload: object | undefined) => {
     const input = pendingRequest(payload);
     if (signal.aborted || !input) return;
     generation.current++;
     setChannel(input.adapter);
     flow.openCode(input.code, input);
   });
-  const resolved = useEffectEvent((payload: unknown) => {
+  const resolved = useEffectEvent((payload: object | undefined) => {
     generation.current++;
-    const input = jsonObject(payload as JsonValue);
-    if (!signal.aborted && field(input, "code") === flow.code) flow.resolve(field(input, "decision") === "approved");
+    if (!signal.aborted && textField(payload, "code") === flow.code)
+      flow.resolve(textField(payload, "decision") === "approved");
   });
   const reconcile = useEffectEvent(async () => {
     if (!canReadPending || signal.aborted) return;
@@ -39,12 +41,12 @@ function useLivePairing(
     const snapshot = await context.invoke(pendingPairingOperation, {}, signal).catch(() => undefined);
     if (isAborted(signal) || generation.current !== current) return;
     if (snapshot === null) flow.dismiss();
-    else requested(snapshot);
+    else requested(record(snapshot));
   });
   useEffect(() => {
     if (!canReadPending) return undefined;
-    const offRequest = subscribeEvent?.(pairingRequested.id, pairingRequested.eventVersion, requested);
-    const offResolve = subscribeEvent?.(pairingResolved.id, pairingResolved.eventVersion, resolved, () => {
+    const offRequest = subscribeEvent?.(pairingRequested.id, pairingRequested.eventVersion, objectEvent(requested));
+    const offResolve = subscribeEvent?.(pairingResolved.id, pairingResolved.eventVersion, objectEvent(resolved), () => {
       void reconcile();
     });
     return () => {
@@ -62,8 +64,9 @@ export default function LivePairing({ context }: UiReactComponentProps) {
 }
 
 type Json = JsonValue | undefined;
-function field(input: JsonObject | undefined, key: string): Json {
-  return input?.[key];
+function textField(input: object | undefined, key: string): string | undefined {
+  const value = record(input)?.[key];
+  return typeof value === "string" ? value : undefined;
 }
 function text(value: Json): string | undefined {
   return typeof value === "string" ? value : undefined;
@@ -84,8 +87,8 @@ function expiryValue(value: Json): string | undefined {
   const expiry = text(value);
   return expiry && Date.parse(expiry) > Date.now() ? expiry : undefined;
 }
-function nameValue(input: JsonObject | undefined): string | undefined {
-  const rawName = field(input, "name") ?? field(input, "suggestedName");
+function nameValue(input: object | undefined): string | undefined {
+  const rawName = textField(input, "name") ?? textField(input, "suggestedName");
   return typeof rawName === "string" && rawName.trim() ? rawName.trim() : undefined;
 }
 function requestDetails(
@@ -99,17 +102,21 @@ function requestDetails(
     ...(types ? { types } : {}),
   };
 }
-function pendingRequest(payload: unknown) {
-  const input = jsonObject(payload as JsonValue);
-  const code = text(field(input, "code"));
-  const expiresAt = expiryValue(field(input, "expiresAt"));
-  const adapter = adapterValue(field(input, "adapter"));
+function pendingRequest(payload: object | undefined) {
+  const input = record(payload);
+  const code = text(textField(input, "code"));
+  const expiresAt = expiryValue(textField(input, "expiresAt"));
+  const adapter = adapterValue(textField(input, "adapter"));
   if (!code || !expiresAt || !adapter) return undefined;
   return {
     code,
     adapter,
     expiresAt,
-    ...requestDetails(nameValue(input), textList(input?.actions), textList(input?.types)),
+    ...requestDetails(
+      nameValue(input),
+      textList(Array.isArray(input?.actions) ? input.actions : undefined),
+      textList(Array.isArray(input?.types) ? input.types : undefined),
+    ),
   } as const;
 }
 
