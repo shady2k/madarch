@@ -1,3 +1,5 @@
+import { isJsonValue } from "../packages/contracts/object/src/index.ts";
+import { jsonObject } from "../packages/contracts/ui/src/index.ts";
 import { z } from "zod";
 import { entityPageReply, entityWriteReply } from "../test-support/entity-test-operations.ts";
 import { fillRun } from "../test-support/fill-test-operations.ts";
@@ -254,7 +256,8 @@ describe("ALX-5464 fill/repo accounts & commits", () => {
   });
 
   test("filters outgoing relation types in schema-edit by endpointValues for account kind", () => {
-    const parsed = parseEditSchema(schemaView(accountSchema));
+    const rawSchema = schemaView(accountSchema);
+    const parsed = parseEditSchema(jsonObject(isJsonValue(rawSchema) ? rawSchema : undefined) ?? {});
     expect(allowedRelationsFor(parsed.relationsOut, parsed.relationsEndpointValues, { kind: "user" })).toEqual([
       "belongsTo",
     ]);
