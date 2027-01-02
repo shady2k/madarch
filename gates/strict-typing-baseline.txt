@@ -226,12 +226,8 @@ plugins/page/catalog/src/dependency-diagram.ts	strict-typing/unknown	6e22299ee28
 plugins/page/catalog/src/dependency-section.tsx	strict-typing/string-invoke	b215d65adefdfe855c0e2fe4
 plugins/page/catalog/src/dependency-section.tsx	strict-typing/unknown	c2212d71df27515076a6fae1
 plugins/page/catalog/src/schema-diagram.ts	strict-typing/unknown	377c77f98b0d1e41e5cb882d
-plugins/page/object/src/browser.tsx	strict-typing/string-operation-filter	e603df6d7873047b2a7983e9
 plugins/page/object/src/format-value.tsx	strict-typing/unknown	d1319d62bba6b7647002073a
 plugins/page/object/src/regions.tsx	strict-typing/unknown	6a703a2432f0b57128c302b4
-plugins/page/object/src/translation-write.ts	strict-typing/string-invoke	22ff3c7c2d33686d78ab54ab
-plugins/page/object/src/translation.ts	strict-typing/string-operation-filter	0c952e695c973d8ae70a6df5
-plugins/page/object/src/translation.ts	strict-typing/string-operation-filter	49c6edc093a5ca85ab430c5a
 plugins/page/settings/src/pairing-clients.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
 plugins/page/settings/src/pairing-clients.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
 plugins/page/settings/src/pairing-live.tsx	strict-typing/unknown	f87979d2df34e7d894c18d4c

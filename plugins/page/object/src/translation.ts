@@ -1,3 +1,4 @@
+import { defineOperation } from "@madarch/contract-operations";
 import { record, type JsonObject, type UiComponentContext } from "@madarch/contract-ui";
 import {
   parseOverlay,
@@ -77,17 +78,19 @@ async function resolveEntries(
   return { display, freshFields, staleFields };
 }
 
-async function safeInvoke(ctx: UiComponentContext, name: string, input: JsonObject, signal: AbortSignal) {
-  try {
-    return await ctx.invoke(name, input, signal);
-  } catch {
-    return undefined;
-  }
-}
+const settingsOperation = defineOperation<Record<never, never>, ReturnType<typeof parseSettings>>(
+  "workspace.translation-settings",
+  (raw) => parseSettings(record(raw)),
+);
 
-const hasOps = (ctx: UiComponentContext, prefix: string): boolean =>
-  ctx.operations.some((op) => op.name === "workspace.translation-settings") &&
-  ctx.operations.some((op) => op.name === `${prefix}.translation.read`);
+const readTranslation = (prefix: string, locale: string) =>
+  defineOperation<{ id: string; locale: string }, ReturnType<typeof parseOverlay>>(
+    `${prefix}.translation.read`,
+    (raw) => parseOverlay(record(raw), locale),
+  );
+
+const hasOps = (ctx: UiComponentContext, readName: string): boolean =>
+  ctx.operations.some((op) => op.name === settingsOperation.name) && ctx.operations.some((op) => op.name === readName);
 
 function resolvedStatus(fresh: readonly string[], stale: readonly string[]): TranslationStatus {
   if (stale.length > 0) return "stale";
@@ -105,14 +108,13 @@ function emptyState(
 
 async function loadOverlayState(
   context: UiComponentContext,
-  prefix: string,
+  operation: ReturnType<typeof readTranslation>,
   refId: string,
   rawEntity: JsonObject,
   cfg: { contentLanguage: string; targetLang: string; translatableFields: readonly string[] },
   signal: AbortSignal,
 ) {
-  const raw = await safeInvoke(context, `${prefix}.translation.read`, { id: refId, locale: cfg.targetLang }, signal);
-  const overlay = parseOverlay(record(raw), cfg.targetLang);
+  const overlay = await operation.call(context, { id: refId, locale: cfg.targetLang }, signal).catch(() => undefined);
   if (!overlay || !Object.keys(overlay.entries).length)
     return {
       translation: emptyState("missing", cfg.contentLanguage, cfg.targetLang, cfg.translatableFields),
@@ -147,8 +149,10 @@ export async function loadObjectTranslation(
   const targetLang = canonicalLocale(readingLang);
   const translatableFields = readTranslatableFields(rawSchema);
   const none = { translation: NO_TRANSLATION, displayEntity: rawEntity };
-  if (!targetLang || !hasOps(context, prefix)) return none;
-  const settings = parseSettings(record(await safeInvoke(context, "workspace.translation-settings", {}, signal)));
+  if (!targetLang) return none;
+  const operation = readTranslation(prefix, targetLang);
+  if (!hasOps(context, operation.name)) return none;
+  const settings = await settingsOperation.call(context, {}, signal).catch(() => undefined);
   if (!settings) return none;
   const { contentLanguage, translationLanguages } = settings;
   if (sameLocale(targetLang, contentLanguage))
@@ -160,7 +164,7 @@ export async function loadObjectTranslation(
     };
   return loadOverlayState(
     context,
-    prefix,
+    operation,
     refId,
     rawEntity,
     { contentLanguage, targetLang, translatableFields },

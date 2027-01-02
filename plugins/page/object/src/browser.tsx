@@ -1,3 +1,4 @@
+import { translationWriteOperation } from "./translation-write.ts";
 import { useCallback, useMemo, useState, type ReactElement } from "react";
 import {
   selectLayout,
@@ -83,7 +84,7 @@ function useEditActions(
   const canEditObject = loaded.binding.canUpdate;
   const tr = loaded.translation;
   const canWriteTranslation =
-    context.operations.some((op) => op.name === `${loaded.prefix}.translation.write`) &&
+    context.operations.some((op) => op.name === translationWriteOperation(loaded.prefix).name) &&
     Boolean(tr.targetLang) &&
     tr.status !== "none" &&
     tr.status !== "disabled" &&
