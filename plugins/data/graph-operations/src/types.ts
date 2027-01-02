@@ -6,7 +6,8 @@ import {
   type TypesInput,
 } from "@madarch/contract-graph/operations";
 import { typesSchema, writeSchema } from "./graph-operations.operation-schemas.ts";
-import { groundedEntries } from "./grounded-create.ts";
+import { groundableFields, groundedEntries } from "./grounded-create.ts";
+import { managedFields, versioned } from "./write.ts";
 import type {
   EntitySchemaMetadata as Schema,
   EntityWriteAction,
@@ -16,16 +17,7 @@ import type {
 } from "@madarch/contract-operations";
 
 type DirectedRelation = NonNullable<Schema["directedRelations"]>["outgoing"][number];
-const SERVER_MANAGED_KEYS = new Set([
-  "requestId",
-  "evidence",
-  "approval",
-  "fragmentDigest",
-  "fragmentField",
-  "fragmentId",
-  "fragmentStepId",
-  "fragmentRefs",
-]);
+const SERVER_MANAGED_KEYS = new Set<string>([...managedFields, "evidence"]);
 
 function prerequisites(schema: Schema, visible: ReadonlySet<string>) {
   const key = schema.keyEdge;
@@ -281,10 +273,10 @@ function groundingKinds(): { kind: string; required: string[] }[] {
 }
 const GROUNDING_KINDS = groundingKinds();
 
-function groundingSummary(schema: Schema, visible: ReadonlySet<string>) {
+function groundingSummary(schema: Schema, type: string, visible: ReadonlySet<string>, context: OperationContext) {
   const grounding = schema.grounding;
   if (!grounding) return undefined;
-  const fields = grounding.blocks?.map(({ field }) => field);
+  const fields = groundableFields(type, context).map(({ field }) => field);
   const publication = grounding.publication?.values?.length
     ? {
         ...(grounding.publication.field ? { field: grounding.publication.field } : {}),
@@ -301,7 +293,7 @@ function groundingSummary(schema: Schema, visible: ReadonlySet<string>) {
     : undefined;
   return {
     kinds: GROUNDING_KINDS,
-    ...(fields?.length ? { fields } : {}),
+    ...(fields.length ? { fields } : {}),
     ...(publication ? { publication } : {}),
     ...(allowedReferenceTargets && Object.keys(allowedReferenceTargets).length ? { allowedReferenceTargets } : {}),
   };
@@ -328,14 +320,22 @@ function requiredRelationsSummary(schema: Schema, visible: ReadonlySet<string>) 
 function actionInputs(schema: Schema, type: string, visible: ReadonlySet<string>, context: OperationContext) {
   const writes = context.describeEntityWrites?.(type);
   if (!writes) return undefined;
-  const contract = schema.fieldRules ? ("generic" as const) : ("native" as const);
+  const isNative = !schema.fieldRules;
+  const contract = isNative ? ("native" as const) : ("generic" as const);
   const items = (Object.entries(writes) as [EntityWriteAction, { operation: string; inputSchema: OperationSchema }][])
     .filter(([, desc]) => Boolean(desc))
     .map(([action, { operation, inputSchema }]) => {
       const props = schemaObjectProperties(inputSchema);
-      const req = schemaObjectRequired(inputSchema).filter((name) => !SERVER_MANAGED_KEYS.has(name));
-      const reqSet = new Set(req);
-      const optional = Object.keys(props).filter((name) => !SERVER_MANAGED_KEYS.has(name) && !reqSet.has(name));
+      const rawReq = schemaObjectRequired(inputSchema);
+      const rawReqSet = new Set(rawReq);
+      const genericReq = rawReq.filter((name) => !SERVER_MANAGED_KEYS.has(name));
+      if (versioned(action) && Object.hasOwn(props, "expectedVersion") && !genericReq.includes("expectedVersion")) {
+        genericReq.push("expectedVersion");
+      }
+      const genericReqSet = new Set(genericReq);
+      const genericOptional = Object.keys(props).filter(
+        (name) => !SERVER_MANAGED_KEYS.has(name) && !genericReqSet.has(name),
+      );
       const enums = Object.fromEntries(
         Object.entries(props).flatMap(([name, def]) => {
           if (SERVER_MANAGED_KEYS.has(name)) return [];
@@ -351,15 +351,25 @@ function actionInputs(schema: Schema, type: string, visible: ReadonlySet<string>
         (action === "relation.link" || action === "relation.unlink") && Object.hasOwn(props, "relationType")
           ? "relationType"
           : undefined;
+      const nativeOptional = Object.keys(props).filter((name) => !rawReqSet.has(name));
+      const native = isNative
+        ? {
+            operation,
+            required: rawReq,
+            ...(nativeOptional.length ? { optional: nativeOptional } : {}),
+            ...(relationField ? { relationField } : {}),
+          }
+        : undefined;
       return {
         action,
         operation,
         contract,
-        required: req,
-        ...(optional.length ? { optional } : {}),
+        required: genericReq,
+        ...(genericOptional.length ? { optional: genericOptional } : {}),
         ...(Object.keys(enums).length ? { enums } : {}),
         ...(reqRelations ? { requiredRelations: reqRelations } : {}),
         ...(relationField ? { relationField } : {}),
+        ...(native ? { native } : {}),
       };
     });
   return items.length ? items : undefined;
@@ -413,7 +423,7 @@ function detail(
   const common = { type, prerequisites: prerequisites(schema, allowed), relations: relations(schema, allowed) };
   if (!compact) return { ...common, schema: scopedSchema(schema, allowed) };
   const actions = actionInputs(schema, type, allowed, context);
-  const grounding = groundingSummary(schema, allowed);
+  const grounding = groundingSummary(schema, type, allowed, context);
   return {
     ...common,
     title: schema.title ?? schema.menu ?? type,

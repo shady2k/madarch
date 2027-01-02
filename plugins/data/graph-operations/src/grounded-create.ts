@@ -32,7 +32,7 @@ function groundingSource(grounding: Grounding): {
 }
 
 const plainField = ({ kind }: { kind: string }) => kind !== "step-list" && kind !== "text-list";
-const groundableFields = (type: string, context: OperationContext) =>
+export const groundableFields = (type: string, context: OperationContext) =>
   (context.visibleEntitySchemas?.().get(type)?.grounding?.blocks ?? []).filter(plainField);
 function binding({ type, field, input }: GroundedWriteInput["create"], context: OperationContext) {
   const candidates = new Map<string, string>();

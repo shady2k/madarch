@@ -156,7 +156,7 @@ function issuesFor(error: object | null, path: string, type: string): Problem[] 
   ];
 }
 
-const managedFields = [
+export const managedFields = [
   "requestId",
   "approval",
   "fragmentDigest",
@@ -164,7 +164,7 @@ const managedFields = [
   "fragmentId",
   "fragmentStepId",
   "fragmentRefs",
-];
+] as const;
 function reservedFields(data: GraphRow, path: string) {
   return managedFields
     .filter((key) => Object.hasOwn(data, key))
@@ -173,7 +173,7 @@ function reservedFields(data: GraphRow, path: string) {
 const entityLabelAction = (action: EntityWriteAction) => action === "create" || action === "update";
 
 const validVersion = (value: GraphValue | undefined) => Number.isSafeInteger(value) && Number(value) > 0;
-const versioned = (action: EntityWriteAction) => action === "update" || action === "confirm";
+export const versioned = (action: EntityWriteAction) => action === "update" || action === "confirm";
 const humanWeb = ({ audit, runPrincipal }: OperationContext) =>
   !runPrincipal && audit?.actor.kind === "user" && audit.via === "web" && !audit.causedBy;
 
@@ -312,12 +312,23 @@ async function buildPlan(
   const planned: Planned = { type, action, path, payload, label, fragments };
   return problems.length ? { problems } : { planned };
 }
-async function plan({ writes }: Input, context: OperationContext, backend: Graph, problems: Problem[]) {
+function entryPath(entry: Entry, index: number, grounded: boolean): string {
+  if (!grounded) return `/writes/${String(index)}`;
+  return entry.label === "quote" ? "/create/grounding" : "/create";
+}
+
+async function plan(
+  { writes }: Input,
+  context: OperationContext,
+  backend: Graph,
+  problems: Problem[],
+  grounded = false,
+) {
   const planned: Planned[] = [];
   const labels = new Set<string>();
   for (const [index, entry] of writes.entries()) {
     const { label, action } = entry;
-    const path = `/writes/${String(index)}`;
+    const path = entryPath(entry, index, grounded);
     if (label !== undefined && (labels.has(label) || !entityLabelAction(action))) {
       problems.push(
         problem(
@@ -596,8 +607,9 @@ export function writeOperation(
     parseInput: (raw) => graphWriteInput.parse(raw),
     async handler(input, context) {
       const problems: Problem[] = [];
+      const grounded = !("writes" in input);
       const entries = "writes" in input ? input.writes : groundedEntries(input, context, problems);
-      const writes = (await plan({ ...input, writes: entries }, context, backend, problems)).map((write) =>
+      const writes = (await plan({ ...input, writes: entries }, context, backend, problems, grounded)).map((write) =>
         referenceFields ? { ...write, referenceFields: referenceFields(write.type) } : write,
       );
       if (problems.length) return refused(problems);

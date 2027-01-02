@@ -1,6 +1,7 @@
 import { InvalidArgumentError, type Command } from "commander";
 import { graphValue, type GraphRow, type GraphValue } from "@madarch/contract-graph";
 import {
+  graphGroundedWriteInput,
   graphOperation,
   graphTypesInput,
   graphShowInput,
@@ -40,6 +41,13 @@ function safeCliKey(key: string): string {
   return CLI_SAFE_KEY_RE.test(key) && !CLI_SENSITIVE_KEY_RE.test(key) ? key : "<field>";
 }
 
+const GROUNDING_ALLOWED_BY_KIND: ReadonlyMap<string, readonly string[]> = new Map(
+  graphGroundedWriteInput.shape.create.shape.grounding.options.map((branch) => [
+    branch.shape.kind.value,
+    Object.keys(branch.shape).sort(),
+  ]),
+);
+
 function groundingHint(raw: unknown): string {
   if (!raw || typeof raw !== "object" || !("create" in raw)) return "";
   const create = (raw as { create?: unknown }).create;
@@ -47,11 +55,8 @@ function groundingHint(raw: unknown): string {
   const grounding = (create as { grounding?: unknown }).grounding;
   if (!grounding || typeof grounding !== "object" || !("kind" in grounding)) return "";
   const kind = (grounding as { kind?: unknown }).kind;
-  if (kind === "quote-ref") return '; for kind="quote-ref", allowed fields are: id, kind';
-  if (kind === "quote") return '; for kind="quote", allowed fields are: author, context, kind, text';
-  if (kind === "citation")
-    return '; for kind="citation", allowed fields are: commitSha, digest, id, kind, lineEnd, lineStart, path, source';
-  return "";
+  const allowed = typeof kind === "string" ? GROUNDING_ALLOWED_BY_KIND.get(kind) : undefined;
+  return allowed?.length ? `; for kind="${String(kind)}", allowed fields are: ${allowed.join(", ")}` : "";
 }
 
 function pickUnionBranch(errors: readonly (readonly ZodIssueLike[])[], raw: unknown): readonly ZodIssueLike[] {

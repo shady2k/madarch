@@ -39,6 +39,12 @@ const prerequisite = z.object({
   parent: z.boolean().optional(),
   dependsOn: string.optional(),
 });
+const nativeActionInput = z.object({
+  operation: string,
+  required: string.array(),
+  optional: string.array().optional(),
+  relationField: string.optional(),
+});
 const actionInput = z.object({
   action: string,
   operation: string,
@@ -57,6 +63,7 @@ const actionInput = z.object({
     )
     .optional(),
   relationField: string.optional(),
+  native: nativeActionInput.optional(),
 });
 const groundingInfo = z.object({
   kinds: z.object({ kind: string, required: string.array() }).array(),
