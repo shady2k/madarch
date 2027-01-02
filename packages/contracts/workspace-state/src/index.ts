@@ -21,8 +21,8 @@ type StateValue =
   | readonly StateValue[]
   | { readonly [key: string]: StateValue };
 type StateRecord = Readonly<Record<string, StateValue>>;
-export function parseIdPrefixes(raw: unknown): IdPrefixMap {
-  const config = record(raw as StateValue);
+export function parseIdPrefixes(raw: object | null): IdPrefixMap {
+  const config = record(raw);
   if (!config) throw new Error("Invalid idPrefixes configuration");
   const out: Record<string, string> = {};
   for (const [type, prefix] of Object.entries(config)) {
@@ -38,7 +38,7 @@ export interface WorkspaceNavigation {
   readonly views: readonly WorkspaceNavigationView[];
 }
 
-const record = (value: StateValue): StateRecord | undefined =>
+const record = (value: StateValue | object): StateRecord | undefined =>
   typeof value === "object" && value !== null && !Array.isArray(value) ? (value as StateRecord) : undefined;
 const isKey = (value: StateValue): value is string =>
   typeof value === "string" && value.length > 0 && value.trim() === value;
@@ -48,8 +48,8 @@ function unique<T>(items: readonly T[], key: (item: T) => string): readonly T[] 
   return Object.freeze([...items]);
 }
 
-export function parseNavigation(raw: unknown): WorkspaceNavigation {
-  const config = record(raw as StateValue);
+export function parseNavigation(raw: object | undefined): WorkspaceNavigation {
+  const config = record(raw);
   if (!config || Object.keys(config).some((key) => key !== "pages" && key !== "views"))
     throw new Error("Invalid navigation configuration");
   const { pages, views } = config;
