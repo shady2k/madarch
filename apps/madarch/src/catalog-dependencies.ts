@@ -744,10 +744,6 @@ interface CatalogRelations {
   }[];
 }
 
-function endpointTypes(value: unknown): string[] {
-  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string").map(kindSuffix) : [];
-}
-
 function firstLabel(labels: ReturnType<typeof record>, locale: "en" | "ru"): string | undefined {
   const value = labels?.[locale];
   return Array.isArray(value) && typeof value[0] === "string" ? value[0] : undefined;
@@ -772,8 +768,9 @@ export function decodeCatalogRelations(raw: unknown): CatalogRelations {
   const relations = record(record(raw)?.relations);
   const pairs = Object.entries(record(relations?.endpoints) ?? {}).flatMap(([id, pair]) => {
     if (!Array.isArray(pair) || pair.length !== 2) return [];
-    const from = endpointTypes(pair[0]);
-    const to = endpointTypes(pair[1]);
+    if (!Array.isArray(pair[0]) || !Array.isArray(pair[1])) return [];
+    const from = pair[0].filter((item): item is string => typeof item === "string").map(kindSuffix);
+    const to = pair[1].filter((item): item is string => typeof item === "string").map(kindSuffix);
     return from.length && to.length ? [{ id, from, to }] : [];
   });
   return { pairs, exact: decodeExactRelations(relations) };
@@ -875,10 +872,11 @@ function readCatalogOptions(options: ReturnType<typeof record>): CatalogDependen
   };
 }
 
-function runCatalogDependencies(input: unknown, context: OperationContext, getTemplate: () => string | undefined) {
-  const options = record(input);
-  if (input != null && !options) throw new Error("Invalid catalog options: expected object");
-  const payload = readCatalogOptions(options);
+function runCatalogDependencies(
+  payload: CatalogDependencyOptions,
+  context: OperationContext,
+  getTemplate: () => string | undefined,
+) {
   const locale = payload.locale === "en" ? "en" : "ru";
   const descriptors = context.describeWorkspaceReads?.(undefined, undefined, { includeEntitySchemas: true }) ?? [];
   const schemasByOp = schemasFromDescriptors(descriptors);
@@ -891,7 +889,11 @@ function runCatalogDependencies(input: unknown, context: OperationContext, getTe
 
 export function buildCatalogDependenciesHandler(getTemplate: () => string | undefined) {
   return (input: unknown, context: OperationContext) =>
-    Promise.resolve().then(() => runCatalogDependencies(input, context, getTemplate));
+    Promise.resolve().then(() => {
+      const options = record(input);
+      if (input != null && !options) throw new Error("Invalid catalog options: expected object");
+      return runCatalogDependencies(readCatalogOptions(options), context, getTemplate);
+    });
 }
 
 export const catalogDependenciesGrants = {
