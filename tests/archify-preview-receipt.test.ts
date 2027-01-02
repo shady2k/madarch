@@ -1,4 +1,4 @@
-import { archifyPreviewOperation } from "../test-support/archify-preview-operation.ts";
+import { archifyPreviewOperation } from "../packages/contracts/renderer/src/index.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { archifyPreview, classifyArchifyRenderFailure } from "../apps/madarch/src/renderers.ts";
