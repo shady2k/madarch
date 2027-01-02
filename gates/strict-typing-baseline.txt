@@ -167,10 +167,6 @@ packages/kernel/src/tracing.ts	strict-typing/unknown	0b01a1924c4b9ec3d743567b
 packages/kernel/src/tracing.ts	strict-typing/unknown	0fac63e0f3c46a1b59abd392
 packages/kernel/src/tracing.ts	strict-typing/unknown	89a751a8c66359b36714798e
 packages/kernel/src/tracing.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-packages/operation-scope/src/abort.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-packages/operation-scope/src/abort.ts	strict-typing/unknown	a7bf715502dc50e644ed8fff
-packages/operation-scope/src/abort.ts	strict-typing/unknown	c9abe751e81909884d47734c
-packages/operation-scope/src/index.ts	strict-typing/unknown	4bcd58dbda3e5dd118082112
 packages/operation-scope/src/index.ts	strict-typing/unknown	a9168972526280ccbd6593e9
 packages/operation-scope/src/redact.ts	strict-typing/string-operation-filter	35bdfc47af9cc7cd0c1868b5
 packages/operation-scope/src/redact.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
@@ -182,11 +178,9 @@ packages/operation-scope/src/safe-args.ts	strict-typing/unknown	b4cf14681df70b29
 packages/operation-spec/src/index.ts	strict-typing/unknown	4208bf791051184cfdb027ba
 packages/operation-spec/src/index.ts	strict-typing/unknown	636be2b7fb15d3946304c452
 packages/operation-spec/src/index.ts	strict-typing/unknown	75026b8c02236da3dfbc2e4b
-packages/operation-spec/src/index.ts	strict-typing/unknown	75ba771811cf03a59f8a481b
 packages/operation-spec/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 packages/operation-spec/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 packages/operation-spec/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
-packages/operation-spec/src/index.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 packages/operation-spec/src/index.ts	strict-typing/unknown	c9f35167ea3593408701229d
 packages/operation-spec/src/index.ts	strict-typing/unknown	d2fa6679552f6d12307299ea
 packages/plugin-api/src/extensions.ts	strict-typing/unknown	99988e44e02627eb374d4c93
