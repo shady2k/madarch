@@ -76,10 +76,14 @@ function UnavailableComponent({ componentId }: { readonly componentId: string })
     </span>
   );
 }
-const stripFallback = (raw: Record<string, unknown>): Record<string, unknown> =>
+const stripFallback = (raw: NonNullable<UiComponentContext["props"]>): NonNullable<UiComponentContext["props"]> =>
   "fallback" in raw ? Object.fromEntries(Object.entries(raw).filter(([k]) => k !== "fallback")) : raw;
-const renderFallback = (id: string, fallback: unknown): ReactElement =>
-  typeof fallback === "function" ? (fallback as () => ReactElement)() : <UnavailableComponent componentId={id} />;
+const renderFallback = (id: string, raw: object): ReactElement =>
+  "fallback" in raw && typeof raw.fallback === "function" ? (
+    (raw.fallback as () => ReactElement)()
+  ) : (
+    <UnavailableComponent componentId={id} />
+  );
 type BProps = { readonly version: number; readonly id: string; readonly inner: () => ReactNode };
 type BState = { readonly version: number; readonly failed: boolean };
 class HotReloadBoundary extends Component<BProps, BState> {
@@ -95,7 +99,7 @@ class HotReloadBoundary extends Component<BProps, BState> {
   }
 }
 
-export function deferReactComponent(id: string, load: () => Promise<unknown>): ReactRenderFn {
+export function deferReactComponent(id: string, load: () => Promise<object | undefined>): ReactRenderFn {
   const unavailable = () => ({ default: () => <UnavailableComponent componentId={id} /> });
   const Deferred = lazy<ReactRenderFn>(() =>
     load().then(
@@ -118,13 +122,7 @@ function inspectorEnabled(id: string, context: UiComponentContext): boolean {
   );
 }
 
-function inspect(
-  id: string,
-  props: Record<string, unknown>,
-  context: UiComponentContext,
-  child: ReactElement,
-  screen: boolean,
-) {
+function inspect(id: string, props: object, context: UiComponentContext, child: ReactElement, screen: boolean) {
   const inspector = inspectorEnabled(id, context);
   if (!inspector && !screen) return child;
   return (
@@ -172,11 +170,11 @@ function makeAdapter(
   const Inner = (p: { readonly fn: ReactRenderFn; readonly args: UiReactComponentProps }): ReactElement =>
     p.fn(p.args) as ReactElement;
   const Adapter = (input: object): ReactElement => {
-    const rawProps: Record<string, unknown> = { ...input };
+    const rawProps = { ...input };
     const parent = useContext(UiRuntimeContext);
     const entry = useComponentEntry(componentId, components, registry);
     if (!parent) return <UnavailableComponent componentId={componentId} />;
-    if (!entry || entry.framework !== "react") return renderFallback(componentId, rawProps.fallback);
+    if (!entry || entry.framework !== "react") return renderFallback(componentId, rawProps);
     const props = stripFallback(rawProps);
     const screenInspection = screenComponent(componentId);
     const renderedProps = screenInspection ? markScreenSlots(props) : props;
@@ -200,7 +198,7 @@ export function createComponentLookup(
   registry?: ComponentRegistry,
 ): UiComponentContext["component"] {
   const adapters = new Map<string, UiComponentType<object>>();
-  return <P extends object = Readonly<Record<string, unknown>>>(componentId: string): UiComponentType<P> => {
+  return <P extends object>(componentId: string): UiComponentType<P> => {
     const adapter = adapters.get(componentId) ?? makeAdapter(componentId, components, registry);
     adapters.set(componentId, adapter);
     return adapter;
@@ -229,7 +227,7 @@ function resolveRenderer(components: ReadonlyMap<string, ComponentEntry>, format
   const m = [...components].filter(([, e]) => e.renders?.format === format && e.renders.version === version);
   return m.length === 1 ? m[0]?.[0] : undefined;
 }
-export function resolveRendererComponent<P extends object = Readonly<Record<string, unknown>>>(
+export function resolveRendererComponent<P extends object>(
   components: ReadonlyMap<string, ComponentEntry>,
   lookup: UiComponentContext["component"],
   format: string,

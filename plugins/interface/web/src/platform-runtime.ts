@@ -13,7 +13,7 @@ import type { PlatformModule } from "./platform.ts";
  * Every UI plugin built with `PLATFORM_MODULES` as `external` resolves against
  * these exact instances so hooks and Radix portals share one React runtime.
  */
-export const __modules: Readonly<Record<PlatformModule, unknown>> = {
+export const __modules: Readonly<Record<PlatformModule, object>> = {
   react: React,
   "react/compiler-runtime": ReactCompilerRuntime,
   "react/jsx-runtime": ReactJsxRuntime,
