@@ -868,7 +868,7 @@ void test("graph.schema paginates across GRAPH_DEFAULT_LIMIT and GRAPH_MAX_LIMIT
 });
 
 void test("graph.schema and default graph.show do not request a full storage snapshot", async () => {
-  const endpoints: string[] = [];
+  const endpoints: (string | readonly string[])[] = [];
   const observation = {
     types: [{ type: "adr", count: 13000, fields: ["id"], kinds: [] }],
     relations: [],

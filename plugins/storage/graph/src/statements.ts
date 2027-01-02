@@ -129,6 +129,12 @@ export const isIdentityField = (field: string): field is (typeof identityFields)
 const identityValue = (field: (typeof identityFields)[number]) => `btrim(fact #>> '{value,${field}}')`;
 export const IDENTITY_INDEX_MIGRATION_ID = "graph.v1.schema.5";
 export const IDENTITY_INDEX_MIGRATION_CHECKSUM = "sha256:graph-v1-progressive-lookup-5";
+export const EDGE_ID_INDEX_MIGRATION_ID = "graph.v1.schema.6";
+export const EDGE_ID_INDEX_MIGRATION_CHECKSUM = "sha256:graph-v1-edge-id-index-6";
+export const EDGE_ID_INDEX_DDL = [
+  `CREATE INDEX madarch_graph_edge_id ON madarch_graph_justifications
+  (graph_id, (fact #>> '{value,id}')) WHERE fact->>'kind' = 'edge'`,
+];
 export const IDENTITY_INDEX_DDL = [
   ...identityFields.map(
     (field) => `CREATE INDEX madarch_graph_node_lookup_${field} ON madarch_graph_justifications
@@ -158,10 +164,11 @@ WITH candidate_edges AS (
   ) AS raw_candidates
   WHERE fact #>> '{value,id}' IS NOT NULL
 )
-SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications AS endpoint_edges
-WHERE graph_id = $1 AND fact->>'kind' = 'edge'
-  AND fact #>> '{value,id}' IN (SELECT edge_id FROM candidate_edges)${hasAfterId ? " AND id > $3" : ""}
-ORDER BY id${hasLimit ? (hasAfterId ? " LIMIT $4" : " LIMIT $3") : ""}`;
+SELECT endpoint_edges.id, endpoint_edges.fact, endpoint_edges.valid_from, endpoint_edges.revoked_at
+FROM madarch_graph_justifications AS endpoint_edges
+JOIN candidate_edges ON (endpoint_edges.fact #>> '{value,id}') = candidate_edges.edge_id
+WHERE endpoint_edges.graph_id = $1 AND endpoint_edges.fact->>'kind' = 'edge'${hasAfterId ? " AND endpoint_edges.id > $3" : ""}
+ORDER BY endpoint_edges.id${hasLimit ? (hasAfterId ? " LIMIT $4" : " LIMIT $3") : ""}`;
 export const SELECT_ENDPOINT_EDGES = selectEndpointEdges(false, false);
 export const selectNodesByExactIds = (hasAfterId: boolean, hasLimit: boolean) => `
 SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications

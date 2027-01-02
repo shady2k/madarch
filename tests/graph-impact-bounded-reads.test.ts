@@ -444,7 +444,7 @@ function testSqlStatements() {
   const plain = selectEndpointEdges(false, false);
   assert.ok(plain.includes("WITH candidate_edges AS") && plain.includes("ANY($2::text[])") && !plain.includes("LIMIT"));
   const pagedEdges = selectEndpointEdges(true, true);
-  assert.equal(pagedEdges.split("AND id > $3").length - 1, 1);
+  assert.equal(pagedEdges.split("AND endpoint_edges.id > $3").length - 1, 1);
   assert.ok(pagedEdges.includes("LIMIT $4"));
   const exactNodes = selectNodesByExactIds(true, true);
   assert.ok(exactNodes.includes("left(btrim(fact #>> '{value,id}'), 128) = ANY($2::text[])"));
