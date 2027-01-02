@@ -5,27 +5,35 @@ import { actions, expiry, text, types } from "./credentials.ts";
 import { approveSchema, emptySchema, issueSchema, rejectSchema, revokeSchema } from "./auth.operation-schemas.ts";
 import { createService } from "./service.ts";
 export const authOperations: ServiceToken<OperationProvider> = { name: "operations.provider.auth", version: "1.0.0" };
-function stringField(input: unknown, key: string): string {
-  const value: unknown =
-    input !== null && typeof input === "object" && Object.hasOwn(input, key) ? Reflect.get(input, key) : null;
-  if (!text(value)) throw new Error("Invalid auth operation input");
+function stringField(input: object | null, key: "id" | "name" | "code"): string {
+  if (input === null || !Object.hasOwn(input, key)) throw new Error("Invalid auth operation input");
+  const value = readAuthField[key](input);
+  if (!value) throw new Error("Invalid auth operation input");
   return value;
 }
-function delegation(input: unknown): Omit<Delegation, "principalId" | "workspaceId"> {
-  if (!input || typeof input !== "object") throw new Error("Invalid delegation");
-  const { actions: a, types: t, expiresAt } = input as Record<string, unknown>;
+const readAuthField = {
+  id: (input: object) => ("id" in input && text(input.id) ? input.id : undefined),
+  name: (input: object) => ("name" in input && text(input.name) ? input.name : undefined),
+  code: (input: object) => ("code" in input && text(input.code) ? input.code : undefined),
+};
+function delegation(input: object | null): Omit<Delegation, "principalId" | "workspaceId"> {
+  if (!input) throw new Error("Invalid delegation");
+  const a = "actions" in input ? input.actions : undefined;
+  const t = "types" in input ? input.types : undefined;
+  const expiresAt = "expiresAt" in input ? input.expiresAt : undefined;
   if (!actions(a) || !types(t)) throw new Error("Invalid delegation");
   const date = expiry(expiresAt);
   return { name: stringField(input, "name"), actions: a, types: t, ...(date ? { expiresAt: date } : {}) };
 }
-const committed = (value: unknown) => ({ outcome: "committed", value });
-function op<T>(
+const committed = <T>(value: T) => ({ outcome: "committed", value });
+const authInput = (input: unknown): input is object => input !== null && typeof input === "object";
+function op<T, Out>(
   name: string,
   locales: NonNullable<OperationSpec["locales"]>,
   mode: "read" | "write",
   inputSchema: OperationSpec["inputSchema"],
-  parse: (input: unknown) => T,
-  handler: (input: T, context: Parameters<OperationSpec["handler"]>[1]) => Promise<unknown>,
+  parse: (input: object | null) => T,
+  handler: (input: T, context: Parameters<OperationSpec["handler"]>[1]) => Promise<Out>,
 ): OperationSpec {
   return {
     name,
@@ -35,12 +43,12 @@ function op<T>(
     locales,
     inputSchema,
     validate: (input) => {
-      parse(input);
+      parse(authInput(input) ? input : null);
       return true;
     },
     handler: (input, ctx) => {
       if (ctx.runPrincipal) throw new Error("Auth management requires direct access");
-      return handler(parse(input), ctx);
+      return handler(parse(authInput(input) ? input : null), ctx);
     },
   };
 }

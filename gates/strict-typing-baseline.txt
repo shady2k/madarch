@@ -202,16 +202,7 @@ packages/plugin-api/src/index.ts	strict-typing/unknown	423ec2fd41f676692c407b34
 packages/plugin-api/src/index.ts	strict-typing/unknown	434a6c331e515ba62b45a21d
 packages/plugin-api/src/index.ts	strict-typing/unknown	868311b29f5f9ce73fa6a786
 packages/plugin-api/src/index.ts	strict-typing/unknown	a12a42e4eba5db6334046d09
-plugins/auth/local/src/credentials.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/auth/local/src/credentials.ts	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/auth/local/src/credentials.ts	strict-typing/unknown	cb1084adda7a3a10ac693ed1
-plugins/auth/local/src/index.ts	strict-typing/unknown	21d6bc10d11fc2b3c08ea8a5
-plugins/auth/local/src/index.ts	strict-typing/unknown	748be3ab1759f0eda7077a4d
-plugins/auth/local/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
-plugins/auth/local/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
-plugins/auth/local/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
-plugins/auth/local/src/index.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/auth/local/src/index.ts	strict-typing/unknown	e2ac9d2bdaf22f04fd034ffa
 plugins/entity/file/src/source.tsx	strict-typing/string-invoke	341126aca9b26a8cfba55a54
 plugins/entity/file/src/source.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/entity/file/src/text-state.ts	strict-typing/unknown	17e42f6beea944d5b1ff46d1
