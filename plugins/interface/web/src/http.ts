@@ -1,3 +1,5 @@
+import { z } from "zod";
+import type { JsonValue } from "@madarch/contract-ui";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { browserGrant, sessionCookie } from "./oauth-session.ts";
 import type { Auth } from "@madarch/contract-auth";
@@ -61,7 +63,7 @@ const headers = {
   "x-content-type-options": "nosniff",
   "content-security-policy": `default-src 'none'; script-src 'self' 'sha256-${importMapHash}'; style-src 'self' 'unsafe-inline'; font-src 'self'; connect-src 'self'; img-src 'self' data:; frame-ancestors 'none'; base-uri 'none'; form-action 'self'`,
 };
-const json = (data: unknown, status = 200) => Response.json(data, { status, headers });
+const json = (data: object, status = 200) => Response.json(data, { status, headers });
 const error = (message: string, status: number) => json({ error: message }, status);
 function isJson(request: Request): boolean {
   return request.headers.get("content-type")?.split(";")[0]?.trim() === "application/json";
@@ -69,8 +71,10 @@ function isJson(request: Request): boolean {
 function jsonValue(value: unknown, locale: ReturnType<typeof operationLocale>): Response {
   return json({ value: localizeWriteRefusal(value, locale) ?? null }, isWriteVersionConflict(value) ? 409 : 200);
 }
-function operationFailure(failure: unknown, locale: ReturnType<typeof operationLocale>): Response {
-  const publicFailure = publicOperationFailure(failure, locale);
+function operationFailure(
+  publicFailure: ReturnType<typeof publicOperationFailure>,
+  locale: ReturnType<typeof operationLocale>,
+): Response {
   if (publicFailure) return json(publicFailure, 422);
   return error(
     locale === "ru"
@@ -87,9 +91,9 @@ async function invoke(request: Request, url: URL, operations: Operations): Promi
     await operations.auditDenied?.(name);
     return error("Operation not found", 404);
   }
-  let input: unknown;
+  let input: JsonValue;
   try {
-    input = await request.json();
+    input = z.json().parse(await request.json());
   } catch {
     return error("Invalid JSON", 400);
   }
@@ -97,7 +101,7 @@ async function invoke(request: Request, url: URL, operations: Operations): Promi
   try {
     return jsonValue(await operations.invoke(name, input, request.signal), locale);
   } catch (failure) {
-    return operationFailure(failure, locale);
+    return operationFailure(publicOperationFailure(failure, locale), locale);
   }
 }
 function publicPlugins(host: WebHost) {
