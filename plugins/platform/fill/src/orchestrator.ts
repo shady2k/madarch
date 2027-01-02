@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { AiError } from "@madarch/contract-ai";
 import { fillReportStatus, requiresAiProducer } from "@madarch/contract-fill";
 import type * as F from "@madarch/contract-fill";
@@ -75,6 +76,10 @@ const appendDeniedProblem = (res: FP.ExecResult, producerId: string, lastDenied?
         }),
       };
 const FORB = "AI or required graph read permission unavailable (ai.use / graph.read)";
+const thrownError = z
+  .instanceof(Error)
+  .catch(() => new Error())
+  .optional();
 const errMsg = (e: Error | undefined) =>
   e instanceof AiError
     ? e.code === "forbidden"
@@ -147,7 +152,7 @@ async function execBatch(
     }
     return finT(t, p, batch.commitSha);
   } catch (caught) {
-    const err = caught instanceof Error ? caught : undefined;
+    const err = thrownError.parse(caught);
     const msg = errMsg(err);
     if (s.signal.aborted) t.cancelled = true;
     note(t, msg, `err:${msg}`);
@@ -390,7 +395,7 @@ async function runProducer(
         : execBatch(st, runId, req, p, split.batch),
     );
   } catch (caught) {
-    const err = caught instanceof Error ? caught : undefined;
+    const err = thrownError.parse(caught);
     return appendDeniedProblem(FP.failProducerResult(p, req, errMsg(err), isAbortedErr(err, sig)), p.id, lastDenied);
   }
 }
@@ -1034,7 +1039,7 @@ async function executeRun(
               }),
           });
         } catch (err) {
-          runErr = err instanceof Error ? err : err === undefined ? undefined : new Error();
+          runErr = thrownError.parse(err);
         } finally {
           const turnsThisSession = Math.max(1, sessionTurns);
           totalTurns += turnsThisSession;

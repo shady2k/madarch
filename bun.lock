@@ -1399,6 +1399,7 @@
         "@madarch/contract-source": "workspace:*",
         "@madarch/fill-plan": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
+        "zod": "4.6.7",
       },
     },
     "plugins/platform/i18n": {
