@@ -102,7 +102,6 @@ function makeOpCtx(readable: string[]): OperationContext {
     principal: { id: "user-1" },
     workspaceId: "ws-1",
     revision: "rev-1",
-    opaque: {},
     signal: new AbortController().signal,
     describeWorkspaceReads: (names) =>
       (names ?? []).filter((n) => readable.includes(n)).map((name) => ({ name })) as never,

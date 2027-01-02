@@ -6,7 +6,7 @@ export interface HostAccess {
   readonly workspaceId: string;
   readonly revision: string;
   readonly permissions: readonly string[];
-  readonly opaque: unknown;
+
   readonly signal: AbortSignal;
 }
 
@@ -37,7 +37,6 @@ function parseAccess(raw: string, signal: AbortSignal): HostAccess | undefined {
       workspaceId: parsed.data.workspaceId,
       revision: parsed.data.revision,
       permissions: Object.freeze(parsed.data.permissions),
-      opaque: undefined,
       signal,
     });
   } catch {
@@ -52,7 +51,6 @@ function defaultAccess(interactive: boolean, initialWorkspaceId: string, signal:
       workspaceId: "",
       revision: "",
       permissions: Object.freeze([]),
-      opaque: undefined,
       signal,
     });
   }
@@ -61,7 +59,6 @@ function defaultAccess(interactive: boolean, initialWorkspaceId: string, signal:
     workspaceId: initialWorkspaceId,
     revision: "1",
     permissions: [...PLATFORM_PERMISSIONS, "workspace.owner"],
-    opaque: undefined,
     signal,
   });
 }

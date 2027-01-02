@@ -79,7 +79,6 @@ void test("fill.run forwards OperationContext.runPrincipal and scopedInvoke into
     principal: { id: "local-test" },
     workspaceId: "ws-1",
     revision: "1",
-    opaque: {},
     signal: new AbortController().signal,
     runPrincipal: rp,
     scopedInvoke: (n, inp, sg) => fakeOps.invoke(n, inp, sg),
@@ -100,7 +99,6 @@ void test("fill.run rejects agent producer before ai.open() when scoped binding 
     principal: { id: "local-test" },
     workspaceId: "ws-1",
     revision: "1",
-    opaque: {},
     signal: new AbortController().signal,
   };
   const out = (await runOp.handler({ source: { kind: "git-repo", path: "." }, producers: ["agent"] }, ctx)) as {
@@ -186,7 +184,6 @@ void test("ALX-5452: agent session receives single effective kinds set with tran
     principal: { id: "local-test" },
     workspaceId: "ws-1",
     revision: "1",
-    opaque: {},
     signal: new AbortController().signal,
     runPrincipal: makeRp(),
     scopedInvoke: (n, inp, sg) => kindOps.invoke(n, inp, sg),

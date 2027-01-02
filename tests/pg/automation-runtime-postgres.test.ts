@@ -71,7 +71,6 @@ function fixture(rule: AutomationRule, entered?: (rule: AutomationRule) => void)
       revision: "1",
       permissions: ["automation.write"],
       signal: NO_ABORT(),
-      opaque: undefined,
     }),
     subscribe: () => () => undefined,
   };

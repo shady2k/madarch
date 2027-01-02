@@ -47,7 +47,6 @@ function makeHost() {
     workspaceId: s.ws,
     revision: s.rev,
     permissions: s.perms,
-    opaque: { tag: s.ws },
     signal: s.ctrl.signal,
   });
   const setPerms = (next: string[]) => {
@@ -204,10 +203,7 @@ void test("arbitrary provider uses host context, validates input, and shares vis
   const h = makeHost();
   const seen: Ctx[] = [];
   const p = echoPlugin(
-    async (i, c) => (
-      seen.push(c),
-      Promise.resolve({ text: echoText.parse(i).text, ws: c.workspaceId, opaque: c.opaque })
-    ),
+    async (i, c) => (seen.push(c), Promise.resolve({ text: echoText.parse(i).text, ws: c.workspaceId })),
   );
   const kernel = makeKernel([p], h.host, [echoBinding]);
   await kernel.start();
@@ -229,7 +225,6 @@ void test("arbitrary provider uses host context, validates input, and shares vis
     assert.deepEqual(await echoRead.call(ops, { text: "hi" }), {
       text: "hi",
       ws: "ws-a",
-      opaque: { tag: "ws-a" },
     });
     h.setPerms(["echo.read"]);
     assert.deepEqual(ops.list(), ["echo.read"]);

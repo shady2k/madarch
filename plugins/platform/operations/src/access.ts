@@ -6,13 +6,7 @@ import {
 } from "@madarch/contract-operations";
 import type { Actor, Via } from "@madarch/contract-audit";
 import { awaitWithSignal } from "@madarch/operation-scope";
-import type {
-  OperationContext,
-  OperationScope,
-  OperationSpec,
-  Operations,
-  Principal,
-} from "@madarch/contract-operations";
+import type { OperationScope, OperationSpec, Operations, Principal } from "@madarch/contract-operations";
 import type { CompiledOperation, OperationTable } from "./registry.ts";
 export interface HostAccess {
   readonly principal: Principal;
@@ -23,7 +17,7 @@ export interface HostAccess {
   readonly actor?: Actor | undefined;
   readonly via?: Via | undefined;
   readonly issuedBy?: string | undefined;
-  readonly opaque: OperationContext["opaque"];
+
   readonly signal: AbortSignal;
 }
 type AccessChange = { readonly workspaceId?: string; readonly principalId?: string };

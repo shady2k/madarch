@@ -140,7 +140,6 @@ void describe("tracker preset outcomes and guards", () => {
       principal: { id: "alice" },
       workspaceId: "graph-a",
       revision: "r1",
-      opaque: undefined,
       signal: new AbortController().signal,
     };
     await assert.rejects(() => getSpec.handler({ id: "t-dup" }, ctx), /stopped/);

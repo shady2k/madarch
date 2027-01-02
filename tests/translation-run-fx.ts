@@ -79,7 +79,6 @@ function makeHost() {
       workspaceId: "ws",
       revision: "1",
       permissions: [...PERMISSIONS],
-      opaque: undefined,
       signal: new AbortController().signal,
     }),
     subscribe: () => () => {},

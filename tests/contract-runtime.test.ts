@@ -157,7 +157,6 @@ const registryTestHost = {
     principal: { id: "example" },
     workspaceId: "workspace",
     revision: "1",
-    opaque: null,
     signal: new AbortController().signal,
     permissions: ["example.write"],
   }),

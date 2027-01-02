@@ -250,7 +250,6 @@ void test("operation handler reads describeWorkspaceReads once with includeEntit
     principal: { id: "u1" },
     workspaceId: "ws-1",
     revision: "rev-1",
-    opaque: {},
     signal: new AbortController().signal,
     describeWorkspaceReads: (names, kind, options) => {
       describeCalls.push([names, kind, options]);
@@ -287,7 +286,6 @@ void test("catalog schema projection keeps visible nodes for denied schemas and 
     principal: { id: "u1" },
     workspaceId: "ws-1",
     revision: "1",
-    opaque: {},
     signal: new AbortController().signal,
   };
   const ok = await handler(
@@ -323,7 +321,6 @@ void test("catalog schema reads skip malformed endpoint tuples and retain locali
     principal: { id: "reader" },
     workspaceId: "fixture",
     revision: "1",
-    opaque: {},
     signal: new AbortController().signal,
     describeWorkspaceReads: () => descriptors,
   };
@@ -499,7 +496,6 @@ function createScopedCatalogKernel(o: ScopedKernelOpts) {
     workspaceId: "ws-1",
     revision: "1",
     permissions: o.perms,
-    opaque: {},
     signal: o.sig,
   };
   const host = { current: () => access, subscribe: () => () => {} };
@@ -691,7 +687,6 @@ function makeProjectionMatrixKernel(
     workspaceId: "ws-1",
     revision: "1",
     permissions: perms,
-    opaque: {},
     signal: sig,
   };
   const host = { current: () => access, subscribe: () => () => {} };

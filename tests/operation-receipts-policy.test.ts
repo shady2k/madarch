@@ -70,7 +70,6 @@ const makeHost = (sig?: AbortSignal) => ({
     workspaceId: "ws-pol",
     revision: "1",
     permissions: ["pol.read", "pol.write"],
-    opaque: undefined,
     signal: sig ?? new AbortController().signal,
   }),
   subscribe: () => () => {},

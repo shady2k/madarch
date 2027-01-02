@@ -30,7 +30,6 @@ function makeHost(perms: string[] = ["echo.read"]) {
     workspaceId: state.ws,
     revision: state.rev,
     permissions: state.perms,
-    opaque: {},
     signal: state.ctrl.signal,
   });
   const revoke = () => {
@@ -164,10 +163,13 @@ void test("CLI runs arbitrary provider strictly through operations and handles e
   await kernel.start();
   await kernel.use(operations, async (ops) => {
     const run = (args: string[]) => runCli(args, { ...makeDiag(() => kernel), operations: ops });
-    assert.deepEqual(await run(["list", "--type", "echo", "--mode", "read", "--query", "text", "--limit", "1", "--json"]), {
-      exitCode: 0,
-      output: { ok: true, data: { operations: ["echo.read"] } },
-    });
+    assert.deepEqual(
+      await run(["list", "--type", "echo", "--mode", "read", "--query", "text", "--limit", "1", "--json"]),
+      {
+        exitCode: 0,
+        output: { ok: true, data: { operations: ["echo.read"] } },
+      },
+    );
     assert.deepEqual(await run(["describe", "echo.read", "--json"]), {
       exitCode: 0,
       output: {

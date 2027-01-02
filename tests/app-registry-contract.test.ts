@@ -39,7 +39,6 @@ const hostOf = (permissions: readonly string[], mode: () => HostMode) => ({
       revision: "1",
       permissions,
       via,
-      opaque: undefined,
       signal: new AbortController().signal,
     };
   },

@@ -70,7 +70,6 @@ function makeHost() {
     principal: { id: "u1" },
     workspaceId: "w1",
     revision: "r1",
-    opaque: {},
     permissions: ["graph.read", "graph.apply"],
     signal: new AbortController().signal,
   };

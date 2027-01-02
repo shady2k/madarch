@@ -71,7 +71,6 @@ void test("deterministic fill.run commits code.repository and code.module under 
       workspaceId: "g-5703",
       revision: "1",
       permissions: perms,
-      opaque: undefined,
       signal: new AbortController().signal,
     }),
     subscribe: () => () => {},

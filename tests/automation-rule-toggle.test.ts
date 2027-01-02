@@ -79,7 +79,6 @@ function makeKernel(store: AutomationStore, principalId: () => string, permissio
             revision: "1",
             permissions,
             signal: new AbortController().signal,
-            opaque: undefined,
           }),
           subscribe: () => () => undefined,
         },

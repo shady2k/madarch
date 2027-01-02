@@ -134,7 +134,7 @@ test("auth operations delegate only for a direct principal and validate expiry d
   try {
     const signal = new AbortController().signal;
     const { code } = await kernel.use(auth, (svc) => svc.createPairing(signal));
-    const ctx = { principal: { id: "owner" }, workspaceId: "test-ws", revision: "r", opaque: null, signal };
+    const ctx = { principal: { id: "owner" }, workspaceId: "test-ws", revision: "r", signal };
     const inputs = authInputs(code);
     await kernel.use(authOperations, async ({ operations }) => {
       expect(operations.map((op) => op.name)).toEqual([

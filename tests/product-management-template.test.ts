@@ -111,7 +111,6 @@ const hostOf = (permissions: readonly string[]) => ({
     workspaceId: "pm-space-1",
     revision: "1",
     permissions,
-    opaque: undefined,
     signal: new AbortController().signal,
   }),
   subscribe: () => () => {},

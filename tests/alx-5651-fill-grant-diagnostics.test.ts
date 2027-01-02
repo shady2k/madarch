@@ -144,7 +144,6 @@ const makeDiagCtx = (ops: Operations, allowedOperations: readonly string[]): Ope
   principal: { id: "alice" },
   workspaceId: "ws-1",
   revision: "1",
-  opaque: {},
   signal: new AbortController().signal,
   runPrincipal: {
     runId: "r-diag",

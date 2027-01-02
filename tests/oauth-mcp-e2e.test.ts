@@ -65,7 +65,6 @@ const host = {
     workspaceId: "ws-a",
     revision: "1",
     permissions,
-    opaque: {},
     signal: new AbortController().signal,
   }),
   subscribe: () => () => {},

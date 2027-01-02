@@ -164,7 +164,6 @@ function invokeAddSource(kernel: ReturnType<typeof createKernel>, input: GraphRo
       principal: { id: "owner" },
       workspaceId: "",
       revision: "1",
-      opaque: undefined,
       signal: new AbortController().signal,
     };
     const assertInput = createContractValidator().compile(spec.inputSchema);

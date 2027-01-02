@@ -98,7 +98,7 @@ export interface OperationContext {
   readonly principal: Principal;
   readonly workspaceId: string;
   readonly revision: string;
-  readonly opaque: unknown;
+
   readonly audit?: Audit;
   readonly eventId?: string;
   readonly journalTarget?: (target: AuditTarget) => void;

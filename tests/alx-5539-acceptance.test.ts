@@ -71,7 +71,6 @@ function clientActor(overrides: NonNullable<Parameters<typeof clientHost>[1]> = 
       revision: "1",
       principal: { id: "local" },
       permissions: ["task.read", "task.write"],
-      opaque: undefined,
       signal,
     }),
     subscribe: () => () => {},

@@ -60,7 +60,6 @@ function makeHost(workspaceId: string) {
       workspaceId: ws,
       revision: "1",
       permissions: ["graph.read", "graph.apply"],
-      opaque: undefined,
       signal,
     }),
     subscribe: () => () => {},

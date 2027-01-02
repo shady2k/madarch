@@ -49,7 +49,6 @@ test("entity search selects its node type while custom readers receive the snaps
     principal: { id: scope.subject, types: ["*"] },
     workspaceId: scope.graphId,
     revision: scope.revision,
-    opaque: null,
   };
   const rt = { graph: backend, signal, scope: () => scope, now: () => "2027-01-01T00:00:00Z" };
   const ops = operationsFor(rt, schema, { readers });

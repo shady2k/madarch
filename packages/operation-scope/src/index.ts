@@ -194,7 +194,6 @@ function clientAccess<A extends AccessLike>(a: A, g: ClientGrant, rights: CR, s:
   return {
     ...a,
     principal: { id, types },
-    opaque: undefined,
     permissions,
     clientRights: { actions, types },
     issuedBy: typeof g.issuedBy === "string" ? g.issuedBy : undefined,

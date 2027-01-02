@@ -91,7 +91,6 @@ async function getSymbolAs(kernel: ReturnType<typeof createKernel>, symId: strin
       principal: { id: "alice", types },
       workspaceId: "rel-labels",
       revision: "r1",
-      opaque: undefined,
       signal: new AbortController().signal,
     };
     return entityDetailWithEdgesReply.parse(await getOp.handler({ id: symId }, ctx));

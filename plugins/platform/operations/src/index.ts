@@ -361,26 +361,24 @@ function operationContext(
   checksResult: ReturnType<typeof checks>,
   operation: string,
 ): O.OperationContext {
-  const { state, scope } = ic;
   const { eventId, audit, purpose } = journal;
-  const { workspaceId, revision, opaque } = access;
+  const { workspaceId, revision } = access;
   const { sig, check } = checksResult;
   const cause = { eventId, actor: audit.actor, via: audit.via };
   const control = { sig, check, cause };
   const invoke = ctxInvoke(ic, check, sig, cause, purpose);
   const features = contextFeatures.get(operation);
-  return Object.freeze({
+  return Object.freeze<O.OperationContext>({
     principal: Object.freeze({ ...access.principal }),
     workspaceId,
     revision,
-    opaque,
     signal: sig,
     audit,
     eventPurpose: purpose,
     eventId,
     ...journalCallbacks(journal),
     invoke,
-    can: (permission: string) => (check(), !ic.client && !scope && access.permissions.includes(permission)),
+    can: (permission: string) => (check(), !ic.client && !ic.scope && access.permissions.includes(permission)),
     ...(features?.plan && {
       canPlanEntityWrite: planEntityWrite(ic, access, check),
       describeEntityWrites: entityWriteDescriber(ic, access, check),
@@ -388,12 +386,12 @@ function operationContext(
     ...(allowsWriteContext(features?.write, ic.via) && {
       resolveEntityWrite: entityWriteResolver(ic, access, check),
     }),
-    safeArgsFor: (name, value) => safeFor(state.table.get(name), value),
+    safeArgsFor: (name, value) => safeFor(ic.state.table.get(name), value),
     ...(features?.list && { readEntityList: entityListReader(ic, control) }),
     visibleEntitySchemas: () => entitySchemas(ic, check),
     describeWorkspaceReads: (ns, kind, options) =>
       describeWorkspaceReads({ ...ic, cause: control.cause }, check, ns, kind, options),
-    ...(scope && { runPrincipal: scope.binding.runPrincipal, scopedInvoke: invoke }),
+    ...(ic.scope && { runPrincipal: ic.scope.binding.runPrincipal, scopedInvoke: invoke }),
   });
 }
 const hasMessage = (error: InvocationError, message: string) => error instanceof Error && error.message === message;

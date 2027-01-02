@@ -326,7 +326,6 @@ describe("ALX-5464 write validation and rerun persistence", () => {
         workspaceId: "g-5464",
         revision: "1",
         permissions: perms,
-        opaque: undefined,
         signal: new AbortController().signal,
       }),
       subscribe: () => () => {},

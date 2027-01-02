@@ -148,7 +148,6 @@ export function createTestHost(
     workspaceId: state.workspaceId,
     revision: state.revision,
     permissions: state.permissions,
-    opaque: undefined,
     signal: abort.signal,
   });
   const subscribe = (listener: () => void) => {

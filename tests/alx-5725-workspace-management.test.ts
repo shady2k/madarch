@@ -21,7 +21,6 @@ function makeCtx(workspaceId: string) {
     principal: { id: "tester" },
     revision: "1",
     permissions: ["workspace.read", "workspace.write"],
-    opaque: undefined,
     signal: new AbortController().signal,
   };
 }

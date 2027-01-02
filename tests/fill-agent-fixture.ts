@@ -183,7 +183,6 @@ function makeHost(opts?: { readonly permissions?: readonly string[]; readonly ha
       ...act.flatMap(([p]) => [`${p}.read`, `${p}.write`]),
       ...(opts?.hasGround ? ["statement.read", "statement.write"] : []),
     ],
-    opaque: undefined,
     signal: new AbortController().signal,
   };
   const listeners = new Set<() => void>();

@@ -54,7 +54,6 @@ function makeHost() {
       workspaceId: "ws-1",
       revision: "1",
       permissions: ["graph.read", "graph.apply"],
-      opaque: undefined,
       signal: ctrl.signal,
     }),
     subscribe: (listener: () => void) => {
