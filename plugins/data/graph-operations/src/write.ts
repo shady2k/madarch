@@ -248,13 +248,24 @@ type Planned = Pick<Entry, "type" | "action"> & {
   fragments: Entry["fragments"];
   referenceFields?: readonly string[];
 };
+function resolveWriteParser(
+  type: string,
+  action: EntityWriteAction,
+  context: OperationContext,
+): EntityWritePrimitive["parse"] | undefined {
+  const primitive = context.resolveEntityWrite?.(type, action);
+  if (primitive) return primitive.parse;
+  if (!context.canPlanEntityWrite?.(type, action)) return undefined;
+  return context.describeEntityWrites?.(type)?.[action]?.parse;
+}
+
 async function planEntry(
   entry: Entry,
   path: string,
   inputPath: string,
   writes: readonly Entry[],
   context: OperationContext,
-  backend: Graph,
+  backend?: Graph,
 ) {
   const { type, action, input: raw } = entry;
   if (action === "confirm" && !humanWeb(context))
@@ -263,8 +274,8 @@ async function planEntry(
         problem("forbidden", path, "Confirmation requires a direct human web session.", "Confirm in the web UI."),
       ],
     };
-  const primitive = context.resolveEntityWrite?.(type, action);
-  if (!primitive)
+  const parse = resolveWriteParser(type, action, context);
+  if (!parse)
     return {
       problems: [
         problem(
@@ -279,7 +290,7 @@ async function planEntry(
     return {
       problems: [problem("invalid_input", inputPath, "Expected an object.", "Supply an entity payload object.")],
     };
-  return buildPlan(entry, asObject(raw), path, inputPath, writes, primitive.parse, backend);
+  return buildPlan(entry, asObject(raw), path, inputPath, writes, parse, backend);
 }
 async function buildPlan(
   entry: Entry,
@@ -288,7 +299,7 @@ async function buildPlan(
   inputPath: string,
   writes: readonly Entry[],
   parse: EntityWritePrimitive["parse"],
-  backend: Graph,
+  backend?: Graph,
 ) {
   const { type, action, label, fragments } = entry;
   const problems = [
@@ -296,7 +307,7 @@ async function buildPlan(
     ...reservedFields(asObject(input["patch"]), `${inputPath}/patch`),
     ...preconditions(entry, input, path, writes),
   ];
-  const anchor = await bindingInput(entry, writes, backend);
+  const anchor = backend ? await bindingInput(entry, writes, backend) : {};
   if (!anchor)
     problems.push(
       problem(
@@ -327,7 +338,7 @@ function entryPaths(entry: Entry, index: number, grounded: boolean): { path: str
 async function plan(
   { writes }: Input,
   context: OperationContext,
-  backend: Graph,
+  backend: Graph | undefined,
   problems: Problem[],
   grounded = false,
 ) {
@@ -600,6 +611,22 @@ function completeJournalTarget(
     journalObject(context, target, outcome.results?.[writes.indexOf(target)]?.id);
 }
 
+export async function prepareWrite(
+  input: GraphWriteEnvelope,
+  context: OperationContext,
+  backend?: Graph,
+  referenceFields?: (type: string) => readonly string[],
+  schema?: import("@madarch/contract-operations").EntitySchemaMetadata,
+) {
+  const problems: Problem[] = [];
+  const grounded = !("writes" in input);
+  const entries = "writes" in input ? input.writes : groundedEntries(input, context, problems, schema);
+  const writes = (await plan({ ...input, writes: entries }, context, backend, problems, grounded)).map((write) =>
+    referenceFields ? { ...write, referenceFields: referenceFields(write.type) } : write,
+  );
+  return { problems, writes };
+}
+
 export function writeOperation(
   backend: Graph,
   access: (context: OperationContext) => { scope: Scope; signal: AbortSignal },
@@ -613,12 +640,7 @@ export function writeOperation(
     inputSchema: writeSchema,
     parseInput: (raw) => graphWriteInput.parse(raw),
     async handler(input, context) {
-      const problems: Problem[] = [];
-      const grounded = !("writes" in input);
-      const entries = "writes" in input ? input.writes : groundedEntries(input, context, problems);
-      const writes = (await plan({ ...input, writes: entries }, context, backend, problems, grounded)).map((write) =>
-        referenceFields ? { ...write, referenceFields: referenceFields(write.type) } : write,
-      );
+      const { problems, writes } = await prepareWrite(input, context, backend, referenceFields);
       if (problems.length) return refused(problems);
       const target = prepareJournalTarget(input, writes, context);
       if (!backend.atomic) throw new Error("Missing graph transaction");

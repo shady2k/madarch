@@ -210,7 +210,7 @@ function entityWriteDescriber(ic: InvokeCtx, access: A.HostAccess, check: () => 
       const entry = availableEntityWrite(ic, access, type, action);
       const inputSchema = entry?.descriptor.inputSchema;
       if (!entry || !inputSchema) continue;
-      out[action] = { operation: entry.descriptor.name, inputSchema };
+      out[action] = { operation: entry.descriptor.name, inputSchema, parse: entry.parse };
     }
     return out;
   };

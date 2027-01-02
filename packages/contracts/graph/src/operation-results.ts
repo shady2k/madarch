@@ -76,6 +76,25 @@ const typeDetail = z.object({
   prerequisites: prerequisite.array(),
   relations: relation.array(),
 });
+const examplePlaceholder = z.object({
+  path: string,
+  kind: z.enum(["owner", "relation", "target"]),
+  targetTypes: string.array(),
+  count: count.optional(),
+  dependsOn: string.optional(),
+});
+const batchExample = z.object({
+  input: z.object({
+    key: string,
+    writes: z.object({ type: string, action: string, input: jsonObject }).array(),
+  }),
+  placeholders: examplePlaceholder.array().optional(),
+});
+const nativeExample = z.object({
+  operation: string,
+  input: jsonObject,
+  placeholders: examplePlaceholder.array().optional(),
+});
 const compactTypeDetail = typeDetail.extend({
   title: string,
   idPrefix: string.optional(),
@@ -90,6 +109,8 @@ const compactTypeDetail = typeDetail.extend({
     })
     .array(),
   writeExample: graphGroundedWriteInput.optional(),
+  batchExample: batchExample.optional(),
+  nativeExample: nativeExample.optional(),
   examples: z.object({ cli: string }).optional(),
   actions: actionInput.array().optional(),
   grounding: groundingInfo.optional(),

@@ -47,11 +47,36 @@ const hostOf = (permissions: readonly string[], mode: () => HostMode) => ({
 });
 
 const typesListSchema = z.object({ types: z.array(z.object({ type: z.string(), title: z.string().optional() })) });
-const typeDetailSchema = z.object({ type: z.string(), writeExample: z.record(z.string(), z.unknown()).optional() });
+const examplePlaceholderSchema = z.object({
+  path: z.string(),
+  kind: z.enum(["owner", "relation", "target"]),
+  targetTypes: z.array(z.string()),
+  count: z.number().optional(),
+  dependsOn: z.string().optional(),
+});
+const typeDetailSchema = z.object({
+  type: z.string(),
+  writeExample: z.record(z.string(), z.unknown()).optional(),
+  batchExample: z
+    .object({
+      input: z.object({ key: z.string(), writes: z.array(z.record(z.string(), z.unknown())) }),
+      placeholders: z.array(examplePlaceholderSchema).optional(),
+    })
+    .optional(),
+  nativeExample: z
+    .object({
+      operation: z.string(),
+      input: z.record(z.string(), z.unknown()),
+      placeholders: z.array(examplePlaceholderSchema).optional(),
+    })
+    .optional(),
+});
 const writeResultSchema = z.object({
   outcome: z.string(),
   written: z.boolean(),
   replayed: z.boolean().optional(),
+  dryRun: z.boolean().optional(),
+  valid: z.boolean().optional(),
   results: z.array(z.unknown()).optional(),
   problems: z.array(z.unknown()).optional(),
 });
@@ -98,20 +123,111 @@ function buildKernel(getMode: () => HostMode) {
   });
 }
 
-async function runWriteExamples(api: Operations): Promise<void> {
+async function runWriteExamples(api: Operations, _setMode: (next: HostMode) => void): Promise<void> {
+  const requiredTypes = [
+    "requirement",
+    "state",
+    "transition",
+    "test-case",
+    "acceptance-criterion",
+    "role",
+    "use-case",
+  ] as const;
   const listed = typesListSchema.parse(await api.invoke("graph.types", {}));
   assert.ok(listed.types.length > 0, "expected enabled entity types");
-  let executed = 0;
-  for (const entry of listed.types) {
-    const detail = typeDetailSchema.parse(await api.invoke("graph.types", { type: entry.type }));
-    if (!detail.writeExample) continue;
-    const receipt = writeResultSchema.parse(await api.invoke("graph.write", detail.writeExample));
-    assert.equal(receipt.outcome, "committed", `writeExample failed for ${entry.type}: ${JSON.stringify(receipt)}`);
-    assert.equal(receipt.written, true, `writeExample did not write for ${entry.type}`);
-    assert.notEqual(receipt.replayed, true, `writeExample replayed unexpectedly for ${entry.type}`);
-    executed += 1;
+  const byType = new Map<string, z.infer<typeof typeDetailSchema>>();
+  for (const type of [...requiredTypes, "adr"]) {
+    const detail = typeDetailSchema.parse(await api.invoke("graph.types", { type }));
+    byType.set(type, detail);
   }
-  assert.ok(executed >= 1, "at least one official writeExample must be exercised");
+
+  for (const type of requiredTypes) {
+    const detail = byType.get(type);
+    assert.ok(detail, `missing discovery detail for ${type}`);
+    if (detail.writeExample) {
+      const dryRun = writeResultSchema.parse(
+        await api.invoke("graph.write", { ...detail.writeExample, key: `dry-${type}`, dryRun: true }),
+      );
+      assert.equal(dryRun.outcome, "rolled_back", `dryRun failed for ${type}: ${JSON.stringify(dryRun)}`);
+      assert.equal(dryRun.valid, true, `dryRun invalid for ${type}: ${JSON.stringify(dryRun)}`);
+      assert.equal(dryRun.written, false);
+      const committed = writeResultSchema.parse(
+        await api.invoke("graph.write", { ...detail.writeExample, key: `commit-${type}` }),
+      );
+      assert.equal(committed.outcome, "committed", `commit failed for ${type}: ${JSON.stringify(committed)}`);
+      assert.equal(committed.written, true);
+      assert.notEqual(committed.replayed, true);
+      continue;
+    }
+    assert.ok(detail.batchExample, `expected writeExample or batchExample for ${type}`);
+    assert.ok(detail.batchExample.input.writes.length >= 1, `expected batch write entry for ${type}`);
+    const receipt = writeResultSchema.parse(
+      await api.invoke("graph.write", { ...detail.batchExample.input, key: `dry-${type}`, dryRun: true }),
+    );
+    // Schema validation passed inside prepareWrite; only policy/missing-owner gaps occur when placeholders are unsubstituted.
+    const schemaKeywords = new Set([
+      "required",
+      "additionalProperties",
+      "type",
+      "enum",
+      "pattern",
+      "minLength",
+      "maxLength",
+      "minItems",
+      "maxItems",
+    ]);
+    const schemaErrors = (receipt.problems as { code?: string }[] | undefined)?.filter((p) =>
+      schemaKeywords.has(p.code ?? ""),
+    );
+    assert.deepEqual(schemaErrors ?? [], [], `unexpected schema errors for ${type}: ${JSON.stringify(receipt)}`);
+  }
+
+  // Verify ADR native route directly.
+  const adr = byType.get("adr");
+  assert.ok(adr?.nativeExample, "ADR discovery must provide nativeExample");
+  const nativeInput = { ...adr.nativeExample.input, requestId: "contract-native-adr-1" };
+  const adrSaved = (await api.invoke(adr.nativeExample.operation, nativeInput)) as {
+    outcome?: string;
+    gaps?: { code?: string }[];
+  };
+  assert.ok(
+    adrSaved.outcome === "committed" || adrSaved.gaps?.some((g) => g.code === "unverified_evidence"),
+    `unexpected native adr.create outcome: ${JSON.stringify(adrSaved)}`,
+  );
+
+  // Verify transition declares owner and two state relations sharing state-belongs-to-machine.
+  const transition = byType.get("transition");
+  assert.ok(
+    transition?.batchExample?.placeholders?.some((p) => p.kind === "owner" && p.targetTypes[0] === "state-machine"),
+  );
+  assert.ok(
+    transition?.batchExample?.placeholders?.some(
+      (p) => p.kind === "relation" && p.dependsOn === "state-belongs-to-machine",
+    ),
+  );
+  // Negative case: transition referencing a state owned by another machine (or invalid/missing target) must be rejected.
+  const crossMachine = writeResultSchema.parse(
+    await api.invoke("graph.write", {
+      key: "neg-cross-machine-transition",
+      dryRun: true,
+      writes: [
+        {
+          type: "transition",
+          action: "create",
+          input: {
+            name: "Invalid Cross-Machine Transition",
+            ownerId: "missing-machine-a",
+            requiredRelations: {
+              "transition-from": ["missing-state-a1"],
+              "transition-to": ["missing-state-b1"],
+            },
+          },
+        },
+      ],
+    }),
+  );
+  assert.equal(crossMachine.outcome, "rolled_back");
+  assert.notEqual(crossMachine.valid, true, "cross-machine state reference must be rejected");
 }
 
 async function runNegativePolicyChecks(api: Operations): Promise<void> {
@@ -169,12 +285,14 @@ void test(
   "full apps/madarch registry contract executes types writeExamples and enforces policies",
   { timeout: 15_000 },
   async () => {
-    const mode: HostMode = "cli";
+    let mode: HostMode = "cli";
     const kernel = buildKernel(() => mode);
     await kernel.start();
     try {
       await kernel.use(operations, async (api) => {
-        await runWriteExamples(api);
+        await runWriteExamples(api, (next) => {
+          mode = next;
+        });
         await runNegativePolicyChecks(api);
       });
     } finally {

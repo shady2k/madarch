@@ -49,6 +49,7 @@ type SchemaGroundingRelation = {
 export interface EntityWriteDescription {
   readonly operation: string;
   readonly inputSchema: OperationSchema;
+  readonly parse?: (input: unknown) => unknown;
 }
 export interface EntitySchemaMetadata {
   title?: string;

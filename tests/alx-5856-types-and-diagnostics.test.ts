@@ -177,6 +177,7 @@ function buildRegistry() {
       effectivePrincipal: { id: "tester", revision: "1", scope: { permissions: ["graph.read", "graph.write"] } },
     },
     visibleEntitySchemas: () => visible,
+    canPlanEntityWrite: (type, action) => primitives.has(`${type}.${action}`),
     describeEntityWrites: (type) => writes.get(type) ?? {},
     resolveEntityWrite: (type, action) => primitives.get(`${type}.${action}`),
   };

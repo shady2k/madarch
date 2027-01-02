@@ -36,9 +36,13 @@ export const plainGroundableFields = (schema: EntitySchemaMetadata | undefined) 
   (schema?.grounding?.blocks ?? []).filter(plainField);
 export const groundableFields = (type: string, context: OperationContext) =>
   plainGroundableFields(context.visibleEntitySchemas?.().get(type));
-function binding({ type, field, input }: GroundedWriteInput["create"], context: OperationContext) {
+function binding(
+  { type, field, input }: GroundedWriteInput["create"],
+  context: OperationContext,
+  schema?: EntitySchemaMetadata,
+) {
   const candidates = new Map<string, string>();
-  for (const block of groundableFields(type, context)) {
+  for (const block of schema ? plainGroundableFields(schema) : groundableFields(type, context)) {
     const text = input[block.field];
     if (typeof text === "string" && text.trim()) candidates.set(block.field, text);
   }
@@ -95,9 +99,14 @@ const managedEvidence = {
   nextAction: "Remove create.input.evidence and supply the source in create.grounding.",
 };
 
-export function groundedEntries(input: GroundedWriteInput, context: OperationContext, problems: Problem[]): Entry[] {
+export function groundedEntries(
+  input: GroundedWriteInput,
+  context: OperationContext,
+  problems: Problem[],
+  schema?: EntitySchemaMetadata,
+): Entry[] {
   const { type, input: fields, grounding } = input.create;
-  const anchor = binding(input.create, context);
+  const anchor = binding(input.create, context, schema);
   if (!anchor || Object.hasOwn(fields, "evidence")) {
     problems.push(anchor ? managedEvidence : invalidBinding(type));
     return [];
