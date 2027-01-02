@@ -1,5 +1,10 @@
 import type { Plugin } from "@madarch/plugin-api";
-import { gitSource, type SourceSelection, type SourceSnapshot } from "@madarch/contract-source";
+import {
+  fileSourceReadOperation,
+  gitSource,
+  type SourceSelection,
+  type SourceSnapshot,
+} from "@madarch/contract-source";
 import {
   defineOperation,
   operationRegistry,
@@ -275,7 +280,7 @@ function fileSourceProvider(ops: Operations, options: FileSourceOptions): Operat
     ...binding,
     operations: [
       {
-        name: "file-source.read",
+        name: fileSourceReadOperation.name,
         description: "Read bounded pages of a code.file from its connected Git repository revision",
         locales: { en: { title: "Read file source" }, ru: { title: "Чтение исходного кода файла" } },
         permission: "file.read",

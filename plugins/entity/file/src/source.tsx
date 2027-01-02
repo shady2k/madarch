@@ -1,6 +1,6 @@
+import { fileSourceReadOperation } from "@madarch/contract-source";
 import { useCallback, useEffect, useRef, useState, type ReactElement } from "react";
 import {
-  record,
   type UiAlertProps,
   type UiButtonProps,
   type UiCodeFrameProps,
@@ -18,20 +18,9 @@ import {
   loadedRange,
   mergeFileSourcePage,
   parseFileSourceRequest,
-  type FileSourceResponse,
   type FileTextState,
   type GraphTextContinuation,
 } from "./text-state.ts";
-
-function asFileSourceResponse(value: object | undefined): FileSourceResponse {
-  const data = record(value);
-  if (!data) return { status: "missing" };
-  const status = data.status;
-  if (status === "found" || status === "binary" || status === "too_large" || status === "missing") {
-    return { ...data, status };
-  }
-  return { status: "missing" };
-}
 
 type SetState = (updater: (prev: FileTextState) => FileTextState) => void;
 
@@ -44,25 +33,27 @@ function fetchTextPage(
   setState: SetState,
   isMore: boolean,
 ) {
-  void context.invoke("file-source.read", parseFileSourceRequest(id, next), signal).then(
-    (res) => {
-      if (signal.aborted) return;
-      setState((prev) => {
-        if (prev.requestKey !== reqKey) return prev;
-        return mergeFileSourcePage(prev, asFileSourceResponse(record(res)), next);
-      });
-    },
-    () => {
-      if (signal.aborted) return;
-      setState((prev) =>
-        prev.requestKey !== reqKey
-          ? prev
-          : isMore
-            ? { ...prev, loadingMore: false, loadMoreError: true }
-            : { ...prev, status: "error", loadingMore: false },
-      );
-    },
-  );
+  void fileSourceReadOperation
+    .call({ invoke: (name, input) => context.invoke(name, input, signal) }, parseFileSourceRequest(id, next), signal)
+    .then(
+      (res) => {
+        if (signal.aborted) return;
+        setState((prev) => {
+          if (prev.requestKey !== reqKey) return prev;
+          return mergeFileSourcePage(prev, res, next);
+        });
+      },
+      () => {
+        if (signal.aborted) return;
+        setState((prev) =>
+          prev.requestKey !== reqKey
+            ? prev
+            : isMore
+              ? { ...prev, loadingMore: false, loadMoreError: true }
+              : { ...prev, status: "error", loadingMore: false },
+        );
+      },
+    );
 }
 
 function useLoadMoreAction(

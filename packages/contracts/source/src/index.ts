@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { defineOperation } from "@madarch/contract-operations";
 import type { ServiceToken } from "@madarch/plugin-api";
 
@@ -191,4 +192,34 @@ export interface SourceExcerptInput {
 
 export const sourceExcerptOperation = defineOperation<SourceExcerptInput, string>("source.excerpt", (raw) =>
   raw !== null && typeof raw === "object" && "content" in raw && typeof raw.content === "string" ? raw.content : "",
+);
+
+export interface FileSourceReadInput {
+  readonly id: string;
+  readonly lineStart: number;
+  readonly lineEnd?: number;
+  readonly columnStart?: number;
+}
+
+const fileSourceReply = z.object({
+  status: z.enum(["found", "missing", "binary", "too_large"]),
+  id: z.string().optional(),
+  path: z.string().optional(),
+  language: z.string().nullable().optional(),
+  bytes: z.number().optional(),
+  limitBytes: z.number().optional(),
+  commitSha: z.string().optional(),
+  digest: z.string().optional(),
+  reason: z.string().optional(),
+  lineStart: z.number().optional(),
+  lineEnd: z.number().nullable().optional(),
+  totalLines: z.number().optional(),
+  text: z.string().optional(),
+  truncated: z.boolean().optional(),
+  continuation: z.object({ lineStart: z.number(), columnStart: z.number().optional() }).optional(),
+});
+export type FileSourceResponse = z.infer<typeof fileSourceReply>;
+export const fileSourceReadOperation = defineOperation<FileSourceReadInput, FileSourceResponse>(
+  "file-source.read",
+  (raw) => fileSourceReply.safeParse(raw).data ?? { status: "missing" },
 );
