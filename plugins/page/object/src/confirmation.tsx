@@ -1,7 +1,9 @@
 import { useState } from "react";
 import {
   createRequestId,
+  jsonObject,
   record,
+  type JsonValue,
   type UiAlertProps,
   type UiButtonProps,
   type UiComponentContext,
@@ -43,8 +45,8 @@ function useConfirmation(context: UiComponentContext, actions: ObjectEditActions
   return { busy, error, confirm };
 }
 
-function readConfirmation(raw: unknown, revision: number) {
-  const value = record(raw);
+function readConfirmation(raw: JsonValue | undefined, revision: number) {
+  const value = jsonObject(raw);
   if (value?.version !== revision || typeof value.by !== "string" || typeof value.at !== "string") return;
   return { by: value.by, date: value.at.slice(0, 10) };
 }
