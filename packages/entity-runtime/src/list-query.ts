@@ -1,6 +1,7 @@
 import {
   nodeListFilter,
   nodeListRelations,
+  graphRow,
   type NodeListFilter,
   type NodeListQuery,
   type NodeListRelation,
@@ -101,9 +102,10 @@ function listSort(input: RecordData): NodeListSort | undefined {
     : undefined;
 }
 
-function listWhere(input: RecordData): RecordData | undefined {
+function listWhere(input: RecordData): NodeListQuery["where"] {
   const raw = input["where"];
-  return isRec(raw) && Object.keys(raw).length > 0 ? raw : undefined;
+  if (!isRec(raw) || Object.keys(raw).length === 0) return undefined;
+  return graphRow.parse(raw);
 }
 
 function listSearch(input: RecordData): string | undefined {
