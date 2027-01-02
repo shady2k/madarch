@@ -33,8 +33,8 @@ function mountHost(tag = "div"): HTMLElement {
 void test("workspaceLoaderScript defers renderer imports and cache-busts retries", () => {
   const script = workspaceLoaderScript(
     [
-      { slot: "component", componentId: "ui.shell", url: "/ui/0.js" },
-      { slot: "renderer", formats: ["mermaid", "mermaid-sequence"], url: "/ui/38.js" },
+      { slot: "component", componentId: "ui.shell", url: "/ui/0.js", version: "1.0.0" },
+      { slot: "renderer", formats: ["mermaid", "mermaid-sequence"], url: "/ui/38.js", version: "1.0.0" },
     ],
     "ui.shell",
   );
