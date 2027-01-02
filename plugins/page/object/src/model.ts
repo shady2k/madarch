@@ -344,8 +344,7 @@ function withNeighborMetadata(edge: JsonObject): JsonObject {
   };
 }
 
-function cardEdges(page: unknown) {
-  const value = record(page);
+function cardEdges(value: JsonObject | undefined) {
   if (value?.status !== "found" || !Array.isArray(value.items)) throw new Error("unavailable");
   const edges: JsonObject[] = [];
   for (const item of value.items) {
@@ -361,7 +360,7 @@ async function loadGraphEdges(context: UiComponentContext, id: string, signal: A
   let cursor: string | undefined;
   do {
     const page = record(await context.invoke("graph.neighbors", { id, ...(cursor && { cursor }) }, signal));
-    edges.push(...cardEdges(page));
+    edges.push(...cardEdges(checkedObject(page)));
     cursor = typeof page?.cursor === "string" ? page.cursor : undefined;
   } while (cursor);
   return edges;
