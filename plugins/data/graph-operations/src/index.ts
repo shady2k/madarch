@@ -317,31 +317,42 @@ function edgeTarget(fields: GraphRow, id: string, direction: Lookup["direction"]
 function matchesEdgeType(fields: GraphRow, selected?: ReadonlySet<string>): boolean {
   return !selected || (typeof fields.relationType === "string" && selected.has(fields.relationType));
 }
-function collectEdges(
+function recordEdgeEnd(
+  snapshot: Snapshot,
+  key: string,
+  edge: Snapshot["edges"] extends Map<string, infer V> ? V : never,
+  target: string | undefined,
+  next: Set<string>,
+) {
+  if (target === undefined) return;
+  snapshot.edges.set(key, edge);
+  next.add(target);
+}
+function collectBatchEdges(
   snapshot: Snapshot,
   edges: Snapshot["edges"],
-  id: string,
+  chunkSet: ReadonlySet<string>,
   direction: Lookup["direction"],
   selected: ReadonlySet<string> | undefined,
   next: Set<string>,
 ) {
   for (const [key, edge] of edges) {
     if (!matchesEdgeType(edge.fields, selected)) continue;
-    const target = edgeTarget(edge.fields, id, direction);
-    if (target === undefined) continue;
-    snapshot.edges.set(key, edge);
-    next.add(target);
+    const { fromId, toId } = edge.fields;
+    if (typeof fromId === "string" && chunkSet.has(fromId))
+      recordEdgeEnd(snapshot, key, edge, edgeTarget(edge.fields, fromId, direction), next);
+    if (typeof toId === "string" && chunkSet.has(toId))
+      recordEdgeEnd(snapshot, key, edge, edgeTarget(edge.fields, toId, direction), next);
   }
 }
 async function resolveFrontierNodes(snapshot: Snapshot, next: Set<string>, read: ReadSnapshot, attempted: Set<string>) {
   const ids = [...next].filter((id) => !snapshot.nodes.has(id) && !attempted.has(id));
   for (const id of ids) attempted.add(id);
-  const nodes = await resolveNodes(ids, read);
+  const nodes = await readNodesByIdChunks(ids, read);
   for (const [id, node] of nodes.nodes) {
     if (next.has(id)) snapshot.nodes.set(id, node);
   }
 }
-const FRONTIER_READ_CONCURRENCY = 8;
 async function expandFrontier(
   snapshot: Snapshot,
   frontier: readonly string[],
@@ -351,13 +362,10 @@ async function expandFrontier(
 ) {
   const selected = lookup.edgeTypes ? new Set(lookup.edgeTypes) : undefined;
   const next = new Set<string>();
-  for (let offset = 0; offset < frontier.length; offset += FRONTIER_READ_CONCURRENCY) {
-    const chunk = frontier.slice(offset, offset + FRONTIER_READ_CONCURRENCY);
-    const pages = await Promise.all(chunk.map((id) => read({ edgeEndpointId: id }, true)));
-    chunk.forEach((id, index) => {
-      const page = pages[index];
-      if (page) collectEdges(snapshot, page.edges, id, lookup.direction, selected, next);
-    });
+  for (let offset = 0; offset < frontier.length; offset += GRAPH_MAX_LIMIT) {
+    const chunk = frontier.slice(offset, offset + GRAPH_MAX_LIMIT);
+    const { edges } = await read({ edgeEndpointIds: chunk }, true);
+    collectBatchEdges(snapshot, edges, new Set(chunk), lookup.direction, selected, next);
   }
   await resolveFrontierNodes(snapshot, next, read, attempted);
   return next;

@@ -247,11 +247,14 @@ function bindIndexedReads(storage: GraphStorage, wrapped: GraphStorage, getUnit:
   }
   const edges = storage.readEdges?.bind(storage);
   if (edges) {
-    wrapped.readEdges = (scope, id, signal, page) => {
+    wrapped.readEdges = (scope, ids, signal, page) => {
       const unit = getUnit(scope);
-      if (!unit) return edges(scope, id, signal, page);
+      if (!unit) return edges(scope, ids, signal, page);
       signal.throwIfAborted();
-      return unit.tx.readEdges?.(id) ?? wrapped.read(scope, signal);
+      if (typeof ids === "string") return unit.tx.readEdges?.(ids) ?? wrapped.read(scope, signal);
+      return ids.length === 1 && ids[0] !== undefined
+        ? (unit.tx.readEdges?.(ids[0]) ?? wrapped.read(scope, signal))
+        : wrapped.read(scope, signal);
     };
   }
 }

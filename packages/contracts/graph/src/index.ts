@@ -67,6 +67,7 @@ export interface Query {
   readonly nodeType?: string;
   /** Restrict results to edge facts whose fromId or toId equals this node ID. */
   readonly edgeEndpointId?: string;
+  readonly edgeEndpointIds?: readonly string[];
   /** Restrict results to node facts whose trimmed string fields match all predicates. */
   readonly nodeFields?: readonly { readonly field: string; readonly value: string; readonly ignoreCase?: boolean }[];
 }
@@ -261,7 +262,7 @@ export interface GraphStorage {
   readNodePage?(scope: Scope, query: NodeListQuery, at: number, signal: AbortSignal): Promise<NodeListPage>;
   readEdges?(
     scope: Scope,
-    endpointId: string,
+    endpointIds: string | readonly string[],
     signal: AbortSignal,
     page?: { readonly limit: number; readonly afterId?: string },
   ): Promise<readonly Justification[]>;

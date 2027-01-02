@@ -319,10 +319,12 @@ function createPgGraphStorage(
         SQL_DATE,
         signal,
       ),
-    readEdges: ({ graphId }, endpointId, signal, page) => {
+    readEdges: ({ graphId }, endpointIds, signal, page) => {
+      const ids = typeof endpointIds === "string" ? [endpointIds] : [...new Set(endpointIds)];
+      if (!ids.length) return Promise.resolve([]);
       const afterId = page?.afterId;
       const limit = page?.limit;
-      const params: SQL.GraphSqlParameter[] = [graphId, endpointId];
+      const params: SQL.GraphSqlParameter[] = [graphId, ids];
       if (afterId !== undefined) params.push(afterId);
       if (limit !== undefined) params.push(limit);
       return readTx(signal, SQL.selectEndpointEdges(afterId !== undefined, limit !== undefined), params);

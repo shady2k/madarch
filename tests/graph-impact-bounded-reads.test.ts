@@ -99,6 +99,18 @@ function indexEdgesByEndpoint(rows: Map<string, Justification>) {
   return index;
 }
 
+function collectBatchEdgeRows(
+  index: ReadonlyMap<string, readonly Justification[]>,
+  endpointIds: string | readonly string[],
+): Justification[] {
+  const ids = typeof endpointIds === "string" ? [endpointIds] : endpointIds;
+  const seen = new Map<string, Justification>();
+  for (const id of ids) {
+    for (const row of index.get(id) ?? []) seen.set(row.id, row);
+  }
+  return [...seen.values()].sort((a, b) => compareId(a.id, b.id));
+}
+
 function sliceEdgePage(
   list: readonly Justification[],
   page?: { readonly limit: number; readonly afterId?: string },
@@ -127,12 +139,8 @@ function makeStorage(
   options?: { readonly ignoreEdgePage?: boolean },
 ): GraphStorage {
   let [cachedSize, edgeIndex] = [-1, new Map<string, Justification[]>()];
-  const cache = {
-    get: (ep: string) =>
-      (rows.size !== cachedSize ? ((cachedSize = rows.size), (edgeIndex = indexEdgesByEndpoint(rows))) : edgeIndex).get(
-        ep,
-      ) ?? [],
-  };
+  const getIndex = () =>
+    rows.size !== cachedSize ? ((cachedSize = rows.size), (edgeIndex = indexEdgesByEndpoint(rows))) : edgeIndex;
   const track = (xs: Justification[], kind: "edge" | "node" | "other") => {
     stats.rowsRead += xs.length;
     if (kind === "edge") stats.edgeRowsRead += xs.length;
@@ -144,20 +152,15 @@ function makeStorage(
     read: () => ((stats.fullScans += 1), track([...rows.values()], "other")),
     getByIds: (_s, ids) => {
       stats.getByIds += 1;
-      return track(
-        ids.flatMap((id) => (rows.has(id) ? [rows.get(id) as Justification] : [])),
-        "node",
-      );
+      const out = ids.flatMap((id) => (rows.has(id) ? [rows.get(id) as Justification] : []));
+      return track(out, "node");
     },
-    readEdges: (_s, ep, _sig, page) => {
+    readEdges: (_s, eps, _sig, page) => {
       stats.readEdges += 1;
-      const list = cache.get(ep);
-      return track(options?.ignoreEdgePage ? [...list] : sliceEdgePage(list, page), "edge");
+      const list = collectBatchEdgeRows(getIndex(), eps);
+      return track(options?.ignoreEdgePage ? list : sliceEdgePage(list, page), "edge");
     },
-    readNodes: (_s, type, _sig, fields) => {
-      stats.readNodes += 1;
-      return track(matchNodes(rows, type, fields), "node");
-    },
+    readNodes: (_s, type, _sig, fields) => ((stats.readNodes += 1), track(matchNodes(rows, type, fields), "node")),
   };
 }
 
@@ -276,6 +279,7 @@ async function testBoundedEmptyResult() {
     assert.equal(res.truncated, false);
     assert.equal(env.stats.fullScans, 0);
     assert.equal(env.stats.readEdges, 3);
+    assert.equal(env.stats.readNodes, 0);
     assert.ok(env.stats.rowsRead <= 15, `expected bounded rowsRead, got ${String(env.stats.rowsRead)}`);
   } finally {
     await env.kernel.stop();
@@ -295,6 +299,7 @@ async function testHighDegreeHubKeyset() {
     assert.deepEqual(res.items, []);
     assert.equal(res.truncated, false);
     assert.equal(env.stats.fullScans, 0);
+    assert.equal(env.stats.readNodes, 0);
     assert.ok(env.stats.edgeRowsRead <= 1505, `expected linear edge reads, got ${String(env.stats.edgeRowsRead)}`);
     assert.equal(env.stats.nodeRowsRead, 1501);
   } finally {
@@ -302,7 +307,7 @@ async function testHighDegreeHubKeyset() {
   }
 }
 
-async function testWideFrontierDepth2() {
+async function testWideFrontierDepth2Batched() {
   const rows = seedHubGraph(600, "component", true);
   const env = await boot(rows, ["file", "component", "requirement"]);
   try {
@@ -318,8 +323,30 @@ async function testWideFrontierDepth2() {
     );
     assert.equal(res.items[0]?.depth, 2);
     assert.equal(env.stats.fullScans, 0);
+    assert.equal(env.stats.readNodes, 0);
+    assert.ok(env.stats.readEdges <= 6, `expected batched readEdges calls, got ${String(env.stats.readEdges)}`);
     assert.ok(env.stats.edgeRowsRead <= 1250, `expected linear edge reads, got ${String(env.stats.edgeRowsRead)}`);
     assert.ok(env.stats.nodeRowsRead <= 605, `expected chunked node reads, got ${String(env.stats.nodeRowsRead)}`);
+  } finally {
+    await env.kernel.stop();
+  }
+}
+
+async function testWideClosedFrontierNoAliasLookup() {
+  const rows = seedHubGraph(600, "secret", false);
+  const env = await boot(rows, ["file", "requirement", "adr"]);
+  try {
+    const res = await env.impact({
+      id: "hub",
+      direction: "dependents",
+      depth: 3,
+      entityTypes: ["requirement", "adr"],
+    });
+    assert.deepEqual(res.items, []);
+    assert.equal(res.truncated, false);
+    assert.equal(env.stats.fullScans, 0);
+    assert.equal(env.stats.readNodes, 0, "ACL-closed neighbors must never trigger id/key/identifier lookups");
+    assert.equal(env.stats.readEdges, 2, "must not expand ACL-closed neighbors on depth >= 2");
   } finally {
     await env.kernel.stop();
   }
@@ -347,7 +374,7 @@ async function testLegacyEdgeReaderFallback() {
 
 function testEndpointEdgesSql() {
   const plain = selectEndpointEdges(false, false);
-  assert.ok(!plain.includes("LIMIT") && !plain.includes("id > $3"));
+  assert.ok(plain.includes("ANY($2::text[])") && !plain.includes("LIMIT") && !plain.includes("id > $3"));
   const limited = selectEndpointEdges(false, true);
   assert.ok(limited.includes("LIMIT $3") && !limited.includes("id > $3"));
   const paged = selectEndpointEdges(true, true);
@@ -444,9 +471,10 @@ async function testCursorExpiry(rows: Map<string, Justification>, env: Awaited<R
 void describe("bounded graph.impact reads", () => {
   void it("avoids full scans and quadratic row reads on a large unrelated background", testBoundedEmptyResult);
   void it("pages high-degree hub edges with keyset without quadratic re-reads", testHighDegreeHubKeyset);
-  void it("chunks neighbor lookups and traverses wide frontiers linearly", testWideFrontierDepth2);
+  void it("batches wide frontier edge reads instead of N+1 per-node queries", testWideFrontierDepth2Batched);
+  void it("skips alias lookups and expansion for ACL-closed wide frontiers", testWideClosedFrontierNoAliasLookup);
   void it("falls back cleanly when readEdges ignores pagination options", testLegacyEdgeReaderFallback);
-  void it("builds parameterized keyset SQL for endpoint edges", testEndpointEdgesSql);
+  void it("builds parameterized ANY + keyset SQL for endpoint edges", testEndpointEdgesSql);
   void it("preserves paths through allowed intermediate types, enforces ACL, and supports edgeTypes/to/cursor", async () => {
     const rows = seedAclGraph();
     const env = await boot(rows, ["file", "component", "requirement", "service"]);

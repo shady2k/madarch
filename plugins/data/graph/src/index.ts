@@ -37,17 +37,28 @@ const badField = (p?: FieldSpec) =>
   !p || !nonempty(p.field) || !isStr(p.value) || !(p.ignoreCase === undefined || typeof p.ignoreCase === "boolean");
 const badFields = (fs: Query["nodeFields"]) => fs !== undefined && (!Array.isArray(fs) || fs.some(badField));
 const unwrap = (i: J) => (/^(node|edge|overlay):/.test(i.id) ? i.fact : i);
+const badEndpoints = (ids: Query["edgeEndpointIds"]) =>
+  ids !== undefined && (!Array.isArray(ids) || !ids.every(nonempty));
+function checkEdgeQuery(q: Query) {
+  if (q.edgeEndpointId !== undefined && !nonempty(q.edgeEndpointId)) throw new Error("Invalid edgeEndpointId");
+  if (badEndpoints(q.edgeEndpointIds)) throw new Error("Invalid edgeEndpointIds");
+}
 function checkQuery(q: Query) {
   if (q.asOf !== undefined && !Number.isFinite(Date.parse(q.asOf))) throw new Error("Invalid asOf");
   if (q.idPrefix !== undefined && !nonempty(q.idPrefix)) throw new Error("Invalid idPrefix");
-  if (q.edgeEndpointId !== undefined && !nonempty(q.edgeEndpointId)) throw new Error("Invalid edgeEndpointId");
+  checkEdgeQuery(q);
   if (badFields(q.nodeFields)) throw new Error("Invalid nodeFields");
 }
 type ReadFact = { kind: string | undefined; value: Row };
 const mNode = (f: ReadFact, type?: string) =>
   type === undefined || (f.kind === "node" && f.value["entityType"] === type);
-const mEdge = (f: ReadFact, id?: string) =>
-  !id || (f.kind === "edge" && [f.value["fromId"], f.value["toId"]].includes(id));
+function normalizedEdgeEndpoints(q: Query): readonly string[] | undefined {
+  if (q.edgeEndpointId === undefined && q.edgeEndpointIds === undefined) return undefined;
+  const ids = [...(q.edgeEndpointId === undefined ? [] : [q.edgeEndpointId]), ...(q.edgeEndpointIds ?? [])];
+  return [...new Set(ids)].sort();
+}
+const mEdge = (f: ReadFact, ids?: readonly string[]) =>
+  !ids || (f.kind === "edge" && ids.some((id) => f.value["fromId"] === id || f.value["toId"] === id));
 const mOne = (row: Row, p: FieldSpec) => {
   const v = row[p.field];
   return isStr(v) && norm(v, p.ignoreCase) === norm(p.value, p.ignoreCase);
@@ -66,23 +77,31 @@ function readByIdPrefix(st: GraphStorage, sc: Scope, prefix: string, sig: AbortS
     st.getByIdPrefix?.(sc, prefix, sig) ?? st.read(sc, sig).then((rs) => rs.filter((i) => i.id.startsWith(prefix)))
   );
 }
+const readEndpointRows = (st: GraphStorage, sc: Scope, ids: readonly string[], sig: AbortSignal) =>
+  ids.length && st.readEdges ? st.readEdges(sc, ids, sig) : Promise.resolve([]);
 function readRows(st: GraphStorage, sc: Scope, q: Query, sig: AbortSignal) {
   if (q.ids !== undefined) return readByIds(st, sc, q.ids, sig);
   if (q.idPrefix !== undefined) return readByIdPrefix(st, sc, q.idPrefix, sig);
-  if (q.edgeEndpointId !== undefined && st.readEdges) return st.readEdges(sc, q.edgeEndpointId, sig);
+  const endpoints = normalizedEdgeEndpoints(q);
+  if (endpoints !== undefined && st.readEdges) return readEndpointRows(st, sc, endpoints, sig);
   if ((q.nodeType !== undefined || q.nodeFields !== undefined) && st.readNodes)
     return st.readNodes(sc, q.nodeType, sig, q.nodeFields);
   return st.read(sc, sig);
 }
 const continuation = (afterId?: string) => (afterId === undefined ? {} : { afterId });
 const pageReader = (st: GraphStorage, q: Query) =>
-  q.ids || q.idPrefix !== undefined || q.edgeEndpointId || q.nodeType === undefined
+  q.ids || q.idPrefix !== undefined || normalizedEdgeEndpoints(q) !== undefined || q.nodeType === undefined
     ? undefined
     : st.readNodes?.bind(st);
 
 const MAX_PREFIX_BATCH = 1024;
 function prefixPageReader(st: GraphStorage, q: Query) {
-  if (q.ids !== undefined || q.nodeType !== undefined || q.edgeEndpointId !== undefined || q.nodeFields !== undefined)
+  if (
+    q.ids !== undefined ||
+    q.nodeType !== undefined ||
+    normalizedEdgeEndpoints(q) !== undefined ||
+    q.nodeFields !== undefined
+  )
     return undefined;
   const prefix = q.idPrefix;
   const read = st.getByIdPrefix?.bind(st);
@@ -135,11 +154,11 @@ async function readPrefixPage(
 function edgePageReader(st: GraphStorage, q: Query) {
   if (q.ids !== undefined || q.idPrefix !== undefined || q.nodeType !== undefined || q.nodeFields !== undefined)
     return undefined;
-  const endpointId = q.edgeEndpointId;
+  const endpoints = normalizedEdgeEndpoints(q);
   const read = st.readEdges?.bind(st);
-  if (endpointId === undefined || !read) return undefined;
+  if (endpoints === undefined || !read) return undefined;
   return (sc: Scope, sig: AbortSignal, page: { readonly limit: number; readonly afterId?: string }) =>
-    read(sc, endpointId, sig, page);
+    endpoints.length ? read(sc, endpoints, sig, page) : Promise.resolve([]);
 }
 async function readEdgePage(
   st: GraphStorage,
@@ -177,7 +196,7 @@ async function readKeysetPage(
   if (q.ids === undefined && q.idPrefix !== undefined && st.getByIdPrefix) {
     return readPrefixPage(st, sc, q, sig, limit, at, afterId);
   }
-  if (q.ids === undefined && q.edgeEndpointId !== undefined && st.readEdges) {
+  if (q.ids === undefined && normalizedEdgeEndpoints(q) !== undefined && st.readEdges) {
     return readEdgePage(st, sc, q, sig, limit, at, afterId);
   }
   return readNodePage(st, sc, q, sig, limit, at, afterId);
@@ -209,9 +228,12 @@ async function readNodePage(
   return rows;
 }
 const matchAll = (f: ReadFact, q: Query) =>
-  f.kind !== "overlay" && mNode(f, q.nodeType) && mEdge(f, q.edgeEndpointId) && mFields(f, q.nodeFields);
+  f.kind !== "overlay" && mNode(f, q.nodeType) && mEdge(f, normalizedEdgeEndpoints(q)) && mFields(f, q.nodeFields);
 const bare = (q: Query) =>
-  q.idPrefix === undefined && q.nodeType === undefined && q.edgeEndpointId === undefined && q.nodeFields === undefined;
+  q.idPrefix === undefined &&
+  q.nodeType === undefined &&
+  normalizedEdgeEndpoints(q) === undefined &&
+  q.nodeFields === undefined;
 const matchOverlay = (i: J, q: Query) => kindOf(i) === "overlay" && q.ids?.includes(i.id) && bare(q);
 
 function readFact(item: J, q: Query): ReadFact {
@@ -239,7 +261,7 @@ const cursorKey = (sc: Scope, q: Query) =>
     q.ids,
     q.idPrefix,
     q.nodeType,
-    q.edgeEndpointId,
+    normalizedEdgeEndpoints(q),
     q.nodeFields,
     q.asOf,
     q.includeJustifications,

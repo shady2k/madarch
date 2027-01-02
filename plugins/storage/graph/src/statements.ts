@@ -146,11 +146,13 @@ WHERE graph_id = $1 AND fact->>'kind' = 'node' AND left(${identityValue(field)},
 export const selectEndpointEdges = (hasAfterId: boolean, hasLimit: boolean) => `
 SELECT id, fact, valid_from, revoked_at FROM (
   SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
-  WHERE graph_id = $1 AND fact->>'kind' = 'edge' AND (fact #>> '{value,fromId}' = $2 OR fact #>> '{value,toId}' = $2)
+  WHERE graph_id = $1 AND fact->>'kind' = 'edge'
+    AND (fact #>> '{value,fromId}' = ANY($2::text[]) OR fact #>> '{value,toId}' = ANY($2::text[]))
     AND (id LIKE 'node:%' OR id LIKE 'edge:%')${hasAfterId ? " AND id > $3" : ""}
   UNION ALL
   SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
-  WHERE graph_id = $1 AND fact->>'kind' = 'edge' AND (fact #>> '{value,fromId}' = $2 OR fact #>> '{value,toId}' = $2)
+  WHERE graph_id = $1 AND fact->>'kind' = 'edge'
+    AND (fact #>> '{value,fromId}' = ANY($2::text[]) OR fact #>> '{value,toId}' = ANY($2::text[]))
     AND id NOT LIKE 'node:%' AND id NOT LIKE 'edge:%'${hasAfterId ? " AND id > $3" : ""}
 ) AS endpoint_edges
 ORDER BY id${hasLimit ? (hasAfterId ? " LIMIT $4" : " LIMIT $3") : ""}`;
