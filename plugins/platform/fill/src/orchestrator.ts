@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { AiError } from "@madarch/contract-ai";
 import { fillReportStatus, requiresAiProducer } from "@madarch/contract-fill";
 import type * as F from "@madarch/contract-fill";
@@ -75,17 +76,21 @@ const appendDeniedProblem = (res: FP.ExecResult, producerId: string, lastDenied?
         }),
       };
 const FORB = "AI or required graph read permission unavailable (ai.use / graph.read)";
-const errMsg = (e: unknown) =>
+const thrownError = z
+  .instanceof(Error)
+  .catch(() => new Error())
+  .optional();
+const errMsg = (e: Error | undefined) =>
   e instanceof AiError
     ? e.code === "forbidden"
       ? e.message.trim()
         ? `AI forbidden: ${e.message}`
         : FORB
       : `AI request failed (${e.code})`
-    : e instanceof Error && e.message
+    : e?.message
       ? e.message
       : "Fill producer or write failed";
-const isAbortedErr = (e: unknown, s: AbortSignal): boolean =>
+const isAbortedErr = (e: Error | undefined, s: AbortSignal): boolean =>
   s.aborted || (e instanceof AiError && (e.code === "cancelled" || e.code === "access_revoked"));
 const finT = (t: WriteTracker, p: FP.AnyProducer, commitSha: string, error?: string) => (
   t.cancelled && t.nodesWritten + t.edgesWritten > 0 && note(t, "Cancelled after partial writes"),
@@ -146,7 +151,8 @@ async function execBatch(
       await commitPlans(s, t, s.planned);
     }
     return finT(t, p, batch.commitSha);
-  } catch (err) {
+  } catch (caught) {
+    const err = thrownError.parse(caught);
     const msg = errMsg(err);
     if (s.signal.aborted) t.cancelled = true;
     note(t, msg, `err:${msg}`);
@@ -388,7 +394,8 @@ async function runProducer(
         ? runDet(p.id, () => execBatch(st, runId, req, p, split.batch))
         : execBatch(st, runId, req, p, split.batch),
     );
-  } catch (err) {
+  } catch (caught) {
+    const err = thrownError.parse(caught);
     return appendDeniedProblem(FP.failProducerResult(p, req, errMsg(err), isAbortedErr(err, sig)), p.id, lastDenied);
   }
 }
@@ -1007,7 +1014,7 @@ async function executeRun(
         const availableKinds = new Set(agentInput.kinds ?? st.catalog.writable.keys());
 
         let batch: F.FillBatch | undefined;
-        let runErr: unknown;
+        let runErr: Error | undefined;
         try {
           batch = await p.run(agentInput, {
             signal: sessionSig,
@@ -1032,7 +1039,7 @@ async function executeRun(
               }),
           });
         } catch (err) {
-          runErr = err;
+          runErr = thrownError.parse(err);
         } finally {
           const turnsThisSession = Math.max(1, sessionTurns);
           totalTurns += turnsThisSession;
