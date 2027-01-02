@@ -6,11 +6,16 @@ export interface MarketplaceSourceRecord {
   readonly label: string;
 }
 
+export type MarketplaceJson = null | boolean | number | string | readonly MarketplaceJson[] | MarketplaceJsonObject;
+export interface MarketplaceJsonObject {
+  readonly [key: string]: MarketplaceJson;
+}
+
 export interface MarketplacePackage {
   readonly category: string;
   readonly dirName: string;
-  readonly manifest: unknown;
-  readonly locales?: Readonly<Record<string, unknown>>;
+  readonly manifest: MarketplaceJson;
+  readonly locales?: MarketplaceJsonObject;
 }
 
 export interface MarketplaceFiles {

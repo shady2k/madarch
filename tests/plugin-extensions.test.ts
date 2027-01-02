@@ -1,4 +1,3 @@
-import type { GraphRow } from "../packages/contracts/graph/src/index.ts";
 import { entityRegressionOps } from "../test-support/entity-regression-operations.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -11,7 +10,7 @@ import { createHome } from "../plugins/page/home/src/index.ts";
 import { readBuiltinCatalog } from "../plugins/platform/marketplace/src/catalog.ts";
 import { createMarketplaceStorage } from "../plugins/storage/marketplace/src/index.ts";
 import { workspaceUiPlugins } from "../apps/madarch/src/web-plugins.ts";
-import type { MarketplaceFiles } from "../packages/contracts/marketplace-files/src/index.ts";
+import type { MarketplaceFiles, MarketplacePackage } from "../packages/contracts/marketplace-files/src/index.ts";
 import type { Operations, OperationProvider } from "../packages/contracts/operations/src/index.ts";
 import type { ExtensionResolver, Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 
@@ -20,9 +19,7 @@ const uiInspector: ExtensionResolver = ({ name }) =>
     ? (value) => uiExtensions(value as UiModule | readonly UiModule[])
     : undefined;
 const cardMod: UiModule = { slot: "component", version: "1.0.0", componentId: "ui.card", entry: "./card.tsx" };
-const fakeFiles = (
-  packages: readonly { category: string; dirName: string; manifest: GraphRow }[],
-): MarketplaceFiles => ({
+const fakeFiles = (packages: readonly MarketplacePackage[]): MarketplaceFiles => ({
   readPackages: () => packages,
   readLocalIndex: () => ({}),
   readSources: () => [],
