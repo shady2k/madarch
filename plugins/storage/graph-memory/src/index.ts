@@ -13,6 +13,7 @@ type EventRecord = EventEntry & {
   readonly seq: number;
   readonly progress?: Progress;
   readonly presentation?: EventPresentation;
+  readonly groupEvents?: readonly EventRecord[];
 };
 type EventQuery = Parameters<NonNullable<GraphStorage["listEvents"]>>[1];
 const MAX_BIGINT = 9223372036854775807n;
@@ -215,7 +216,44 @@ function buildEventPage(items: EventRecord[], lim: number, hasMore: boolean, tot
     ...(before === undefined ? { total } : {}),
   };
 }
-function queryEvents(all: readonly EventRecord[] = [], q: EventQuery) {
+const isBetterGroupRep = (prev: EventRecord | undefined, next: EventRecord): boolean => {
+  if (!prev) return true;
+  if (next.primary === true && prev.primary !== true) return true;
+  return Boolean(next.primary) === Boolean(prev.primary) && next.seq > prev.seq;
+};
+function collectGroupMembers(all: readonly EventRecord[], until: number): Map<string, EventRecord[]> {
+  const byGroup = new Map<string, EventRecord[]>();
+  for (const e of all) {
+    if (!e.groupId || Date.parse(e.occurredAt) > until) continue;
+    const list = byGroup.get(e.groupId) ?? [];
+    list.push(e);
+    byGroup.set(e.groupId, list);
+  }
+  return byGroup;
+}
+function attachMemoryGroupMembers(items: readonly EventRecord[], byGroup: ReadonlyMap<string, readonly EventRecord[]>) {
+  return items.map((item) => {
+    const members = item.groupId ? (byGroup.get(item.groupId) ?? []).filter((m) => m.id !== item.id) : [];
+    return members.length ? { ...item, groupEvents: members } : item;
+  });
+}
+function queryGroupedEvents(all: readonly EventRecord[], q: EventQuery) {
+  const [lim, before, until] = [normLimit(q.limit), parseCursor(q.cursor), parseSince(q.until) ?? Infinity];
+  const index = indexChunks(all, until);
+  const matches = matcher(q, until, visibleChunks(index));
+  const reps = new Map<string, EventRecord>();
+  for (const e of all) {
+    const item = projectProgress(e, q, index);
+    if (!matches(item)) continue;
+    const key = item.groupId ?? item.id;
+    if (isBetterGroupRep(reps.get(key), item)) reps.set(key, item);
+  }
+  const ordered = [...reps.values()].sort((a, b) => b.seq - a.seq);
+  const filtered = before === undefined ? ordered : ordered.filter((e) => BigInt(e.seq) < before);
+  const items = attachMemoryGroupMembers(filtered.slice(0, lim), collectGroupMembers(all, until));
+  return buildEventPage(items, lim, filtered.length > lim, filtered.length, before);
+}
+function queryFlatEvents(all: readonly EventRecord[], q: EventQuery) {
   const [lim, before, until] = [normLimit(q.limit), parseCursor(q.cursor), parseSince(q.until) ?? Infinity];
   const index = indexChunks(all, until);
   const matches = matcher(q, until, visibleChunks(index));
@@ -232,6 +270,9 @@ function queryEvents(all: readonly EventRecord[] = [], q: EventQuery) {
     else hasMore = true;
   }
   return buildEventPage(items, lim, hasMore, total, before);
+}
+function queryEvents(all: readonly EventRecord[] = [], q: EventQuery) {
+  return q.category === "changes" && !q.id ? queryGroupedEvents(all, q) : queryFlatEvents(all, q);
 }
 interface MemoryGraphSeed {
   readonly graphId: string;

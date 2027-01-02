@@ -156,6 +156,7 @@ export interface GraphEntityEventPayload {
 interface GraphEventRecord extends GraphEventEntry {
   readonly seq: number;
   readonly presentation?: EventPresentation;
+  readonly groupEvents?: readonly GraphEventRecord[];
 }
 interface GraphEventPage {
   readonly items: readonly GraphEventRecord[];
@@ -325,7 +326,7 @@ export interface Graph {
     scope: Scope,
     signal: AbortSignal,
     work: () => Promise<void> | Promise<readonly GraphWriteResult[]>,
-    options?: Readonly<{ key: string; intent: string; dryRun: boolean }>,
+    options?: Readonly<{ key: string; intent: string; dryRun: boolean; primaryRequestId?: string }>,
   ): Promise<ApplyOutcome>;
   /** Before COMMIT is passed to the driver, cancellation rolls back and returns { outcome: "rolled_back" }.
    * Confirmed commit returns { outcome: "committed" }. If confirmation is lost after COMMIT is sent,

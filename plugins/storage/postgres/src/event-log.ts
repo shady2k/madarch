@@ -9,11 +9,12 @@ import type { Storage, StorageTransaction } from "@madarch/contract-storage";
 type EventSqlRow = Awaited<ReturnType<StorageTransaction["query"]>>["rows"][number];
 type EventLog = NonNullable<Storage["eventLog"]>;
 const INS =
-  "INSERT INTO madarch_events (id,workspace_id,topic,entity_type,entity_id,actor,summary,payload,occurred_at,audit,purpose) SELECT t.id,t.ws,t.topic,t.et,t.eid,t.actor,t.summary,t.payload::jsonb,t.at::timestamptz,t.audit::jsonb,t.purpose FROM unnest($1::text[],$2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[],$9::text[],$10::text[],$11::text[]) AS t(id,ws,topic,et,eid,actor,summary,payload,at,audit,purpose) ON CONFLICT (workspace_id,id) DO NOTHING";
+  "INSERT INTO madarch_events (id,workspace_id,topic,entity_type,entity_id,actor,summary,payload,occurred_at,audit,purpose,group_id,is_primary) SELECT t.id,t.ws,t.topic,t.et,t.eid,t.actor,t.summary,t.payload::jsonb,t.at::timestamptz,t.audit::jsonb,t.purpose,t.gid,t.prim FROM unnest($1::text[],$2::text[],$3::text[],$4::text[],$5::text[],$6::text[],$7::text[],$8::text[],$9::text[],$10::text[],$11::text[],$12::text[],$13::boolean[]) AS t(id,ws,topic,et,eid,actor,summary,payload,at,audit,purpose,gid,prim) ON CONFLICT (workspace_id,id) DO NOTHING";
 const SEL_HEAD = `
   SELECT e.seq::text AS seq, e.id, e.workspace_id AS "workspaceId", e.topic,
          e.entity_type AS "entityType", e.entity_id AS "entityId", e.actor, e.summary,
-         e.payload, e.audit, e.purpose, progress.value AS progress, e.occurred_at AS "occurredAt"`;
+         e.payload, e.audit, e.purpose, e.group_id AS "groupId", e.is_primary AS "primary",
+         progress.value AS progress, e.occurred_at AS "occurredAt"`;
 // Only immutable contract vocabulary is interpolated. All query inputs are parameters.
 const sqlText = (s: string) => "'" + s.replaceAll("'", "''") + "'";
 const mapCases = (values: Readonly<Record<string, string | undefined>>) =>
@@ -128,8 +129,32 @@ const selWhere = (withProgress: boolean) => `
 const SEL = `${SEL_HEAD}
   FROM madarch_events e${STATE_STATUS_LATERAL}${PROGRESS_LATERAL}${selWhere(true)}
   ORDER BY e.seq DESC LIMIT $9`;
+const GROUP_REP_FILTER = `
+    AND (e.group_id IS NULL OR NOT EXISTS (
+      SELECT 1 FROM madarch_events other
+      WHERE other.workspace_id = e.workspace_id
+        AND other.group_id = e.group_id
+        AND other.id <> e.id
+        AND (other.is_primary > e.is_primary OR (other.is_primary = e.is_primary AND other.seq > e.seq))
+    ))`;
+const SEL_GROUPED = `${SEL_HEAD}
+  FROM madarch_events e${STATE_STATUS_LATERAL}${PROGRESS_LATERAL}${selWhere(true)}${GROUP_REP_FILTER}
+  ORDER BY e.seq DESC LIMIT $9`;
+const SEL_GROUP_MEMBERS = `
+  SELECT e.seq::text AS seq, e.id, e.workspace_id AS "workspaceId", e.topic,
+         e.entity_type AS "entityType", e.entity_id AS "entityId", e.actor, e.summary,
+         e.payload, e.audit, e.purpose, e.group_id AS "groupId", e.is_primary AS "primary",
+         NULL::jsonb AS progress, e.occurred_at AS "occurredAt"
+  FROM madarch_events e
+  WHERE e.workspace_id = $1
+    AND e.group_id = ANY($2::text[])
+    AND ($3::timestamptz IS NULL OR e.occurred_at <= $3)
+  ORDER BY e.seq ASC`;
 const SEL_COUNT = `SELECT count(*)::int AS "totalCount"
   FROM madarch_events e${STATE_STATUS_LATERAL}${selWhere(false)}
+    AND $9::int >= 0`;
+const SEL_GROUPED_COUNT = `SELECT count(*)::int AS "totalCount"
+  FROM madarch_events e${STATE_STATUS_LATERAL}${selWhere(false)}${GROUP_REP_FILTER}
     AND $9::int >= 0`;
 const SEL_COUNT_PROGRESS = `SELECT count(*)::int AS "totalCount"
   FROM madarch_events e${STATE_STATUS_LATERAL}${PROGRESS_LATERAL}${selWhere(true)}
@@ -154,6 +179,13 @@ export const fillReceiptIndex = `
 `;
 // Historical receipts identify the initializer. Its nested writes carry that receipt as their cause.
 // The old direct query writer used qdef-<uuid>:<owner>[:default]:<index> at startup.
+export const eventGroupMigration = `
+  ALTER TABLE madarch_events ADD COLUMN IF NOT EXISTS group_id text;
+  ALTER TABLE madarch_events ADD COLUMN IF NOT EXISTS is_primary boolean NOT NULL DEFAULT false;
+  CREATE INDEX IF NOT EXISTS madarch_events_ws_group
+    ON madarch_events (workspace_id, group_id, seq DESC)
+    WHERE group_id IS NOT NULL
+`;
 export const eventPurposeMigration = `
   ALTER TABLE madarch_events ADD COLUMN purpose text;
   UPDATE madarch_events SET purpose = 'system-initialization'
@@ -175,21 +207,17 @@ export const eventPurposeMigration = `
 `;
 type EvIn = Parameters<EventLog["append"]>[1][number];
 type EvOut = Awaited<ReturnType<EventLog["list"]>>["items"][number];
-const COLS = "id,workspaceId,topic,entityType,entityId,actor,summary,payload,occurredAt,audit,purpose".split(
-  ",",
-) as (keyof EvIn)[];
-const batch = (es: readonly EvIn[]) =>
-  COLS.map((f) =>
-    es.map((e) =>
-      f === "payload"
-        ? JSON.stringify(e.payload ?? {})
-        : f === "audit"
-          ? e.audit
-            ? JSON.stringify(e.audit)
-            : null
-          : (e[f] ?? null),
-    ),
-  );
+const COLS =
+  "id,workspaceId,topic,entityType,entityId,actor,summary,payload,occurredAt,audit,purpose,groupId,primary".split(
+    ",",
+  ) as (keyof EvIn)[];
+function encodeEventCol(e: EvIn, f: keyof EvIn) {
+  if (f === "payload") return JSON.stringify(e.payload ?? {});
+  if (f === "audit") return e.audit ? JSON.stringify(e.audit) : null;
+  if (f === "primary") return Boolean(e.primary);
+  return e[f] ?? null;
+}
+const batch = (es: readonly EvIn[]) => COLS.map((f) => es.map((e) => encodeEventCol(e, f)));
 const asTimestamp = (value: EventSqlRow[string]) => (value instanceof Date ? value.toISOString() : String(value));
 const readPurpose = (value: unknown): Pick<EvOut, "purpose"> =>
   value === "system-initialization" ? { purpose: value } : {};
@@ -211,6 +239,8 @@ const toRow = (r: EventSqlRow): EvOut => {
     ...(r.progress && typeof r.progress === "object" ? { progress: r.progress } : {}),
     ...(audit && typeof audit === "object" ? { audit: audit as Audit } : {}),
     ...readPurpose(r.purpose),
+    ...(typeof r.groupId === "string" && r.groupId ? { groupId: r.groupId } : {}),
+    ...(r.primary === true ? { primary: true } : {}),
     presentation: projectEventPresentation({ topic, payload, ...optional }),
     seq: Number(r.seq),
     occurredAt: asTimestamp(occurredAt),
@@ -252,14 +282,32 @@ function pageTotal(
   if (q.cursor !== undefined || q.afterSnapshot !== undefined) return undefined;
   return totalCount ?? (rows.length > 0 ? Number(rows[0]?.totalCount ?? rows.length) : 0);
 }
+const shouldGroup = (q: Parameters<EventLog["list"]>[0]) => q.category === "changes" && !q.id;
+function attachGroupMembers(items: readonly EvOut[], memberRows: readonly EventSqlRow[]): EvOut[] {
+  if (!memberRows.length) return [...items];
+  const byGroup = new Map<string, EvOut[]>();
+  for (const raw of memberRows) {
+    const member = toRow(raw);
+    if (!member.groupId) continue;
+    const list = byGroup.get(member.groupId) ?? [];
+    list.push(member);
+    byGroup.set(member.groupId, list);
+  }
+  return items.map((item) => {
+    if (!item.groupId) return item;
+    const members = (byGroup.get(item.groupId) ?? []).filter((m) => m.id !== item.id);
+    return members.length ? { ...item, groupEvents: members } : item;
+  });
+}
 function formatListPage(
   q: Parameters<EventLog["list"]>[0],
   rows: readonly EventSqlRow[],
   lim: number,
   snapshot?: string,
   totalCount?: number,
+  memberRows: readonly EventSqlRow[] = [],
 ) {
-  const items = rows.slice(0, lim).map(toRow);
+  const items = attachGroupMembers(rows.slice(0, lim).map(toRow), memberRows);
   const last = rows[lim - 1];
   const total = pageTotal(q, rows, totalCount);
   return {
@@ -268,6 +316,29 @@ function formatListPage(
     ...(total === undefined ? {} : { total }),
     ...(snapshot === undefined ? {} : { snapshot }),
   };
+}
+async function queryGroupMembers(
+  t: StorageTransaction,
+  q: Parameters<EventLog["list"]>[0],
+  rows: readonly EventSqlRow[],
+  lim: number,
+): Promise<readonly EventSqlRow[]> {
+  if (!shouldGroup(q)) return [];
+  const groupIds = [
+    ...new Set(
+      rows
+        .slice(0, lim)
+        .map((row) => (typeof row.groupId === "string" ? row.groupId : ""))
+        .filter(Boolean),
+    ),
+  ];
+  if (!groupIds.length) return [];
+  const res = await t.query(SEL_GROUP_MEMBERS, [q.workspaceId, groupIds, s(q.until)]);
+  return res.rows;
+}
+function countSql(q: Parameters<EventLog["list"]>[0]) {
+  if (shouldGroup(q)) return SEL_GROUPED_COUNT;
+  return q.runId || q.category === "runs" ? SEL_COUNT_PROGRESS : SEL_COUNT;
 }
 async function queryTotal(
   t: StorageTransaction,
@@ -279,12 +350,27 @@ async function queryTotal(
   if (q.cursor !== undefined || q.afterSnapshot !== undefined) return undefined;
   if (rowCount <= lim) return rowCount;
   await t.query("SET LOCAL jit = off", []);
-  const needProgress = Boolean(q.runId) || q.category === "runs";
-  const cnt = await t.query(needProgress ? SEL_COUNT_PROGRESS : SEL_COUNT, p);
+  const sql = countSql(q);
+  const cnt = await t.query(sql, p);
   return Number(cnt.rows[0]?.totalCount ?? rowCount);
 }
 type TxSvc = Pick<Storage, "transaction">;
 type AppendNotify = (handle: symbol, entries: readonly EvIn[]) => Promise<void>;
+async function listEventsPage(svc: TxSvc, q: Parameters<EventLog["list"]>[0], sig?: AbortSignal) {
+  const lim = Math.min(Math.max(Math.trunc(q.limit ?? 50), 1), 200);
+  const p = params(q, lim);
+  const r = await svc.transaction(sig ?? new AbortController().signal, async (t) => {
+    await t.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY", []);
+    const snap = await t.query("SELECT pg_current_snapshot()::text AS snapshot", []);
+    const rows = await t.query(shouldGroup(q) ? SEL_GROUPED : SEL, p);
+    const memberRows = await queryGroupMembers(t, q, rows.rows, lim);
+    const totalCount = await queryTotal(t, q, rows.rows.length, lim, p);
+    const snapshot = snap.rows[0]?.snapshot;
+    return { rows: rows.rows, memberRows, totalCount, snapshot: typeof snapshot === "string" ? snapshot : undefined };
+  });
+  if (r.outcome !== "committed") throw r.cause instanceof Error ? r.cause : new Error("Event list failed");
+  return formatListPage(q, r.value.rows, lim, r.value.snapshot, r.value.totalCount, r.value.memberRows);
+}
 export const createEventLog = (
   svc: TxSvc,
   resolve: (handle: symbol) => StorageTransaction,
@@ -308,17 +394,6 @@ export const createEventLog = (
     if (r.outcome !== "committed") throw r.cause instanceof Error ? r.cause : new Error("Event append failed");
   },
   async list(q, sig) {
-    const lim = Math.min(Math.max(Math.trunc(q.limit ?? 50), 1), 200);
-    const p = params(q, lim);
-    const r = await svc.transaction(sig ?? new AbortController().signal, async (t) => {
-      await t.query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY", []);
-      const snap = await t.query("SELECT pg_current_snapshot()::text AS snapshot", []);
-      const rows = await t.query(SEL, p);
-      const totalCount = await queryTotal(t, q, rows.rows.length, lim, p);
-      const snapshot = snap.rows[0]?.snapshot;
-      return { rows: rows.rows, totalCount, snapshot: typeof snapshot === "string" ? snapshot : undefined };
-    });
-    if (r.outcome !== "committed") throw r.cause instanceof Error ? r.cause : new Error("Event list failed");
-    return formatListPage(q, r.value.rows, lim, r.value.snapshot, r.value.totalCount);
+    return listEventsPage(svc, q, sig);
   },
 });

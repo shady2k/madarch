@@ -31,7 +31,11 @@ interface EventLogQuery {
   readonly afterSnapshot?: string | undefined;
   readonly limit?: number | undefined;
 }
-type EventLogRecord = EventLogEntry & { readonly seq: number; readonly presentation?: EventPresentation };
+type EventLogRecord = EventLogEntry & {
+  readonly seq: number;
+  readonly presentation?: EventPresentation;
+  readonly groupEvents?: readonly EventLogRecord[];
+};
 export interface Storage {
   transaction<T>(
     signal: AbortSignal,

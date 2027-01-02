@@ -29,7 +29,8 @@ function inWorkspace(scope: Scope) {
 }
 type EventPage = Awaited<ReturnType<Load>>;
 function causeLookup(page: EventPage, load: (id: string) => Promise<EventPage>) {
-  const causes = new Map(page.items.map((event) => [event.id, Promise.resolve(true)]));
+  const allIds = page.items.flatMap((event) => [event.id, ...(event.groupEvents?.map((m) => m.id) ?? [])]);
+  const causes = new Map(allIds.map((id) => [id, Promise.resolve(true)]));
   return (id: string) => {
     const known = causes.get(id);
     if (known) return known;
@@ -38,25 +39,39 @@ function causeLookup(page: EventPage, load: (id: string) => Promise<EventPage>) 
     return result;
   };
 }
-async function projectEvent(
-  { audit, ...row }: EventPage["items"][number],
+type ProjectedAudit = Omit<NonNullable<EventPage["items"][number]["audit"]>, "effectivePrincipal"> & {
+  readonly effectivePrincipal?: NonNullable<EventPage["items"][number]["audit"]>["effectivePrincipal"];
+};
+type ProjectedEvent = Omit<EventPage["items"][number], "audit" | "groupEvents"> & {
+  readonly audit?: ProjectedAudit;
+  readonly groupEvents?: readonly ProjectedEvent[];
+};
+async function projectAudit(
+  audit: NonNullable<EventPage["items"][number]["audit"]>,
   visible: (id: string) => Promise<boolean>,
   detail: boolean,
-) {
-  const presentation = row.presentation ?? projectEventPresentation(row);
-  if (!audit) return { ...row, presentation };
+): Promise<ProjectedAudit> {
   const { actor, via, runId, causedBy, effectivePrincipal, issuedBy } = audit;
+  const showCause = causedBy && (await visible(causedBy.eventId));
   return {
-    ...row,
-    presentation,
-    audit: {
-      actor,
-      via,
-      ...(runId && { runId }),
-      ...(causedBy && (await visible(causedBy.eventId)) && { causedBy }),
-      ...(detail && { effectivePrincipal, ...(issuedBy && { issuedBy }) }),
-    },
+    actor,
+    via,
+    ...(runId && { runId }),
+    ...(showCause && { causedBy }),
+    ...(detail && { effectivePrincipal, ...(issuedBy && { issuedBy }) }),
   };
+}
+async function projectEvent(
+  { audit, groupEvents, ...row }: EventPage["items"][number],
+  visible: (id: string) => Promise<boolean>,
+  detail: boolean,
+): Promise<ProjectedEvent> {
+  const presentation = row.presentation ?? projectEventPresentation(row);
+  const projectedMembers = groupEvents?.length
+    ? await Promise.all(groupEvents.map((member) => projectEvent(member, visible, detail)))
+    : undefined;
+  const base = { ...row, presentation, ...(projectedMembers?.length && { groupEvents: projectedMembers }) };
+  return audit ? { ...base, audit: await projectAudit(audit, visible, detail) } : base;
 }
 type EventRow = EventPage["items"][number];
 function receiptTargetId(item: EventRow): string | undefined {
@@ -73,6 +88,21 @@ const labelIds = (item: EventRow): readonly string[] => {
     ? [item.entityId]
     : [];
 };
+function formatEventLabels(row: readonly string[], visible: ReturnType<typeof snapshotOf>["nodes"]) {
+  const records = row.flatMap((id) => {
+    const node = visible.get(id);
+    if (!node) return [];
+    const { type, key, title } = graphNodeSummary(node);
+    return [[id, { type, ...(typeof key === "string" && key.trim() && { code: key }), title }]] as const;
+  });
+  if (!records.length) return undefined;
+  return {
+    records: Object.fromEntries(records),
+    labels: Object.fromEntries(
+      records.flatMap(([id, { title }]) => (title.trim() && title !== id ? [[id, title]] : [])),
+    ),
+  };
+}
 async function eventLabels(
   backend: Graph,
   scope: Scope,
@@ -81,25 +111,16 @@ async function eventLabels(
   signal: AbortSignal,
 ) {
   const targets = page.items.map(labelIds);
-  const ids = [...new Set(targets.flat())];
-  if (!ids.length) return targets.map(() => undefined);
+  const memberTargets = page.items.map((item) => item.groupEvents?.map(labelIds) ?? []);
+  const ids = [...new Set([...targets.flat(), ...memberTargets.flat(2)])];
+  if (!ids.length)
+    return targets.map(() => ({ label: undefined, members: [] as ReturnType<typeof formatEventLabels>[] }));
   const nodes = await backend.read(scope, { ids: ids.map((id) => `node:${id}`) }, signal);
   const { nodes: visible } = snapshotOf(nodes.items, entityTypesForRead(context));
-  return targets.map((row) => {
-    const records = row.flatMap((id) => {
-      const node = visible.get(id);
-      if (!node) return [];
-      const { type, key, title } = graphNodeSummary(node);
-      return [[id, { type, ...(typeof key === "string" && key.trim() && { code: key }), title }]] as const;
-    });
-    if (!records.length) return undefined;
-    return {
-      records: Object.fromEntries(records),
-      labels: Object.fromEntries(
-        records.flatMap(([id, { title }]) => (title.trim() && title !== id ? [[id, title]] : [])),
-      ),
-    };
-  });
+  return targets.map((row, index) => ({
+    label: formatEventLabels(row, visible),
+    members: (memberTargets[index] ?? []).map((memberRow) => formatEventLabels(memberRow, visible)),
+  }));
 }
 function eventHandler(backend: Graph, resolve: (c: OperationContext) => Scope, life: AbortSignal) {
   return async ({ technical, ...query }: EventsListInput, context: OperationContext) => {
@@ -115,7 +136,14 @@ function eventHandler(backend: Graph, resolve: (c: OperationContext) => Scope, l
       Promise.all(page.items.map((event) => projectEvent(event, visible, detail))),
       eventLabels(backend, sc, page, context, sig),
     ]);
-    return eventsListResult.parse({ ...page, items: items.map((event, index) => ({ ...event, ...labels[index] })) });
+    return eventsListResult.parse({
+      ...page,
+      items: items.map((event, index) => {
+        const entry = labels[index];
+        const groupEvents = event.groupEvents?.map((member, mIndex) => ({ ...member, ...entry?.members[mIndex] }));
+        return { ...event, ...entry?.label, ...(groupEvents?.length && { groupEvents }) };
+      }),
+    });
   };
 }
 type Group = { readonly owner: string; readonly operations: readonly OperationSpec[] };
