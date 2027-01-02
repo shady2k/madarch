@@ -7,10 +7,10 @@ import type {
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
-export const str = (value: unknown): string | undefined =>
+export const str = (value: string | undefined): string | undefined =>
   typeof value === "string" && value.trim() ? value : undefined;
 
-export function normalizeTab(value: unknown): UiReadingWorkspaceTab {
+export function normalizeTab(value: string | undefined): UiReadingWorkspaceTab {
   return value === "search" || value === "history" ? value : "pages";
 }
 

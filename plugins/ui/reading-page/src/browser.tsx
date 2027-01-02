@@ -11,7 +11,8 @@ import {
   type UiReadingRouteProps,
 } from "@madarch/contract-ui";
 
-const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
+const str = (value: string | undefined): string | undefined =>
+  typeof value === "string" && value.trim() ? value : undefined;
 
 function recordsOf(raw: UiReadingPageProps): readonly UiReadingRecord[] {
   return raw.records ?? [];

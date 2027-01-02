@@ -13,7 +13,7 @@ interface TocItem {
   readonly label: string;
 }
 
-function parseToc(raw: unknown): readonly TocItem[] {
+function parseToc(raw: object | undefined): readonly TocItem[] {
   if (!Array.isArray(raw)) return [];
   return raw.flatMap((entry) => {
     const row = record(entry);
@@ -21,7 +21,7 @@ function parseToc(raw: unknown): readonly TocItem[] {
   });
 }
 
-function resolveSource(context: UiReactComponentProps["context"], source: unknown): string {
+function resolveSource(context: UiReactComponentProps["context"], source: string | undefined): string {
   const data = record(context.data);
   for (const candidate of [source, data?.content, context.data]) {
     if (typeof candidate === "string") return candidate;
@@ -53,7 +53,15 @@ interface RenderedBlockProps {
   readonly activeFragmentId?: string | undefined;
 }
 
-function RenderedBlock({ format, source, renderBlock, invoke, compact, onActivate, activeFragmentId }: RenderedBlockProps): ReactElement {
+function RenderedBlock({
+  format,
+  source,
+  renderBlock,
+  invoke,
+  compact,
+  onActivate,
+  activeFragmentId,
+}: RenderedBlockProps): ReactElement {
   const ref = useRef<HTMLDivElement>(null);
   const activationRef = useRef(onActivate);
   useEffect(() => {
@@ -92,7 +100,15 @@ interface ReadingBodyProps {
   readonly children: ReactNode;
 }
 
-function ReadingBody({ context, format, source, compact, onActivate, activeFragmentId, children }: ReadingBodyProps): ReactElement {
+function ReadingBody({
+  context,
+  format,
+  source,
+  compact,
+  onActivate,
+  activeFragmentId,
+  children,
+}: ReadingBodyProps): ReactElement {
   if (children !== undefined && children !== null) return <div className="min-w-0">{children}</div>;
   return (
     <RenderedBlock
@@ -131,13 +147,18 @@ function TocSidebar({ toc }: { readonly toc: readonly TocItem[] }): ReactElement
   );
 }
 
+function readingToc(context: UiReactComponentProps["context"], input: object): readonly TocItem[] {
+  const toc = record(input)?.toc ?? record(context.data)?.toc;
+  return parseToc(Array.isArray(toc) ? toc : undefined);
+}
+
 const readingProps = (context: UiReactComponentProps["context"], props?: UiReadingContentProps) => {
   const input = props ?? context.props ?? {};
   return {
-    source: resolveSource(context, input.source),
+    source: resolveSource(context, typeof input.source === "string" ? input.source : undefined),
     format: typeof input.format === "string" ? input.format : "markdown",
     compact: input.compact === true,
-    toc: parseToc(input.toc ?? record(context.data)?.toc),
+    toc: readingToc(context, input),
     onActivate: props?.onActivate,
     activeFragmentId: props?.activeFragmentId,
     children: input.children as ReactNode,

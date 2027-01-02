@@ -9,7 +9,8 @@ import {
   type UiReadingRouteProps,
 } from "@madarch/contract-ui";
 
-const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
+const str = (value: string | undefined): string | undefined =>
+  typeof value === "string" && value.trim() ? value : undefined;
 
 function routeLabel(item: UiReadingRouteItem): string | undefined {
   return str(item.label) ?? str(item.title);

@@ -17,7 +17,7 @@ interface ShellBodyProps {
   readonly mobileOpen: boolean;
   readonly onMobileChange: (open: boolean) => void;
   readonly onScrollContainer?: UiShellProps["onScrollContainer"];
-  readonly children?: unknown;
+  readonly children?: ReactNode;
 }
 
 function resolveCustomSidebarId(
@@ -54,7 +54,7 @@ function CustomSidebarHost({
     const host = hostRef.current;
     if (!host) return undefined;
     const controller = new AbortController();
-    const props: Record<string, unknown> = {
+    const props = {
       selectedSpace,
       ...(currentRoute ? { route: currentRoute } : {}),
       ...(activePage ? { activePage } : {}),
@@ -220,7 +220,7 @@ export function ShellBody(props: ShellBodyProps): ReactElement {
         <div ref={scrollRef} className="shell-scroll min-h-0 flex-1 overflow-y-auto">
           <div className="shell-document">
             <main id="workspace" aria-live="polite" data-page={pageId} data-route={routeScope}>
-              {props.children as ReactNode}
+              {props.children}
             </main>
           </div>
         </div>
