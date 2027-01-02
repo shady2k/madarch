@@ -1,4 +1,4 @@
-import type { JsonValue } from "@madarch/contract-object";
+import type { JsonObject, JsonValue } from "@madarch/contract-object";
 import type { UiComponentContext } from "./runtime.ts";
 export function hashHref(...path: string[]): string {
   return `#${path.map(encodeURIComponent).join("/")}`;
@@ -15,7 +15,7 @@ export function record(value: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-export type JsonObject = { readonly [key: string]: JsonValue };
+export type { JsonObject } from "@madarch/contract-object";
 
 /** Narrows an already JSON-typed value to an object; strict counterpart of `record`. */
 export function jsonObject(value: JsonValue | undefined): JsonObject | undefined {
