@@ -86,11 +86,15 @@ function parseValueBodyItem(item: object, id: string): BodyItem | undefined {
   return { kind: "value", id, format: item.format, value: item.value };
 }
 
+function checkedBlockRef(value: Parameters<typeof isPlainRecord>[0]) {
+  return isPlainRecord(value) ? parseBlockRef(value) : undefined;
+}
+
 function parseSingleBodyItem(item: object): BodyItem | undefined {
   if (!("id" in item) || typeof item.id !== "string" || !("kind" in item)) return undefined;
   if (item.kind === "value") return parseValueBodyItem(item, item.id);
   if (item.kind !== "embed" || !("ref" in item)) return undefined;
-  const ref = parseBlockRef(item.ref);
+  const ref = checkedBlockRef(item.ref);
   return ref ? { kind: "embed", id: item.id, ref } : undefined;
 }
 
