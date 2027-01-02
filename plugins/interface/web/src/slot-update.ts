@@ -14,15 +14,14 @@ interface Slots {
   readonly registry: ComponentRegistry;
 }
 const text = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
-const rank = (value: unknown): boolean => value === undefined || Number.isInteger(value);
+const rank = (value: unknown): value is number | undefined => value === undefined || Number.isInteger(value);
+const isObject = (value: unknown): value is object => value !== null && typeof value === "object";
 
-function validNode(value: unknown): boolean {
-  if (!value || typeof value !== "object") return false;
+function validNode(value: object): boolean {
   return "componentId" in value && text(value.componentId) && "instanceId" in value && text(value.instanceId);
 }
 
-function validDeclaration(value: unknown): boolean {
-  if (!value || typeof value !== "object") return false;
+function validDeclaration(value: object): boolean {
   return hasIdentity(value) && validKind(value) && hasRequirements(value);
 }
 
@@ -33,6 +32,7 @@ function hasIdentity(value: object): boolean {
 function hasRequirements(value: object): boolean {
   return (
     "node" in value &&
+    isObject(value.node) &&
     validNode(value.node) &&
     "requiresAll" in value &&
     Array.isArray(value.requiresAll) &&
@@ -54,6 +54,7 @@ export function validExtension(item: BrowserContribution): item is Extension {
     item.slot === "object-extension" &&
     text(item.extensionId) &&
     item.extensionId.includes(":") &&
+    isObject(item.extension) &&
     validDeclaration(item.extension)
   );
 }
