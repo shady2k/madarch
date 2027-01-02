@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { type JsonValue } from "@madarch/contract-object";
 import { createHash } from "node:crypto";
 import { archifyBridgeScript } from "./activation-bridge.ts";
@@ -37,11 +38,16 @@ function errorOutput(surface: "card" | "markdown", source: string, code: string,
   });
 }
 
+const jsonDocumentObject = z.custom<object>(
+  (value) => typeof value === "object" && value !== null && !Array.isArray(value),
+);
+
 function parseJsonDocument(raw: string): Readonly<Record<string, JsonValue>> {
-  const parsed: unknown = JSON.parse(raw);
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+  const result = jsonDocumentObject.safeParse(JSON.parse(raw));
+  if (!result.success) {
     throw new Error("Archify JSON source must be an object");
   }
+  const parsed = result.data;
   if (!isArchifyJsonObject(parsed)) throw new Error("Archify document must be a JSON object");
   return parsed;
 }

@@ -226,8 +226,6 @@ plugins/page/catalog/src/dependency-diagram.ts	strict-typing/unknown	6e22299ee28
 plugins/page/catalog/src/dependency-section.tsx	strict-typing/string-invoke	b215d65adefdfe855c0e2fe4
 plugins/page/catalog/src/dependency-section.tsx	strict-typing/unknown	c2212d71df27515076a6fae1
 plugins/page/catalog/src/schema-diagram.ts	strict-typing/unknown	377c77f98b0d1e41e5cb882d
-plugins/page/object/src/format-value.tsx	strict-typing/unknown	d1319d62bba6b7647002073a
-plugins/page/object/src/regions.tsx	strict-typing/unknown	6a703a2432f0b57128c302b4
 plugins/page/settings/src/pairing-clients.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
 plugins/page/settings/src/pairing-clients.ts	strict-typing/unknown	c703f7f57275e80bd0d542de
 plugins/page/settings/src/pairing-live.tsx	strict-typing/unknown	f87979d2df34e7d894c18d4c
@@ -256,7 +254,6 @@ plugins/platform/fill/src/plan.ts	strict-typing/string-operation-filter	a438f4c2
 plugins/platform/operations/src/audit.ts	strict-typing/string-operation-filter	da393d46b70cfb778ec68b81
 plugins/platform/translation/src/owner-record.ts	strict-typing/string-invoke	f033934755d24acd0ab32b6c
 plugins/queue/pg-boss/src/delivery.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/renderer/archify/src/index.ts	strict-typing/unknown	62475b815eeb7c179e526899
 plugins/renderer/likec4/src/xyflow-react.d.ts	strict-typing/unknown	170fb1f57b4d90d92715b647
 plugins/renderer/likec4/src/xyflow-react.d.ts	strict-typing/unknown	1e178dbc37946bda1bb7a4dc
 plugins/storage/graph-memory/src/index.ts	strict-typing/string-operation-filter	e02509f4b28bcd33d2faf364

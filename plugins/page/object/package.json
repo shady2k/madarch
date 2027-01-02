@@ -12,7 +12,8 @@
     "@madarch/contract-i18n": "workspace:*",
     "@madarch/contract-object": "workspace:*",
     "@madarch/contract-ui": "workspace:*",
-    "react": "19.3.0"
+    "react": "19.3.0",
+    "zod": "4.6.7"
   },
   "madarch": {
     "id": "page.object",

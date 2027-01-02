@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { isJsonValue } from "@madarch/contract-object";
 import type { ReactElement, ReactNode } from "react";
 import {
@@ -137,11 +138,16 @@ function checkComponent(
   return false;
 }
 
+const jsonRows = z.array(
+  z
+    .custom<JsonObject>((item) => isJsonValue(item) && isPlainObject(item))
+    .optional()
+    .catch(undefined),
+);
+
 function parseJsonArray(source: string): readonly JsonObject[] | undefined {
   try {
-    const parsed: unknown = JSON.parse(source);
-    if (!Array.isArray(parsed)) return undefined;
-    return parsed.filter((item): item is JsonObject => isJsonValue(item) && isPlainObject(item));
+    return jsonRows.parse(JSON.parse(source)).filter((item): item is JsonObject => item !== undefined);
   } catch {
     return undefined;
   }
