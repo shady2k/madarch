@@ -1,4 +1,5 @@
 import { eventsTraceOperation, graphOperation, type EventTraceSpan } from "@madarch/contract-graph/operations";
+import { publicGraphTitle } from "@madarch/contract-graph";
 import { localization, lookupLabel, lookupRecordTitle } from "@madarch/contract-i18n";
 import { useEffect, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import {
@@ -570,7 +571,8 @@ function extraPayloadRows(payload: object): DefinitionRow[] {
 }
 
 function domainRecordRow(context: UiComponentContext, item: FeedItem, event: EventItem): DefinitionRow | undefined {
-  const recordLabel = eventRecordLabel(item) || event.summary || event.entityId;
+  const rawSummary = event.summary ? publicGraphTitle(event.entityType, event.summary) : undefined;
+  const recordLabel = eventRecordLabel(item) || rawSummary || event.entityId;
   if (!recordLabel) return undefined;
   const Button = context.component<UiButtonProps>("ui.button");
   return {

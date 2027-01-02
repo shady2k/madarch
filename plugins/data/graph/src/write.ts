@@ -1,6 +1,6 @@
 import { universalReceiptPrefix } from "./receipt-keys.ts";
 import type * as G from "@madarch/contract-graph";
-import type { GraphTransaction as Tx, Justification as J } from "@madarch/contract-graph";
+import { publicGraphTitle, type GraphTransaction as Tx, type Justification as J } from "@madarch/contract-graph";
 import {
   authorizedOwner,
   markCoverageGaps,
@@ -672,7 +672,8 @@ function eventEntry(base: EventBase, req: string, i: number, row: J, live: Map<s
   const entityType = [v.entityType, v.type].map(str).find(Boolean);
   const entityId = str(v.id) || id;
   const name = eventTopicName(kind, row, live.has(id), act);
-  const summary = [v.title, v.name].map(str).find(Boolean) ?? entityId;
+  const rawSummary = [v.title, v.name].map(str).find(Boolean);
+  const summary = rawSummary ? publicGraphTitle(entityType, rawSummary, v.text) : entityId;
   const node = kind === "node" ? nodeEventFields(row, v, live.get(id)) : undefined;
   const payload = eventPayloadFields(id, fact, v, revokedAt, entityType, node?.fields);
   return {
