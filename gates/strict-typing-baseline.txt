@@ -262,12 +262,6 @@ plugins/ui/action-binding/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29
 plugins/ui/button/src/browser.tsx	strict-typing/unknown	ca943e00bd8ac33169c26e2c
 plugins/ui/button/src/styles.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/charts/src/browser.tsx	strict-typing/unknown	6a1d1e18ce0998bb08fc7aa5
-plugins/ui/charts/src/calendar.ts	strict-typing/unknown	5791051bc2464da6949ee520
-plugins/ui/charts/src/calendar.ts	strict-typing/unknown	8550b21ef99332cd3701e36a
-plugins/ui/charts/src/fact.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/ui/charts/src/fact.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/ui/charts/src/fact.tsx	strict-typing/unknown	ca715c7ba94dddf86e64f87e
-plugins/ui/charts/src/fact.tsx	strict-typing/unknown	d84340ea5b96ad7dec5712f2
 plugins/ui/code-frame/src/browser.tsx	strict-typing/unknown	850793f67bdb71130e789fa9
 plugins/ui/code-frame/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/collection-page/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38

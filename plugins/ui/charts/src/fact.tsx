@@ -17,7 +17,7 @@ import type { ChartRow } from "./types.ts";
 interface FactRow extends ChartRow {
   readonly href?: string;
 }
-function factRow(entry: unknown): FactRow | undefined {
+function factRow(entry: object | undefined): FactRow | undefined {
   const row = record(entry);
   if (!row || typeof row.label !== "string" || typeof row.value !== "number" || !Number.isFinite(row.value)) {
     return undefined;
@@ -29,12 +29,14 @@ function factRow(entry: unknown): FactRow | undefined {
     ...(typeof href === "string" && href ? { href } : {}),
   };
 }
-function factRows(raw: unknown): readonly FactRow[] {
+function factRows(raw: object | undefined): readonly FactRow[] {
   const data = record(raw);
   const list = data?.rows ?? data?.items ?? raw;
-  return Array.isArray(list) ? list.map(factRow).filter((r): r is FactRow => r !== undefined) : [];
+  return Array.isArray(list)
+    ? list.map((entry) => factRow(record(entry))).filter((r): r is FactRow => r !== undefined)
+    : [];
 }
-function displayOf(raw: unknown): "bar" | "treemap" | "timeline" {
+function displayOf(raw: string | undefined): "bar" | "treemap" | "timeline" {
   return raw === "treemap" || raw === "timeline" ? raw : "bar";
 }
 function FactVisual({
@@ -67,12 +69,17 @@ function FactVisual({
     </>
   );
 }
+function inputRows(context: UiComponentContext, props: UiComponentContext["props"]): readonly FactRow[] {
+  const source = props?.rows ?? props?.items ?? context.data;
+  return factRows(Array.isArray(source) ? source : record(source));
+}
+
 export function FactChart({ context, props }: UiReactComponentProps): ReactElement {
-  const rows = factRows(props?.rows ?? props?.items ?? context.data);
+  const rows = inputRows(context, props);
   const title = strProp(props, "title", strProp(props, "valueTitle", t("chart")));
   const labelTitle = strProp(props, "labelTitle", t("chart"));
   const valueTitle = strProp(props, "valueTitle", title);
-  const display = displayOf(props?.display);
+  const display = displayOf(strProp(props, "display", "bar"));
   if (rows.length === 0)
     return (
       <ChartShell>
@@ -87,7 +94,7 @@ export function FactChart({ context, props }: UiReactComponentProps): ReactEleme
     value: String(row.value),
     ...(row.href === undefined ? {} : { href: row.href }),
   }));
-  const rowControls = (row: Readonly<Record<string, unknown>>): UiCollectionRowControls | undefined => {
+  const rowControls = (row: Readonly<Record<string, JsonValue>>): UiCollectionRowControls | undefined => {
     const href = typeof row.href === "string" ? row.href : "";
     return href ? { actions: [{ id: "open", label: t("open-link"), href }] } : undefined;
   };

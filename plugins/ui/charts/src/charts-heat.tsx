@@ -25,7 +25,10 @@ function optionalSize(props: UiComponentContext["props"]): { readonly width?: nu
   };
 }
 function windowOf(props: UiComponentContext["props"]): CalendarWindow | undefined {
-  return calendarWindow(props?.from ?? props?.start, props?.to ?? props?.end);
+  const { from, start, to, end } = props ?? {};
+  const lower = from ?? start;
+  const upper = to ?? end;
+  return calendarWindow(typeof lower === "string" ? lower : undefined, typeof upper === "string" ? upper : undefined);
 }
 function heatSource(title: string, matrix: ChartMatrix, printValues: boolean, props: UiComponentContext["props"]) {
   return JSON.stringify({ kind: "heatmap", title, matrix, printValues, ...optionalSize(props) });
