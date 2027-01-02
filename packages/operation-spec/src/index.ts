@@ -38,11 +38,10 @@ function snapshotInput<T>(value: T): T {
   if (value === null || typeof value !== "object") return value;
   return structuredClone(value);
 }
-function compileValidator(spec: OperationSpec, compile?: Compile): (input: unknown) => unknown {
+function compileValidator(spec: OperationSpec, compile?: Compile): CompiledOperation["parse"] {
   const { name, validate } = spec;
-  const schema: unknown = spec.inputSchema;
-  if (!schema || typeof schema !== "object") throw new Error(`Invalid input schema for operation: ${name}`);
-  if ("parse" in schema) throw new Error(`Invalid input schema for operation: ${name}`);
+  const schema = spec.inputSchema;
+  assertSchemaDeclaration(schema, name);
   if (!compile) throw new Error(`Invalid input schema for operation: ${name}; configure a contract validator`);
   const assert = compileDeclaration(name, schema, compile);
   return (input) => {
@@ -51,6 +50,11 @@ function compileValidator(spec: OperationSpec, compile?: Compile): (input: unkno
     if (validate && !validate(value)) throw new Error(`Input rejected by operation: ${name}`);
     return value;
   };
+}
+function assertSchemaDeclaration(schema: object, name: string): void {
+  if (Object(schema) !== schema || typeof schema === "function" || "parse" in schema) {
+    throw new Error(`Invalid input schema for operation: ${name}`);
+  }
 }
 function compileDeclaration(name: string, schema: object, compile: Compile): (input: unknown) => void {
   try {
