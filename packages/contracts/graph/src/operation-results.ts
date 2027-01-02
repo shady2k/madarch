@@ -54,6 +54,12 @@ const compactTypeDetail = typeDetail.extend({
       values: string.array().optional(),
     })
     .array(),
+  grounding: z
+    .discriminatedUnion("kind", [
+      z.object({ kind: z.literal("structural") }),
+      z.object({ kind: z.literal("text"), fields: string.array() }),
+    ])
+    .optional(),
   writeExample: graphGroundedWriteInput.optional(),
   examples: z.object({ cli: string }).optional(),
 });

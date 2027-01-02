@@ -59,6 +59,7 @@ export interface EntitySchemaMetadata {
   keyEdge?: { target: string; relationType: string; optional?: boolean; requiredForFill?: boolean };
   dag?: EntityDependencies;
   directedRelations?: { outgoing: readonly SchemaDirectedRelation[]; inverse: readonly SchemaDirectedRelation[] };
+  structuralGrounding?: true;
   grounding?: {
     blocks?: readonly { readonly field: string; readonly kind: string }[];
     requiredRelations?: readonly SchemaGroundingRelation[];

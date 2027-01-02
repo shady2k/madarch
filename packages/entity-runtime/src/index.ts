@@ -70,7 +70,7 @@ function validateLabels(def: EntitySchema): void {
 // Store-backed entities keep their existing field-name list and lifecycle shape.
 export type RegisteredEntityDefinition = Pick<
   EntitySchema,
-  "prefix" | "kind" | "relations" | "keyEdge" | "sources" | "grounding" | "systemConfig"
+  "prefix" | "kind" | "relations" | "keyEdge" | "sources" | "grounding" | "structuralGrounding" | "systemConfig"
 > & {
   readonly dag?: EntitySchema["dag"] | { readonly root: boolean };
   readonly fields: EntitySchema["fields"] | readonly string[];
