@@ -37,10 +37,10 @@ const nextRouteState = (prev: RouteState, route: readonly string[], env: Compose
     ? { loading: false, route: prev.route, entry, env }
     : { loading: false, route, ...(entry ? { entry } : {}), env };
 
-const routeErr = (route: readonly string[], env: ComposeEnv, err: unknown): RouteState => ({
+const routeErr = (route: readonly string[], env: ComposeEnv, err: Error | undefined): RouteState => ({
   loading: false,
   route,
-  error: err instanceof Error ? err.message : t("loading-failed"),
+  error: err?.message ?? t("loading-failed"),
   env,
 });
 
@@ -105,12 +105,10 @@ export function useActiveRoute(
         if (!ctrl.signal.aborted) setPageState((p) => nextRouteState(p, currentRoute, env, entry));
       },
       (err: unknown) => {
-        if (!ctrl.signal.aborted) setPageState(routeErr(currentRoute, env, err));
+        if (!ctrl.signal.aborted) setPageState(routeErr(currentRoute, env, err instanceof Error ? err : undefined));
       },
     );
-    return () => {
-      ctrl.abort();
-    };
+    return ctrl.abort.bind(ctrl);
   }, [currentRoute, malformed, ops.error, ops.loaded, ops.operations, pagesVersion, routeKey, slots]);
   const env = usePageEnv(pageState, routeKey, activeTab);
   return visibleRoute(env ? { ...pageState, env: { ...env, ...extra } } : pageState, slots, ops, currentRoute);
