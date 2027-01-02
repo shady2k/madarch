@@ -1,6 +1,7 @@
 import type { OperationSpec } from "@madarch/contract-operations";
 import {
   parseNavigation,
+  workspaceNavigationOperation,
   workspaceUpdateNavigationOperation,
   type WorkspaceNavigation,
 } from "@madarch/contract-workspace-state";
@@ -14,7 +15,7 @@ export interface NavigationOptions {
 
 function readNavigation({ store, navigationDefaults }: NavigationOptions): OperationSpec {
   return {
-    name: "workspace.navigation",
+    name: workspaceNavigationOperation.name,
     description: "Read the current workspace shared navigation and the personal pin scope",
     locales: { en: { title: "Read workspace navigation" }, ru: { title: "Навигация пространства" } },
     permission: "workspace.read",

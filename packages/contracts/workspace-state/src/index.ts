@@ -227,3 +227,34 @@ export const templateConfigureOperation = defineOperation<
   },
   boolean
 >("template.configure", workspaceWriteCommitted);
+
+export interface WorkspaceNavigationSnapshot {
+  readonly workspaceId: string;
+  readonly principalId: string;
+  readonly navigation: WorkspaceNavigation | null;
+}
+
+function parseOptionalNavigation(value: object | null | undefined): WorkspaceNavigation | null | undefined {
+  if (value === null) return null;
+  try {
+    return parseNavigation(value);
+  } catch {
+    return undefined;
+  }
+}
+
+export const workspaceNavigationOperation = defineOperation<
+  Record<string, never>,
+  WorkspaceNavigationSnapshot | undefined
+>("workspace.navigation", (raw) =>
+  raw !== null && typeof raw === "object" ? decodeNavigationSnapshot(raw) : undefined,
+);
+
+function decodeNavigationSnapshot(raw: object): WorkspaceNavigationSnapshot | undefined {
+  const workspaceId = "workspaceId" in raw ? raw.workspaceId : undefined;
+  const principalId = "principalId" in raw ? raw.principalId : undefined;
+  const navigation = "navigation" in raw ? raw.navigation : undefined;
+  if (typeof workspaceId !== "string" || typeof principalId !== "string") return undefined;
+  const parsed = parseOptionalNavigation(typeof navigation === "object" ? navigation : undefined);
+  return parsed === undefined ? undefined : { workspaceId, principalId, navigation: parsed };
+}
