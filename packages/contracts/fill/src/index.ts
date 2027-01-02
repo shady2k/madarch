@@ -228,17 +228,24 @@ export const fillHandoffStore: ServiceToken<FillHandoffStore> = {
   version: "1.0.0",
   contract: { requiredMethods: ["save", "load"], controls: { save: { 2: "signal" }, load: { 3: "signal" } } },
 };
+type AgentProposalValue =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly AgentProposalValue[]
+  | { readonly [key: string]: AgentProposalValue | undefined };
 export type FillAgentParseResult =
   | {
       readonly ok: true;
       readonly status: "continue" | "complete" | "partial";
-      readonly proposals: readonly unknown[];
+      readonly proposals: readonly AgentProposalValue[];
       readonly handoff?: string;
       readonly completedKinds?: readonly string[];
     }
   | { readonly ok: false; readonly error: string };
 export type FillAgentSessionInput = {
-  readonly schemas: readonly (readonly [string, string, unknown])[];
+  readonly schemas: readonly (readonly [kind: string, prefix: string, schema: object | undefined])[];
   readonly contentLanguage: string;
   readonly committedParents?: readonly { readonly kind: string; readonly ref: string; readonly id: string }[];
   readonly input: FillProducerInput;
@@ -337,7 +344,7 @@ export type FillLogEntry = {
   readonly locales?: LogLocales;
   readonly sourceLocales?: LogLocales;
   readonly code?: string;
-  readonly detail?: unknown;
+  readonly detail?: JsonValue;
 };
 export type FillPlanEvent =
   | {
