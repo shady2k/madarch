@@ -1,3 +1,4 @@
+import { isJsonValue } from "@madarch/contract-object";
 import { Fragment, useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { declaredValueLabel, lookupLabel } from "@madarch/contract-i18n";
 import {
@@ -10,6 +11,8 @@ import {
   resolveCardReference,
   resolveSourceReferences,
   record,
+  jsonObject,
+  type JsonObject,
   type JsonValue,
   type UiButtonProps,
   type UiComponentContext,
@@ -89,7 +92,7 @@ function renderStatusBadge(
   return <Badge variant="outline">{status.label}</Badge>;
 }
 
-function nonEmptyStr(value: unknown): string | undefined {
+function nonEmptyStr(value: JsonValue | undefined): string | undefined {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
@@ -98,16 +101,18 @@ function hrefForTarget(operations: UiComponentContext["operations"], id: string 
   return ref ? targetHref({ kind: "object", ref }) : undefined;
 }
 
+const isJsonList = (value: JsonValue | undefined): value is readonly JsonValue[] => Array.isArray(value);
+
 function quoteFromGrounds(
   operations: UiComponentContext["operations"],
-  grounds: unknown,
+  grounds: JsonValue | undefined,
 ): { readonly label: string; readonly href?: string } | undefined {
-  if (!Array.isArray(grounds)) return undefined;
-  const quoteGround = grounds.map((entry) => record(entry)).find((g) => g?.resolvedKind === "quote");
+  if (!isJsonList(grounds)) return undefined;
+  const quoteGround = grounds.map(jsonObject).find((g) => g?.resolvedKind === "quote");
   if (!quoteGround) return undefined;
-  const evidence = record(quoteGround.resolvedEvidence);
+  const evidence = jsonObject(quoteGround.resolvedEvidence);
   const author = nonEmptyStr(evidence?.author);
-  const quoteId = nonEmptyStr(quoteGround.toId) ?? nonEmptyStr(record(quoteGround.approvalBinding)?.sourceId);
+  const quoteId = nonEmptyStr(quoteGround.toId) ?? nonEmptyStr(jsonObject(quoteGround.approvalBinding)?.sourceId);
   const href = hrefForTarget(operations, quoteId);
   return {
     label: author ? t("source-quote", { author }) : t("source-quote-plain"),
@@ -117,14 +122,14 @@ function quoteFromGrounds(
 
 function sourceFromStatement(
   operations: UiComponentContext["operations"],
-  statements: readonly unknown[],
+  statements: readonly JsonValue[],
   rawSource: string,
 ): { readonly label: string; readonly href?: string } | undefined {
-  const row = statements.map((entry) => record(entry)).find((r) => nonEmptyStr(record(r?.statement)?.id) === rawSource);
+  const row = statements.map(jsonObject).find((r) => nonEmptyStr(jsonObject(r?.statement)?.id) === rawSource);
   if (!row) return undefined;
   const quote = quoteFromGrounds(operations, row.grounds);
   if (quote) return quote;
-  const name = nonEmptyStr(record(row.statement)?.name);
+  const name = nonEmptyStr(jsonObject(row.statement)?.name);
   const href = hrefForTarget(operations, rawSource);
   return name ? { label: name, ...(href ? { href } : {}) } : undefined;
 }
@@ -148,8 +153,11 @@ function resolveStatementSource(
 ): { readonly label: string; readonly href?: string } | undefined {
   if (!rawSource) return undefined;
   return (
-    sourceFromStatement(operations, model.fragmentStatements ?? [], rawSource) ??
-    sourceFromRelation(model.relations, rawSource)
+    sourceFromStatement(
+      operations,
+      (model.fragmentStatements ?? []).filter((entry) => isJsonValue(entry)),
+      rawSource,
+    ) ?? sourceFromRelation(model.relations, rawSource)
   );
 }
 
@@ -174,7 +182,7 @@ function ObjectProvenance({
   model,
 }: {
   readonly context: UiComponentContext;
-  readonly entity: Readonly<Record<string, unknown>>;
+  readonly entity: JsonObject;
   readonly model: UiObjectModel;
 }): ReactElement | null {
   const rawProps = provenanceProps(entity);
@@ -195,7 +203,12 @@ function ObjectProvenance({
     };
   }, [context, lookupSource, commit]);
   if (!rawProps) return null;
-  const { displayProps, sourceHref } = computeProvenanceDisplay(rawProps, resolved, isRawStatement, links?.repository?.href);
+  const { displayProps, sourceHref } = computeProvenanceDisplay(
+    rawProps,
+    resolved,
+    isRawStatement,
+    links?.repository?.href,
+  );
   const Provenance = context.component("ui.provenance-badge");
   return <Provenance {...displayProps} sourceHref={sourceHref} commitHref={links?.revision?.href} />;
 }
