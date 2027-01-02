@@ -139,7 +139,11 @@ function readCountBatches(ctx: UiComponentContext, names: readonly string[]) {
 
 async function readCounts(ctx: UiComponentContext, live?: JsonObject) {
   // View metadata is provisioned automatically and is not a workspace record.
-  const viewKinds = new Set(ctx.operations.filter((op) => op.objectRole && op.entityKind).map((op) => op.entityKind));
+  const viewKinds = new Set(
+    ctx.operations
+      .filter((op) => op.objectRole && op.objectRole !== "sources" && op.entityKind)
+      .map((op) => op.entityKind),
+  );
   const collections = ctx.operations.filter((op) => op.collection !== undefined);
   const results = live
     ? []

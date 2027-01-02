@@ -14,6 +14,7 @@ import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
 import {
   decodeGraphReadRow,
   GRAPH_MAX_LIMIT,
+  publicGraphTitle,
   graph,
   type Graph,
   type GraphRow,
@@ -155,7 +156,7 @@ function nodeSummary(item: GraphReadItem) {
   const node = nodeFields(item);
   if (!node) return;
   const { id, entityType, fields } = node;
-  return { id, entityType, title: nodeTitle(fields, id) };
+  return { id, entityType, title: publicGraphTitle(entityType, nodeTitle(fields, id), fields.text) };
 }
 function nodeSummaries(items: Page["items"], readable: ReadonlySet<string> | undefined) {
   const out = new Map<string, NonNullable<ReturnType<typeof nodeSummary>>>();

@@ -47,6 +47,7 @@ export interface FieldRule {
   readonly values?: readonly string[];
   readonly format?: string;
   readonly technical?: boolean;
+  readonly internal?: true;
 }
 
 export interface BlockRef {

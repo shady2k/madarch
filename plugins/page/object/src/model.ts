@@ -122,7 +122,7 @@ function extractProperties(entity: JsonObject, schema: UiObjectSchema): Readonly
   const skip = new Set([schema.titleField, ...schema.bodyFields.map((b) => b.field)]);
   const props: Record<string, JsonValue> = {};
   for (const field of Object.keys(schema.fieldRules)) {
-    if (skip.has(field) || !Object.hasOwn(entity, field)) continue;
+    if (skip.has(field) || schema.fieldRules[field]?.internal || !Object.hasOwn(entity, field)) continue;
     const value = entity[field];
     if (value !== undefined && isJsonValue(value)) props[field] = value;
   }
@@ -255,9 +255,13 @@ function buildObjectModel(
   dObj: JsonObject,
   blocks: Awaited<ReturnType<typeof loadBlocks>>,
   displayEntity: JsonObject,
-  titleSourceOperation?: string,
+  {
+    recordSources,
+    titleSourceOperation,
+  }: { recordSources: JsonObject | undefined; titleSourceOperation?: string | undefined },
 ): UiObjectModel {
-  const title = resolveDisplayTitle(context, titleSourceOperation, displayEntity, schema, ref.id);
+  const sourceTitle = asNonEmpty(jsonObject(recordSources?.statement)?.title);
+  const title = sourceTitle ?? resolveDisplayTitle(context, titleSourceOperation, displayEntity, schema, ref.id);
   return {
     ref,
     owner: binding.owner,
@@ -266,11 +270,12 @@ function buildObjectModel(
     title,
     properties: extractProperties(displayEntity, schema),
     body: [
-      ...fieldBodyItems(displayEntity, schema, title),
+      ...fieldBodyItems(displayEntity, schema, recordSources ? "" : title),
       ...blocks.items,
       ...selfEmbed(context, ref, schema, entity),
     ],
     fragmentStatements: blocks.statements,
+    ...(recordSources ? { recordSources } : {}),
     ...(isJsonValue(entity["evidence"]) ? { evidence: entity["evidence"] } : {}),
     relations: parseRelations(dObj, binding.detail, context.operations),
   };
@@ -288,6 +293,7 @@ function assembleModel(
   },
   blocks: Awaited<ReturnType<typeof loadBlocks>>,
   tr: { displayEntity: JsonObject; translation: ObjectTranslationState },
+  recordSources: JsonObject | undefined,
   titleSourceOperation?: string,
 ): LoadedObjectModel {
   const { schema, entity, rawSchema, dObj } = parsed;
@@ -302,17 +308,10 @@ function assembleModel(
     incoming: binding.detail.incomingField ? dObj[binding.detail.incomingField] : undefined,
     hasMissingDependencies: hasMissingDependencies(dObj["missingDependencies"]),
     translation: tr.translation,
-    model: buildObjectModel(
-      context,
-      binding,
-      ref,
-      schema,
-      entity,
-      dObj,
-      blocks,
-      tr.displayEntity,
+    model: buildObjectModel(context, binding, ref, schema, entity, dObj, blocks, tr.displayEntity, {
+      recordSources,
       titleSourceOperation,
-    ),
+    }),
   };
 }
 
@@ -428,6 +427,14 @@ async function graphDetail(
 const operationName = (value: JsonValue | undefined): string | undefined =>
   typeof value === "string" ? value : undefined;
 
+async function loadRecordSources(context: UiComponentContext, ref: ObjectRef, signal: AbortSignal) {
+  const operation = context.operations.find((op) => op.objectRole === "sources" && op.entityKind === ref.entityKind);
+  if (!operation) return undefined;
+  const detail = checkedObject(record(await context.invoke(operation.name, { id: ref.id }, signal)));
+  const statement = jsonObject(detail?.entity);
+  return statement?.id === ref.id && isJsonArray(detail?.grounds) ? { statement, grounds: detail.grounds } : undefined;
+}
+
 export async function loadObjectModel(
   context: UiComponentContext,
   ref: ObjectRef,
@@ -451,11 +458,12 @@ export async function loadObjectModel(
   const parsed = unwrapLoaded(schemaRaw, detailRaw, binding, ref);
   if (!parsed) throw new Error("unavailable");
   const prefix = binding.detail.operation.replace(/\.get$/, "");
-  const [blocks, tr] = await Promise.all([
+  const [blocks, tr, recordSources] = await Promise.all([
     parsed.schema.acceptsBlocks ? loadBlocks(context, ref, signal) : Promise.resolve({ items: [], statements: [] }),
     loadObjectTranslation(context, prefix, ref.id, parsed.entity, parsed.rawSchema, readingLang, signal),
+    loadRecordSources(context, ref, signal),
   ]);
   const titleSource =
     parsed.dObj["titleSourceOperation"] ?? defaultQuerySourceOperation(parsed.schema, parsed.rawSchema, parsed.entity);
-  return assembleModel(context, binding, ref, parsed, blocks, tr, operationName(titleSource));
+  return assembleModel(context, binding, ref, parsed, blocks, tr, recordSources, operationName(titleSource));
 }

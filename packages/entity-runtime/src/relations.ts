@@ -1,3 +1,4 @@
+import { publicGraphTitle } from "@madarch/contract-graph";
 import { operationActor, PublicOperationError, type OperationContext } from "@madarch/contract-operations";
 import { apply, checkAccess, readByIds, type Edge, type RecordData, type Runtime, type Snapshot } from "./graph.ts";
 import { batchEntries, commitBatch, remember, type Prepared } from "./batch.ts";
@@ -22,7 +23,7 @@ export const touching = (sn: Snapshot, id: string, side: "fromId" | "toId") =>
 const nodeLabel = (node?: RecordData): string | undefined => {
   for (const key of ["title", "name"] as const) {
     const val = node?.[key];
-    if (typeof val === "string" && val.trim()) return val;
+    if (typeof val === "string" && val.trim()) return publicGraphTitle(node?.entityType, val, node?.text);
   }
   return undefined;
 };

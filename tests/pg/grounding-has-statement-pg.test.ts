@@ -101,14 +101,56 @@ async function createAndVerifySoftwareSystem(post: (op: string, body: object) =>
   const statementId = results.find((r) => r.ref === "statement" && r.status === "created")?.id;
   assert.ok(entityId && statementId, JSON.stringify(results));
   await assertGroundedReceipt(post, entityId);
+  await assertStatementTitle(post, entityId, statementId);
+}
+
+async function assertStatementTitle(
+  post: Awaited<ReturnType<typeof ownerPost>>,
+  entityId: string,
+  statementId: string,
+) {
   const neighborsRes = await post("graph.neighbors", {
     id: entityId,
     direction: "out",
     relationTypes: ["has-statement"],
   });
   assert.equal(neighborsRes.status, 200, await neighborsRes.clone().text());
-  const neighborsText = await neighborsRes.text();
-  assert.ok(neighborsText.includes(statementId), `expected has-statement neighbor ${statementId}: ${neighborsText}`);
+  const neighbors = (await neighborsRes.json()) as {
+    value: { items: { toId: string; neighbor: { title: string } }[] };
+  };
+  const statement = neighbors.value.items.find(({ toId }) => toId === statementId);
+  assert.equal(statement?.neighbor.title, DESCRIPTION);
+  const shown = await post("graph.show", { id: statementId, include: ["fields"] });
+  assert.equal(shown.status, 200, await shown.clone().text());
+  const record = (await shown.json()) as {
+    value: { id: string; title: string; fields: { name: string } };
+  };
+  assert.equal(record.value.id, statementId);
+  assert.equal(record.value.title, statement.neighbor.title);
+  assert.match(record.value.fields.name, /^Billing Core \([0-9a-f]{20}\)$/);
+  await assertStatementEventTitle(post, statementId);
+  await assertStatementFile(post, statementId);
+}
+
+async function assertStatementFile(post: Awaited<ReturnType<typeof ownerPost>>, statementId: string) {
+  const response = await post("statement.details", { id: statementId });
+  assert.equal(response.status, 200, await response.clone().text());
+  const body = (await response.json()) as {
+    value: { grounds: { resolvedKind?: string; resolvedEvidence?: Record<string, unknown> }[] };
+  };
+  const file = body.value.grounds.find(({ resolvedKind }) => resolvedKind === "file")?.resolvedEvidence;
+  assert.equal(file?.path, "docs/billing.md");
+  assert.equal(file.commitSha, COMMIT);
+  assert.equal(file.lineStart, 1);
+}
+async function assertStatementEventTitle(post: Awaited<ReturnType<typeof ownerPost>>, statementId: string) {
+  const response = await post("events.list", { category: "all", topic: "entity.created" });
+  assert.equal(response.status, 200, await response.clone().text());
+  const page = (await response.json()) as {
+    value: { items: { records?: Record<string, { title: string }> }[] };
+  };
+  const record = page.value.items.flatMap(({ records }) => records?.[statementId] ?? [])[0];
+  assert.equal(record?.title, DESCRIPTION);
 }
 
 void test(

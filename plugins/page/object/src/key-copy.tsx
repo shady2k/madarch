@@ -80,5 +80,6 @@ export function HeaderKeyControl({
   }
   const id = typeof model.ref.id === "string" && model.ref.id ? model.ref.id : undefined;
   if (!id) return undefined;
+  if (/-[0-9a-f]{64}$/.test(id)) return <KeyCopy context={context} value={id} label={idLabel(binding)} iconOnly />;
   return <KeyCopy context={context} value={compactEntityId(id)} full={id} label={idLabel(binding)} />;
 }
