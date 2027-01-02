@@ -212,15 +212,16 @@ async function loginState(request: Request, enabled: boolean, requiresSecret: bo
     authenticated: Boolean(auth && (await browserGrant(request, auth))),
   });
 }
-function matchesSecret(secret: unknown, approval: string) {
-  if (typeof secret !== "string" || secret.length > 256) return false;
+const ownerSessionBody = z.object({ secret: z.string().max(256).optional().catch(undefined) });
+
+function matchesSecret(secret: string, approval: string) {
   const digest = (value: string) => createHash("sha256").update(value).digest();
   return timingSafeEqual(digest(secret), digest(approval));
 }
 async function openOwnerSession(request: Request, origin: string, approval: string | undefined, auth: Auth) {
-  const body: unknown = await request.json().catch(() => null);
-  if (!body || typeof body !== "object" || Array.isArray(body)) return error("Expected JSON object", 400);
-  if (approval !== undefined && !matchesSecret(Reflect.get(body, "secret"), approval))
+  const body = ownerSessionBody.safeParse(await request.json().catch(() => null));
+  if (!body.success) return error("Expected JSON object", 400);
+  if (approval !== undefined && (body.data.secret === undefined || !matchesSecret(body.data.secret, approval)))
     return error("Authorization required", 401);
   const session = await auth.openLocalSession(request.signal).catch(() => undefined);
   if (!session) return error("Session unavailable", 503);
