@@ -2,6 +2,7 @@ export { OBJECT_LIST_LAYOUT } from "./types.ts";
 export type {
   BlockRef,
   FieldRule,
+  JsonObject,
   JsonValue,
   LayoutNode,
   ObjectBodyField,
