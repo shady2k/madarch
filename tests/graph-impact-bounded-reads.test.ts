@@ -11,6 +11,7 @@ import {
 import type { OperationProvider } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
+import { atomicGraphStorage } from "../plugins/data/graph/src/atomic.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
 import { selectEndpointEdges, selectNodesByExactIds } from "../plugins/storage/graph/src/statements.ts";
 
@@ -630,6 +631,119 @@ async function testEdgeVersionResolution() {
   }
 }
 
+async function bootMemOnlyGraph(rows: Map<string, Justification>) {
+  const memOnly: GraphStorage = {
+    transaction: () => Promise.resolve({ outcome: "committed" }),
+    read: () => Promise.resolve([...rows.values()]),
+  };
+  let graphApi!: Graph;
+  const kernel = createKernel({
+    plugins: [
+      {
+        manifest: { version: "0.1.0", id: "s", requires: [], provides: [graphStorage] },
+        setup: (c) => {
+          c.provide(graphStorage, memOnly);
+        },
+      },
+      createGraph(),
+      {
+        manifest: { version: "0.1.0", id: "c", requires: [graph], provides: [] },
+        setup: (c) => {
+          graphApi = c.get(graph) as Graph;
+        },
+      },
+    ],
+    grants: {
+      s: { read: [], provide: [graphStorage] },
+      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
+      c: { read: [graph], provide: [] },
+    },
+  });
+  await kernel.start();
+  return { kernel, graphApi };
+}
+
+async function assertCursorModeIsolation(graphApi: Graph) {
+  const scope = { graphId: "w1", subject: "u1", revision: "r1" };
+  const sig = new AbortController().signal;
+  const single = await graphApi.read(scope, { edgeEndpointId: "a", limit: 1, includeJustifications: true }, sig);
+  const singleCursor = single.cursor;
+  if (singleCursor !== undefined) {
+    await assert.rejects(
+      () => graphApi.read(scope, { edgeEndpointIds: ["a"], limit: 1, cursor: singleCursor }, sig),
+      /Invalid cursor/,
+    );
+  }
+  const batch = await graphApi.read(scope, { edgeEndpointIds: ["a"], limit: 1, includeJustifications: true }, sig);
+  const batchCursor = batch.cursor;
+  assert.ok(batchCursor !== undefined);
+  await assert.rejects(
+    () => graphApi.read(scope, { edgeEndpointId: "a", limit: 1, cursor: batchCursor }, sig),
+    /Invalid cursor/,
+  );
+  await assert.rejects(() => graphApi.read(scope, { edgeEndpointIds: ["a"], ids: ["support-e-1"] }, sig), /Incomp/);
+  await assert.rejects(() => graphApi.read(scope, { edgeEndpointIds: ["a"], idPrefix: "support-" }, sig), /Incomp/);
+}
+
+async function testNoReadEdgesFallbackAndModeIsolation() {
+  const { rows } = seedEdgeVersionRows();
+  addEdge(rows, "xy", "x", "y", "uses");
+  const { kernel, graphApi } = await bootMemOnlyGraph(rows);
+  try {
+    const scope = { graphId: "w1", subject: "u1", revision: "r1" };
+    const sig = new AbortController().signal;
+    assert.deepEqual((await graphApi.read(scope, { edgeEndpointIds: [] }, sig)).items, []);
+    assert.deepEqual((await graphApi.read(scope, { edgeEndpointIds: ["z"] }, sig)).items, []);
+    const onlyA = await graphApi.read(scope, { edgeEndpointIds: ["a"], includeJustifications: true }, sig);
+    assert.deepEqual(onlyA.items.map((r) => (r as Justification).id).sort(), ["support-e-1", "support-e-2"]);
+    await assertCursorModeIsolation(graphApi);
+  } finally {
+    await kernel.stop();
+  }
+}
+
+function makeTxEdgeStorage(rows: Map<string, Justification>): GraphStorage {
+  const list = () => Promise.resolve([...rows.values()]);
+  return {
+    transaction: async (_s, _sig, work) => {
+      await work({
+        read: list,
+        readEdges: (ep) =>
+          list().then((xs) =>
+            xs.filter((r) => [(r.fact as Fact).value["fromId"], (r.fact as Fact).value["toId"]].includes(ep)),
+          ) as Promise<readonly Justification[]>,
+        getByIds: () => Promise.resolve([]),
+        upsert: () => Promise.resolve(),
+        receipt: () => Promise.resolve(undefined),
+        record: () => Promise.resolve(),
+      });
+      return { outcome: "committed" };
+    },
+    read: list,
+    readEdges: (_s, ep) => {
+      const ids = new Set(typeof ep === "string" ? [ep] : ep);
+      return list().then((xs) =>
+        xs.filter((r) => {
+          const v = (r.fact as Fact).value;
+          return ids.has(String(v["fromId"])) || ids.has(String(v["toId"]));
+        }),
+      );
+    },
+  };
+}
+
+async function testAtomicTxBatchEdgeVersions() {
+  const { rows } = seedEdgeVersionRows();
+  addEdge(rows, "xy", "x", "y", "uses");
+  const { storage: wrapped, atomic } = atomicGraphStorage(makeTxEdgeStorage(rows));
+  const scope = { graphId: "w1", subject: "u1", revision: "r1" };
+  const sig = new AbortController().signal;
+  await atomic(scope, sig, async () => {
+    const inside = await wrapped.readEdges?.(scope, ["a"], sig);
+    assert.deepEqual(inside?.map((r) => r.id).sort(), ["support-e-1", "support-e-2"]);
+  });
+}
+
 void describe("bounded graph.impact reads", () => {
   void it("avoids full scans and quadratic row reads on a large unrelated background", testBoundedEmptyResult);
   void it("pages high-degree hub edges with keyset without quadratic re-reads", testHighDegreeHubKeyset);
@@ -641,6 +755,14 @@ void describe("bounded graph.impact reads", () => {
   );
   void it("falls back cleanly when storage lacks nodeIds or ignores edge pagination", testLegacyEdgeReaderFallback);
   void it("folds all visible edge versions before endpoint filtering", testEdgeVersionResolution);
+  void it(
+    "enforces fallback filtering, cursor mode separation, and incompatible flags without readEdges",
+    testNoReadEdgesFallbackAndModeIsolation,
+  );
+  void it(
+    "returns all candidate edge versions for batch readEdges inside atomic transactions",
+    testAtomicTxBatchEdgeVersions,
+  );
   void it("excludes overlays when Query.nodeIds is set", testOverlayExcludedByNodeIds);
   void it("builds parameterized ANY + keyset SQL for edges and exact nodeIds", testSqlStatements);
   void it("preserves paths through allowed intermediate types, enforces ACL, and supports edgeTypes/to/cursor", async () => {

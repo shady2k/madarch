@@ -887,7 +887,7 @@ void test("graph.schema and default graph.show do not request a full storage sna
       await graphOperation.apply.call(ops, { requestId: "seed-target", changes: adrNineSeed });
       assert.deepEqual(await graphOperationsClient(ops).schema(), observation);
       assert.equal((await graphOperationsClient(ops).show({ id: "adr-0009" })).status, "found");
-      assert.deepEqual(endpoints, ["adr-0009"]);
+      assert.deepEqual(endpoints, [["adr-0009"]]);
     });
   } finally {
     await kernel.stop();

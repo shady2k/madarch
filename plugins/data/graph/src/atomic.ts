@@ -1,3 +1,4 @@
+import { filterEdgeVersions } from "./grounding.ts";
 import { universalReceiptPrefix } from "./receipt-keys.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
@@ -253,10 +254,9 @@ function bindIndexedReads(storage: GraphStorage, wrapped: GraphStorage, getUnit:
       const unit = getUnit(scope);
       if (!unit) return edges(scope, ids, signal, page);
       signal.throwIfAborted();
-      if (typeof ids === "string") return unit.tx.readEdges?.(ids) ?? wrapped.read(scope, signal);
-      return ids.length === 1 && ids[0] !== undefined
-        ? (unit.tx.readEdges?.(ids[0]) ?? wrapped.read(scope, signal))
-        : wrapped.read(scope, signal);
+      return typeof ids === "string"
+        ? (unit.tx.readEdges?.(ids) ?? wrapped.read(scope, signal))
+        : wrapped.read(scope, signal).then((rs) => filterEdgeVersions(rs, ids));
     };
   }
 }

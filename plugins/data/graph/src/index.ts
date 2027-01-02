@@ -16,6 +16,7 @@ import { queryNodePage } from "./node-page.ts";
 import {
   bodyOf,
   extractDeclaredFragments,
+  filterEdgeVersions,
   fragmentDigestWithRefs,
   isLive,
   kindOf,
@@ -41,6 +42,11 @@ const badIdList = (ids?: readonly string[]) => ids !== undefined && (!Array.isAr
 function checkEdgeQuery(q: Query) {
   if (q.edgeEndpointId !== undefined && !nonempty(q.edgeEndpointId)) throw new Error("Invalid edgeEndpointId");
   if (badIdList(q.edgeEndpointIds)) throw new Error("Invalid edgeEndpointIds");
+  if (
+    q.edgeEndpointIds !== undefined &&
+    (q.ids !== undefined || q.idPrefix !== undefined || q.edgeEndpointId !== undefined)
+  )
+    throw new Error("Incompatible edgeEndpointIds combination");
 }
 function checkQuery(q: Query) {
   if (q.asOf !== undefined && !Number.isFinite(Date.parse(q.asOf))) throw new Error("Invalid asOf");
@@ -84,29 +90,12 @@ function readByIdPrefix(st: GraphStorage, sc: Scope, prefix: string, sig: AbortS
 }
 const edgeArg = (ids: readonly string[]): string | readonly string[] =>
   ids.length === 1 && ids[0] !== undefined ? ids[0] : ids;
-function matchesEndpoint(val: Row, epSet: ReadonlySet<string>): boolean {
-  return (isStr(val["fromId"]) && epSet.has(val["fromId"])) || (isStr(val["toId"]) && epSet.has(val["toId"]));
-}
-function filterEdgeVersions(rows: readonly J[], endpoints: readonly string[]): J[] {
-  const epSet = new Set(endpoints);
-  const candidateIds = new Set<string>();
-  for (const row of rows) {
-    const fact = obj(row.fact);
-    const val = obj(fact["value"]);
-    if (fact["kind"] === "edge" && isStr(val["id"]) && matchesEndpoint(val, epSet)) candidateIds.add(val["id"]);
-  }
-  return rows.filter((row) => {
-    const fact = obj(row.fact);
-    const id = obj(fact["value"])["id"];
-    return fact["kind"] === "edge" && isStr(id) && candidateIds.has(id);
-  });
-}
-const readEndpointRows = (st: GraphStorage, sc: Scope, ids: readonly string[], sig: AbortSignal) =>
-  ids.length && st.readEdges
-    ? st.readEdges(sc, edgeArg(ids), sig)
-    : ids.length
-      ? st.read(sc, sig).then((rs) => filterEdgeVersions(rs, ids))
-      : Promise.resolve([]);
+const readEndpointRows = (st: GraphStorage, sc: Scope, ids: readonly string[], sig: AbortSignal, batch: boolean) => {
+  if (!ids.length) return Promise.resolve([]);
+  if (!st.readEdges) return st.read(sc, sig).then((rs) => (batch ? filterEdgeVersions(rs, ids) : rs));
+  const arg = batch ? ids : edgeArg(ids);
+  return st.readEdges(sc, arg, sig).then((rs) => (batch ? filterEdgeVersions(rs, ids) : rs));
+};
 const readByNodeIdsFallback = (st: GraphStorage, sc: Scope, nodeIds: readonly string[], sig: AbortSignal) =>
   nodeIds.length ? st.read(sc, sig) : Promise.resolve([]);
 const isNodeFieldQuery = (q: Query) => q.nodeType !== undefined || q.nodeFields !== undefined;
@@ -115,7 +104,7 @@ function readRows(st: GraphStorage, sc: Scope, q: Query, sig: AbortSignal) {
   if (q.idPrefix !== undefined) return readByIdPrefix(st, sc, q.idPrefix, sig);
   if (q.nodeIds !== undefined) return readByNodeIdsFallback(st, sc, q.nodeIds, sig);
   const endpoints = normalizedEdgeEndpoints(q);
-  if (endpoints !== undefined && st.readEdges) return readEndpointRows(st, sc, endpoints, sig);
+  if (endpoints !== undefined) return readEndpointRows(st, sc, endpoints, sig, q.edgeEndpointIds !== undefined);
   return isNodeFieldQuery(q) && st.readNodes ? st.readNodes(sc, q.nodeType, sig, q.nodeFields) : st.read(sc, sig);
 }
 const continuation = (afterId?: string) => (afterId === undefined ? {} : { afterId });
@@ -196,9 +185,13 @@ function edgePageReader(st: GraphStorage, q: Query) {
   const endpoints = normalizedEdgeEndpoints(q);
   const read = st.readEdges?.bind(st);
   if (endpoints === undefined || !read) return undefined;
+  const batch = q.edgeEndpointIds !== undefined;
   return (sc: Scope, sig: AbortSignal, page: { readonly limit: number; readonly afterId?: string }) =>
-    endpoints.length ? read(sc, edgeArg(endpoints), sig, page) : Promise.resolve([]);
+    endpoints.length ? read(sc, batch ? endpoints : edgeArg(endpoints), sig, page) : Promise.resolve([]);
 }
+const invalidEdgeBatch = (batch: readonly J[], wanted: number, afterId: string | undefined, batchMode: boolean) =>
+  batch.length > wanted ||
+  batch.some((item) => item.id === afterId || (batchMode && obj(item.fact)["kind"] !== "edge"));
 async function readEdgePage(
   st: GraphStorage,
   sc: Scope,
@@ -214,7 +207,7 @@ async function readEdgePage(
   while (rows.length <= limit) {
     const wanted = limit + 1 - rows.length;
     const batch = await read(sc, sig, { limit: wanted, ...continuation(afterId) });
-    if (batch.length > wanted || batch.some((item) => item.id === afterId)) return undefined;
+    if (invalidEdgeBatch(batch, wanted, afterId, q.edgeEndpointIds !== undefined)) return undefined;
     rows.push(...batch.filter((item) => matchesRead(item, q, at)));
     if (batch.length < wanted) break;
     const next = lastRowId(batch);
@@ -361,6 +354,7 @@ const cursorKey = (sc: Scope, q: Query) =>
     q.nodeType,
     normalizedNodeIds(q),
     normalizedEdgeEndpoints(q),
+    q.edgeEndpointIds !== undefined ? "batch" : "single",
     q.nodeFields,
     q.asOf,
     q.includeJustifications,
