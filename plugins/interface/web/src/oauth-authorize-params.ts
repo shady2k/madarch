@@ -1,3 +1,4 @@
+import type { JsonValue } from "@madarch/contract-ui";
 import type { Auth, AuthAction, OAuthClient } from "@madarch/contract-auth";
 import {
   field,
@@ -38,7 +39,7 @@ interface ScopeRights {
 
 function parseOptional<T>(
   values: string[],
-  parser: (value: unknown) => T | undefined,
+  parser: (value: JsonValue | undefined) => T | undefined,
 ): { readonly ok: true; readonly value?: T } | { readonly ok: false } {
   if (values.length === 0) return { ok: true };
   const value = parser(values);
@@ -56,7 +57,7 @@ function composeScope(actionTokens: string[], typeTokens: string[]): ScopeRights
   };
 }
 
-function parseScope(raw: unknown, map: TypeMap): ScopeRights | undefined {
+function parseScope(raw: JsonValue | undefined, map: TypeMap): ScopeRights | undefined {
   if (raw === undefined) return {};
   const tokens = parseList(raw);
   if (!tokens || tokens.length === 0) return undefined;
@@ -68,16 +69,16 @@ function parseScope(raw: unknown, map: TypeMap): ScopeRights | undefined {
 }
 
 function resolveValue<T>(
-  raw: unknown,
+  raw: JsonValue | undefined,
   fallback: T | undefined,
-  parser: (value: unknown) => T | undefined,
+  parser: (value: JsonValue | undefined) => T | undefined,
 ): { readonly ok: true; readonly value?: T } | { readonly ok: false } {
   if (raw === undefined) return { ok: true, ...(fallback !== undefined ? { value: fallback } : {}) };
   const value = parser(raw);
   return value === undefined ? { ok: false } : { ok: true, value };
 }
 
-function allowedTypes(value: unknown, map: TypeMap): string[] | undefined {
+function allowedTypes(value: JsonValue | undefined, map: TypeMap): string[] | undefined {
   const list = parseTypes(value);
   return list && canonicalTypes(list, map);
 }

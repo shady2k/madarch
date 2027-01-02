@@ -1,3 +1,4 @@
+import type { JsonValue } from "@madarch/contract-ui";
 import type { Auth } from "@madarch/contract-auth";
 import { handleMcpRequest, type McpRoute } from "./mcp-route.ts";
 import { authorizeRequest } from "./oauth-authorize.ts";
@@ -38,7 +39,7 @@ function methodNotAllowed(allow: string): Response {
   return new Response(null, { status: 405, headers: { allow, "cache-control": "no-store" } });
 }
 
-function metadataResponse(request: Request, data: unknown): Response {
+function metadataResponse(request: Request, data: JsonValue): Response {
   if (request.method !== "GET") return methodNotAllowed("GET");
   return json(data);
 }
@@ -62,7 +63,7 @@ function hasSpaceOrControl(value: string): boolean {
   return false;
 }
 
-function stringList(value: unknown): string[] | undefined {
+function stringList(value: JsonValue | undefined): string[] | undefined {
   if (!Array.isArray(value) || value.length === 0) return undefined;
   const items = value.filter(
     (item): item is string => typeof item === "string" && item.length > 0 && !hasSpaceOrControl(item),

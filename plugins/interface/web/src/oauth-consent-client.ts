@@ -1,5 +1,7 @@
+import { z } from "zod";
+import type { JsonValue, JsonObject } from "@madarch/contract-ui";
 import { useCallback, useEffect, useState, type Dispatch, type SetStateAction } from "react";
-import { record } from "@madarch/contract-ui";
+import { jsonObject } from "@madarch/contract-ui";
 import type { OAuthConsentData } from "./oauth-consent-parts.tsx";
 
 interface ConsentState {
@@ -8,11 +10,12 @@ interface ConsentState {
   readonly busy: boolean;
 }
 
-const str = (value: unknown): string | undefined => (typeof value === "string" && value.length > 0 ? value : undefined);
-const list = (value: unknown): string[] =>
+const str = (value: JsonValue | undefined): string | undefined =>
+  typeof value === "string" && value.length > 0 ? value : undefined;
+const list = (value: JsonValue | undefined): string[] =>
   Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 
-function normalizeConsent(raw: Record<string, unknown>): OAuthConsentData | undefined {
+function normalizeConsent(raw: JsonObject): OAuthConsentData | undefined {
   const clientName = str(raw.clientName) ?? str(raw.client_name);
   const workspaceId = str(raw.workspaceId) ?? str(raw.workspace_id);
   const resource = str(raw.resource);
@@ -29,14 +32,12 @@ function normalizeConsent(raw: Record<string, unknown>): OAuthConsentData | unde
   };
 }
 
-async function readPayload(response: Response): Promise<Record<string, unknown> | undefined> {
-  let body: unknown;
+async function readPayload(response: Response): Promise<JsonObject | undefined> {
   try {
-    body = await response.json();
+    return jsonObject(z.json().parse(await response.json()));
   } catch {
-    body = undefined;
+    return undefined;
   }
-  return record(body);
 }
 
 async function fetchConsent(
@@ -57,7 +58,7 @@ async function fetchConsent(
   }
 }
 
-async function postConsent(body: Record<string, unknown>): Promise<{ redirect?: string; error?: string }> {
+async function postConsent(body: JsonObject): Promise<{ redirect?: string; error?: string }> {
   try {
     const response = await fetch(`/oauth/authorize${location.search}`, {
       method: "POST",
@@ -102,9 +103,9 @@ export function useConsentState(): {
 export function useConsentRun(
   setState: Dispatch<SetStateAction<ConsentState>>,
   load: (signal: AbortSignal) => Promise<void>,
-): (payload: Record<string, unknown>) => Promise<void> {
+): (payload: JsonObject) => Promise<void> {
   return useCallback(
-    async (payload: Record<string, unknown>) => {
+    async (payload: JsonObject) => {
       setState((prev) => ({ ...prev, busy: true, error: undefined }));
       const result = await postConsent(payload);
       if (result.redirect) {
