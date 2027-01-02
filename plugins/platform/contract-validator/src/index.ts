@@ -38,14 +38,16 @@ function compile(schema: unknown): (input: unknown) => void {
   };
 }
 
-function hasCallbacks(value: unknown, methods: readonly string[]): boolean {
-  if (value === null || typeof value !== "object") return false;
+function isObject(value: unknown): value is object {
+  return value !== null && typeof value === "object";
+}
+
+function hasCallbacks(value: object, methods: readonly string[]): boolean {
   return methods.every((method) => typeof Reflect.get(value, method) === "function");
 }
 
 // The registry validates this host-only declaration (which carries legacy parsers and handlers).
-function isOperationProvider(value: unknown): boolean {
-  if (value === null || typeof value !== "object") return false;
+function isOperationProvider(value: object): boolean {
   return "operations" in value && Array.isArray(value.operations);
 }
 
@@ -53,6 +55,10 @@ function isControl(kind: NonNullable<ServiceCall["controls"]>[number] | undefine
   if (kind === "signal") return value instanceof AbortSignal;
   if (kind === "callback") return typeof value === "function";
   if (kind === "handle") return typeof value === "symbol";
+  return isObject(value) && isObjectControl(kind, value);
+}
+
+function isObjectControl(kind: NonNullable<ServiceCall["controls"]>[number] | undefined, value: object): boolean {
   if (kind && typeof kind !== "string") return hasCallbacks(value, kind);
   return kind === "operation-provider" && isOperationProvider(value);
 }

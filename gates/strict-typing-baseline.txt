@@ -300,8 +300,6 @@ plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	9a93e22c9
 plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
 plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/platform/contract-validator/src/index.ts	strict-typing/unknown	d2fa6679552f6d12307299ea
 plugins/platform/contract-validator/src/json-data.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/platform/contract-validator/src/json-data.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
