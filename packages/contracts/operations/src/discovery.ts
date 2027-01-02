@@ -23,7 +23,15 @@ type Discovery = {
   describe(name: string): MaybePromise<OperationDescriptor | undefined>;
 };
 
-type DiscoveryValue = string | number | boolean | null | undefined | readonly DiscoveryValue[] | { readonly [key: string]: DiscoveryValue };
+type DiscoveryValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly DiscoveryValue[]
+  | { readonly [key: string]: DiscoveryValue };
+type DiscoveryInput = Readonly<Record<string, DiscoveryValue>>;
 type Filters = { query?: string; prefix?: string; type?: string; mode?: string; cursor?: string };
 function assertField(name: string, value: DiscoveryValue) {
   if (!Object.hasOwn(operationListSchema.properties, name)) throw new Error("Invalid input");
@@ -31,8 +39,8 @@ function assertField(name: string, value: DiscoveryValue) {
   if (typeof value !== "string" || !value.length) throw new Error("Invalid input");
   if (name === "mode" && !operationListSchema.properties.mode.enum.includes(value)) throw new Error("Invalid input");
 }
-function parse(input: Record<string, unknown>) {
-  for (const [name, value] of Object.entries(input)) assertField(name, value as DiscoveryValue);
+function parse(input: DiscoveryInput) {
+  for (const [name, value] of Object.entries(input)) assertField(name, value);
   const limit = Object.hasOwn(input, "limit") ? input.limit : defaultLimit;
   if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > maxLimit)
     throw new Error("Invalid input");
@@ -62,7 +70,7 @@ async function discovery(ops: Discovery, filters: Filters) {
 function afterCursor(name: string, { prefix = "", cursor = "" }: Filters) {
   return name > cursor && name.startsWith(prefix);
 }
-export async function listOperations(ops: Discovery, input: Record<string, unknown>) {
+export async function listOperations(ops: Discovery, input: DiscoveryInput) {
   const { filters, limit } = parse(input);
   const { names, describe } = await discovery(ops, filters);
   const operations: string[] = [];
