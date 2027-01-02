@@ -1,3 +1,4 @@
+import { publicGraphTitle } from "@madarch/contract-graph";
 import type { automationRuleListOperation } from "@madarch/contract-automation";
 import { isJsonValue, nonEmptyString as nonEmpty, type JsonValue } from "@madarch/contract-object";
 import type { eventsCatalogOperation } from "@madarch/contract-graph/operations";
@@ -235,9 +236,13 @@ function edgeTitle(ctx: UiComponentContext, item: EventItem, catalog?: EventCata
   const rel = edgeOf(item)?.rel ?? nonEmpty(record(item.payload)?.relationType);
   return relationLabel(ctx, rel) ?? topicTitle(item.topic, catalog);
 }
-function eventRecordTitle(id: string, raw: string | undefined, names?: Names) {
+const cleanGraphTitle = (type: string | undefined, value: string | undefined) =>
+  value ? publicGraphTitle(type, value) : undefined;
+function eventRecordTitle(item: EventItem, id: string, raw: string | undefined, names?: Names) {
+  const rec = eventRecord(item, id);
   const summary = nonEmpty(raw);
-  return lookupRecordTitle(summary && summary !== id ? summary : names?.get(id), id);
+  const rawTitle = summary && summary !== id ? summary : (names?.get(id) ?? nonEmpty(rec?.title));
+  return lookupRecordTitle(cleanGraphTitle(item.entityType ?? nonEmpty(rec?.type), rawTitle), id);
 }
 const automationRunTitle = (i: EventItem, automations?: AutomationTitles) =>
   i.entityType === "automation.run" ? localizedRuleTitle(automations, ruleIdOf(i)) : undefined;
@@ -284,8 +289,11 @@ function isDomainEntityEvent(i: EventItem): boolean {
   return i.topic.startsWith("entity.") || i.topic.startsWith("relation.");
 }
 function recordOrTopicTitle(i: EventItem, names?: Names, catalog?: EventCatalog): string {
-  const fromEntity = i.entityId ? eventRecordTitle(i.entityId, i.summary, names) : undefined;
-  return fromEntity ?? nonEmpty(i.summary) ?? topicTitle(i.topic, catalog);
+  const fromEntity = i.entityId ? eventRecordTitle(i, i.entityId, i.summary, names) : undefined;
+  const rawSummary = nonEmpty(i.summary);
+  return (
+    fromEntity ?? (rawSummary ? publicGraphTitle(i.entityType, rawSummary) : undefined) ?? topicTitle(i.topic, catalog)
+  );
 }
 function entityTitle(
   ctx: UiComponentContext,
