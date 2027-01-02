@@ -1,22 +1,33 @@
-import { createEventLog, eventAuditMigration, eventLogSchema, fillProgressIndexes } from "./event-log.ts";
-import { createOutbox, outboxSchema, runActive } from "./outbox.ts";
+import {
+  createEventLog,
+  eventAuditMigration,
+  eventGroupMigration,
+  eventLogSchema,
+  eventPurposeMigration,
+  eventSnapshotMigration,
+  fillProgressIndexes,
+  fillReceiptIndex,
+} from "./event-log.ts";
+import { createOutbox, outboxCoalesceMigration, outboxDeliveredMigration, outboxSchema, runActive } from "./outbox.ts";
 import type { Pool, PoolClient } from "pg";
 import { MigrationChecksumMismatchError, type Storage } from "@madarch/contract-storage";
+import type { EventLogEntry } from "@madarch/contract-event-log";
 import { abortError, attachAbort, connectClient, makeTx, type StorageTx } from "./client.ts";
+type TxFailureCause = Extract<Awaited<ReturnType<Storage["transaction"]>>, { outcome: "rolled_back" }>["cause"];
 type TxResult<T> =
   | { readonly outcome: "committed"; readonly value: T }
-  | { readonly outcome: "rolled_back"; readonly cause: unknown }
-  | { readonly outcome: "unknown"; readonly cause: unknown };
+  | { readonly outcome: "rolled_back"; readonly cause: TxFailureCause }
+  | { readonly outcome: "unknown"; readonly cause: TxFailureCause };
 type TxStep<T> = { readonly result: TxResult<T>; readonly destroy: boolean };
 const MIGRATIONS_DDL =
   "CREATE TABLE IF NOT EXISTS madarch_migrations (id TEXT PRIMARY KEY, checksum TEXT NOT NULL, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())";
 
-function isDefinitiveCommitRollback(error: unknown): boolean {
-  if (typeof error !== "object" || error === null) return false;
-  const rec = error as { code?: unknown; severity?: unknown };
-  if (typeof rec.code !== "string" || typeof rec.severity !== "string") return false;
-  if (!/^[0-9A-Z]{5}$/.test(rec.code)) return false;
-  return !rec.code.startsWith("08") && !rec.code.startsWith("57P") && !rec.code.startsWith("58");
+function isDefinitiveCommitRollback(error: object): boolean {
+  const code = "code" in error ? error.code : undefined;
+  const severity = "severity" in error ? error.severity : undefined;
+  if (typeof code !== "string" || typeof severity !== "string") return false;
+  if (!/^[0-9A-Z]{5}$/.test(code)) return false;
+  return !code.startsWith("08") && !code.startsWith("57P") && !code.startsWith("58");
 }
 async function safeRollback(client: PoolClient): Promise<boolean> {
   try {
@@ -41,13 +52,14 @@ async function commitTx<T>(client: PoolClient, value: T): Promise<TxStep<T>> {
       destroy: true,
     };
   } catch (error) {
-    if (isDefinitiveCommitRollback(error)) return { result: { outcome: "rolled_back", cause: error }, destroy: false };
+    if (typeof error === "object" && error !== null && isDefinitiveCommitRollback(error))
+      return { result: { outcome: "rolled_back", cause: error }, destroy: false };
     return { result: { outcome: "unknown", cause: error }, destroy: true };
   }
 }
 async function rollbackResult<T>(
   client: PoolClient,
-  cause: unknown,
+  cause: TxFailureCause,
   cancelDone: Promise<void> | undefined,
 ): Promise<TxStep<T>> {
   if (cancelDone) await cancelDone;
@@ -57,7 +69,7 @@ async function rollbackResult<T>(
 async function beginTx(
   client: PoolClient,
   signal: AbortSignal | undefined,
-): Promise<{ ok: true } | { ok: false; cause: unknown }> {
+): Promise<{ ok: true } | { ok: false; cause: TxFailureCause }> {
   try {
     await client.query("BEGIN ISOLATION LEVEL READ COMMITTED");
     return { ok: true };
@@ -145,7 +157,19 @@ async function applyMigration(
   await work(tx);
   await client.query("INSERT INTO madarch_migrations (id, checksum) VALUES ($1, $2)", [id, checksum]);
 }
-export function createStorage(pool: Pool, connectionString: string): Storage {
+type StorageHooks = {
+  readonly onEventAppend?: (handle: symbol, entries: readonly EventLogEntry[]) => Promise<void>;
+};
+async function migrateEventLog(mig: (id: string, sql: string) => () => Promise<void>) {
+  await mig("storage.events.1", eventLogSchema)();
+  await mig("storage.events.2", eventAuditMigration)();
+  await mig("storage.events.3", fillProgressIndexes)();
+  await mig("storage.events.4", eventSnapshotMigration)();
+  await mig("storage.events.5", fillReceiptIndex)();
+  await mig("storage.events.6", eventPurposeMigration)();
+  await mig("storage.events.7", eventGroupMigration)();
+}
+export function createStorage(pool: Pool, connectionString: string, hooks?: StorageHooks): Storage {
   const activeTransactions = new Map<symbol, StorageTx>();
   const resolve = (handle: symbol): StorageTx => {
     const tx = activeTransactions.get(handle);
@@ -156,12 +180,12 @@ export function createStorage(pool: Pool, connectionString: string): Storage {
     runWithClient(pool, connectionString, signal, async (_client, tx) => runActive(activeTransactions, tx, work));
   const mig = (id: string, ddl: string) => () => service.migrate(id, id, async (tx) => void (await tx.query(ddl)));
   const service: Storage = {
-    outbox: createOutbox(pool, resolve, mig("storage.outbox.1", outboxSchema)),
-    eventLog: createEventLog({ transaction: txRun }, resolve, async () => {
-      await mig("storage.events.1", eventLogSchema)();
-      await mig("storage.events.2", eventAuditMigration)();
-      await mig("storage.events.3", fillProgressIndexes)();
+    outbox: createOutbox(pool, resolve, async () => {
+      await mig("storage.outbox.1", outboxSchema)();
+      await mig("storage.outbox.2", outboxDeliveredMigration)();
+      await mig("storage.outbox.3", outboxCoalesceMigration)();
     }),
+    eventLog: createEventLog({ transaction: txRun }, resolve, () => migrateEventLog(mig), hooks?.onEventAppend),
     transaction: txRun,
     async migrate(id: string, checksum: string, work: (tx: StorageTx) => Promise<void>): Promise<void> {
       const res = await runWithClient(pool, connectionString, undefined, (client, tx) =>

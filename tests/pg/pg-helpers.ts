@@ -33,7 +33,7 @@ export async function withStorage<T>(
   }
 }
 
-export async function queryCount(sql: string, params?: readonly unknown[]): Promise<number> {
+export async function queryCount(sql: string, params?: readonly (string | number | boolean | null)[]): Promise<number> {
   return withStorage("madarch_pg_obs", 1, async (svc) => {
     const res = await svc.transaction(NO_ABORT(), async (tx) => {
       const cnt = (await tx.query(sql, params)).rows[0]?.cnt;

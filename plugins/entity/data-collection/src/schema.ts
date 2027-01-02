@@ -1,14 +1,16 @@
+import { internalEntityCatalogSource } from "@madarch/entity-runtime";
 import { OBJECT_LIST_LAYOUT } from "@madarch/contract-object";
 import { locales, t } from "./messages.ts";
 
 export const schema = {
+  dag: "dependencies",
   prefix: "data-collection",
+  sources: [internalEntityCatalogSource],
   catalogId: "local.collection",
   kind: "view.collection",
   title: t("title"),
   menu: t("menu"),
   locales,
-  idPrefix: "col-",
   titleField: "name",
   fields: {
     slug: { type: "text", technical: true },
@@ -21,13 +23,16 @@ export const schema = {
     defaultFilterJson: { type: "text", technical: true, nullable: true },
   },
   key: ["slug"],
-  relations: { out: [], in: [] },
+  relations: { out: ["has-statement"], in: [] },
   presentation: {
     version: "1.0.0",
-    bodyFields: [],
+    bodyFields: [{ field: "description", format: "markdown" }],
     acceptsBlocks: false,
     selfEmbed: true,
     layout: OBJECT_LIST_LAYOUT,
     navigationSourceField: "sourceOperation",
+  },
+  grounding: {
+    blocks: [{ field: "description", kind: "field" }],
   },
 } as const;

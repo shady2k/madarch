@@ -1,8 +1,9 @@
+import { isJsonValue } from "@madarch/contract-object";
 import { useEffect, useState } from "react";
-import { record, type RowFieldMeta, type UiComponentContext } from "@madarch/contract-ui";
+import { jsonObject, record, type JsonObject, type RowFieldMeta, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
-export type Row = Record<string, unknown>;
+export type Row = JsonObject;
 
 export function useAsyncState<T>(
   parent: AbortSignal,
@@ -34,11 +35,17 @@ export function useAsyncState<T>(
   return state;
 }
 
-export const propString = (p: Readonly<Record<string, unknown>> | undefined, k: string): string =>
-  typeof p?.[k] === "string" && p[k].trim() ? p[k].trim() : "";
+export function propString(props: object | undefined, key: string): string {
+  const value = record(props)?.[key];
+  return typeof value === "string" ? value.trim() : "";
+}
 
-export const propStringList = (p: Readonly<Record<string, unknown>> | undefined, k: string): readonly string[] =>
-  Array.isArray(p?.[k]) ? p[k].filter((i): i is string => typeof i === "string" && i.trim().length > 0) : [];
+export function propStringList(props: object | undefined, key: string): readonly string[] {
+  const value = record(props)?.[key];
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string" && item.trim().length > 0)
+    : [];
+}
 
 export const rowLabel = (row: Row, fields: readonly string[]): string => {
   const found = fields.map((f) => row[f]).find((v): v is string => typeof v === "string" && v.trim().length > 0);
@@ -48,13 +55,17 @@ export const rowLabel = (row: Row, fields: readonly string[]): string => {
 export const hasOperation = (ctx: UiComponentContext, name: string): boolean =>
   Boolean(name) && ctx.operations.some((op) => op.name === name);
 
-const matchRows = (items: readonly unknown[], entityType?: string): Row[] =>
-  items.map((i) => record(i)).filter((r): r is Row => Boolean(r && (!entityType || r.entityType === entityType)));
+function checkedRows(items: readonly object[], entityType?: string): Row[] {
+  return items.flatMap((item) => {
+    const row = isJsonValue(item) ? jsonObject(item) : undefined;
+    return row && (!entityType || row.entityType === entityType) ? [row] : [];
+  });
+}
 
 export async function readPagedRows(
   ctx: UiComponentContext,
   op: string,
-  filter: Readonly<Record<string, unknown>>,
+  filter: JsonObject,
   signal: AbortSignal,
   entityType?: string,
 ): Promise<Row[]> {
@@ -62,7 +73,7 @@ export async function readPagedRows(
   for (let offset = 0; ; ) {
     const res = record(await ctx.invoke(op, { ...filter, offset, limit: 500 }, signal));
     if (!Array.isArray(res?.items) || typeof res.total !== "number") throw new Error(t("tasks-unavailable"));
-    rows.push(...matchRows(res.items as unknown[], entityType));
+    rows.push(...checkedRows(res.items, entityType));
     offset += res.items.length;
     if (offset >= res.total) return rows;
     if (!res.items.length) throw new Error(t("tasks-unavailable"));
@@ -78,7 +89,12 @@ export async function readDetailEntity(
   const detail = ctx.operations.find((op) => op.entityKind === kind && op.collection)?.collection?.detail;
   if (!detail || !hasOperation(ctx, detail.operation)) return null;
   const res = record(await ctx.invoke(detail.operation, { [detail.inputField]: id }, signal));
-  return res ? (detail.entityField ? (record(res[detail.entityField]) ?? null) : res) : null;
+  const entity = detail.entityField ? res?.[detail.entityField] : res;
+  return checkedEntity(record(entity));
+}
+
+function checkedEntity(entity: object | undefined): Row | null {
+  return isJsonValue(entity) ? (jsonObject(entity) ?? null) : null;
 }
 
 const stageOrder = (row: Row, k: string): number => (typeof row[k] === "number" ? row[k] : Number.MAX_SAFE_INTEGER);

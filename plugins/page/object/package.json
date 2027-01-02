@@ -6,6 +6,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@madarch/contract-graph": "workspace:*",
     "@madarch/contract-i18n": "workspace:*",
     "@madarch/contract-object": "workspace:*",
     "@madarch/contract-ui": "workspace:*",
@@ -13,6 +14,25 @@
   },
   "madarch": {
     "id": "page.object",
-    "requires": []
+    "requires": [
+      {
+        "name": "ui.entity-page",
+        "version": "1.0.0"
+      },
+      {
+        "name": "ui.entity-workspace",
+        "version": "1.0.0"
+      }
+    ],
+    "locales": {
+      "ru": {
+        "title": "Карточка записи",
+        "description": "Страница приложения «Карточка записи»."
+      },
+      "en": {
+        "title": "Object",
+        "description": "Application page for object."
+      }
+    }
   }
 }

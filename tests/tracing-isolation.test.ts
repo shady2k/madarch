@@ -1,3 +1,4 @@
+import type { KernelValue } from "../packages/kernel/src/observability.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
@@ -6,7 +7,7 @@ import type { Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 type StorageSvc = { load(graphId: string): Promise<string>; ping(graphId: string): string };
 type GraphSvc = { read(graphId: string): Promise<string> };
 type OpsSvc = { run(graphId: string): Promise<string> };
-type Rec = { message: string; fields: Readonly<Record<string, unknown>> };
+type Rec = { message: string; fields: Readonly<Record<string, KernelValue>> };
 
 const storageTok: ServiceToken<StorageSvc> = { name: "storage", version: "1.0.0" };
 const graphTok: ServiceToken<GraphSvc> = { name: "graph", version: "1.0.0" };

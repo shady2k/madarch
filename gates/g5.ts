@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import * as S from "./scan.ts";
-import type { Violation } from "./scan.ts";
+import type { JsonObject, JsonValue, Violation } from "./scan.ts";
 
 export const BOOTSTRAP_ROOT = "b19333dc2a3685f7c9b9024049ca50d2926dd192";
 const SUPPRESS_RE = /(eslint-disable|@ts-(ignore|expect-error|nocheck|check)|knip-ignore|prettier-ignore)/i;
@@ -29,14 +29,14 @@ export function checkSuppressions(root: string): Violation[] {
 }
 const same = (a: string, b: string): boolean =>
   fs.existsSync(a) && fs.existsSync(b) && fs.readFileSync(a, "utf8") === fs.readFileSync(b, "utf8");
-const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
-function compareEntry(key: string, bv: unknown, hv: unknown, out: Violation[]): void {
+const isObj = (v: JsonValue | undefined): v is JsonObject => typeof v === "object" && v !== null && !Array.isArray(v);
+function compareEntry(key: string, bv: JsonValue | undefined, hv: JsonValue | undefined, out: Violation[]): void {
   if (typeof bv === "number") {
     if (typeof hv !== "number" || hv > bv) S.add(out, "G5/limit-raised", "gates/limits.json", 1, key);
   } else if (isObj(bv) && isObj(hv)) compareLimits(bv, hv, key, out);
   else if (JSON.stringify(bv) !== JSON.stringify(hv)) S.add(out, "G5/limit-raised", "gates/limits.json", 1, key);
 }
-function compareLimits(b: Record<string, unknown>, h: Record<string, unknown>, pfx: string, out: Violation[]): void {
+function compareLimits(b: JsonObject, h: JsonObject, pfx: string, out: Violation[]): void {
   for (const [k, bv] of Object.entries(b)) compareEntry(pfx ? `${pfx}.${k}` : k, bv, h[k], out);
   for (const k of Object.keys(h))
     if (!Object.hasOwn(b, k)) S.add(out, "G5/limit-raised", "gates/limits.json", 1, pfx ? `${pfx}.${k}` : k);

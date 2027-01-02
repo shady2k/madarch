@@ -1,8 +1,9 @@
+import { templateConfigureOperation } from "@madarch/contract-workspace-state";
 import { useState, type ReactElement } from "react";
 import {
   createRequestId,
-  invokeFormWrite,
   type UiButtonProps,
+  type UiCollectionMessageProps,
   type UiComponentContext,
   type UiFieldLabelProps,
   type UiFormActionsProps,
@@ -63,6 +64,7 @@ function EditorForm(p: {
   const Form = p.context.component<UiFormProps>("ui.form");
   const Actions = p.context.component<UiFormActionsProps>("ui.form-actions");
   const Button = p.context.component<UiButtonProps>("ui.button");
+  const Message = p.context.component<UiCollectionMessageProps>("ui.collection-message");
   return (
     <Form
       onSubmit={(e) => {
@@ -82,11 +84,7 @@ function EditorForm(p: {
           {t("save")}
         </Button>
       </Actions>
-      {p.status ? (
-        <p role="status" className="m-0 text-small text-secondary">
-          {p.status}
-        </p>
-      ) : null}
+      {p.status ? <Message kind="message" text={p.status} className="text-secondary" /> : null}
     </Form>
   );
 }
@@ -105,11 +103,14 @@ export function TemplateEditor({
   const [status, setStatus] = useState("");
   const submit = async () => {
     const settings = { title: title.trim(), description: description.trim() };
-    const outcome = await invokeFormWrite(() =>
-      context.invoke("template.configure", { requestId: createRequestId(), settings }, context.signal),
-    );
-    setStatus(outcome === "committed" ? t("template-saved") : t("template-save-failed"));
-    if (outcome === "committed") onSaved();
+    const committed = await templateConfigureOperation
+      .call(
+        { invoke: (name, input) => context.invoke(name, input, context.signal) },
+        { requestId: createRequestId(), settings },
+      )
+      .catch(() => false);
+    setStatus(committed ? t("template-saved") : t("template-save-failed"));
+    if (committed) onSaved();
   };
   return (
     <div className="mt-3">
