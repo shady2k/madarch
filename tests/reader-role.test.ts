@@ -48,6 +48,17 @@ const pageFor = (
   page: { id: "home", nodes: [{ componentId, instanceId: "home", props }] },
 });
 const pagesWithRoles = [pageFor("page.home", { catalog: PM.views.catalog, roleSource: PM.views.roleSource })];
+void test("role sources reject invalid explicit input without widening the request", () => {
+  const roleSource = { operation: "template.state" };
+  const read = (input: object) => roleSourceFromPages([pageFor("page.home", { roleSource: input })]);
+  assert.deepEqual(read(roleSource), roleSource);
+  assert.deepEqual(read({ ...roleSource, input: { scope: "team" } }), {
+    ...roleSource,
+    input: { scope: "team" },
+  });
+  assert.equal(read({ ...roleSource, input: { scope: Infinity } }), undefined);
+});
+
 const makeOp = (name: string, label: string): OperationDescriptor => ({
   name,
   owner: name.split(".")[0] ?? name,
