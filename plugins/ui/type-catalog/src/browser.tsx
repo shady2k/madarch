@@ -9,7 +9,8 @@ import {
   type UiTypeCatalogProps,
 } from "@madarch/contract-ui";
 
-const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
+const str = (value: string | undefined): string | undefined =>
+  typeof value === "string" && value.trim() ? value : undefined;
 
 function catalogAction({
   context,

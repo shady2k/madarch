@@ -6,7 +6,8 @@ import type {
   UiTypeDefinitionProps,
 } from "@madarch/contract-ui";
 
-const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
+const str = (value: string | undefined): string | undefined =>
+  typeof value === "string" && value.trim() ? value : undefined;
 
 function normalizeTrail(raw: UiTypeDefinitionProps["trail"]): readonly UiBreadcrumbItem[] | undefined {
   if (!raw?.length) return undefined;

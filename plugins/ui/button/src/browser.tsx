@@ -133,16 +133,16 @@ function renderControl(
 function renderButtonChildren(
   context: UiReactComponentProps<UiButtonProps>["context"],
   raw: UiButtonProps,
-  children: unknown,
+  children: ReactNode,
 ): ReactNode {
-  if (raw.icon === undefined) return children as ReactNode;
+  if (raw.icon === undefined) return children;
   const Icon = context.component<UiIconProps>("ui.icon");
   const iconClass = raw.iconTone === "default" ? "shrink-0" : "shrink-0 text-muted";
   return (
     <>
       <Icon name={raw.icon} size={16} className={iconClass} />
-      <span className="min-w-0 flex-1 truncate">{children as ReactNode}</span>
-      {raw.trailing as ReactNode}
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      {raw.trailing}
     </>
   );
 }
@@ -191,7 +191,7 @@ function CopyButton({
     ) : (
       <>
         {glyph}
-        <span>{raw.children as ReactNode}</span>
+        <span>{raw.children}</span>
       </>
     );
   const { icon: _icon, ...base } = raw;

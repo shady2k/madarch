@@ -7,10 +7,10 @@ function surfaceClass(appearance: UiDisclosureProps["appearance"]): string {
     : "ui-disclosure rounded-[var(--radius-card)] border border-line bg-[var(--surface-card)] p-3 text-ink";
 }
 
-function DisclosureBody({ id, children }: { readonly id: string; readonly children: unknown }): ReactElement {
+function DisclosureBody({ id, children }: { readonly id: string; readonly children: ReactNode }): ReactElement {
   return (
     <div id={id} className="disclosure-body mt-2 min-w-0 text-small text-secondary">
-      {children as ReactNode}
+      {children}
     </div>
   );
 }

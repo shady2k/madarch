@@ -19,7 +19,8 @@ const DEFAULT_HEADING = `leading-[var(--fs-h1-line)] [font-family:var(--font-san
 const SECTION_HEADING =
   "m-0 break-words text-h2 leading-[var(--fs-h2-line)] font-semibold text-ink [font-family:var(--font-sans)]";
 
-const hasMarginOverride = (cls: unknown): boolean => typeof cls === "string" && /(?:^|\s)!?(?:m|my|mb)-/.test(cls);
+const hasMarginOverride = (cls: string | undefined): boolean =>
+  typeof cls === "string" && /(?:^|\s)!?(?:m|my|mb)-/.test(cls);
 
 const headingClass = (raw: UiPageHeaderProps): string =>
   cn(
@@ -55,8 +56,8 @@ function HeadlineTitle({
   readonly raw: UiPageHeaderProps;
   readonly inlineBadge: boolean;
 }): ReactElement {
-  const badge = inlineBadge ? (raw.badge as ReactNode) : null;
-  const control = raw.titleControl as ReactNode;
+  const badge = inlineBadge ? raw.badge : null;
+  const control = raw.titleControl;
   return (
     <div className={titleLayout(raw)}>
       <LeadingControl raw={raw} />
@@ -152,7 +153,7 @@ function SectionHeader(context: UiComponentContext, raw: UiPageHeaderProps): Rea
       {raw.description ? (
         <p className="m-0 text-body text-secondary">{renderInlineText(context, raw.description)}</p>
       ) : null}
-      {raw.children ? (raw.children as ReactNode) : null}
+      {raw.children ? raw.children : null}
     </header>
   );
 }
@@ -181,7 +182,7 @@ function DefaultPageHeader(context: UiComponentContext, raw: UiPageHeaderProps):
     raw.description ? (
       <p className="m-0 text-small text-secondary">{renderInlineText(context, raw.description)}</p>
     ) : null,
-    raw.children ? (raw.children as ReactNode) : null,
+    raw.children ? raw.children : null,
   );
 }
 

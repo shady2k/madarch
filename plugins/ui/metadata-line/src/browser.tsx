@@ -1,4 +1,4 @@
-import { createElement, type ReactElement, type ReactNode } from "react";
+import { createElement, type ReactElement } from "react";
 import {
   cn,
   type UiMetadataLineItem,
@@ -6,7 +6,7 @@ import {
   type UiReactComponentProps,
 } from "@madarch/contract-ui";
 
-function itemList(value: unknown): readonly UiMetadataLineItem[] {
+function itemList(value: readonly UiMetadataLineItem[] | undefined): readonly UiMetadataLineItem[] {
   return Array.isArray(value) ? (value as readonly UiMetadataLineItem[]) : [];
 }
 
@@ -16,7 +16,7 @@ function renderItem(item: UiMetadataLineItem, index: number): ReactElement {
     "span",
     { key: item.id ?? index, className: "ui-metadata-line-item text-meta text-muted" },
     label,
-    item.value as ReactNode,
+    item.value,
   );
 }
 
@@ -35,6 +35,6 @@ export default function MetadataLineComponent({
       className: cn("ui-metadata-line flex flex-wrap items-baseline gap-x-3 gap-y-1", className),
     },
     ...items.map(renderItem),
-    children as ReactNode,
+    children,
   );
 }
