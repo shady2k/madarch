@@ -30,17 +30,16 @@ export interface SourceFolderListing {
 export interface ConnectionOptions {
   readonly cachePath: (workspace: string, source: string) => string;
   readonly store: {
-    list(workspace: string): readonly unknown[];
-    update(workspace: string, change: (items: readonly unknown[]) => readonly unknown[]): void | Promise<void>;
+    list(workspace: string): readonly SourceConnection[];
+    update(
+      workspace: string,
+      change: (items: readonly SourceConnection[]) => readonly SourceConnection[],
+    ): void | Promise<void>;
   };
   readonly enabled: (workspace: string, type: string) => boolean;
   readonly folders?: (path: string | undefined, signal: AbortSignal) => Promise<SourceFolderListing>;
 }
 
-function list(options: ConnectionOptions, workspace: string): readonly SourceConnection[] {
-  // The workspace store is server-owned and only this module writes this collection.
-  return options.store.list(workspace) as readonly SourceConnection[];
-}
 const publicItem = ({ id, type, inspection }: SourceConnection, connectors: ReadonlyMap<string, SourceConnector>) => ({
   id,
   connectorId: type,
@@ -53,7 +52,7 @@ const publicItem = ({ id, type, inspection }: SourceConnection, connectors: Read
   ...(inspection.alternatives === undefined ? {} : { alternatives: inspection.alternatives }),
 });
 const publicItems = (options: ConnectionOptions, connectors: ReadonlyMap<string, SourceConnector>, workspace: string) =>
-  list(options, workspace).map((source) => publicItem(source, connectors));
+  options.store.list(workspace).map((source) => publicItem(source, connectors));
 function op(
   name: string,
   en: string,
@@ -84,7 +83,7 @@ export function createConnections(options: ConnectionOptions, connectors: Readon
     return connector;
   };
   function find(workspace: string, id: string) {
-    const item = list(options, workspace).find((source) => source.id === id);
+    const item = options.store.list(workspace).find((source) => source.id === id);
     if (!item) throw new Error("Connect and select a source first");
     return item;
   }
@@ -93,7 +92,7 @@ export function createConnections(options: ConnectionOptions, connectors: Readon
     const connector = connectors.get(source.type);
     if (!connector) throw new Error("Source type unavailable");
     await connector.remove(options.cachePath(workspace, id));
-    await options.store.update(workspace, (items) => items.filter((item) => (item as SourceConnection).id !== id));
+    await options.store.update(workspace, (items) => items.filter((item) => item.id !== id));
   }
   return {
     provider: providerFor(options, connectors, connectWith(options, connectors, available), remove, available),

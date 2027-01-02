@@ -1,3 +1,4 @@
+import { storedSourceConnections } from "@madarch/contract-source";
 import type { FillPlanEvent } from "@madarch/contract-fill";
 import { hasAutomationTopicInterest } from "@madarch/plugin-automation-storage";
 import { readOptionalWorkspaceSettings } from "@madarch/plugin-workspace-storage";
@@ -204,10 +205,15 @@ function graphFill(
   enabled: (ws: string, id: string) => boolean,
   live: boolean,
 ) {
+  const { sources } = start.workspace;
+  const store: Parameters<typeof buildFillWiring>[2] = {
+    list: (workspace) => storedSourceConnections.parse(sources.list(workspace)),
+    update: (workspace, change) => sources.update(workspace, (items) => change(storedSourceConnections.parse(items))),
+  };
   return buildFillWiring(
     process.env,
     start.stateDir,
-    start.workspace.sources,
+    store,
     progressiveReadToolSchemas(),
     start.workspace.contentLanguage,
     enabled,

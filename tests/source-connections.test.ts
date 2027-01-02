@@ -1,3 +1,4 @@
+import { storedSourceConnections } from "../packages/contracts/source/src/index.ts";
 import { z } from "zod";
 import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import { defineOperation, type TypedOperation } from "../packages/contracts/operations/src/index.ts";
@@ -9,6 +10,17 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join, parse } from "node:path";
 import { test } from "node:test";
 import { callApp, withAppServer } from "../test-support/app-server.ts";
+
+void test("stored source connections reject invalid records and preserve connector fields", () => {
+  const item = {
+    id: "source-1",
+    type: "source.git",
+    location: "repo",
+    inspection: { title: "Repository", branch: null, connectorMetadata: { revision: "main" } },
+  };
+  assert.deepEqual(storedSourceConnections.parse([item]), [item]);
+  assert.equal(storedSourceConnections.safeParse([{ ...item, inspection: { title: 42 } }]).success, false);
+});
 
 const folderListing = z.object({
   path: z.string().nullable(),

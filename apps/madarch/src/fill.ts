@@ -169,7 +169,7 @@ export function repositoryResolver(
     selection: import("@madarch/contract-source").SourceSelection,
     signal: AbortSignal,
   ) => {
-    const items = store.list(workspaceId) as readonly import("@madarch/contract-source").SourceConnection[];
+    const items = store.list(workspaceId);
     const match = matchConnection(items, workspaceId, enabled, repository);
     const connector = match ? captureConnector(gitPlugin) : undefined;
     if (!match || !connector) return null;
@@ -180,7 +180,7 @@ export function repositoryResolver(
       signal,
     );
     signal.throwIfAborted();
-    const afterItems = store.list(workspaceId) as readonly import("@madarch/contract-source").SourceConnection[];
+    const afterItems = store.list(workspaceId);
     const afterMatch = matchConnection(afterItems, workspaceId, enabled, repository);
     if (!afterMatch || afterMatch.id !== match.id) throw new Error("Forbidden");
     return result;
