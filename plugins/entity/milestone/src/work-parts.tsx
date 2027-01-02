@@ -10,7 +10,7 @@ import type {
 import { t } from "./messages.ts";
 import { buildRowFields, type Row } from "./work-data.ts";
 
-function readCriteria(criteria: unknown, criterion: unknown): string[] {
+function readCriteria(criteria: JsonValue | undefined, criterion: JsonValue | undefined): string[] {
   if (Array.isArray(criteria)) {
     const list = criteria.filter((i): i is string => typeof i === "string" && i.trim().length > 0);
     if (list.length) return list;
@@ -30,8 +30,8 @@ function readCriteria(criteria: unknown, criterion: unknown): string[] {
 
 export function Criteria(p: {
   readonly context: UiComponentContext;
-  readonly criteria: unknown;
-  readonly criterion: unknown;
+  readonly criteria: JsonValue | undefined;
+  readonly criterion: JsonValue | undefined;
 }): ReactElement | null {
   const items = readCriteria(p.criteria, p.criterion);
   if (!items.length) return null;
@@ -80,7 +80,7 @@ export function TasksList(p: {
 }): ReactElement {
   const WorkCollection = p.context.component<UiWorkCollectionProps>("ui.work-collection");
   const fields = buildRowFields(p.context, p.taskOp);
-  const rows = p.tasks as readonly Readonly<Record<string, JsonValue>>[];
+  const rows = p.tasks;
   const limit = rows.length || 50;
   const collection: UiCollectionViewProps = {
     data: {
