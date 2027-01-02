@@ -33,7 +33,7 @@ export const assertBindingId = (b: OperationBase): void => {
 const assertStr = (v: SpecValue, l: string, n: string, ns = false) => {
   if (typeof v !== "string" || !v.trim() || (ns && /\s/.test(v))) throw new Error(`Invalid operation ${l}: ${n}`);
 };
-type Compile = (schema: unknown) => (input: unknown) => void;
+type Compile = (schema: OperationSpec["inputSchema"]) => (input: unknown) => void;
 function snapshotInput<T>(value: T): T {
   if (value === null || typeof value !== "object") return value;
   return structuredClone(value);
@@ -56,7 +56,7 @@ function assertSchemaDeclaration(schema: object, name: string): void {
     throw new Error(`Invalid input schema for operation: ${name}`);
   }
 }
-function compileDeclaration(name: string, schema: object, compile: Compile): (input: unknown) => void {
+function compileDeclaration(name: string, schema: OperationSpec["inputSchema"], compile: Compile): ReturnType<Compile> {
   try {
     return compile(schema);
   } catch (cause) {
