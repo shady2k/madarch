@@ -305,38 +305,65 @@ function edgeTarget(fields: GraphRow, id: string, direction: Lookup["direction"]
   if (id === fields.toId && direction !== "out" && typeof fields.fromId === "string") return fields.fromId;
   return undefined;
 }
-async function expandFrontier(
+function matchesEdgeType(fields: GraphRow, selected?: ReadonlySet<string>): boolean {
+  return !selected || (typeof fields.relationType === "string" && selected.has(fields.relationType));
+}
+function collectEdges(
   snapshot: Snapshot,
-  frontier: readonly string[],
+  edges: Snapshot["edges"],
+  id: string,
   direction: Lookup["direction"],
-  read: ReadSnapshot,
+  selected: ReadonlySet<string> | undefined,
+  next: Set<string>,
 ) {
-  const next = new Set<string>();
-  for (const id of frontier) {
-    const { edges } = await read({ edgeEndpointId: id }, true);
-    for (const [key, edge] of edges) {
-      const target = edgeTarget(edge.fields, id, direction);
-      if (target === undefined) continue;
-      snapshot.edges.set(key, edge);
-      next.add(target);
-    }
+  for (const [key, edge] of edges) {
+    if (!matchesEdgeType(edge.fields, selected)) continue;
+    const target = edgeTarget(edge.fields, id, direction);
+    if (target === undefined) continue;
+    snapshot.edges.set(key, edge);
+    next.add(target);
   }
-  const ids = [...next].filter((id) => !snapshot.nodes.has(id));
+}
+async function resolveFrontierNodes(snapshot: Snapshot, next: Set<string>, read: ReadSnapshot, attempted: Set<string>) {
+  const ids = [...next].filter((id) => !snapshot.nodes.has(id) && !attempted.has(id));
+  for (const id of ids) attempted.add(id);
   const nodes = await resolveNodes(ids, read);
   for (const [id, node] of nodes.nodes) {
     if (next.has(id)) snapshot.nodes.set(id, node);
   }
+}
+async function expandFrontier(
+  snapshot: Snapshot,
+  frontier: readonly string[],
+  lookup: Lookup,
+  read: ReadSnapshot,
+  attempted: Set<string>,
+) {
+  const selected = lookup.edgeTypes ? new Set(lookup.edgeTypes) : undefined;
+  const next = new Set<string>();
+  for (const id of frontier) {
+    const { edges } = await read({ edgeEndpointId: id }, true);
+    collectEdges(snapshot, edges, id, lookup.direction, selected, next);
+  }
+  await resolveFrontierNodes(snapshot, next, read, attempted);
   return next;
+}
+function lookupGoal(snapshot: Snapshot, target?: string): string | undefined {
+  return target === undefined ? undefined : findNode(snapshot, target)?.fields.id;
+}
+function canExpand(frontier: readonly string[], goal?: string): boolean {
+  return frontier.length > 0 && !(goal && frontier.includes(goal));
 }
 async function expandLookup(snapshot: Snapshot, lookup: Lookup, read: ReadSnapshot) {
   if (!lookup.depth) return;
   const node = findNode(snapshot, lookup.ids[0] ?? "");
   if (!node) return;
-  const visited = new Set<string>();
+  const goal = lookupGoal(snapshot, lookup.target);
+  const [visited, attempted] = [new Set<string>(), new Set<string>([node.fields.id])];
   let frontier = [node.fields.id];
-  for (let depth = 0; depth < lookup.depth && frontier.length; depth++) {
+  for (let depth = 0; depth < lookup.depth && canExpand(frontier, goal); depth++) {
     for (const id of frontier) visited.add(id);
-    const next = await expandFrontier(snapshot, frontier, lookup.direction, read);
+    const next = await expandFrontier(snapshot, frontier, lookup, read, attempted);
     frontier = [...next].filter((id) => !visited.has(id) && snapshot.nodes.has(id));
   }
 }

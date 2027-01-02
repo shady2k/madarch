@@ -44,6 +44,8 @@ export type Lookup = {
   readonly ids: readonly string[];
   readonly depth?: number;
   readonly direction?: "in" | "out" | "both";
+  readonly edgeTypes?: readonly string[];
+  readonly target?: string;
 };
 type Load = (context: OperationContext, lookup?: Lookup) => Promise<Access>;
 type ShowInput = {
@@ -331,6 +333,22 @@ function impactOffset(
   return { prefix, offset: saved === undefined ? 0 : Number(saved.slice(prefix.length)) };
 }
 
+function impactDirection(direction: ReturnType<typeof graphImpactInput.parse>["direction"]): "in" | "out" | "both" {
+  if (direction === "dependencies") return "out";
+  if (direction === "dependents") return "in";
+  return "both";
+}
+
+function impactLookup(input: ReturnType<typeof graphImpactInput.parse>): Lookup {
+  return {
+    ids: [input.id, ...(input.to === undefined ? [] : [input.to])],
+    depth: input.depth ?? (input.to === undefined ? 3 : 20),
+    direction: impactDirection(input.direction),
+    ...(input.edgeTypes === undefined ? {} : { edgeTypes: input.edgeTypes }),
+    ...(input.to === undefined ? {} : { target: input.to }),
+  };
+}
+
 function impact(access: Access, input: ReturnType<typeof graphImpactInput.parse>, cursors: CursorStore) {
   const { items, ...summary } = analyzeImpact(access.snapshot, input);
   const { prefix, offset } = impactOffset(access, input, summary.revision, cursors);
@@ -504,6 +522,7 @@ export function progressiveReads(load: Load, cursors: CursorStore, source?: Read
       (access, input) => impact(access, input, cursors),
       {
         parse: (raw) => graphImpactInput.parse(raw),
+        target: impactLookup,
         freshness: false,
       },
     ),
