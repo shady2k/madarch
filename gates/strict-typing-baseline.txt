@@ -35,8 +35,6 @@ packages/contracts/object/src/view-parse.ts	strict-typing/unknown	06ab534c79d5d5
 packages/contracts/object/src/view-parse.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 packages/contracts/operations/src/authoring-guide.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 packages/contracts/operations/src/authoring-guide.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-packages/contracts/operations/src/discovery.ts	strict-typing/unknown	c2212d71df27515076a6fae1
-packages/contracts/operations/src/discovery.ts	strict-typing/unknown	c2212d71df27515076a6fae1
 packages/contracts/operations/src/index.ts	strict-typing/unknown	3ca8423e3afcf4efadbea9ff
 packages/contracts/operations/src/index.ts	strict-typing/unknown	781b894e35cd3d3839f908c7
 packages/contracts/operations/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
