@@ -1,4 +1,6 @@
-import { record } from "./helpers.ts";
+import { isJsonValue } from "@madarch/contract-object";
+import { jsonObject, record, type JsonObject } from "./helpers.ts";
+import type { UiComponentNode, UiPageDefinition } from "./page.ts";
 import { readPresentation, type UiPresentation } from "./type-presentation.ts";
 
 export interface UiRoleDefinition {
@@ -83,14 +85,15 @@ function readRoleSet(raw: RoleValue): UiRoleSet | undefined {
 
 export interface UiRoleSource {
   readonly operation: string;
-  readonly input?: Readonly<Record<string, unknown>>;
+  readonly input?: JsonObject;
 }
 
 function readRoleSource(raw: RoleValue): UiRoleSource | undefined {
   const row = record(raw);
   const operation = str(row?.operation as RoleValue);
   if (!operation) return undefined;
-  const input = record(row?.input);
+  const rawInput = row?.input;
+  const input = isJsonValue(rawInput) ? jsonObject(rawInput) : undefined;
   return { operation, ...(input ? { input } : {}) };
 }
 
@@ -100,23 +103,30 @@ export function roleSetFromState(raw: unknown): UiRoleSet | undefined {
   return readRoleSet(record(record(record(row.preset)?.views)?.roles) as RoleValue);
 }
 
-function scanRoleSource(nodes: RoleValue, depth: number): UiRoleSource | undefined {
-  if (!Array.isArray(nodes) || depth > 8) return undefined;
-  for (const raw of nodes) {
-    const node = record(raw);
-    if (!node) continue;
-    const direct = readRoleSource(record(node.props)?.roleSource as RoleValue);
+function isNodeList(nodes: readonly UiComponentNode[]): boolean {
+  return Array.isArray(nodes);
+}
+
+function roleSourceForNode(node: UiComponentNode): UiRoleSource | undefined {
+  return readRoleSource(node.props?.roleSource as RoleValue);
+}
+
+function scanRoleSource(nodes: readonly UiComponentNode[] | undefined, depth: number): UiRoleSource | undefined {
+  if (!nodes || depth > 8 || !isNodeList(nodes)) return undefined;
+  for (const node of nodes) {
+    if (!record(node)) continue;
+    const direct = roleSourceForNode(node);
     if (direct) return direct;
-    const nested = scanRoleSource(node.children as RoleValue, depth + 1);
+    const nested = scanRoleSource(node.children, depth + 1);
     if (nested) return nested;
   }
   return undefined;
 }
 
-export function roleSourceFromPages(pages: ReadonlyArray<{ readonly page: { readonly nodes: unknown } }> | undefined) {
+export function roleSourceFromPages(pages: readonly { readonly page: Pick<UiPageDefinition, "nodes"> }[] | undefined) {
   if (!pages) return undefined;
   for (const entry of pages) {
-    const source = scanRoleSource(entry.page.nodes as RoleValue, 0);
+    const source = scanRoleSource(entry.page.nodes, 0);
     if (source) return source;
   }
   return undefined;
