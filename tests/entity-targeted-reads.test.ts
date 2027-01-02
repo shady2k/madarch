@@ -82,9 +82,12 @@ function makeStorage() {
   const [rows, recs, stats] = [new Map<string, Justification>(), new Map<string, string>(), zero()];
   makeNoise(rows);
   const tr = (xs: Justification[]) => ((stats.rowsRead += xs.length), xs);
-  const hit = (ep: string) => (j: Justification) =>
-    (j.fact as Fact).kind === "edge" &&
-    ((j.fact as Fact).value["fromId"] === ep || (j.fact as Fact).value["toId"] === ep);
+  const hit = (ep: string | readonly string[]) => {
+    const ids = new Set(typeof ep === "string" ? [ep] : ep);
+    return (j: Justification) =>
+      (j.fact as Fact).kind === "edge" &&
+      (ids.has(String((j.fact as Fact).value["fromId"])) || ids.has(String((j.fact as Fact).value["toId"])));
+  };
   const storage: GraphStorage = {
     transaction: makeTx(rows, recs),
     read: () => ((stats.fullScans += 1), Promise.resolve(tr([...rows.values()]))),

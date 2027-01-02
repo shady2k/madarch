@@ -105,13 +105,22 @@ function indexEdgesByEndpoint(rows: Map<string, Justification>) {
 function collectBatchEdgeRows(
   index: ReadonlyMap<string, readonly Justification[]>,
   endpointIds: string | readonly string[],
+  rows: Map<string, Justification>,
 ): Justification[] {
   const ids = typeof endpointIds === "string" ? [endpointIds] : endpointIds;
-  const seen = new Map<string, Justification>();
+  const candidateEdgeIds = new Set<string>();
   for (const id of ids) {
-    for (const row of index.get(id) ?? []) seen.set(row.id, row);
+    for (const row of index.get(id) ?? []) {
+      const f = row.fact as Fact;
+      if (f.kind === "edge" && typeof f.value["id"] === "string") candidateEdgeIds.add(f.value["id"]);
+    }
   }
-  return [...seen.values()].sort((a, b) => compareId(a.id, b.id));
+  return [...rows.values()]
+    .filter((row) => {
+      const f = row.fact as Fact;
+      return f.kind === "edge" && typeof f.value["id"] === "string" && candidateEdgeIds.has(f.value["id"]);
+    })
+    .sort((a, b) => compareId(a.id, b.id));
 }
 
 function slicePage(list: readonly Justification[], page?: { readonly limit: number; readonly afterId?: string }) {
@@ -175,7 +184,7 @@ function makeStorage(
     },
     readEdges: (_s, eps, _sig, page) => {
       stats.readEdges += 1;
-      const list = collectBatchEdgeRows(getIndex(), eps);
+      const list = collectBatchEdgeRows(getIndex(), eps, rows);
       return track(options?.ignoreEdgePage ? list : slicePage(list, page), "edge");
     },
     readNodes: (_s, type, _sig, fields, page) => {
@@ -433,9 +442,9 @@ async function testLegacyEdgeReaderFallback() {
 
 function testSqlStatements() {
   const plain = selectEndpointEdges(false, false);
-  assert.ok(plain.includes("ANY($2::text[])") && !plain.includes("LIMIT") && !plain.includes("id > $3"));
+  assert.ok(plain.includes("WITH candidate_edges AS") && plain.includes("ANY($2::text[])") && !plain.includes("LIMIT"));
   const pagedEdges = selectEndpointEdges(true, true);
-  assert.equal(pagedEdges.split("AND id > $3").length - 1, 2);
+  assert.equal(pagedEdges.split("AND id > $3").length - 1, 1);
   assert.ok(pagedEdges.includes("LIMIT $4"));
   const exactNodes = selectNodesByExactIds(true, true);
   assert.ok(exactNodes.includes("left(btrim(fact #>> '{value,id}'), 128) = ANY($2::text[])"));
@@ -584,6 +593,43 @@ async function testOverlayExcludedByNodeIds() {
   }
 }
 
+function seedEdgeVersionRows() {
+  const rows = new Map<string, Justification>();
+  for (const id of ["a", "b", "c"]) addNode(rows, id, "service");
+  const put = (key: string, id: string, fromId: string, version: number, active: boolean, validFrom = T0) => {
+    rows.set(key, {
+      id: key,
+      fact: { kind: "edge", value: { id, fromId, toId: "b", relationType: "uses", version, active } },
+      validFrom,
+    });
+  };
+  put("support-e-1", "e1", "a", 1, true);
+  put("support-e-2", "e1", "c", 2, true);
+  return { rows, put };
+}
+
+async function testEdgeVersionResolution() {
+  const { rows, put } = seedEdgeVersionRows();
+  const env = await boot(rows, ["service"]);
+  try {
+    assert.deepEqual((await env.impact({ id: "a", direction: "dependencies", depth: 1 })).items, []);
+    assert.deepEqual(
+      (await env.impact({ id: "c", direction: "dependencies", depth: 1 })).items.map((x) => x.id),
+      ["b"],
+    );
+    put("support-f-1", "ef", "a", 1, true);
+    put("support-f-2", "ef", "c", 2, true, "2099-01-01T00:00:00.000Z");
+    assert.deepEqual(
+      (await env.impact({ id: "a", direction: "dependencies", depth: 1 })).items.map((x) => x.id),
+      ["b"],
+    );
+    put("support-f-3", "ef", "a", 3, false);
+    assert.deepEqual((await env.impact({ id: "a", direction: "dependencies", depth: 1 })).items, []);
+  } finally {
+    await env.kernel.stop();
+  }
+}
+
 void describe("bounded graph.impact reads", () => {
   void it("avoids full scans and quadratic row reads on a large unrelated background", testBoundedEmptyResult);
   void it("pages high-degree hub edges with keyset without quadratic re-reads", testHighDegreeHubKeyset);
@@ -594,6 +640,7 @@ void describe("bounded graph.impact reads", () => {
     testArbitraryJustificationKeyAndExactId,
   );
   void it("falls back cleanly when storage lacks nodeIds or ignores edge pagination", testLegacyEdgeReaderFallback);
+  void it("folds all visible edge versions before endpoint filtering", testEdgeVersionResolution);
   void it("excludes overlays when Query.nodeIds is set", testOverlayExcludedByNodeIds);
   void it("builds parameterized ANY + keyset SQL for edges and exact nodeIds", testSqlStatements);
   void it("preserves paths through allowed intermediate types, enforces ACL, and supports edgeTypes/to/cursor", async () => {

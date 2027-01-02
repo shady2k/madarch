@@ -61,8 +61,9 @@ function normalizedEdgeEndpoints(q: Query): readonly string[] | undefined {
   const ids = [...(q.edgeEndpointId === undefined ? [] : [q.edgeEndpointId]), ...(q.edgeEndpointIds ?? [])];
   return [...new Set(ids)].sort();
 }
-const mEdge = (f: ReadFact, ids?: readonly string[]) =>
-  !ids || (f.kind === "edge" && ids.some((id) => f.value["fromId"] === id || f.value["toId"] === id));
+const mEdge = (f: ReadFact, ids?: readonly string[], allVersions?: boolean) =>
+  !ids ||
+  (f.kind === "edge" && (allVersions === true || ids.some((id) => f.value["fromId"] === id || f.value["toId"] === id)));
 const mOne = (row: Row, p: FieldSpec) => {
   const v = row[p.field];
   return isStr(v) && norm(v, p.ignoreCase) === norm(p.value, p.ignoreCase);
@@ -83,8 +84,29 @@ function readByIdPrefix(st: GraphStorage, sc: Scope, prefix: string, sig: AbortS
 }
 const edgeArg = (ids: readonly string[]): string | readonly string[] =>
   ids.length === 1 && ids[0] !== undefined ? ids[0] : ids;
+function matchesEndpoint(val: Row, epSet: ReadonlySet<string>): boolean {
+  return (isStr(val["fromId"]) && epSet.has(val["fromId"])) || (isStr(val["toId"]) && epSet.has(val["toId"]));
+}
+function filterEdgeVersions(rows: readonly J[], endpoints: readonly string[]): J[] {
+  const epSet = new Set(endpoints);
+  const candidateIds = new Set<string>();
+  for (const row of rows) {
+    const fact = obj(row.fact);
+    const val = obj(fact["value"]);
+    if (fact["kind"] === "edge" && isStr(val["id"]) && matchesEndpoint(val, epSet)) candidateIds.add(val["id"]);
+  }
+  return rows.filter((row) => {
+    const fact = obj(row.fact);
+    const id = obj(fact["value"])["id"];
+    return fact["kind"] === "edge" && isStr(id) && candidateIds.has(id);
+  });
+}
 const readEndpointRows = (st: GraphStorage, sc: Scope, ids: readonly string[], sig: AbortSignal) =>
-  ids.length && st.readEdges ? st.readEdges(sc, edgeArg(ids), sig) : Promise.resolve([]);
+  ids.length && st.readEdges
+    ? st.readEdges(sc, edgeArg(ids), sig)
+    : ids.length
+      ? st.read(sc, sig).then((rs) => filterEdgeVersions(rs, ids))
+      : Promise.resolve([]);
 const readByNodeIdsFallback = (st: GraphStorage, sc: Scope, nodeIds: readonly string[], sig: AbortSignal) =>
   nodeIds.length ? st.read(sc, sig) : Promise.resolve([]);
 const isNodeFieldQuery = (q: Query) => q.nodeType !== undefined || q.nodeFields !== undefined;
@@ -302,7 +324,7 @@ const matchAll = (f: ReadFact, q: Query) =>
   f.kind !== "overlay" &&
   mNode(f, q.nodeType) &&
   mNodeIds(f, normalizedNodeIds(q)) &&
-  mEdge(f, normalizedEdgeEndpoints(q)) &&
+  mEdge(f, normalizedEdgeEndpoints(q), q.edgeEndpointIds !== undefined) &&
   mFields(f, q.nodeFields);
 const bare = (q: Query) =>
   q.idPrefix === undefined &&

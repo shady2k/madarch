@@ -144,17 +144,23 @@ SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
 WHERE graph_id = $1 AND fact->>'kind' = 'node' AND left(${identityValue(field)}, 128) = left($2, 128)
   AND ${identityValue(field)} = $2 ORDER BY id`;
 export const selectEndpointEdges = (hasAfterId: boolean, hasLimit: boolean) => `
-SELECT id, fact, valid_from, revoked_at FROM (
-  SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
-  WHERE graph_id = $1 AND fact->>'kind' = 'edge'
-    AND (fact #>> '{value,fromId}' = ANY($2::text[]) OR fact #>> '{value,toId}' = ANY($2::text[]))
-    AND (id LIKE 'node:%' OR id LIKE 'edge:%')${hasAfterId ? " AND id > $3" : ""}
-  UNION ALL
-  SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
-  WHERE graph_id = $1 AND fact->>'kind' = 'edge'
-    AND (fact #>> '{value,fromId}' = ANY($2::text[]) OR fact #>> '{value,toId}' = ANY($2::text[]))
-    AND id NOT LIKE 'node:%' AND id NOT LIKE 'edge:%'${hasAfterId ? " AND id > $3" : ""}
-) AS endpoint_edges
+WITH candidate_edges AS (
+  SELECT DISTINCT fact #>> '{value,id}' AS edge_id FROM (
+    SELECT fact FROM madarch_graph_justifications
+    WHERE graph_id = $1 AND fact->>'kind' = 'edge'
+      AND (fact #>> '{value,fromId}' = ANY($2::text[]) OR fact #>> '{value,toId}' = ANY($2::text[]))
+      AND (id LIKE 'node:%' OR id LIKE 'edge:%')
+    UNION ALL
+    SELECT fact FROM madarch_graph_justifications
+    WHERE graph_id = $1 AND fact->>'kind' = 'edge'
+      AND (fact #>> '{value,fromId}' = ANY($2::text[]) OR fact #>> '{value,toId}' = ANY($2::text[]))
+      AND id NOT LIKE 'node:%' AND id NOT LIKE 'edge:%'
+  ) AS raw_candidates
+  WHERE fact #>> '{value,id}' IS NOT NULL
+)
+SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications AS endpoint_edges
+WHERE graph_id = $1 AND fact->>'kind' = 'edge'
+  AND fact #>> '{value,id}' IN (SELECT edge_id FROM candidate_edges)${hasAfterId ? " AND id > $3" : ""}
 ORDER BY id${hasLimit ? (hasAfterId ? " LIMIT $4" : " LIMIT $3") : ""}`;
 export const SELECT_ENDPOINT_EDGES = selectEndpointEdges(false, false);
 export const selectNodesByExactIds = (hasAfterId: boolean, hasLimit: boolean) => `
