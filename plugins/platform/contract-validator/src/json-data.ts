@@ -43,21 +43,22 @@ function assertFiniteJsonNumber(value: number, path: string): void {
 }
 
 function walkArray(
-  value: readonly unknown[],
+  value: object,
+  length: number,
   path: string,
   depth: number,
   seen: Set<object>,
   budget?: WalkBudget,
 ): void {
-  if (Reflect.ownKeys(value).length !== value.length + 1) throw new Error(`${path} must be a dense JSON array`);
-  for (let index = 0; index < value.length; index++) {
+  if (Reflect.ownKeys(value).length !== length + 1) throw new Error(`${path} must be a dense JSON array`);
+  for (let index = 0; index < length; index++) {
     const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
     if (!descriptor || descriptor.get !== undefined || descriptor.set !== undefined || !descriptor.enumerable) {
       throw new Error(`${path}[${String(index)}] must be a data property`);
     }
   }
-  for (let index = 0; index < value.length; index++) {
-    walkJson(value[index], `${path}[${String(index)}]`, depth + 1, seen, budget);
+  for (let index = 0; index < length; index++) {
+    walkJson(readOwnData(value, String(index)), `${path}[${String(index)}]`, depth + 1, seen, budget);
   }
 }
 
@@ -84,7 +85,7 @@ function walkJson(value: unknown, path: string, depth: number, seen: Set<object>
   if (seen.has(value)) throw new Error(`${path} must not be cyclic`);
   seen.add(value);
   try {
-    if (Array.isArray(value)) walkArray(value, path, depth, seen, budget);
+    if (Array.isArray(value)) walkArray(value, value.length, path, depth, seen, budget);
     else walkRecord(value, path, depth, seen, budget);
   } finally {
     seen.delete(value);

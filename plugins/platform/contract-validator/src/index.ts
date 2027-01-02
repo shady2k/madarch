@@ -21,13 +21,13 @@ function assertRuntimeInput(input: unknown): asserts input is JsonData {
   }
 }
 
-function compile(schema: unknown): (input: unknown) => void {
+function compile(schema: object) {
   assertJsonData(schema);
   const validator = validators.get(schemaKey(schema));
   if (!validator)
     throw new Error("Declare the schema in *.operation-schemas.ts and run bun tools/contract-validator/build.ts");
   const declaredNames = collectDeclaredPropertyNames(schema);
-  return (input) => {
+  return (input: unknown) => {
     assertRuntimeInput(input);
     if (validator(input)) return;
     const rawErrors = "errors" in validator ? validator.errors : undefined;
