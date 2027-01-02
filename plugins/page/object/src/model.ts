@@ -54,13 +54,26 @@ function parseGroundingSchema(raw: JsonValue | undefined): UiObjectSchema["groun
 const groundedFieldSet = (grounding: UiObjectSchema["grounding"]): ReadonlySet<string> | undefined =>
   grounding ? new Set(grounding.blocks.map((b) => b.field)) : undefined;
 
+function schemaBodyFields(
+  raw: JsonObject,
+  titleField: string,
+  presentation: UiObjectSchema["bodyFields"] | undefined,
+  grounding: UiObjectSchema["grounding"],
+): UiObjectSchema["bodyFields"] {
+  const declared = extractBodyFields(raw, titleField, presentation, groundedFieldSet(grounding));
+  // A scalar title can have evidence without declaring a reading body.
+  return isGroundableTitle({ titleField, grounding }) && !declared.some((entry) => entry.field === titleField)
+    ? [...declared, { field: titleField, format: "text" }]
+    : declared;
+}
+
 function buildSchema(schemaRaw: JsonObject, binding: UiObjectBinding, ref: ObjectRef): UiObjectSchema | undefined {
   const id = extractSchemaIdentity(schemaRaw, ref.entityKind);
   if (!id) return undefined;
   const titleField = resolveTitleField(id.titleField, binding);
   const fieldRules = extractFieldRules(schemaRaw, binding.collection.fields);
   const grounding = parseGroundingSchema(schemaRaw.grounding);
-  const bodyFields = extractBodyFields(schemaRaw, titleField, id.presentation?.bodyFields, groundedFieldSet(grounding));
+  const bodyFields = schemaBodyFields(schemaRaw, titleField, id.presentation?.bodyFields, grounding);
   const acceptsBlocks = id.presentation?.acceptsBlocks ?? false;
   return {
     entityType: id.entityType,
@@ -98,12 +111,19 @@ function bodyMirrorsTitle(
     return typeof val === "string" && normalizeText(val) === normalized;
   });
 }
-function extractTitle(
-  entity: JsonObject,
-  titleField: string,
-  bodyFields: readonly { readonly field: string }[],
-  fallback: string,
-): string {
+function isGroundableTitle(schema: {
+  readonly titleField: string;
+  readonly grounding?: UiObjectSchema["grounding"];
+}): boolean {
+  return schema.grounding?.blocks.some((block) => block.kind === "field" && block.field === schema.titleField) === true;
+}
+
+function extractTitle(entity: JsonObject, schema: UiObjectSchema, fallback: string) {
+  const { titleField, bodyFields } = schema;
+  const explicitText = isGroundableTitle(schema) ? asNonEmpty(entity[titleField]) : undefined;
+  if (explicitText !== undefined) {
+    return { text: recordTitle("page.object", explicitText, fallback), groundableField: titleField };
+  }
   const direct = [titleField, "title", "name"].map((k) => entity[k]).find((v) => typeof v === "string" && v.trim());
   const raw =
     typeof direct === "string"
@@ -115,7 +135,7 @@ function extractTitle(
     unescaped !== undefined && (typeof direct !== "string" || bodyMirrorsTitle(entity, bodyFields, unescaped))
       ? shortenTitle(unescaped)
       : unescaped;
-  return recordTitle("page.object", title, fallback);
+  return { text: recordTitle("page.object", title, fallback) };
 }
 
 function extractProperties(entity: JsonObject, schema: UiObjectSchema): Readonly<Record<string, JsonValue>> {
@@ -183,13 +203,21 @@ function toFieldBodyItem(entity: JsonObject, entry: UiObjectSchema["bodyFields"]
   };
 }
 
-function fieldBodyItems(entity: JsonObject, schema: UiObjectSchema, displayTitle: string): UiBodyItem[] {
-  const normalizedTitle = normalizeText(displayTitle);
+type DisplayTitle = { readonly text: string; readonly groundableField?: string };
+type FieldBodyItem = UiBodyItem & { readonly shownInTitle?: true };
+
+export const bodyItemShownInTitle = (item: UiBodyItem): boolean => "shownInTitle" in item && item.shownInTitle === true;
+
+function fieldBodyItems(entity: JsonObject, schema: UiObjectSchema, title: DisplayTitle): FieldBodyItem[] {
+  const normalizedTitle = normalizeText(title.text);
   return schema.bodyFields.flatMap((entry) => {
     const val = entity[entry.field];
-    if (typeof val === "string" && normalizedTitle && normalizeText(val) === normalizedTitle) return [];
     const item = toFieldBodyItem(entity, entry);
-    return item ? [item] : [];
+    if (!item) return [];
+    if (typeof val !== "string" || !normalizedTitle || normalizeText(val) !== normalizedTitle) return [item];
+    if (title.groundableField === entry.field) return [{ ...item, shownInTitle: true }];
+    // Keep grounding controls even when a different field happens to have the same text.
+    return schema.grounding?.blocks.some((block) => block.field === entry.field) ? [item] : [];
   });
 }
 
@@ -245,11 +273,12 @@ function resolveDisplayTitle(
   entity: JsonObject,
   schema: UiObjectSchema,
   fallback: string,
-): string {
+): DisplayTitle {
   const source = context.operations.find((op) => op.name === sourceOperation);
   const collection = source?.collection;
   const localized = source ? lookupLabel(`entity.${source.owner}`, collection?.locales, "menu") : undefined;
-  return localized ?? collection?.label ?? extractTitle(entity, schema.titleField, schema.bodyFields, fallback);
+  const label = localized ?? collection?.label;
+  return label === undefined ? extractTitle(entity, schema, fallback) : { text: label };
 }
 
 const modelRevision = (value: JsonValue | undefined) =>
@@ -262,7 +291,7 @@ function buildObjectModel(
   ref: ObjectRef,
   schema: UiObjectSchema,
   entity: JsonObject,
-  dObj: JsonObject,
+  relations: UiObjectModel["relations"],
   blocks: Awaited<ReturnType<typeof loadBlocks>>,
   displayEntity: JsonObject,
   {
@@ -271,23 +300,25 @@ function buildObjectModel(
   }: { recordSources: JsonObject | undefined; titleSourceOperation?: string | undefined },
 ): UiObjectModel {
   const sourceTitle = asNonEmpty(jsonObject(recordSources?.statement)?.title);
-  const title = sourceTitle ?? resolveDisplayTitle(context, titleSourceOperation, displayEntity, schema, ref.id);
+  const title = sourceTitle
+    ? { text: sourceTitle }
+    : resolveDisplayTitle(context, titleSourceOperation, displayEntity, schema, ref.id);
   return {
     ref,
     owner: binding.owner,
     revision: modelRevision(entity.version),
     schema,
-    title,
+    title: title.text,
     properties: extractProperties(displayEntity, schema),
     body: [
-      ...fieldBodyItems(displayEntity, schema, recordSources ? "" : title),
+      ...fieldBodyItems(displayEntity, schema, recordSources ? { text: "" } : title),
       ...blocks.items,
       ...selfEmbed(context, ref, schema, entity),
     ],
     fragmentStatements: blocks.statements,
     ...(recordSources ? { recordSources } : {}),
     ...(isJsonValue(entity["evidence"]) ? { evidence: entity["evidence"] } : {}),
-    relations: parseRelations(dObj, binding.detail, context.operations),
+    relations,
   };
 }
 
@@ -301,6 +332,7 @@ function assembleModel(
     rawSchema: JsonObject;
     dObj: JsonObject;
   },
+  relations: UiObjectModel["relations"],
   blocks: Awaited<ReturnType<typeof loadBlocks>>,
   tr: { displayEntity: JsonObject; translation: ObjectTranslationState },
   recordSources: JsonObject | undefined,
@@ -318,7 +350,7 @@ function assembleModel(
     incoming: binding.detail.incomingField ? dObj[binding.detail.incomingField] : undefined,
     hasMissingDependencies: hasMissingDependencies(dObj["missingDependencies"]),
     translation: tr.translation,
-    model: buildObjectModel(context, binding, ref, schema, entity, dObj, blocks, tr.displayEntity, {
+    model: buildObjectModel(context, binding, ref, schema, entity, relations, blocks, tr.displayEntity, {
       recordSources,
       titleSourceOperation,
     }),
@@ -450,6 +482,27 @@ async function loadRecordSources(context: UiComponentContext, ref: ObjectRef, si
   return statement?.id === ref.id && isJsonArray(detail?.grounds) ? { statement, grounds: detail.grounds } : undefined;
 }
 
+export const isStatementGroundingRelation = (relation: UiObjectModel["relations"][number]): boolean =>
+  relation.direction === "out" && relation.key === "has-statement" && relation.target.entityKind === "doc.statement";
+
+async function loadBodyData(
+  context: UiComponentContext,
+  ref: ObjectRef,
+  schema: UiObjectSchema,
+  relations: UiObjectModel["relations"],
+  signal: AbortSignal,
+): ReturnType<typeof loadBlocks> {
+  if (schema.acceptsBlocks) return loadBlocks(context, ref, signal);
+  if (!isGroundableTitle(schema)) return { items: [], statements: [] };
+
+  // Scalar grounding can exist on records that do not support owned blocks.
+  const targets = relations.filter(isStatementGroundingRelation).map((relation) => relation.target);
+  const sources = await Promise.allSettled(targets.map((target) => loadRecordSources(context, target, signal)));
+  signal.throwIfAborted();
+  const statements = sources.flatMap((source) => (source.status === "fulfilled" && source.value ? [source.value] : []));
+  return { items: [], statements };
+}
+
 export async function loadObjectModel(
   context: UiComponentContext,
   ref: ObjectRef,
@@ -473,12 +526,13 @@ export async function loadObjectModel(
   const parsed = unwrapLoaded(schemaRaw, record(detailRaw), binding, ref);
   if (!parsed) throw new Error("unavailable");
   const prefix = binding.detail.operation.replace(/\.get$/, "");
+  const relations = parseRelations(parsed.dObj, binding.detail, context.operations);
   const [blocks, tr, recordSources] = await Promise.all([
-    parsed.schema.acceptsBlocks ? loadBlocks(context, ref, signal) : Promise.resolve({ items: [], statements: [] }),
+    loadBodyData(context, ref, parsed.schema, relations, signal),
     loadObjectTranslation(context, prefix, ref.id, parsed.entity, parsed.rawSchema, readingLang, signal),
     loadRecordSources(context, ref, signal),
   ]);
   const titleSource =
     parsed.dObj["titleSourceOperation"] ?? defaultQuerySourceOperation(parsed.schema, parsed.rawSchema, parsed.entity);
-  return assembleModel(context, binding, ref, parsed, blocks, tr, recordSources, operationName(titleSource));
+  return assembleModel(context, binding, ref, parsed, relations, blocks, tr, recordSources, operationName(titleSource));
 }

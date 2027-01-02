@@ -17,6 +17,8 @@ import {
 } from "@madarch/contract-ui";
 import { aroundDiagramTargets, buildAroundDiagramEngines, type AroundDiagramGroup } from "./around-diagram.ts";
 import { relationLabel, t } from "./messages.ts";
+import { headerKeyProperty } from "./key-copy.tsx";
+import { bodyItemShownInTitle, isStatementGroundingRelation } from "./model.ts";
 
 type UiObjectRelation = UiObjectModel["relations"][number];
 
@@ -88,14 +90,18 @@ function finalizeRelationGroups(map: ReadonlyMap<string, RelationBucket>): reado
     .sort((a, b) => b.items.length - a.items.length || a.displayLabel.localeCompare(b.displayLabel));
 }
 
+const isDiagramRelation = (relation: UiObjectRelation): boolean => !isStatementGroundingRelation(relation);
+
 function groupRelations(
   context: UiComponentContext,
   model: UiObjectModel,
   sources: UiRelationSourceMap,
   preset: UiPresentation | undefined,
+  diagram: boolean,
 ): readonly RelationGroup[] {
   const map = new Map<string, RelationBucket>();
   for (const rel of model.relations) {
+    if (diagram && !isDiagramRelation(rel)) continue;
     const id = `${rel.direction}:${rel.key}:${rel.target.entityKind}`;
     let group = map.get(id);
     if (!group) {
@@ -459,10 +465,13 @@ function AroundDirectionRows({
   );
 }
 
-function useAroundGroups(context: UiComponentContext, model: UiObjectModel) {
+function useAroundGroups(context: UiComponentContext, model: UiObjectModel, diagram = false) {
   const sources = useMemo(() => relationSources(context.operations), [context.operations]);
   const preset = useMemo(() => readPresentation(context.props?.presentation), [context.props?.presentation]);
-  return useMemo(() => groupRelations(context, model, sources, preset), [context, model, sources, preset]);
+  return useMemo(
+    () => groupRelations(context, model, sources, preset, diagram),
+    [context, model, sources, preset, diagram],
+  );
 }
 
 export function ObjectRelationsDiagram({
@@ -472,7 +481,7 @@ export function ObjectRelationsDiagram({
   readonly context: UiComponentContext;
   readonly model: UiObjectModel;
 }) {
-  if (!model.relations.length || context.hasReactComponent?.("ui.diagram-frame") !== true) return null;
+  if (!canShowDiagram(context, model)) return null;
   return <ObjectRelationsDiagramContent context={context} model={model} />;
 }
 
@@ -483,8 +492,9 @@ function ObjectRelationsDiagramContent({
   readonly context: UiComponentContext;
   readonly model: UiObjectModel;
 }) {
-  const groups = useAroundGroups(context, model);
-  return groups.length ? <AroundDiagram context={context} title={model.title} groups={groups} /> : null;
+  const groups = useAroundGroups(context, model, true);
+  const key = model.body.some(bodyItemShownInTitle) ? headerKeyProperty(model) : undefined;
+  return <AroundDiagram context={context} title={key?.value ?? model.title} groups={groups} />;
 }
 
 export function AroundRelations({
@@ -539,10 +549,14 @@ const handleDiagramJump: NonNullable<UiButtonProps["onClick"]> = (event) => {
   }
 };
 
+function canShowDiagram(context: UiComponentContext, model: UiObjectModel): boolean {
+  return context.hasReactComponent?.("ui.diagram-frame") === true && model.relations.some(isDiagramRelation);
+}
+
 function AroundPanel({ context, model, groups, queryHrefs, linkAction, showDiagramJump }: AroundPanelProps) {
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const Button = context.component<UiButtonProps>("ui.button");
-  const canJump = showDiagramJump && groups.length > 0 && context.hasReactComponent?.("ui.diagram-frame") === true;
+  const canJump = showDiagramJump && canShowDiagram(context, model);
   const actions = (
     <>
       {canJump ? (

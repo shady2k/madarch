@@ -161,6 +161,7 @@ export function substituteIds(value: string, ids: ReadonlyMap<string, string>, e
 }
 
 type SeedFact = { kind: string; type: string };
+type ScreenFixture = { input: object; operation?: string; saveId?: string; fact?: SeedFact };
 
 // Visual fixtures deliberately include ungrounded records to render their review state.
 async function storeScreenFact(workspaceId: string, kind: string, value: { id: string } & Record<string, unknown>) {
@@ -243,7 +244,7 @@ async function seedGraphFixture(workspaceId: string, { kind, type }: SeedFact, a
 async function seedFixture(
   origin: string,
   cookie: string,
-  { input, operation, saveId, fact }: (typeof fixtures)[number],
+  { input, operation, saveId, fact }: ScreenFixture,
   ids: Map<string, string>,
   workspaceId: string,
 ) {
@@ -274,11 +275,11 @@ async function fixtureWorkspaceId(origin: string, cookie: string): Promise<strin
   return workspace.workspace.id;
 }
 
-export async function seedScreens(origin: string, sourcePath: string) {
+export async function seedScreens(origin: string, sourcePath: string, additional: readonly ScreenFixture[] = []) {
   const cookie = await loginCookie(origin);
   const ids = new Map<string, string>([["repo-root", sourcePath]]);
   let workspaceId = "";
-  for (const fixture of fixtures) {
+  for (const fixture of [...fixtures, ...additional]) {
     workspaceId = await seedFixture(origin, cookie, fixture, ids, workspaceId);
   }
   await seedWorkflowRuns(origin, cookie, ids);

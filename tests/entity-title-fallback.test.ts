@@ -10,7 +10,7 @@ import {
 import { entityRequirement, createEntityRequirement } from "../plugins/entity/requirement/src/index.ts";
 import { schema as requirementSchema } from "../plugins/entity/requirement/src/schema.ts";
 import { schema as ruleSchema } from "../plugins/entity/rule/src/schema.ts";
-import { loadObjectModel } from "../plugins/page/object/src/model.ts";
+import { bodyItemShownInTitle, loadObjectModel } from "../plugins/page/object/src/model.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import { graph } from "../packages/contracts/graph/src/index.ts";
@@ -36,7 +36,7 @@ const SCHEMA_RAW = {
   },
 };
 
-function makeContext(entity: Record<string, unknown>): UiComponentContext {
+function makeContext(entity: Record<string, unknown>, schema = SCHEMA_RAW): UiComponentContext {
   const detail = {
     idField: "id",
     inputField: "id",
@@ -62,7 +62,7 @@ function makeContext(entity: Record<string, unknown>): UiComponentContext {
     props: {},
     component: () => () => null,
     invoke: (name: string) =>
-      Promise.resolve(name === "requirement.schema" ? SCHEMA_RAW : { entity, outgoing: [], incoming: [] }),
+      Promise.resolve(name === "requirement.schema" ? schema : { entity, outgoing: [], incoming: [] }),
   } as unknown as UiComponentContext;
 }
 
@@ -144,6 +144,58 @@ void test("loadObjectModel handles legacy nodes with missing title and with titl
   assert.deepEqual(longLegacyMirrored.model.body, [
     { kind: "value", id: "statement", format: "markdown", value: longText },
   ]);
+});
+
+const TITLE_GROUNDING = {
+  blocks: [
+    { kind: "field", field: "statement" },
+    { kind: "field", field: "secondary" },
+  ],
+};
+const LONG_GROUNDABLE_TITLE =
+  "The full acceptance criterion must be visible in the heading even when it is longer than the legacy fallback limit.";
+const GROUNDED_REF = { entityKind: "doc.requirement", id: "req-1" };
+const GROUNDED_ENTITY = { id: GROUNDED_REF.id, identifier: "FR-001", statement: LONG_GROUNDABLE_TITLE };
+
+void test("the same groundable source field is marked when the heading shows its full text", async () => {
+  const entity = { ...GROUNDED_ENTITY, secondary: LONG_GROUNDABLE_TITLE };
+  const schema = {
+    ...SCHEMA_RAW,
+    titleField: "statement",
+    grounding: TITLE_GROUNDING,
+    fields: [...SCHEMA_RAW.fields, "secondary"],
+    fieldRules: { ...SCHEMA_RAW.fieldRules, secondary: { type: "text" } },
+    presentation: {
+      ...SCHEMA_RAW.presentation,
+      bodyFields: [...SCHEMA_RAW.presentation.bodyFields, { field: "secondary", format: "text" }],
+    },
+  };
+  const signal = new AbortController().signal;
+  const explicit = await loadObjectModel(makeContext(entity, schema), GROUNDED_REF, signal);
+  assert.equal(explicit.model.title, LONG_GROUNDABLE_TITLE);
+  assert.deepEqual(
+    explicit.model.body.filter(bodyItemShownInTitle).map((item) => item.id),
+    ["statement"],
+  );
+  assert.equal(explicit.model.body.find((item) => item.id === "secondary")?.id, "secondary");
+});
+
+void test("fallback, shortened and separate headings preserve the full groundable body", async () => {
+  const schema = { ...SCHEMA_RAW, grounding: TITLE_GROUNDING };
+  const signal = new AbortController().signal;
+  for (const title of [undefined, "Distinct title", LONG_GROUNDABLE_TITLE, "Same short text"]) {
+    const statement = title === "Same short text" ? title : LONG_GROUNDABLE_TITLE;
+    const separate = await loadObjectModel(
+      makeContext({ ...GROUNDED_ENTITY, ...(title === undefined ? {} : { title }), statement }, schema),
+      GROUNDED_REF,
+      signal,
+    );
+    assert.equal(separate.model.body.some(bodyItemShownInTitle), false);
+    assert.ok(
+      separate.model.body.some((item) => item.id === "statement" && item.kind === "value" && item.value === statement),
+    );
+    if (!title || title === LONG_GROUNDABLE_TITLE) assert.match(separate.model.title, /…$/);
+  }
 });
 
 function resolveScope(context: OperationContext) {

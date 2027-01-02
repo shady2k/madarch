@@ -13,7 +13,7 @@ import {
   buildAroundArchify,
   buildAroundDiagramEngines,
 } from "../plugins/page/object/src/around-diagram.ts";
-import { ObjectRelationsDiagram } from "../plugins/page/object/src/around.tsx";
+import { AroundRelations, ObjectRelationsDiagram } from "../plugins/page/object/src/around.tsx";
 
 interface CapturedFrame {
   props?: UiDiagramFrameProps;
@@ -305,6 +305,30 @@ function makeIncomingFeatureModel(): UiObjectModel {
     { direction: "in", key: "hasPart", target: { entityKind: "product.feature", id: "feat-a" }, label: "Фича A" },
   ]);
 }
+
+test("diagram projection leaves outgoing statement evidence in the relationship list", () => {
+  const capture: CapturedFrame = {};
+  const context = mockContext(capture);
+  const evidence = {
+    direction: "out",
+    key: "has-statement",
+    target: { entityKind: "doc.statement", id: "story" },
+    label: "Grounding evidence",
+  } as const;
+  const evidenceOnly = makeModel([evidence]);
+  assert.equal(renderToStaticMarkup(createElement(ObjectRelationsDiagram, { context, model: evidenceOnly })), "");
+  const list = renderToStaticMarkup(createElement(AroundRelations, { context, model: evidenceOnly }));
+  assert.match(list, /Grounding evidence/);
+  assert.doesNotMatch(list, /Graph/);
+
+  const model = makeModel([evidence, { ...evidence, direction: "in", label: "Incoming statement" }]);
+  renderToStaticMarkup(createElement(ObjectRelationsDiagram, { context, model }));
+  assert.ok(capture.props);
+  for (const engine of capture.props.engines ?? []) {
+    assert.match(engine.source, /Incoming statement/);
+    assert.doesNotMatch(engine.source, /Grounding evidence/);
+  }
+});
 
 function assertIncomingForwardLabel(props: UiDiagramFrameProps): void {
   const engines = props.engines ?? [];
