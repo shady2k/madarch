@@ -155,50 +155,62 @@ export function operationLocale(preferences: string | null): Locale {
   return supported[0]?.language === "ru" ? "ru" : "en";
 }
 
-type RefusalValue =
-  | string
-  | number
-  | boolean
-  | null
-  | undefined
-  | readonly RefusalValue[]
-  | { readonly [key: string]: RefusalValue };
-type RefusalRecord = Record<string, RefusalValue>;
-
-function translate(messages: Record<string, readonly [string, string]>, code: RefusalValue, locale: Locale) {
-  if (typeof code !== "string" || !Object.hasOwn(messages, code)) return undefined;
-  return messages[code]?.[locale === "ru" ? 1 : 0];
+function translate(messages: Record<string, readonly [string, string]>, code: string | undefined, locale: Locale) {
+  return code && Object.hasOwn(messages, code) ? messages[code]?.[locale === "ru" ? 1 : 0] : undefined;
 }
 
 function publicErrorMessage(code: keyof typeof publicErrorMessages, locale: Locale = "en") {
   return publicErrorMessages[code][locale === "ru" ? 1 : 0];
 }
 
-function record(value: unknown): Record<string, unknown> | undefined {
-  return value !== null && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
+function isRecord(value: unknown): value is object {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function readCode(value: object): string | undefined {
+  const code = "code" in value ? value.code : undefined;
+  return typeof code === "string" ? code : undefined;
+}
+
+function explainGap<T>(entry: T, locale: Locale) {
+  if (!isRecord(entry)) return entry;
+  const message = translate(rollbackMessages, readCode(entry), locale);
+  return message ? { ...entry, message } : entry;
+}
+
+function gapCode(gaps: readonly object[], locale: Locale): string | undefined {
+  for (const entry of gaps) {
+    const code = readCode(entry);
+    if (translate(rollbackMessages, code, locale)) return code;
+  }
+  return undefined;
+}
+
+function rollbackCode(value: object) {
+  const conflict = "conflict" in value ? value.conflict : undefined;
+  const reason = conflict == null && "reason" in value ? value.reason : undefined;
+  const code = conflict ?? reason ?? readCode(value);
+  return typeof code === "string" ? code : undefined;
+}
+
+type RollbackGap = object | string | number | boolean | null | undefined;
+
+function rollbackGaps(value: object): readonly RollbackGap[] | undefined {
+  const rawGaps = "gaps" in value ? value.gaps : undefined;
+  return Array.isArray(rawGaps) ? (rawGaps as RollbackGap[]) : undefined;
+}
+
+function rollbackIssuesForDisplay(value: object, locale: Locale) {
+  return readCode(value) === "validation"
+    ? localizedValidationIssues(readOperationValidationIssues(value), locale)
     : undefined;
 }
 
-function explainGap(entry: RefusalValue, locale: Locale) {
-  const gap = record(entry);
-  const message = translate(rollbackMessages, gap?.["code"] as RefusalValue, locale);
-  return gap && message ? { ...gap, message } : entry;
-}
-
-function rollbackCode(value: RefusalRecord, gaps: readonly RefusalValue[], locale: Locale) {
-  for (const entry of gaps) {
-    const code = record(entry)?.["code"] as RefusalValue;
-    if (translate(rollbackMessages, code, locale)) return code;
-  }
-  return value["conflict"] ?? value["reason"] ?? value["code"];
-}
-
-function explainRollback(value: Record<string, unknown>, locale: Locale) {
-  const gaps = Array.isArray(value["gaps"]) ? (value["gaps"] as RefusalValue[]) : undefined;
-  const code = rollbackCode(value as RefusalRecord, gaps ?? [], locale);
+function explainRollback<T extends object>(value: T, locale: Locale) {
+  const gaps = rollbackGaps(value);
+  const code = gapCode(gaps?.filter(isRecord) ?? [], locale) ?? rollbackCode(value);
   const message = translate(rollbackMessages, code, locale) ?? translate(publicErrorMessages, code, locale);
-  const issues = value["code"] === "validation" ? localizedValidationIssues(value, locale) : undefined;
+  const issues = rollbackIssuesForDisplay(value, locale);
   return {
     ...value,
     ...(gaps && { gaps: gaps.map((gap) => explainGap(gap, locale)) }),
@@ -207,17 +219,19 @@ function explainRollback(value: Record<string, unknown>, locale: Locale) {
   };
 }
 
-export function isWriteVersionConflict(output: unknown): boolean {
-  const result = record(output);
-  return result?.["outcome"] === "rolled_back" && result["conflict"] === "version";
+function isRollback(value: unknown): value is { readonly outcome: "rolled_back" } {
+  return isRecord(value) && "outcome" in value && value.outcome === "rolled_back";
+}
+
+export function isWriteVersionConflict(output: unknown): output is { outcome: "rolled_back"; conflict: "version" } {
+  return isRollback(output) && "conflict" in output && output.conflict === "version";
 }
 
 /** Add display copy to existing graph rollback diagnostics without changing their machine-readable fields. */
-export function localizeWriteRefusal(output: unknown, locale: Locale): unknown {
-  const result = record(output);
-  if (result?.["outcome"] !== "rolled_back") return output;
-  const failure = record(result["failure"]);
-  return failure ? { ...result, failure: explainRollback(failure, locale) } : explainRollback(result, locale);
+export function localizeWriteRefusal<T>(output: T, locale: Locale) {
+  if (!isRollback(output)) return output;
+  const failure = "failure" in output ? output.failure : undefined;
+  return isRecord(failure) ? { ...output, failure: explainRollback(failure, locale) } : explainRollback(output, locale);
 }
 
 export type OperationErrorCode = keyof typeof publicErrorMessages;
@@ -243,11 +257,11 @@ const rollbackIssues = new WeakMap<object, Readonly<OperationValidationIssue>>()
 const callerValidationIssues = new WeakMap<object, readonly OperationValidationIssue[]>();
 const CALLER_ISSUES_SYMBOL = Symbol.for("madarch.callerValidationIssues");
 
-function readSafeIssues(raw: unknown): readonly OperationValidationIssue[] | undefined {
-  if (!Array.isArray(raw)) return undefined;
+function readSafeIssues(raw: readonly RollbackGap[]): readonly OperationValidationIssue[] | undefined {
   const issues = raw
     .slice(0, MAX_VALIDATION_ISSUES)
-    .map((item) => readIssue(item as RefusalValue))
+    .filter((item): item is object => item !== null && typeof item === "object")
+    .map(readIssue)
     .filter((issue): issue is OperationValidationIssue => issue !== undefined);
   return issues.length ? Object.freeze(issues.map((issue) => Object.freeze(issue))) : undefined;
 }
@@ -265,7 +279,8 @@ export function readCallerValidationIssues(error: unknown): readonly OperationVa
   if (!error || typeof error !== "object") return undefined;
   const mapped = callerValidationIssues.get(error);
   if (mapped) return mapped;
-  const fromSymbol = readSafeIssues((error as Record<symbol, unknown>)[CALLER_ISSUES_SYMBOL]);
+  const raw = CALLER_ISSUES_SYMBOL in error ? error[CALLER_ISSUES_SYMBOL] : undefined;
+  const fromSymbol = Array.isArray(raw) ? readSafeIssues(raw) : undefined;
   return fromSymbol ?? readOperationValidationIssues(error);
 }
 
@@ -280,33 +295,34 @@ export function readRollbackValidation(result: unknown): Readonly<OperationValid
 
 const MAX_VALIDATION_ISSUES = 20;
 const MAX_ISSUE_TEXT = 240;
-function safeIssueText(value: RefusalValue): string | undefined {
-  return typeof value === "string" && value.trim() ? value.slice(0, MAX_ISSUE_TEXT) : undefined;
+function safeIssueText(value: unknown): value is string {
+  return typeof value === "string" && Boolean(value.trim());
 }
-function optionalIssueFields(raw: RefusalRecord): Pick<OperationValidationIssue, "expected" | "received"> {
-  const expected = safeIssueText(raw.expected);
-  const received = safeIssueText(raw.received);
-  const result: { expected?: string; received?: string } = {};
-  if (expected) result.expected = expected;
-  if (received) result.received = received;
-  return result;
+function issueText(value: string | undefined): string | undefined {
+  return value?.slice(0, MAX_ISSUE_TEXT);
 }
-function readIssue(value: RefusalValue): OperationValidationIssue | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const raw = value as RefusalRecord;
-  const [path, code, message, fix] = [raw.path, raw.code, raw.message, raw.fix].map(safeIssueText);
-  if (!path || !code || !message || !fix) return undefined;
-  return { path, code, message, fix, ...optionalIssueFields(raw) };
+function optionalIssueFields(raw: object): Pick<OperationValidationIssue, "expected" | "received"> {
+  const rawExpected = "expected" in raw ? raw.expected : undefined;
+  const rawReceived = "received" in raw ? raw.received : undefined;
+  const expected = issueText(safeIssueText(rawExpected) ? rawExpected : undefined);
+  const received = issueText(safeIssueText(rawReceived) ? rawReceived : undefined);
+  return { ...(expected && { expected }), ...(received && { received }) };
+}
+function requiredIssueFields(value: object) {
+  const path = "path" in value ? value.path : undefined;
+  const code = "code" in value ? value.code : undefined;
+  const message = "message" in value ? value.message : undefined;
+  const fix = "fix" in value ? value.fix : undefined;
+  return [path, code, message, fix].map((part) => issueText(safeIssueText(part) ? part : undefined));
+}
+function readIssue(value: object): OperationValidationIssue | undefined {
+  const [safePath, safeCode, safeMessage, safeFix] = requiredIssueFields(value);
+  if (!safePath || !safeCode || !safeMessage || !safeFix) return undefined;
+  return { path: safePath, code: safeCode, message: safeMessage, fix: safeFix, ...optionalIssueFields(value) };
 }
 export function readOperationValidationIssues(error: unknown): readonly OperationValidationIssue[] | undefined {
   if (!error || typeof error !== "object" || !("issues" in error)) return undefined;
-  const raw = (error as { issues?: unknown }).issues;
-  if (!Array.isArray(raw)) return undefined;
-  const issues = raw
-    .slice(0, MAX_VALIDATION_ISSUES)
-    .map((item) => readIssue(item as RefusalValue))
-    .filter((issue): issue is OperationValidationIssue => issue !== undefined);
-  return issues.length ? Object.freeze(issues.map((issue) => Object.freeze(issue))) : undefined;
+  return Array.isArray(error.issues) ? readSafeIssues(error.issues) : undefined;
 }
 
 /** Only a fixed code and safe validation diagnostics cross the public operation boundary. */
@@ -323,14 +339,15 @@ export class PublicOperationError extends Error {
   }
 }
 
-function localizedValidationIssues(error: unknown, locale: Locale) {
-  return readOperationValidationIssues(error)?.map((issue) => localizeValidationIssue(issue, locale));
+function localizedValidationIssues(issues: readonly OperationValidationIssue[] | undefined, locale: Locale) {
+  return issues?.map((issue) => localizeValidationIssue(issue, locale));
 }
 
 export function publicOperationFailure(error: unknown, locale: Locale = "en") {
   if (!(error instanceof PublicOperationError) || !isOperationErrorCode(error.code)) return undefined;
   const { code } = error;
-  const issues = code === "validation" ? localizedValidationIssues(error, locale) : undefined;
+  const issues =
+    code === "validation" ? localizedValidationIssues(readOperationValidationIssues(error), locale) : undefined;
   const message = publicErrorMessage(code, locale);
   const details = issues && [...new Set(issues.map((issue) => issue.message))].join("; ");
   return { error: details ? `${message}: ${details}` : message, code, ...(issues && { issues }) };
