@@ -317,10 +317,10 @@ export interface Graph {
     signal: AbortSignal,
   ): Promise<readonly { field: string; id: string; digest: string }[]>;
   digestFragments?(
-    value: Readonly<Record<string, unknown>>,
+    value: GraphRow,
     fields: readonly string[],
   ): Promise<readonly { field: string; id: string; digest: string }[]>;
-  digestNewBinding?(value: Readonly<Record<string, unknown>>, field: string, id: string): Promise<string | undefined>;
+  digestNewBinding?(value: GraphRow, field: string, id: string): Promise<string | undefined>;
   /** Execute graph operations as one unit. A rejected callback rolls back all enclosed writes. */
   atomic?(
     scope: Scope,
