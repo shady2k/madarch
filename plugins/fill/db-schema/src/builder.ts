@@ -117,7 +117,7 @@ function addTable(
           ? [references.schema, references.table, references.column].filter(Boolean).join(".")
           : null,
       })),
-      [ctx.tableFields.indexes]: table.indexes,
+      [ctx.tableFields.indexes]: table.indexes.map((index) => ({ ...index })),
       [ctx.tableFields.erDiagram]: JSON.stringify(erdDocument(tables, table)),
     },
     ownerRef: ctx.dbRef,
