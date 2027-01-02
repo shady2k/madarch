@@ -42,15 +42,13 @@ export function KeyCopyButton({
   return <KeyCopy context={context} value={value} full={value} label={label} iconOnly />;
 }
 
-function keyFieldOf(model: UiObjectModel): string | undefined {
+export function headerKeyProperty(
+  model: UiObjectModel,
+): { readonly field: string; readonly value: string } | undefined {
   const field = model.schema.keyFields?.[0];
-  if (!field || model.schema.fieldRules[field]?.technical) return undefined;
-  return field;
-}
-
-function keyValueOf(model: UiObjectModel, field: string): string | undefined {
-  const raw = field === model.schema.titleField ? model.title : model.properties[field];
-  return typeof raw === "string" && raw ? raw : undefined;
+  if (!field || field === model.schema.titleField || model.schema.fieldRules[field]?.technical) return undefined;
+  const value = model.properties[field];
+  return typeof value === "string" && value ? { field, value } : undefined;
 }
 
 export function compactEntityId(id: string): string {
@@ -70,13 +68,10 @@ export function HeaderKeyControl({
   readonly model: UiObjectModel;
   readonly binding: UiObjectBinding;
 }): ReactElement | undefined {
-  const field = keyFieldOf(model);
-  if (field && field !== model.schema.titleField) {
-    const raw = keyValueOf(model, field);
-    if (raw) {
-      const label = fieldLabel(field, binding.owner, binding.collection.locales);
-      return <KeyCopy context={context} value={raw} full={raw} label={label} />;
-    }
+  const key = headerKeyProperty(model);
+  if (key) {
+    const label = fieldLabel(key.field, binding.owner, binding.collection.locales);
+    return <KeyCopy context={context} value={key.value} label={label} />;
   }
   const id = typeof model.ref.id === "string" && model.ref.id ? model.ref.id : undefined;
   if (!id) return undefined;

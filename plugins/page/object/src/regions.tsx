@@ -33,7 +33,7 @@ import { BackToListAction, EmbeddedRelationsEditor, TitleActions, type ObjectEdi
 import type { ListTitleProps } from "./list-title.tsx";
 import { EmbedItemView } from "./embed-view.tsx";
 import { FormatValue, renderRecordList, safeText } from "./format-value.tsx";
-import { HeaderKeyControl, KeyCopyButton } from "./key-copy.tsx";
+import { headerKeyProperty, HeaderKeyControl, KeyCopyButton } from "./key-copy.tsx";
 import {
   CardEvidence,
   findFragmentStatement,
@@ -48,6 +48,7 @@ import {
 import { Confirmation } from "./confirmation.tsx";
 import { StatusControl } from "./status-control.tsx";
 import { fieldLabel, t } from "./messages.ts";
+import { bodyItemShownInTitle } from "./model.ts";
 import { readableRelationTarget } from "./relations.ts";
 
 export { FormatValue };
@@ -489,8 +490,9 @@ function propertyItem(p: PropertiesProps, key: string, value: JsonValue): { item
 function propertyItems(p: PropertiesProps) {
   const primary: PropertyItem[] = [];
   const technical: PropertyItem[] = [];
+  const headerKey = headerKeyProperty(p.model)?.field;
   for (const [key, value] of Object.entries(p.model.properties)) {
-    if (p.excludedFields?.has(key)) continue;
+    if (key === headerKey || p.excludedFields?.has(key)) continue;
     const { item, technical: isTechnical } = propertyItem(p, key, value);
     if (isTechnical) technical.push(item);
     else primary.push(item);
@@ -754,7 +756,7 @@ type GroundableFieldProps = {
   readonly hasMentions: boolean;
   readonly selectedFragment?: FragmentAddress | undefined;
   readonly onFragment: (address: FragmentAddress) => void;
-  readonly children: ReactElement;
+  readonly children: ReactNode;
 };
 
 function GroundableField(p: GroundableFieldProps) {
@@ -956,6 +958,21 @@ function BodyValue(
     );
   }
   if (kind === "field") {
+    if (bodyItemShownInTitle(item) && canGroundClick(context, onFragment)) {
+      return (
+        <GroundableField
+          context={context}
+          field={item.id}
+          label={label}
+          value={item.value}
+          hasMentions={false}
+          selectedFragment={selectedFragment}
+          onFragment={onFragment}
+        >
+          {t("fragment-evidence-title")}
+        </GroundableField>
+      );
+    }
     const mentions = toUiMentions(fragmentReferences(statements, { field: item.id, fragmentId: item.id }));
     return renderGroundableField({ ...p, label, mentions });
   }
@@ -974,6 +991,13 @@ function buildListLead(
       ))}
     </div>,
   );
+}
+
+function titleFragment(items: readonly UiObjectModel["body"][number][]): FragmentAddress | undefined {
+  const item = items.find(bodyItemShownInTitle);
+  return item?.kind === "value" && typeof item.value === "string"
+    ? { field: item.id, fragmentId: item.id, text: item.value }
+    : undefined;
 }
 
 export function BodyRegion(props: BodyRegionProps): ReactElement {
@@ -1000,7 +1024,11 @@ export function BodyRegion(props: BodyRegionProps): ReactElement {
         ),
       )}
       <RecordEvidence context={context} row={model.recordSources} />
-      <InlineQuotedStatements context={context} rows={model.fragmentStatements ?? []} />
+      <InlineQuotedStatements
+        context={context}
+        rows={model.fragmentStatements ?? []}
+        titleFragment={titleFragment(valueItems)}
+      />
     </section>
   );
   return hoist ? section : wrapRecordSummary(context, section);
