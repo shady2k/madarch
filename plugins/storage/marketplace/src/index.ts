@@ -1,6 +1,8 @@
 import {
   marketplaceFiles,
   type MarketplaceFiles,
+  type MarketplaceJson as JsonValue,
+  type MarketplaceJsonObject as JsonObject,
   type MarketplacePackage,
   type MarketplaceSourceRecord,
 } from "@madarch/contract-marketplace-files";
@@ -9,10 +11,6 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-type JsonValue = null | boolean | number | string | readonly JsonValue[] | JsonObject;
-interface JsonObject {
-  readonly [key: string]: JsonValue;
-}
 type RawDocument = ReturnType<MarketplaceFiles["readLocalIndex"]>;
 const str = (value: JsonValue | undefined, fallback = ""): string =>
   typeof value === "string" && value.trim() ? value.trim() : fallback;
