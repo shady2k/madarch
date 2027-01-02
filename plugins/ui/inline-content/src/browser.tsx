@@ -35,16 +35,16 @@ type MentionState = {
   readonly used: Set<number>;
 };
 
-const stopEvt = (ev: unknown) => {
-  if (ev && typeof ev === "object" && "stopPropagation" in ev) {
-    const fn = (ev as { stopPropagation?: unknown }).stopPropagation;
-    if (typeof fn === "function") (fn as () => void).call(ev);
-  }
-};
-
 function renderMentionNode(state: MentionState, mention: UiInlineMention, surface: string, key: string): ReactNode {
-  const onClick = (ev: unknown) => {
-    stopEvt(ev);
+  const onClick: NonNullable<UiButtonProps["onClick"]> = (event) => {
+    if (
+      event &&
+      typeof event === "object" &&
+      "stopPropagation" in event &&
+      typeof event.stopPropagation === "function"
+    ) {
+      (event.stopPropagation as () => void).call(event);
+    }
     state.onMentionClick?.(mention);
   };
   const shared = {
