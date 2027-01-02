@@ -24,7 +24,12 @@ function stringField(row: object, key: "id" | "title" | "label" | "summary" | "d
 function itemOptional(row: object) {
   const summary = stringField(row, "summary") ?? stringField(row, "description");
   const rawDetail = record(row)?.detail;
-  const detail = rawDetail !== undefined ? text(rawDetail) : summary;
+  const detail =
+    rawDetail === undefined
+      ? summary
+      : rawDetail === null || typeof rawDetail === "string"
+        ? text(rawDetail)
+        : JSON.stringify(rawDetail, undefined, 2);
   return { ...(summary ? { summary } : {}), ...(detail ? { detail } : {}) };
 }
 

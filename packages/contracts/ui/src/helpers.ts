@@ -22,7 +22,7 @@ export function jsonObject(value: JsonValue | undefined): JsonObject | undefined
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as JsonObject) : undefined;
 }
 
-export function text(value: unknown): string {
+export function text(value: JsonValue | undefined): string {
   if (typeof value === "string") return value;
   if (value === undefined || value === null) return "—";
   return JSON.stringify(value, undefined, 2);
