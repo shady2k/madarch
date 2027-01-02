@@ -3,6 +3,7 @@ import { useSyncExternalStore, type ReactElement } from "react";
 import {
   installReaderRole,
   readerRole,
+  record,
   resolveRole,
   type UiButtonProps,
   type UiChoiceMenuProps,
@@ -16,12 +17,10 @@ import { t } from "./messages.ts";
 const STORAGE_KEY = "madarch.reader-role";
 const listeners = new Set<() => void>();
 
-type StoredReaderRole = { readonly readerRole?: unknown; readonly chosen?: unknown };
-
 function readStored(): UiReaderRoleState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    const parsed = raw ? (JSON.parse(raw) as StoredReaderRole | null) : null;
+    const parsed = raw ? record(JSON.parse(raw)) : undefined;
     return {
       role: typeof parsed?.readerRole === "string" ? parsed.readerRole : null,
       chosen: parsed?.chosen === true,

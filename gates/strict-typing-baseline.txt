@@ -258,15 +258,8 @@ plugins/renderer/likec4/src/xyflow-react.d.ts	strict-typing/unknown	170fb1f57b4d
 plugins/renderer/likec4/src/xyflow-react.d.ts	strict-typing/unknown	1e178dbc37946bda1bb7a4dc
 plugins/storage/graph-memory/src/index.ts	strict-typing/string-operation-filter	e02509f4b28bcd33d2faf364
 plugins/ui/action-binding/src/browser.tsx	strict-typing/unknown	ac11667fdac85d9e897e9989
-plugins/ui/action-binding/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/charts/src/browser.tsx	strict-typing/unknown	6a1d1e18ce0998bb08fc7aa5
 plugins/ui/evidence-panel/src/excerpt.tsx	strict-typing/unknown	18fd69fcc7e1757d608c75b1
 plugins/ui/evidence-panel/src/excerpt.tsx	strict-typing/unknown	5ff9d4a69876264cc2acfd86
-plugins/ui/file-card/src/browser.tsx	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/ui/offline-action/src/browser.tsx	strict-typing/unknown	0344e80feb180c7afd6850e2
-plugins/ui/reader-role-switcher/src/browser.tsx	strict-typing/unknown	7be5545ab34a9528a1b5cf0d
-plugins/ui/reader-role-switcher/src/browser.tsx	strict-typing/unknown	83c90007458ee5893cdf246f
-plugins/ui/record-inspector/src/browser.tsx	strict-typing/unknown	7ccf7da4783181fcec6eaf21
-plugins/ui/relations/src/edge-lists.tsx	strict-typing/unknown	05f7777ff5cf0f94ce1f6f33
 plugins/ui/sequence-view/src/data.ts	strict-typing/unknown	6a703a2432f0b57128c302b4
 plugins/ui/table/src/table-views.tsx	strict-typing/unknown	c1b3a10fbf56111916d41c9d
