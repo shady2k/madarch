@@ -629,12 +629,18 @@ export function RecordEvidence({
   ) : null;
 }
 
+function statementTextShownInTitle(row: JsonObject, text: string, titleFragment?: FragmentAddress): boolean {
+  return Boolean(titleFragment && matches(row, titleFragment) && text.trim() === titleFragment.text?.trim());
+}
+
 export function InlineQuotedStatements({
   context,
   rows,
+  titleFragment,
 }: {
   readonly context: UiComponentContext;
   readonly rows: readonly JsonObject[];
+  readonly titleFragment?: FragmentAddress | undefined;
 }) {
   return rows.map((row) => {
     const statement = jsonObject(row.statement);
@@ -642,10 +648,11 @@ export function InlineQuotedStatements({
     const text = optionalStr(statement?.text);
     const quotes = rowSources(row).filter((source) => source.resolvedKind === "quote");
     if (!id || !text || !quotes.length) return null;
+    const shownInTitle = statementTextShownInTitle(row, text, titleFragment);
     return (
       <section key={id} className="flex flex-col gap-2 border-t border-line pt-3" data-region="quoted-statement">
         <div className="font-semibold text-ink">{t("card-statement")}</div>
-        <p className="m-0 whitespace-pre-wrap text-ink">{text}</p>
+        {shownInTitle ? null : <p className="m-0 whitespace-pre-wrap text-ink">{text}</p>}
         {quotes.map((source) => (
           <QuoteSource key={JSON.stringify(source)} context={context} source={source} />
         ))}

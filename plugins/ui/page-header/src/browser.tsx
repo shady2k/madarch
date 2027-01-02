@@ -24,7 +24,7 @@ const hasMarginOverride = (cls: string | undefined): boolean =>
 
 const headingClass = (raw: UiPageHeaderProps): string =>
   cn(
-    "m-0 break-words font-semibold tracking-[-0.02em] text-ink",
+    "m-0 break-words [overflow-wrap:anywhere] font-semibold tracking-[-0.02em] text-ink",
     raw.compact && "m-0!",
     raw.titleStyle === "sans" ? SANS_HEADING : DEFAULT_HEADING,
     Boolean(raw.hideTitle && raw.titleControl) && "sr-only",
@@ -35,7 +35,7 @@ function titleLayout(raw: UiPageHeaderProps) {
     "page-heading flex w-full min-w-0 flex-wrap items-center min-[640px]:w-auto min-[640px]:flex-1",
     raw.compact ? "!gap-1" : "gap-2",
     raw.inlineActions && "mb-0! w-auto flex-1",
-    raw.titleControlBefore && "flex-wrap items-start min-[640px]:flex-nowrap min-[640px]:items-center",
+    raw.titleControlBefore && "flex-wrap items-start min-[640px]:flex-nowrap",
   );
 }
 
