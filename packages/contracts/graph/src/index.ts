@@ -65,8 +65,10 @@ export interface Query {
   readonly idPrefix?: string;
   /** Restrict results to node facts with an exact entity type. */
   readonly nodeType?: string;
+  readonly nodeIds?: readonly string[];
   /** Restrict results to edge facts whose fromId or toId equals this node ID. */
   readonly edgeEndpointId?: string;
+  readonly edgeEndpointIds?: readonly string[];
   /** Restrict results to node facts whose trimmed string fields match all predicates. */
   readonly nodeFields?: readonly { readonly field: string; readonly value: string; readonly ignoreCase?: boolean }[];
 }
@@ -251,15 +253,21 @@ export interface GraphStorage {
     at: number,
     signal: AbortSignal,
   ): Promise<ReadonlyMap<string, number> | undefined>;
+  readonly supportsNodeIds?: true;
   readNodes?(
     scope: Scope,
     nodeType: string | undefined,
     signal: AbortSignal,
     nodeFields?: Query["nodeFields"],
-    page?: { readonly limit: number; readonly afterId?: string },
+    page?: { readonly limit: number; readonly afterId?: string; readonly nodeIds?: readonly string[] },
   ): Promise<readonly Justification[]>;
   readNodePage?(scope: Scope, query: NodeListQuery, at: number, signal: AbortSignal): Promise<NodeListPage>;
-  readEdges?(scope: Scope, endpointId: string, signal: AbortSignal): Promise<readonly Justification[]>;
+  readEdges?(
+    scope: Scope,
+    endpointIds: string | readonly string[],
+    signal: AbortSignal,
+    page?: { readonly limit: number; readonly afterId?: string },
+  ): Promise<readonly Justification[]>;
   getByIds?(scope: Scope, ids: readonly string[], signal: AbortSignal): Promise<readonly Justification[]>;
   getByIdPrefix?(
     scope: Scope,

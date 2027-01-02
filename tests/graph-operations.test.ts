@@ -54,7 +54,7 @@ interface Hooks {
   onFields?: (fields: readonly string[]) => void;
   onRead?: (ids?: readonly string[]) => void;
   observe?: GraphStorage["observe"];
-  onEdges?: (id: string) => void;
+  onEdges?: (id: string | readonly string[]) => void;
   onBeforeCommit?: () => Promise<void>;
 }
 
@@ -170,10 +170,11 @@ function fixtureEdgeReader(
 ): NonNullable<GraphStorage["readEdges"]> {
   return (scope, id) => {
     hooks.onEdges?.(id);
+    const ids = new Set(typeof id === "string" ? [id] : id);
     return Promise.resolve(
       [...(rows.get(scope.graphId)?.values() ?? [])].filter(({ fact }) => {
         const edge = fact as { kind: string; value: { fromId?: string; toId?: string } };
-        return edge.kind === "edge" && (edge.value.fromId === id || edge.value.toId === id);
+        return edge.kind === "edge" && (ids.has(edge.value.fromId ?? "") || ids.has(edge.value.toId ?? ""));
       }),
     );
   };
@@ -867,7 +868,7 @@ void test("graph.schema paginates across GRAPH_DEFAULT_LIMIT and GRAPH_MAX_LIMIT
 });
 
 void test("graph.schema and default graph.show do not request a full storage snapshot", async () => {
-  const endpoints: string[] = [];
+  const endpoints: (string | readonly string[])[] = [];
   const observation = {
     types: [{ type: "adr", count: 13000, fields: ["id"], kinds: [] }],
     relations: [],
@@ -886,7 +887,7 @@ void test("graph.schema and default graph.show do not request a full storage sna
       await graphOperation.apply.call(ops, { requestId: "seed-target", changes: adrNineSeed });
       assert.deepEqual(await graphOperationsClient(ops).schema(), observation);
       assert.equal((await graphOperationsClient(ops).show({ id: "adr-0009" })).status, "found");
-      assert.deepEqual(endpoints, ["adr-0009"]);
+      assert.deepEqual(endpoints, [["adr-0009"]]);
     });
   } finally {
     await kernel.stop();
@@ -963,7 +964,10 @@ async function checkImpactPages(ops: Operations, seed: SeedImpact) {
   assert.equal(second.revision, first.revision);
   assert.notEqual(second.items[0]?.id, first.items[0]?.id);
   assert.ok(second.cursor);
-  await seed([impactNode("e", "service")]);
+  await seed([
+    impactNode("e", "service"),
+    sup("ae", { kind: "edge", value: { id: "ae", fromId: "a", toId: "e", relationType: "uses" } }, T0),
+  ]);
   await assert.rejects(call({ cursor: second.cursor }));
   await checkImpactSize(ops, seed);
 }

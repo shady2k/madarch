@@ -217,9 +217,30 @@ type ReadRows = (
   sql: string,
   params: readonly SQL.GraphSqlParameter[],
 ) => Promise<Justification[]>;
+function pgIdPrefix(id: string): string {
+  return [...id.replace(/^ +| +$/g, "")].slice(0, 128).join("");
+}
+function readNodesByExactIds(
+  read: ReadRows,
+  graphId: string,
+  signal: AbortSignal,
+  nodeIds: readonly string[],
+  page: { readonly limit: number; readonly afterId?: string },
+) {
+  if (!nodeIds.length) return Promise.resolve([]);
+  const prefixes = [...new Set(nodeIds.map(pgIdPrefix))];
+  const rawIds = [...new Set(nodeIds)];
+  const afterId = page.afterId;
+  const params: SQL.GraphSqlParameter[] = [graphId, prefixes, rawIds];
+  if (afterId !== undefined) params.push(afterId);
+  params.push(page.limit);
+  return read(signal, SQL.selectNodesByExactIds(afterId !== undefined, true), params);
+}
 function nodeReader(svc: Storage, read: ReadRows): NonNullable<GraphStorage["readNodes"]> {
   return (scope, nodeType, signal, fields, page) => {
     const { graphId } = scope;
+    if (page?.nodeIds !== undefined && nodeType === undefined && !fields?.length)
+      return readNodesByExactIds(read, graphId, signal, page.nodeIds, page);
     if (nodeType === undefined) return readUntypedNodes(svc, read, scope, signal, fields);
     return read(signal, ...nodeLookup(graphId, nodeType, fields, page));
   };
@@ -308,6 +329,7 @@ function createPgGraphStorage(
     read: createSnapshotReader(svc),
     ...countMethods(svc),
     ...progressiveQueries(svc),
+    supportsNodeIds: true,
     readNodes: nodeReader(svc, readTx),
     readNodePage: (scope, q, at, signal) =>
       runNodePageQuery(
@@ -319,7 +341,16 @@ function createPgGraphStorage(
         SQL_DATE,
         signal,
       ),
-    readEdges: ({ graphId }, endpointId, signal) => readTx(signal, SQL.SELECT_ENDPOINT_EDGES, [graphId, endpointId]),
+    readEdges: ({ graphId }, endpointIds, signal, page) => {
+      const ids = typeof endpointIds === "string" ? [endpointIds] : [...new Set(endpointIds)];
+      if (!ids.length) return Promise.resolve([]);
+      const afterId = page?.afterId;
+      const limit = page?.limit;
+      const params: SQL.GraphSqlParameter[] = [graphId, ids];
+      if (afterId !== undefined) params.push(afterId);
+      if (limit !== undefined) params.push(limit);
+      return readTx(signal, SQL.selectEndpointEdges(afterId !== undefined, limit !== undefined), params);
+    },
     getByIds: (scope, ids, signal) =>
       ids.length ? readTx(signal, SQL.SELECT_BY_IDS, [scope.graphId, [...ids]]) : Promise.resolve([]),
     getByIdPrefix: (scope, prefix, signal, page) => {
@@ -363,6 +394,7 @@ export function createPostgresGraphStorage(
       await run(SQL.LOOKUP_INDEX_MIGRATION_ID, SQL.LOOKUP_INDEX_MIGRATION_CHECKSUM, SQL.LOOKUP_DDL);
       await run(SQL.ID_PREFIX_INDEX_MIGRATION_ID, SQL.ID_PREFIX_INDEX_MIGRATION_CHECKSUM, SQL.ID_PREFIX_INDEX_DDL);
       await run(SQL.IDENTITY_INDEX_MIGRATION_ID, SQL.IDENTITY_INDEX_MIGRATION_CHECKSUM, SQL.IDENTITY_INDEX_DDL);
+      await run(SQL.EDGE_ID_INDEX_MIGRATION_ID, SQL.EDGE_ID_INDEX_MIGRATION_CHECKSUM, SQL.EDGE_ID_INDEX_DDL);
     } catch (error) {
       throw migrationFailed({ cause: error });
     }

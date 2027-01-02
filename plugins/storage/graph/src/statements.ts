@@ -129,6 +129,12 @@ export const isIdentityField = (field: string): field is (typeof identityFields)
 const identityValue = (field: (typeof identityFields)[number]) => `btrim(fact #>> '{value,${field}}')`;
 export const IDENTITY_INDEX_MIGRATION_ID = "graph.v1.schema.5";
 export const IDENTITY_INDEX_MIGRATION_CHECKSUM = "sha256:graph-v1-progressive-lookup-5";
+export const EDGE_ID_INDEX_MIGRATION_ID = "graph.v1.schema.6";
+export const EDGE_ID_INDEX_MIGRATION_CHECKSUM = "sha256:graph-v1-edge-id-index-6";
+export const EDGE_ID_INDEX_DDL = [
+  `CREATE INDEX madarch_graph_edge_id ON madarch_graph_justifications
+  (graph_id, (fact #>> '{value,id}')) WHERE fact->>'kind' = 'edge'`,
+];
 export const IDENTITY_INDEX_DDL = [
   ...identityFields.map(
     (field) => `CREATE INDEX madarch_graph_node_lookup_${field} ON madarch_graph_justifications
@@ -143,15 +149,33 @@ export const selectNodeIdentity = (field: (typeof identityFields)[number]) => `
 SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
 WHERE graph_id = $1 AND fact->>'kind' = 'node' AND left(${identityValue(field)}, 128) = left($2, 128)
   AND ${identityValue(field)} = $2 ORDER BY id`;
-export const SELECT_ENDPOINT_EDGES = `
+export const selectEndpointEdges = (hasAfterId: boolean, hasLimit: boolean) => `
+WITH candidate_edges AS (
+  SELECT DISTINCT fact #>> '{value,id}' AS edge_id FROM (
+    SELECT fact FROM madarch_graph_justifications
+    WHERE graph_id = $1 AND fact->>'kind' = 'edge'
+      AND (fact #>> '{value,fromId}' = ANY($2::text[]) OR fact #>> '{value,toId}' = ANY($2::text[]))
+      AND (id LIKE 'node:%' OR id LIKE 'edge:%')
+    UNION ALL
+    SELECT fact FROM madarch_graph_justifications
+    WHERE graph_id = $1 AND fact->>'kind' = 'edge'
+      AND (fact #>> '{value,fromId}' = ANY($2::text[]) OR fact #>> '{value,toId}' = ANY($2::text[]))
+      AND id NOT LIKE 'node:%' AND id NOT LIKE 'edge:%'
+  ) AS raw_candidates
+  WHERE fact #>> '{value,id}' IS NOT NULL
+)
+SELECT endpoint_edges.id, endpoint_edges.fact, endpoint_edges.valid_from, endpoint_edges.revoked_at
+FROM madarch_graph_justifications AS endpoint_edges
+JOIN candidate_edges ON (endpoint_edges.fact #>> '{value,id}') = candidate_edges.edge_id
+WHERE endpoint_edges.graph_id = $1 AND endpoint_edges.fact->>'kind' = 'edge'${hasAfterId ? " AND endpoint_edges.id > $3" : ""}
+ORDER BY endpoint_edges.id${hasLimit ? (hasAfterId ? " LIMIT $4" : " LIMIT $3") : ""}`;
+export const SELECT_ENDPOINT_EDGES = selectEndpointEdges(false, false);
+export const selectNodesByExactIds = (hasAfterId: boolean, hasLimit: boolean) => `
 SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
-WHERE graph_id = $1 AND fact->>'kind' = 'edge' AND (fact #>> '{value,fromId}' = $2 OR fact #>> '{value,toId}' = $2)
-  AND (id LIKE 'node:%' OR id LIKE 'edge:%')
-UNION ALL
-SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
-WHERE graph_id = $1 AND fact->>'kind' = 'edge' AND (fact #>> '{value,fromId}' = $2 OR fact #>> '{value,toId}' = $2)
-  AND id NOT LIKE 'node:%' AND id NOT LIKE 'edge:%'
-ORDER BY id`;
+WHERE graph_id = $1 AND fact->>'kind' = 'node'
+  AND left(btrim(fact #>> '{value,id}'), 128) = ANY($2::text[])
+  AND (fact #>> '{value,id}') = ANY($3::text[])${hasAfterId ? " AND id > $4" : ""}
+ORDER BY id${hasLimit ? (hasAfterId ? " LIMIT $5" : " LIMIT $4") : ""}`;
 export const SELECT_NODES_BY_FIELDS = `
 SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
 WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'

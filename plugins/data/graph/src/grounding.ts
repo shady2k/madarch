@@ -892,3 +892,28 @@ export async function syncFragmentRefAboutEdges(
   }
   return [...out.values()];
 }
+
+function edgeEndpointMatch(val: Row, endpoints: ReadonlySet<string>): boolean {
+  const fromId = val["fromId"];
+  const toId = val["toId"];
+  return (typeof fromId === "string" && endpoints.has(fromId)) || (typeof toId === "string" && endpoints.has(toId));
+}
+export function filterEdgeVersions<T extends { readonly fact: unknown }>(
+  rows: readonly T[],
+  endpoints: readonly string[],
+): T[] {
+  if (!endpoints.length) return [];
+  const epSet = new Set(endpoints);
+  const candidateIds = new Set<string>();
+  for (const row of rows) {
+    const fact = obj(row.fact);
+    const val = obj(fact["value"]);
+    const id = val["id"];
+    if (fact["kind"] === "edge" && typeof id === "string" && edgeEndpointMatch(val, epSet)) candidateIds.add(id);
+  }
+  return rows.filter((row) => {
+    const fact = obj(row.fact);
+    const id = obj(fact["value"])["id"];
+    return fact["kind"] === "edge" && typeof id === "string" && candidateIds.has(id);
+  });
+}
