@@ -125,7 +125,7 @@ void test("ui.shell omits build SHA and separator when buildSha is missing or in
 });
 
 void test("workspaceLoaderScript validates buildSha before embedding it into boot call", () => {
-  const item = [{ slot: "component", componentId: "ui.shell", url: "/ui/0.js" }];
+  const item = [{ slot: "component", componentId: "ui.shell", url: "/ui/0.js", version: "1.0.0" }] as const;
   const withSha = workspaceLoaderScript(item, "ui.shell", false, "0123456789abcdef");
   assert.match(withSha, /boot\(.*rootId, undefined, "0123456"\)/);
 

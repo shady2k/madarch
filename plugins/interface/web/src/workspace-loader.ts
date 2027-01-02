@@ -161,7 +161,7 @@ const BUILD_URL_LINES = [
 ];
 
 export function workspaceLoaderScript(
-  items: readonly unknown[],
+  items: readonly UiContribution[],
   rootComponentId?: string,
   localization = false,
   buildSha?: string,
