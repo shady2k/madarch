@@ -557,8 +557,10 @@ function completeJournalTarget(
     journalObject(context, target, outcome.results?.[writes.indexOf(target)]?.id);
 }
 
-const primaryRequestIdFor = (target: Planned | undefined, count: number) =>
-  target && count > 1 && typeof target.payload.requestId === "string" ? target.payload.requestId : undefined;
+const primaryRequestIdFor = (input: GraphWriteEnvelope, target: Planned | undefined, count: number) =>
+  "create" in input && target && count > 1 && typeof target.payload.requestId === "string"
+    ? target.payload.requestId
+    : undefined;
 
 export function writeOperation(
   backend: Graph,
@@ -583,7 +585,7 @@ export function writeOperation(
       if (!backend.atomic) throw new Error("Missing graph transaction");
       const { scope, signal } = access(context);
       const intent = writeIntent(input, context.audit?.actor.id ?? context.principal.id);
-      const primaryRequestId = primaryRequestIdFor(target, writes.length);
+      const primaryRequestId = primaryRequestIdFor(input, target, writes.length);
       const outcome = await backend.atomic(
         scope,
         signal,

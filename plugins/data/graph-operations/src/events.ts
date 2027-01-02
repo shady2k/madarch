@@ -13,7 +13,7 @@ import {
 import { graphNodeSummary, snapshotOf } from "@madarch/graph-query";
 import { DEFAULT_TRACE_SPAN_LIMIT, TraceBuffer } from "./trace-buffer.ts";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
-import { eventRelation, graph, type Graph, type Scope } from "@madarch/contract-graph";
+import { eventRelation, graph, GRAPH_MAX_LIMIT, type Graph, type Scope } from "@madarch/contract-graph";
 import {
   entityTypesForRead,
   operationRegistry,
@@ -115,8 +115,13 @@ async function eventLabels(
   const ids = [...new Set([...targets.flat(), ...memberTargets.flat(2)])];
   if (!ids.length)
     return targets.map(() => ({ label: undefined, members: [] as ReturnType<typeof formatEventLabels>[] }));
-  const nodes = await backend.read(scope, { ids: ids.map((id) => `node:${id}`) }, signal);
-  const { nodes: visible } = snapshotOf(nodes.items, entityTypesForRead(context));
+  const allItems: Awaited<ReturnType<Graph["read"]>>["items"][number][] = [];
+  for (let offset = 0; offset < ids.length; offset += GRAPH_MAX_LIMIT) {
+    const chunk = ids.slice(offset, offset + GRAPH_MAX_LIMIT).map((id) => `node:${id}`);
+    const pageRead = await backend.read(scope, { ids: chunk, limit: chunk.length }, signal);
+    allItems.push(...pageRead.items);
+  }
+  const { nodes: visible } = snapshotOf(allItems, entityTypesForRead(context));
   return targets.map((row, index) => ({
     label: formatEventLabels(row, visible),
     members: (memberTargets[index] ?? []).map((memberRow) => formatEventLabels(memberRow, visible)),

@@ -129,6 +129,13 @@ void test("atomicGraphStorage groups single-objective writes, keeps flat audit, 
   assert.equal(changes.items.find((e) => e.entityId === "task-a")?.groupId, undefined);
   assert.equal(changes.items.find((e) => e.entityId === "task-b")?.groupId, undefined);
 
+  const byNestedSearch = await list(scope, { category: "changes", search: "ST-001", limit: 50 }, sig);
+  assert.equal(byNestedSearch.total, 1);
+  assert.equal(byNestedSearch.items[0]?.entityId, "req-1");
+  const byNestedType = await list(scope, { category: "changes", entityType: "statement", limit: 50 }, sig);
+  assert.equal(byNestedType.total, 1);
+  assert.equal(byNestedType.items[0]?.entityId, "req-1");
+
   const page1 = await list(scope, { category: "changes", limit: 2 }, sig);
   assert.ok(page1.cursor);
   const page2 = await list(scope, { category: "changes", limit: 2, cursor: page1.cursor }, sig);

@@ -21,19 +21,19 @@ const mapCases = (values: Readonly<Record<string, string | undefined>>) =>
   Object.entries(values)
     .map(([key, value]) => `WHEN ${sqlText(key)} THEN ${sqlText(value ?? "unknown")}`)
     .join(" ");
-const casesByTopic = (field: "operation" | "result") =>
+const casesByTopic = (field: "operation" | "result", alias = "e") =>
   Object.entries(eventDefinitions)
     .map(([topic, def]) => {
       const fallback = sqlText(def[field]);
       let value = fallback;
       if (field === "operation" && def.family === "operation") {
-        value = `CASE WHEN e.payload->>'mode' IN ('read', 'write') THEN e.payload->>'mode' ELSE ${fallback} END`;
+        value = `CASE WHEN ${alias}.payload->>'mode' IN ('read', 'write') THEN ${alias}.payload->>'mode' ELSE ${fallback} END`;
       }
       if (field === "result" && def.field && def.results) {
-        const raw = `NULLIF(e.payload->>${sqlText(def.field)}, '')`;
+        const raw = `NULLIF(${alias}.payload->>${sqlText(def.field)}, '')`;
         const key =
           def.family === "operation"
-            ? `COALESCE(${raw}, lower((regexp_match(btrim(e.summary), ${sqlText(legacyReceiptSummary)}))[2]))`
+            ? `COALESCE(${raw}, lower((regexp_match(btrim(${alias}.summary), ${sqlText(legacyReceiptSummary)}))[2]))`
             : raw;
         value = `CASE ${key} ${mapCases(def.results)} ELSE ${fallback} END`;
       }
@@ -41,15 +41,16 @@ const casesByTopic = (field: "operation" | "result") =>
     })
     .join("\n");
 const errors = errorEventResults.map(sqlText).join(", ");
-const STATE_STATUS_LATERAL = `
+const stateStatusLateral = (alias = "e", out = "state") => `
   CROSS JOIN LATERAL (
-    SELECT CASE e.topic ${casesByTopic("operation")} ELSE 'unknown' END AS operation,
-           CASE e.topic ${casesByTopic("result")} ELSE 'unknown' END AS result,
-           (e.topic = 'operation.receipt' AND COALESCE(NULLIF(e.payload->>'operation', ''),
-              (regexp_match(btrim(e.summary), ${sqlText(legacyReceiptSummary)}))[1], '') = 'graph.write') AS graph_write,
-           COALESCE(e.purpose = 'system-initialization', FALSE) AS initialization
-  ) state`;
-const PROGRESS_LATERAL = `
+    SELECT CASE ${alias}.topic ${casesByTopic("operation", alias)} ELSE 'unknown' END AS operation,
+           CASE ${alias}.topic ${casesByTopic("result", alias)} ELSE 'unknown' END AS result,
+           (${alias}.topic = 'operation.receipt' AND COALESCE(NULLIF(${alias}.payload->>'operation', ''),
+              (regexp_match(btrim(${alias}.summary), ${sqlText(legacyReceiptSummary)}))[1], '') = 'graph.write') AS graph_write,
+           COALESCE(${alias}.purpose = 'system-initialization', FALSE) AS initialization
+  ) ${out}`;
+const STATE_STATUS_LATERAL = stateStatusLateral("e", "state");
+const progressLateral = (alias = "e", out = "progress") => `
   LEFT JOIN LATERAL (
     SELECT jsonb_build_object(
       'runId', max(latest.entity_id),
@@ -61,16 +62,16 @@ const PROGRESS_LATERAL = `
       FROM (
         SELECT chunk.entity_id, chunk.payload, chunk.seq
         FROM madarch_events chunk
-        WHERE e.topic = 'operation.receipt' AND e.payload->>'operation' = 'fill.run'
-          AND chunk.workspace_id = e.workspace_id AND chunk.topic = 'fill.chunk.completed'
-          AND chunk.audit#>>'{causedBy,eventId}' = e.id
+        WHERE ${alias}.topic = 'operation.receipt' AND ${alias}.payload->>'operation' = 'fill.run'
+          AND chunk.workspace_id = ${alias}.workspace_id AND chunk.topic = 'fill.chunk.completed'
+          AND chunk.audit#>>'{causedBy,eventId}' = ${alias}.id
           AND ($10::timestamptz IS NULL OR chunk.occurred_at <= $10)
         UNION ALL
         SELECT chunk.entity_id, chunk.payload, chunk.seq
         FROM madarch_events chunk
-        WHERE $14 = 'changes' AND e.topic = 'fill.chunk.completed'
-          AND chunk.workspace_id = e.workspace_id AND chunk.topic = 'fill.chunk.completed'
-          AND chunk.entity_id = e.entity_id AND chunk.seq <= e.seq
+        WHERE $14 = 'changes' AND ${alias}.topic = 'fill.chunk.completed'
+          AND chunk.workspace_id = ${alias}.workspace_id AND chunk.topic = 'fill.chunk.completed'
+          AND chunk.entity_id = ${alias}.entity_id AND chunk.seq <= ${alias}.seq
           AND ($10::timestamptz IS NULL OR chunk.occurred_at <= $10)
       ) chunk
       WHERE jsonb_typeof(chunk.payload->'processed') = 'number'
@@ -78,67 +79,82 @@ const PROGRESS_LATERAL = `
       ORDER BY NULLIF(chunk.payload->>'producerId', ''), chunk.entity_id, chunk.seq DESC
     ) latest
     HAVING count(*) > 0
-  ) progress ON TRUE`;
-const categoryFilter = (withProgress: boolean) => `
+  ) ${out} ON TRUE`;
+const PROGRESS_LATERAL = progressLateral("e", "progress");
+const categoryFilter = (withProgress: boolean, a = "e", st = "state", pr = "progress") => `
     AND CASE $14::text
-      WHEN 'runs' THEN COALESCE(e.audit->>'runId', e.payload->>'runId'${withProgress ? ", progress.value->>'runId'" : ""}) IS NOT NULL
-      WHEN 'errors' THEN state.result IN (${errors})
-      WHEN 'technical' THEN state.operation = 'read' OR state.graph_write OR e.topic = 'fill.chunk.completed'
-        OR (e.topic = 'operation.receipt' AND e.audit->>'via' = 'system')
-        OR state.initialization
+      WHEN 'runs' THEN COALESCE(${a}.audit->>'runId', ${a}.payload->>'runId'${withProgress ? `, ${pr}.value->>'runId'` : ""}) IS NOT NULL
+      WHEN 'errors' THEN ${st}.result IN (${errors})
+      WHEN 'technical' THEN ${st}.operation = 'read' OR ${st}.graph_write OR ${a}.topic = 'fill.chunk.completed'
+        OR (${a}.topic = 'operation.receipt' AND ${a}.audit->>'via' = 'system')
+        OR ${st}.initialization
       WHEN 'changes' THEN
-        state.operation <> 'read' AND NOT state.graph_write
-        AND (NOT state.initialization OR state.result IN (${errors}))
-        AND ((e.topic <> 'operation.receipt'
-          OR e.audit->>'via' IS DISTINCT FROM 'system')
-          OR state.result IN (${errors}))
-        AND (e.topic <> 'fill.chunk.completed' OR (NOT EXISTS (
+        ${st}.operation <> 'read' AND NOT ${st}.graph_write
+        AND (NOT ${st}.initialization OR ${st}.result IN (${errors}))
+        AND ((${a}.topic <> 'operation.receipt'
+          OR ${a}.audit->>'via' IS DISTINCT FROM 'system')
+          OR ${st}.result IN (${errors}))
+        AND (${a}.topic <> 'fill.chunk.completed' OR (NOT EXISTS (
           SELECT 1 FROM madarch_events receipt
-          WHERE receipt.workspace_id = e.workspace_id AND receipt.id = e.audit#>>'{causedBy,eventId}'
+          WHERE receipt.workspace_id = ${a}.workspace_id AND receipt.id = ${a}.audit#>>'{causedBy,eventId}'
             AND receipt.topic = 'operation.receipt' AND receipt.payload->>'operation' = 'fill.run'
             AND ($10::timestamptz IS NULL OR receipt.occurred_at <= $10)
         ) AND NOT EXISTS (
           SELECT 1 FROM madarch_events newer
-          WHERE newer.workspace_id = e.workspace_id AND newer.topic = 'fill.chunk.completed'
-            AND newer.entity_id = e.entity_id AND newer.seq > e.seq
+          WHERE newer.workspace_id = ${a}.workspace_id AND newer.topic = 'fill.chunk.completed'
+            AND newer.entity_id = ${a}.entity_id AND newer.seq > ${a}.seq
             AND ($10::timestamptz IS NULL OR newer.occurred_at <= $10)
         )))
       ELSE TRUE
     END`;
+const matchPredicates = (withProgress: boolean, a = "e", st = "state", pr = "progress") => `
+    ($2::text IS NULL OR ${a}.topic = $2)
+    AND ($3::text IS NULL OR ${a}.entity_type = $3)
+    AND ($4::text IS NULL OR ${a}.entity_id = $4)
+    AND ($5::text IS NULL OR concat_ws(' ', ${a}.topic, ${a}.summary, ${a}.entity_type, ${a}.entity_id,
+          ${a}.id, ${a}.actor, ${a}.audit#>>'{actor,name}', ${a}.audit#>>'{actor,id}', ${a}.audit->>'via',
+          (SELECT string_agg(v #>> '{}', ' ') FROM jsonb_path_query(${a}.payload,
+            '$.** ? (@.type() == "string" || @.type() == "number" || @.type() == "boolean")') AS v)) ILIKE $5 ESCAPE '\\')
+    AND ($6::timestamptz IS NULL OR ${a}.occurred_at >= $6)
+    AND ($8::text IS NULL OR ${a}.id = $8)
+    AND ($10::timestamptz IS NULL OR ${a}.occurred_at <= $10)
+    AND ($11::text IS NULL OR $11 IN (${a}.actor, ${a}.audit#>>'{actor,id}', ${a}.audit#>>'{actor,name}'))
+    AND ($12::text IS NULL OR ${a}.audit->>'via' = $12)
+    AND ($13::text IS NULL OR ${st}.result = $13)
+    AND ($17::text IS NULL OR ${st}.operation = $17)
+    AND ($15::text IS NULL OR $15 IN (${a}.entity_id, ${a}.audit->>'runId', ${a}.payload->>'runId'${withProgress ? `, ${pr}.value->>'runId'` : ""}))
+    AND ($16::text IS NULL OR (${a}.created_xid IS NOT NULL
+      AND ${a}.created_xid >= pg_snapshot_xmin($16::text::pg_snapshot)
+      AND NOT pg_visible_in_snapshot(${a}.created_xid, $16::text::pg_snapshot)))${categoryFilter(withProgress, a, st, pr)}`;
 const selWhere = (withProgress: boolean) => `
   WHERE e.workspace_id = $1
-    AND ($2::text IS NULL OR e.topic = $2)
-    AND ($3::text IS NULL OR e.entity_type = $3)
-    AND ($4::text IS NULL OR e.entity_id = $4)
-    AND ($5::text IS NULL OR concat_ws(' ', e.topic, e.summary, e.entity_type, e.entity_id,
-          e.id, e.actor, e.audit#>>'{actor,name}', e.audit#>>'{actor,id}', e.audit->>'via',
-          (SELECT string_agg(v #>> '{}', ' ') FROM jsonb_path_query(e.payload,
-            '$.** ? (@.type() == "string" || @.type() == "number" || @.type() == "boolean")') AS v)) ILIKE $5 ESCAPE '\\')
-    AND ($6::timestamptz IS NULL OR e.occurred_at >= $6)
     AND ($7::bigint IS NULL OR e.seq < $7)
-    AND ($8::text IS NULL OR e.id = $8)
-    AND ($10::timestamptz IS NULL OR e.occurred_at <= $10)
-    AND ($11::text IS NULL OR $11 IN (e.actor, e.audit#>>'{actor,id}', e.audit#>>'{actor,name}'))
-    AND ($12::text IS NULL OR e.audit->>'via' = $12)
-    AND ($13::text IS NULL OR state.result = $13)
-    AND ($17::text IS NULL OR state.operation = $17)
-    AND ($15::text IS NULL OR $15 IN (e.entity_id, e.audit->>'runId', e.payload->>'runId'${withProgress ? ", progress.value->>'runId'" : ""}))
-    AND ($16::text IS NULL OR (e.created_xid IS NOT NULL
-      AND e.created_xid >= pg_snapshot_xmin($16::text::pg_snapshot)
-      AND NOT pg_visible_in_snapshot(e.created_xid, $16::text::pg_snapshot)))${categoryFilter(withProgress)}`;
+    AND ${matchPredicates(withProgress)}`;
+const selGroupedWhere = (withProgress: boolean) => `
+  WHERE e.workspace_id = $1
+    AND ($7::bigint IS NULL OR e.seq < $7)
+    AND (
+      (e.group_id IS NULL AND ${matchPredicates(withProgress)})
+      OR (e.group_id IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM madarch_events other
+          WHERE other.workspace_id = e.workspace_id
+            AND other.group_id = e.group_id
+            AND other.id <> e.id
+            AND (other.is_primary > e.is_primary OR (other.is_primary = e.is_primary AND other.seq > e.seq))
+        )
+        AND EXISTS (
+          SELECT 1 FROM madarch_events m${stateStatusLateral("m", "m_state")}${withProgress ? progressLateral("m", "m_progress") : ""}
+          WHERE m.workspace_id = e.workspace_id
+            AND m.group_id = e.group_id
+            AND ${matchPredicates(withProgress, "m", "m_state", "m_progress")}
+        ))
+    )`;
 const SEL = `${SEL_HEAD}
   FROM madarch_events e${STATE_STATUS_LATERAL}${PROGRESS_LATERAL}${selWhere(true)}
   ORDER BY e.seq DESC LIMIT $9`;
-const GROUP_REP_FILTER = `
-    AND (e.group_id IS NULL OR NOT EXISTS (
-      SELECT 1 FROM madarch_events other
-      WHERE other.workspace_id = e.workspace_id
-        AND other.group_id = e.group_id
-        AND other.id <> e.id
-        AND (other.is_primary > e.is_primary OR (other.is_primary = e.is_primary AND other.seq > e.seq))
-    ))`;
 const SEL_GROUPED = `${SEL_HEAD}
-  FROM madarch_events e${STATE_STATUS_LATERAL}${PROGRESS_LATERAL}${selWhere(true)}${GROUP_REP_FILTER}
+  FROM madarch_events e${STATE_STATUS_LATERAL}${PROGRESS_LATERAL}${selGroupedWhere(true)}
   ORDER BY e.seq DESC LIMIT $9`;
 const SEL_GROUP_MEMBERS = `
   SELECT e.seq::text AS seq, e.id, e.workspace_id AS "workspaceId", e.topic,
@@ -154,7 +170,7 @@ const SEL_COUNT = `SELECT count(*)::int AS "totalCount"
   FROM madarch_events e${STATE_STATUS_LATERAL}${selWhere(false)}
     AND $9::int >= 0`;
 const SEL_GROUPED_COUNT = `SELECT count(*)::int AS "totalCount"
-  FROM madarch_events e${STATE_STATUS_LATERAL}${selWhere(false)}${GROUP_REP_FILTER}
+  FROM madarch_events e${STATE_STATUS_LATERAL}${selGroupedWhere(false)}
     AND $9::int >= 0`;
 const SEL_COUNT_PROGRESS = `SELECT count(*)::int AS "totalCount"
   FROM madarch_events e${STATE_STATUS_LATERAL}${PROGRESS_LATERAL}${selWhere(true)}

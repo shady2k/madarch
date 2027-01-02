@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { withStorage } from "./pg-helpers.ts";
 
-void test("PostgreSQL event log groups Changes by groupId, paginates by group, and keeps All flat", async () => {
+void test("PostgreSQL event log groups Changes by groupId, matches nested filters, paginates by group, and keeps All flat", async () => {
   await withStorage("pg-event-groups", 1, async (svc) => {
     const log = svc.eventLog;
     assert.ok(log);
@@ -17,7 +17,7 @@ void test("PostgreSQL event log groups Changes by groupId, paginates by group, a
           topic: "entity.created",
           entityType: "statement",
           entityId: "st-1",
-          summary: "ST-001",
+          summary: "ST-001-UNIQUE",
           groupId: "grp:test1",
         },
         {
@@ -51,6 +51,27 @@ void test("PostgreSQL event log groups Changes by groupId, paginates by group, a
         rep.groupEvents?.map((m) => m.id),
         ["s1", "l1"],
       );
+
+      // Search matching only a nested fact MUST still return the group with its primary objective
+      const byNestedSearch = await log.list({
+        workspaceId: ws,
+        category: "changes",
+        search: "ST-001-UNIQUE",
+        limit: 50,
+      });
+      assert.equal(byNestedSearch.total, 1);
+      assert.equal(byNestedSearch.items.length, 1);
+      assert.equal(byNestedSearch.items[0]?.id, "e1");
+      assert.deepEqual(
+        byNestedSearch.items[0]?.groupEvents?.map((m) => m.id),
+        ["s1", "l1"],
+      );
+
+      // Filter matching only a nested entityType MUST still return the group with its primary objective
+      const byNestedType = await log.list({ workspaceId: ws, category: "changes", entityType: "statement", limit: 50 });
+      assert.equal(byNestedType.total, 1);
+      assert.equal(byNestedType.items.length, 1);
+      assert.equal(byNestedType.items[0]?.id, "e1");
 
       const p1 = await log.list({ workspaceId: ws, category: "changes", limit: 2 });
       assert.equal(p1.total, 3);
