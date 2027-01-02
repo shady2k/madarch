@@ -106,8 +106,6 @@ packages/contracts/storage/src/index.ts	strict-typing/unknown	643ae024ef7d88d40b
 packages/contracts/storage/src/index.ts	strict-typing/unknown	643ae024ef7d88d40b1a753e
 packages/contracts/storage/src/index.ts	strict-typing/unknown	8a812fc0b04cd1b39355315c
 packages/contracts/storage/src/index.ts	strict-typing/unknown	8a812fc0b04cd1b39355315c
-packages/contracts/ui/src/collection-counts.ts	strict-typing/string-invoke	bf3366e20a413b18bb948ee6
-packages/contracts/ui/src/collection-counts.ts	strict-typing/string-operation-filter	bc312cc934ceeaf20200d892
 packages/contracts/ui/src/components.ts	strict-typing/unknown	d60cc00b26d0dbcec40fd4ca
 packages/contracts/ui/src/helpers.ts	strict-typing/unknown	2ebbf7b69226be11622ac51c
 packages/contracts/ui/src/helpers.ts	strict-typing/unknown	98d3cf70e28a0c84e9b9b43a
