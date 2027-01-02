@@ -77,12 +77,7 @@ async function resolveEntries(
   return { display, freshFields, staleFields };
 }
 
-async function safeInvoke(
-  ctx: UiComponentContext,
-  name: string,
-  input: Readonly<Record<string, unknown>>,
-  signal: AbortSignal,
-): Promise<unknown> {
+async function safeInvoke(ctx: UiComponentContext, name: string, input: JsonObject, signal: AbortSignal) {
   try {
     return await ctx.invoke(name, input, signal);
   } catch {
@@ -142,7 +137,7 @@ export async function loadObjectTranslation(
   prefix: string,
   refId: string,
   rawEntity: JsonObject,
-  rawSchema: Readonly<Record<string, unknown>>,
+  rawSchema: JsonObject,
   readingLang: string | undefined,
   signal: AbortSignal,
 ): Promise<{
