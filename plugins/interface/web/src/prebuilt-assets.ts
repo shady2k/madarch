@@ -42,6 +42,8 @@ export function nativeEntryPath(entry: string): string {
     return entry;
   }
 }
+export const EMPTY_PAGE_SOURCE = "export default undefined;\n";
+export const EMPTY_PAGE_HASH = contentHash(EMPTY_PAGE_SOURCE);
 export const jsBlob = (code: string): Blob => new Blob([code], { type: "text/javascript; charset=utf-8" });
 export function uiModuleId(mod: UiModule): string {
   if (mod.slot === "object-extension") return mod.extensionId;

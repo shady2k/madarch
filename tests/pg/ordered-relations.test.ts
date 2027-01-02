@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { expect, test } from "bun:test";
 import { graph, type Graph } from "../../packages/contracts/graph/src/index.ts";
 import { createKernel } from "../../packages/kernel/src/bootstrap.ts";
@@ -24,7 +25,8 @@ const group = { fromId: "parent", relationType: "contains" };
 const scope = () => ({ graphId: crypto.randomUUID(), subject: "fixture", revision: "1" });
 const node = (id: string) => ({ kind: "node", value: { id, entityType: id === "parent" ? "container" : "item" } });
 const edge = (id: string) => ({ ...group, id, toId: id, active: true });
-const positionOf = (value: unknown) => (value as { value: { position: string } }).value.position;
+const positionReply = z.object({ value: z.object({ position: z.string() }) });
+const positionOf = (value: Parameters<typeof positionReply.parse>[0]) => positionReply.parse(value).value.position;
 const committed = { outcome: "committed" } as const;
 
 test("ordered writes serialize on PostgreSQL and include hidden neighbors without rewriting them", async () => {

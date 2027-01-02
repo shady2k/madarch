@@ -12,6 +12,16 @@
     "@madarch/contract-i18n": "workspace:*"
   },
   "madarch": {
-    "id": "ui-shell"
+    "id": "ui-shell",
+    "locales": {
+      "ru": {
+        "title": "Каркас приложения",
+        "description": "Компонент интерфейса «Каркас приложения»."
+      },
+      "en": {
+        "title": "Shell",
+        "description": "Interface component for shell."
+      }
+    }
   }
 }

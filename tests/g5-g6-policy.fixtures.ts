@@ -1,3 +1,4 @@
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import { checkG5Integrity } from "../gates/g5.ts";
 import { runG6 } from "../gates/g6.ts";
 import * as H from "./harness.ts";
@@ -109,26 +110,33 @@ function runClosedDepPairs(): number {
     0,
   );
 }
-const numPaths = (o: Record<string, unknown>, pfx: string[] = []): string[][] =>
+const numPaths = (o: GraphRow, pfx: string[] = []): string[][] =>
   Object.entries(o).flatMap(([k, v]) =>
     typeof v === "number"
       ? [[...pfx, k]]
       : v && typeof v === "object" && !Array.isArray(v)
-        ? numPaths(v as Record<string, unknown>, [...pfx, k])
+        ? numPaths(v, [...pfx, k])
         : [],
   );
-function patchNum(o: Record<string, unknown>, ks: string[], d: number): string {
-  const c = structuredClone(o);
-  let cur: Record<string, unknown> = c;
-  for (const k of ks.slice(0, -1)) cur = cur[k] as Record<string, unknown>;
-  const last = ks[ks.length - 1] ?? "";
-  cur[last] = Math.max(0, (cur[last] as number) + d);
-  return `${JSON.stringify(c, null, 2)}\n`;
+function patchLimits(o: GraphRow, ks: readonly string[], d: number): GraphRow {
+  const [key, ...tail] = ks;
+  if (key === undefined) throw new Error("Expected a numeric limits path");
+  const value = o[key];
+  const replacement =
+    tail.length === 0
+      ? typeof value === "number"
+        ? Math.max(0, value + d)
+        : value
+      : patchLimits(graphRow.parse(value), tail, d);
+  return { ...o, [key]: replacement };
+}
+function patch(limits: GraphRow, keys: string[], delta: number): string {
+  return `${JSON.stringify(patchLimits(limits, keys, delta), null, 2)}\n`;
 }
 function runG5PolicyPairs(): number {
   const L = "gates/limits.json";
   const base = H.copyBase({ "gates/g5.ts": "// b\n", "gates/policy.ts": "// p\n", "tests/run-fixtures.ts": "// f\n" });
-  const lim = JSON.parse(base[L] ?? "{}") as Record<string, unknown>;
+  const lim = graphRow.parse(JSON.parse(base[L] ?? "{}"));
   const cases: Array<[Record<string, string>, string, string, Record<string, string>?]> = [
     [{ "gates/rogue.ts": "export const x = 1;\n" }, "G5/trust-contour", "gates/rogue.ts"],
     [{ "gates/policy.ts": "// tampered\n" }, "G5/trust-contour", "gates/policy.ts"],
@@ -151,9 +159,9 @@ function runG5PolicyPairs(): number {
     for (const ks of numPaths(lim)) {
       const key = ks.join(".");
       pairs += H.runPair(
-        () => H.withTempDir({ ...base, [L]: patchNum(lim, ks, -1) }, (h) => H.assertPass(checkG5Integrity(bd, h), key)),
+        () => H.withTempDir({ ...base, [L]: patch(lim, ks, -1) }, (h) => H.assertPass(checkG5Integrity(bd, h), key)),
         () =>
-          H.withTempDir({ ...base, [L]: patchNum(lim, ks, 1) }, (h) => {
+          H.withTempDir({ ...base, [L]: patch(lim, ks, 1) }, (h) => {
             const vs = checkG5Integrity(bd, h);
             if (!vs.some((v) => v.rule === "G5/limit-raised" && v.file === L && v.line === 1 && v.message === key))
               throw new Error(`Expected G5/limit-raised ${key}: ${JSON.stringify(vs)}`);

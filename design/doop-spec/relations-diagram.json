@@ -1,0 +1,52 @@
+{
+  "screenId": "relations-diagram",
+  "canvasId": "2Mw4H2grE_",
+  "fixtures": [
+    {
+      "id": "role-relations",
+      "route": "/#object/org.role/{role}",
+      "frameIds": [],
+      "actions": [
+        {
+          "name": "Движок схемы:",
+          "role": "button",
+          "prefix": true,
+          "optional": true,
+          "selector": "[data-testid='diagram-engine-menu']:visible"
+        },
+        {
+          "name": "LikeC4",
+          "waitFor": ".dg-zoom-box svg",
+          "selector": "[data-testid='diagram-engine-switch-likec4']:visible, [data-testid='diagram-engine-menu-likec4']:visible"
+        },
+        {
+          "name": "Движок схемы:",
+          "role": "button",
+          "prefix": true,
+          "optional": true,
+          "selector": "[data-testid='diagram-engine-menu']:visible"
+        },
+        {
+          "name": "Mermaid",
+          "waitFor": ".dg-zoom-box svg",
+          "selector": "[data-testid='diagram-engine-switch-mermaid']:visible, [data-testid='diagram-engine-menu-mermaid']:visible"
+        },
+        {
+          "name": "Движок схемы:",
+          "role": "button",
+          "prefix": true,
+          "optional": true,
+          "selector": "[data-testid='diagram-engine-menu']:visible"
+        },
+        {
+          "name": "Archify",
+          "waitFor": "svg:has(path, text, polygon, rect)",
+          "withinFrame": "iframe[title='Archify']",
+          "selector": "[data-testid='diagram-engine-switch-archify']:visible, [data-testid='diagram-engine-menu-archify']:visible"
+        }
+      ],
+      "ready": ".ui-object-page:has([data-around-group][data-around-count='2']) [data-around-diagram='1'] [data-testid='diagram-engine-switch']:visible, .ui-object-page:has([data-around-group][data-around-count='2']) [data-around-diagram='1'] [data-testid='diagram-engine-menu']:visible"
+    }
+  ],
+  "frames": []
+}

@@ -114,7 +114,7 @@ void test("presets write foreign facts only through owner operations", () => {
 });
 
 void test("preset ownership gate catches direct, bracket and aliased graph writes", () => {
-  const file = path.join(presetRoot, "dev-workspace/src/negative.ts");
+  const file = path.join(presetRoot, "tracker/src/negative.ts");
   const code = [
     'import type { Graph } from "@madarch/contract-graph";',
     "declare const backend: Graph, invoke: (name: string) => void;",

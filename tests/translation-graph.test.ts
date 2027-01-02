@@ -1,8 +1,10 @@
+import type { GraphRow } from "../packages/contracts/graph/src/index.ts";
+import type { TranslationOptions } from "../plugins/platform/translation/src/types.ts";
 import { expect, test } from "bun:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createTranslation, translation } from "../plugins/platform/translation/src/index.ts";
 
-type Opts = Extract<Parameters<typeof createTranslation>[0], { readonly ai: unknown }>;
+type Opts = TranslationOptions;
 type Svc = NonNullable<typeof translation.type>;
 type Port = NonNullable<Opts["graph"]>;
 type Rec = NonNullable<Awaited<ReturnType<Port["readRecord"]>>>;
@@ -66,12 +68,7 @@ function makePrefixAi(prefix: string, isEnabled: () => boolean) {
   };
 }
 
-const rec = (
-  entityId: string,
-  fields: Record<string, unknown>,
-  translatableFields?: readonly string[],
-  sourceVersion = 1,
-): Rec => ({
+const rec = (entityId: string, fields: GraphRow, translatableFields?: readonly string[], sourceVersion = 1): Rec => ({
   entityId,
   sourceLang: "en",
   sourceVersion,

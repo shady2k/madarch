@@ -1,0 +1,52 @@
+name: Doop screen contracts
+
+on:
+  pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
+    paths:
+      - ".github/workflows/doop-screen.yml"
+      - "apps/**"
+      - "catalog/**"
+      - "design/**"
+      - "packages/**"
+      - "plugins/**"
+      - "test-support/app-server.ts"
+      - "tools/doop-sync/**"
+      - "package.json"
+      - "bun.lock"
+
+permissions:
+  contents: read
+
+jobs:
+  doop-screen:
+    if: ${{ !github.event.pull_request.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: madarch
+          POSTGRES_PASSWORD: madarch_test_password
+          POSTGRES_DB: madarch_test
+        ports:
+          - 5432:5432
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with: { bun-version: 1.4.5 }
+      - run: bun install --frozen-lockfile --registry https://registry.npmjs.org
+      - run: bun node_modules/playwright-core/cli.js install --with-deps chromium
+      - run: bun run build
+      - name: Check all Doop screens
+        env:
+          MADARCH_TEST_PG_URL: postgres://madarch:madarch_test_password@127.0.0.1:5432/madarch_test
+        run: bun run check:doop-screen > doop-screen-report.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: doop-screen-report
+          path: doop-screen-report.json

@@ -1,8 +1,9 @@
+import { templateConfigureOperation } from "@madarch/contract-workspace-state";
 import { useEffect, useState } from "react";
 import type { UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
-export type SettingsSectionId = "interface" | "space" | "navigation" | "pairing" | "plugins" | "catalogs";
+export type SettingsSectionId = "interface" | "space" | "navigation" | "pairing" | "plugins" | "catalogs" | "ai-agent";
 export type SettingsGroupId = "personal" | "admin";
 
 export interface SettingsSectionMeta {
@@ -20,6 +21,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSectionMeta[] = [
     icon: "sliders-horizontal",
     label: () => t("interface"),
     description: () => t("section-interface-desc"),
+  },
+  {
+    id: "ai-agent",
+    group: "admin",
+    icon: "bot",
+    label: () => t("ai-agent"),
+    description: () => t("ai-agent-desc"),
   },
   {
     id: "space",
@@ -62,7 +70,9 @@ const SECTION_IDS = new Set<string>(SETTINGS_SECTIONS.map((s) => s.id));
 
 const ADMIN_OPS = new Set<string>([
   "workspace.update-settings",
-  "template.configure",
+  "workspace.rename",
+  "workspace.delete",
+  templateConfigureOperation.name,
   "pairing.approve",
   "pairing.reject",
   "pairing.clients",

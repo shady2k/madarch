@@ -1,7 +1,45 @@
+import { browserWorkspaceCalls, browserWorkspaceOps as ops } from "../../test-support/browser-workspace-operations.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PG_URL } from "./pg-helpers.ts";
 import { launchCdpPage, startBrowserServer } from "../ui-browser-cdp.test.ts";
+
+void test("creating a PostgreSQL workspace opens source onboarding", { timeout: 60_000 }, async () => {
+  const server = await startBrowserServer(PG_URL);
+  try {
+    const page = await launchCdpPage();
+    try {
+      await page.navigate(server.url);
+      await page.waitFor(`location.origin === ${JSON.stringify(server.url)}`);
+      await page.evalJs('localStorage.setItem("madarch.language", "ru"); void 0');
+      await page.navigate(server.url);
+      const login = `document.querySelector('[data-testid="owner-login"] button')`;
+      await page.waitFor(`Boolean(${login})`);
+      await page.evalJs(`(${login}).click()`);
+      const template = `document.querySelector('[data-testid="onboarding-template"]')`;
+      await page.waitFor(`Boolean(${template})`);
+      await page.evalJs(`(${template}).focus()`);
+      await page.pressKey("Enter");
+      const product = `document.querySelector('[data-testid="onboarding-template-product-management"]')`;
+      await page.waitFor(`Boolean(${product})`);
+      await page.evalJs(`(${product}).click()`);
+      await page.waitFor(`(${template}).getAttribute('aria-label').includes('Система управления продуктом')`);
+      const tabs = `[...document.querySelectorAll('[role="tab"]')].filter(tab => tab.textContent.trim() === 'Начало работы')`;
+      await page.waitFor(`(${tabs}).length === 1`);
+      await page.evalJs(`(${template}).closest('form').querySelector('[type="submit"]').click()`);
+      await page.waitFor(
+        `location.hash === '#onboarding' && Boolean(document.querySelector('[data-testid="onboarding-source-type"]'))`,
+        40_000,
+      );
+      await page.waitFor(`(${tabs}).some(tab => tab.getAttribute('aria-selected') === 'true')`);
+      assert.equal(await page.evalJs<number>(`(${tabs}).length`), 1);
+    } finally {
+      await page.close();
+    }
+  } finally {
+    await server.stop();
+  }
+});
 
 async function verifyWidths(page: Awaited<ReturnType<typeof launchCdpPage>>, guide: string) {
   for (const width of [1284, 390]) {
@@ -28,7 +66,7 @@ async function verifySearch(page: Awaited<ReturnType<typeof launchCdpPage>>) {
 void test("empty workspace guide and pinned empty type on desktop and mobile", { timeout: 60_000 }, async () => {
   const server = await startBrowserServer(PG_URL);
   try {
-    await server.invoke("workspace.create", {
+    await browserWorkspaceCalls(server)(ops.create, {
       name: "Empty workspace",
       template: "product-management",
       plugins: ["person"],
@@ -51,7 +89,11 @@ void test("empty workspace guide and pinned empty type on desktop and mobile", {
       assert.equal(await page.evalJs(`Boolean((${people}).querySelector('.nav-count'))`), false);
       await page.evalJs(`location.hash = ""`);
       await page.waitFor(`Boolean(${guide})`);
-      await server.invoke("person.create", { uid: "ada", name: "Ada Example", requestId: "person-first" });
+      await browserWorkspaceCalls(server)(ops.person.create, {
+        uid: "ada",
+        name: "Ada Example",
+        requestId: "person-first",
+      });
       await page.waitFor(`!(${guide})`);
     } finally {
       await page.close();
@@ -64,7 +106,7 @@ void test("empty workspace guide and pinned empty type on desktop and mobile", {
 void test("two PostgreSQL home tabs stay idle and receive the first record", { timeout: 120_000 }, async () => {
   const server = await startBrowserServer(PG_URL);
   try {
-    await server.invoke("workspace.create", {
+    await browserWorkspaceCalls(server)(ops.create, {
       name: "Live workspace",
       template: "product-management",
       plugins: ["person"],
@@ -99,6 +141,10 @@ async function verifyLiveTabs(
   const before = await Promise.all(tabs.map((tab) => tab.evalJs<number>(reads)));
   await new Promise((resolve) => setTimeout(resolve, 60_000));
   assert.deepEqual(await Promise.all(tabs.map((tab) => tab.evalJs<number>(reads))), before);
-  await server.invoke("person.create", { uid: "first", name: "First Person", requestId: "live-first" });
+  await browserWorkspaceCalls(server)(ops.person.create, {
+    uid: "first",
+    name: "First Person",
+    requestId: "live-first",
+  });
   await Promise.all(tabs.map((tab) => tab.waitFor(`!(${guide})`)));
 }

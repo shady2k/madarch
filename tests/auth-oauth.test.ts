@@ -1,3 +1,5 @@
+import type { Plugin } from "../packages/plugin-api/src/index.ts";
+import { MemoryStore } from "./oauth-fixture.ts";
 import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
@@ -63,7 +65,7 @@ function memRotate(st: Mem, i: A.OAuthRotateStoreInput) {
 }
 function memoryOAuthStore() {
   const st = newMem();
-  const store = {
+  const store: A.AuthStore = Object.assign(new MemoryStore(), {
     registerOAuthClient: (i: Parameters<A.AuthStore["registerOAuthClient"]>[0]) => {
       const c: A.OAuthClient = { id: crypto.randomUUID(), ...i, createdAt: new Date().toISOString() };
       return Promise.resolve((st.clients.set(c.id, c), c));
@@ -82,10 +84,10 @@ function memoryOAuthStore() {
       const t = st.access.get(h) ?? st.refresh.get(h);
       return Promise.resolve(t?.clientId === cid ? revokeAll(st, t.grantId) : false);
     },
-  } as unknown as A.AuthStore;
-  const plugin = {
+  });
+  const plugin: Plugin = {
     manifest: { version: "0.1.0", id: "mem-auth-store", requires: [], provides: [authStore] },
-    setup: (ctx: { provide: (t: typeof authStore, v: A.AuthStore) => unknown }) => void ctx.provide(authStore, store),
+    setup: (ctx) => void ctx.provide(authStore, store),
   };
   return { plugin, hashes: [...st.codes.keys(), ...st.access.keys(), ...st.refresh.keys()] };
 }

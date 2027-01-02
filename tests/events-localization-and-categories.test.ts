@@ -1,3 +1,5 @@
+import { eventsCatalogOperation } from "../packages/contracts/graph/src/operations.ts";
+import PageLoadingPlugin from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -13,12 +15,19 @@ import FilterBarPlugin from "../plugins/ui/filter-bar/src/browser.tsx";
 import IconPlugin from "../plugins/ui/icon/src/browser.tsx";
 import InputPlugin from "../plugins/ui/input/src/browser.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import TabsPlugin from "../plugins/ui/tabs/src/browser.tsx";
 import TableView from "../plugins/ui/table/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
+import DialogPlugin from "../plugins/ui/dialog/src/browser.tsx";
+import SegmentedChoicePlugin from "../plugins/ui/segmented-choice/src/browser.tsx";
+import ViewDescriptionPlugin from "../plugins/ui/view-description/src/browser.tsx";
+import ViewInspectorPlugin from "../plugins/ui/view-inspector/src/browser.tsx";
+import ViewOptionsPlugin from "../plugins/ui/view-options/src/browser.tsx";
+import ViewSelectorPlugin from "../plugins/ui/view-selector/src/browser.tsx";
+import ViewToolsPlugin from "../plugins/ui/view-tools/src/browser.tsx";
 import Disclosure from "../plugins/ui/disclosure/src/browser.tsx";
 import Form from "../plugins/ui/form/src/browser.tsx";
-import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
-import { receiptResponseLabel, outcomeLabel } from "../plugins/page/logs/src/messages.ts";
+import { receiptResponseLabel, receiptValidationIssues, outcomeLabel } from "../plugins/page/logs/src/messages.ts";
 import EventsView from "../plugins/page/logs/src/events.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
@@ -33,11 +42,19 @@ const lookup = createComponentLookup(
     ["ui.icon", { render: IconPlugin, framework: "react" }],
     ["ui.input", { render: InputPlugin, framework: "react" }],
     ["ui.collection-view", { render: CollectionView, framework: "react" }],
+    ["ui.tabs", { render: TabsPlugin, framework: "react" }],
     ["ui.table", { render: TableView, framework: "react" }],
     ["ui.page-header", { render: PageHeaderPlugin, framework: "react" }],
+    ["ui.dialog", { render: DialogPlugin, framework: "react" }],
+    ["ui.segmented-choice", { render: SegmentedChoicePlugin, framework: "react" }],
+    ["ui.view-description", { render: ViewDescriptionPlugin, framework: "react" }],
+    ["ui.view-inspector", { render: ViewInspectorPlugin, framework: "react" }],
+    ["ui.view-options", { render: ViewOptionsPlugin, framework: "react" }],
+    ["ui.view-selector", { render: ViewSelectorPlugin, framework: "react" }],
+    ["ui.view-tools", { render: ViewToolsPlugin, framework: "react" }],
     ["ui.disclosure", { render: Disclosure, framework: "react" }],
     ["ui.field-label", { render: Form, framework: "react" }],
-    ["ui.skeleton", { render: SkeletonPlugin, framework: "react" }],
+    ["ui.page-loading", { render: PageLoadingPlugin, framework: "react" }],
   ]),
 );
 
@@ -85,7 +102,7 @@ const ITEMS = [
     summary: "translation.run (committed)",
     audit: { actor: { kind: "automation", id: "automation-1", name: "automation" }, via: "automation:manual" },
     occurredAt: "2026-12-23T10:00:00Z",
-    payload: { operation: "translation.run", outcome: "committed", actorId: "local" },
+    payload: { operation: "translation.run", mode: "write", outcome: "committed", actorId: "local" },
   },
   {
     seq: 2,
@@ -96,7 +113,7 @@ const ITEMS = [
     actor: "local",
     summary: "translation.run (failed)",
     occurredAt: "2026-12-23T10:01:00Z",
-    payload: { operation: "translation.run", outcome: "failed", actorId: "local" },
+    payload: { operation: "translation.run", mode: "write", outcome: "failed", actorId: "local" },
   },
   {
     seq: 3,
@@ -107,7 +124,7 @@ const ITEMS = [
     actor: "local",
     summary: "fill.run (denied)",
     occurredAt: "2026-12-23T10:02:00Z",
-    payload: { operation: "fill.run", outcome: "denied", actorId: "local" },
+    payload: { operation: "fill.run", mode: "write", outcome: "denied", actorId: "local" },
   },
   {
     seq: 4,
@@ -165,7 +182,7 @@ const CATALOG = [
 const flush = () => new Promise((r) => setTimeout(r, 20));
 async function mount(): Promise<HTMLElement> {
   const invoke: UiComponentContext["invoke"] = (name, input) => {
-    if (name === "events.catalog") return Promise.resolve({ items: CATALOG });
+    if (name === eventsCatalogOperation.name) return Promise.resolve({ items: CATALOG });
     const { category } = input as { category: string };
     return Promise.resolve({
       items:
@@ -192,8 +209,16 @@ async function mount(): Promise<HTMLElement> {
   return el;
 }
 
+const openFilters = async (el: HTMLElement) => {
+  const btn = el.querySelector<HTMLElement>('[data-testid="view-tool-filters"]');
+  assert.ok(btn, "Expected Filters tool button");
+  await SharedReact.act(() => {
+    btn.click();
+  });
+};
+
 const clickByText = async (el: HTMLElement, re: RegExp) => {
-  const btn = [...el.querySelectorAll("button")].find((b) => re.test(b.textContent));
+  const btn = [...el.querySelectorAll<HTMLElement>("[role=tab]")].find((b) => re.test(b.textContent));
   assert.ok(btn, `Expected button matching ${String(re)}`);
   await SharedReact.act(() => {
     btn.click();
@@ -204,20 +229,22 @@ async function assertRussianFeed() {
   localStorage.setItem("madarch.language", "ru");
   await bootLocalization({});
   const ru = await mount();
-  assert.ok([...ru.querySelectorAll("label")].some((label) => label.textContent.trim() === "Автор"));
+  await openFilters(ru);
+  assert.ok([...ru.querySelectorAll("label")].some((label) => label.textContent.trim() === "Исполнитель"));
   assert.ok(ru.textContent.includes("Visible Task"));
-  assert.ok(ru.textContent.includes("Запуск перевода"));
-  assert.match(ru.querySelector('[data-variant="attention"]')?.textContent ?? "", /[!]Ошибка/i);
-  assert.match(ru.textContent, /Запуск заполнения.*отклонено/is);
+  assert.ok(ru.textContent.includes("Запись данных"));
+  const attention = [...ru.querySelectorAll('[data-variant="attention"]')].map((item) => item.textContent);
+  assert.ok(attention.some((text) => /Ошибка/i.test(text)));
+  assert.match(ru.textContent, /Запись данных.*отклонено/is);
   assert.ok(ru.textContent.includes("Операция"));
-  assert.ok(ru.textContent.includes("Запуск автоматизации"));
+  assert.ok(ru.textContent.includes("Автоматизация"));
   assert.ok(ru.textContent.includes("Локально"));
   assert.doesNotMatch(ru.textContent, /translation\.run \(committed\)/);
   assert.doesNotMatch(ru.textContent, /Запуск перевода \(выполнено\)/);
-  assert.match(ru.textContent, /Ручной запуск автоматизации/);
+  assert.match(ru.textContent, /вручную/);
   assert.doesNotMatch(ru.textContent, /operation\.receipt|automation:manual/);
   assert.doesNotMatch(ru.textContent, /automation\.run/);
-  await clickByText(ru, /^Только ошибки$/);
+  await clickByText(ru, /^Ошибки$/);
   assert.doesNotMatch(ru.textContent, /Visible Task/);
   await clickByText(ru, /^Все$/);
   assert.match(ru.textContent, /Visible Task/);
@@ -227,11 +254,12 @@ async function assertEnglishFeed() {
   localStorage.setItem("madarch.language", "en");
   await bootLocalization({});
   const en = await mount();
-  assert.ok([...en.querySelectorAll("label")].some((label) => label.textContent.trim() === "Author"));
-  assert.match(en.textContent, /Run translation.*failed/is);
-  assert.match(en.textContent, /Run fill.*denied/is);
+  await openFilters(en);
+  assert.ok([...en.querySelectorAll("label")].some((label) => label.textContent.trim() === "Executor"));
+  assert.match(en.textContent, /Write data.*error/is);
+  assert.match(en.textContent, /Write data.*denied/is);
   assert.ok(en.textContent.includes("Operation"));
-  assert.ok(en.textContent.includes("Automation run"));
+  assert.ok(en.textContent.includes("Automation"));
   assert.ok(en.textContent.includes("Local"));
   assert.doesNotMatch(en.textContent, /Run translation \(committed\)/);
 }
@@ -264,6 +292,66 @@ void test("client cancellation labels are localized in EN and RU", async () => {
       assert.equal(outcomeLabel("aborted"), expected);
       assert.equal(receiptResponseLabel(receipt), expected);
     }
+  } finally {
+    installLocalization(prior);
+  }
+});
+
+void test("event receipts surface only bounded validation issue summaries", () => {
+  const event = {
+    topic: "operation.receipt",
+    payload: {
+      response: {
+        kind: "validation",
+        issues: [
+          {
+            path: "$.requestId",
+            code: "required",
+            message: 'missing required field "requestId"',
+            fix: 'add the required field "requestId"',
+          },
+          { path: "", code: "type", message: "bad", fix: "fix" },
+          { path: "$.goal", code: "type", message: "x".repeat(500), fix: "fix it" },
+        ],
+      },
+    },
+  };
+  const issues = receiptValidationIssues(event);
+  assert.equal(issues.length, 2);
+  assert.equal(issues[0]?.path, "$.requestId");
+  assert.equal(issues[1]?.message.length, 240);
+  assert.deepEqual(receiptValidationIssues({ topic: "graph.supported", payload: event.payload }), []);
+  assert.deepEqual(
+    receiptValidationIssues({ topic: "operation.receipt", payload: { response: { kind: "denied", issues: [] } } }),
+    [],
+  );
+});
+
+void test("the evidence rollback summary is localized in Russian", async () => {
+  const prior = localization();
+  try {
+    await bootLocalization({});
+    localization()?.select("ru");
+    assert.deepEqual(
+      receiptValidationIssues({
+        topic: "operation.receipt",
+        payload: {
+          operation: "graph.apply-evidence",
+          response: {
+            kind: "validation",
+            issues: [{ path: "writes[0]", code: "outside_batch", message: "English", fix: "English fix" }],
+          },
+        },
+      }),
+      [
+        {
+          path: "writes[0]",
+          code: "outside_batch",
+          message: "Операция недоступна в этом пакете.",
+          fix: "Выберите поддерживаемую операцию записи.",
+        },
+      ],
+    );
   } finally {
     installLocalization(prior);
   }

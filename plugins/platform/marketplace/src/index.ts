@@ -1,4 +1,9 @@
-import { marketplaceCatalog, type CatalogItem, type CatalogSnapshot } from "@madarch/contract-marketplace";
+import {
+  marketplaceListOperation,
+  marketplaceCatalog,
+  type CatalogItem,
+  type CatalogSnapshot,
+} from "@madarch/contract-marketplace";
 import {
   marketplaceFiles,
   type MarketplaceFiles as Files,
@@ -7,7 +12,7 @@ import {
 import { network, type NetworkGateway } from "@madarch/contract-network";
 import type { Plugin, ServiceToken } from "@madarch/plugin-api";
 import type { OperationProvider, OperationSpec } from "@madarch/contract-operations";
-import { assertUniqueCatalog, isRecord, loadExternalIndex, readBuiltinCatalog } from "./catalog.ts";
+import { assertUniqueCatalog, isRecord, loadExternalIndex, readBuiltinCatalog, str } from "./catalog.ts";
 import { addSourceSchema, listSchema } from "./marketplace.operation-schemas.ts";
 export { readBuiltinCatalog } from "./catalog.ts";
 const serviceToken = <T>(name: string): ServiceToken<T> => ({ name, version: "1.0.0" });
@@ -20,28 +25,30 @@ interface MarketOpts {
 }
 type GetNetwork = () => NetworkGateway;
 type GetFiles = () => Files;
-const isNonEmpty = (v: unknown): v is string => typeof v === "string" && v.trim().length > 0;
 const fail = (message: string): never => {
   throw new Error(message);
 };
 const filesOrThrow = (s: Files | undefined): Files => s ?? fail("Marketplace files storage unavailable");
-const isValidKind = (v: unknown): v is "all" | "templates" | "plugins" =>
-  v === "all" || v === "templates" || v === "plugins";
-function parseList(input: unknown): { readonly kind: "all" | "templates" | "plugins"; readonly source?: string } {
-  if (input === undefined) return { kind: "all" };
+type RawInput = Parameters<OperationSpec["handler"]>[0];
+function listKind(input: object): "all" | "templates" | "plugins" {
+  const kind = "kind" in input ? (input.kind ?? "all") : "all";
+  if (kind !== "all" && kind !== "templates" && kind !== "plugins") throw new Error("Invalid kind");
+  return kind;
+}
+function parseList(input: RawInput) {
+  if (input === undefined) return { kind: "all" as const };
   if (!isRecord(input)) throw new Error("Expected object");
-  const kind = input.kind ?? "all";
-  if (!isValidKind(kind)) throw new Error("Invalid kind");
-  const source = isNonEmpty(input.source) ? input.source.trim() : undefined;
+  const kind = listKind(input);
+  const source = "source" in input ? str(input.source) : "";
   return { kind, ...(source ? { source } : {}) };
 }
-function parseAddSource(input: unknown): MarketplaceSourceRecord {
-  if (!isRecord(input) || !isNonEmpty(input.id) || !isNonEmpty(input.url)) throw new Error("Invalid source");
-  const id = input.id.trim();
+function parseAddSource(input: RawInput): MarketplaceSourceRecord {
+  if (!isRecord(input) || !("id" in input) || !("url" in input)) throw new Error("Invalid source");
+  const id = str(input.id);
+  const url = str(input.url);
+  if (!id || !url) throw new Error("Invalid source");
   if (id === "builtin") throw new Error("Reserved source ID");
-  const url = input.url.trim();
-  const label = isNonEmpty(input.label) ? input.label.trim() : id;
-  return Object.freeze({ id, url, label });
+  return Object.freeze({ id, url, label: "label" in input ? str(input.label, id) : id });
 }
 async function collectCatalog(
   opts: MarketOpts,
@@ -65,7 +72,7 @@ const filterItems = (items: readonly CatalogItem[], source?: string): readonly C
   source ? items.filter((item) => item.source === source) : items;
 function listOp(opts: MarketOpts, src: MarketplaceSourceRecord[], net: GetNetwork, files: GetFiles): OperationSpec {
   return {
-    name: "marketplace.list",
+    name: marketplaceListOperation.name,
     description: "List built-in and external templates and plugins without executing plugin code",
     locales: { en: { title: "List marketplace items" }, ru: { title: "Список каталога расширений" } },
     permission: "marketplace.read",

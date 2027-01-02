@@ -2,6 +2,7 @@
   "description": "Reusable entity query with optional parent context and filter",
   "field-defaultColumns": "Columns",
   "field-description": "Description",
+  "field-isDefault": "System query",
   "field-filterJson": "Filter",
   "field-slug": "Key",
   "field-requiredParentKind": "Required parent kind",
@@ -12,5 +13,18 @@
   "field-title": "Title",
   "menu": "Queries",
   "space": "Entities",
-  "title": "Query"
+  "title": "Query",
+  "field-defaultColumns-purpose": "Default columns shown for query results.",
+  "field-description-purpose": "Purpose and scope of the saved query.",
+  "field-filterJson-purpose": "Filter conditions serialized as JSON.",
+  "field-isDefault-purpose": "Marks a query created by the system for an entity collection.",
+  "field-requiredParentKind-purpose": "Parent entity type required to execute the query.",
+  "field-requiredParentRelation-purpose": "Relation connecting records to the required parent.",
+  "field-slug-purpose": "URL-friendly unique identifier of the query.",
+  "field-sortJson-purpose": "Sort specification serialized as JSON.",
+  "field-sourceKind-purpose": "Kind of data source targeted by the query.",
+  "field-sourceOperation-purpose": "Operation invoked to execute the query.",
+  "field-title-purpose": "Display title of the query.",
+  "rel-has-statement:forward": "Has statement",
+  "rel-has-statement:inverse": "Statement for"
 }

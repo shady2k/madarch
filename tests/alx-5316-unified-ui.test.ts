@@ -1,3 +1,4 @@
+import { captureFixtureUi } from "../test-support/ui-fixture-component.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
@@ -24,13 +25,9 @@ import { SharedReact } from "./ui-platform-widgets.ts";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 function collectModules(plugin: Plugin): readonly UiModule[] {
-  let mods: readonly UiModule[] = [];
-  void plugin.setup({
-    provide: (_t: unknown, v: unknown) => {
-      mods = Array.isArray(v) ? (v as UiModule[]) : [v as UiModule];
-    },
-  } as never);
-  return mods;
+  const token = plugin.manifest.provides[0];
+  if (!token) throw new Error("Missing UI contribution token");
+  return captureFixtureUi(plugin, token.name);
 }
 
 function makeRelationsCtx(unlinked: string[]): UiComponentContext {

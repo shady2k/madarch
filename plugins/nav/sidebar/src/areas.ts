@@ -31,29 +31,37 @@ interface MutableSidebarConfig {
   pageCountOps: Record<string, string>;
 }
 
-function addAreaOps(id: string, ops: unknown, operationAreas: Map<string, string>): void {
-  if (!Array.isArray(ops)) return;
+function addAreaOps(id: string, ops: readonly string[], operationAreas: Map<string, string>): void {
   for (const op of ops) {
-    if (typeof op === "string" && op) operationAreas.set(op, id);
+    if (op) operationAreas.set(op, id);
   }
 }
 
-const strVal = (v: unknown): string | undefined => (typeof v === "string" && v ? v : undefined);
-
-function readAreaEntry(raw: unknown, config: MutableSidebarConfig): void {
+function readAreaEntry(raw: object | undefined, config: MutableSidebarConfig): void {
   const area = record(raw);
   if (!area) return;
-  const id = strVal(area.id);
+  const id = typeof area.id === "string" ? area.id : undefined;
   const sections = record(area.sections);
   if (!id || !sections) return;
   if (!config.order.includes(id)) config.order.push(id);
-  const label = strVal(area.label);
+  const label = typeof area.label === "string" ? area.label : undefined;
   if (label) config.labels.set(id, label);
-  for (const ops of Object.values(sections)) addAreaOps(id, ops, config.operationAreas);
+  addSectionOps(id, sections, config.operationAreas);
+}
+
+function addSectionOps(id: string, sections: object, operationAreas: Map<string, string>): void {
+  for (const ops of Object.values(sections)) {
+    if (Array.isArray(ops))
+      addAreaOps(
+        id,
+        ops.filter((op) => typeof op === "string"),
+        operationAreas,
+      );
+  }
 }
 
 function readCollectionNav(
-  entries: Readonly<Record<string, unknown>>,
+  entries: object,
   pageIds: ReadonlySet<string>,
   standalone: Set<string>,
   pageCountOps: Record<string, string>,
@@ -66,26 +74,23 @@ function readCollectionNav(
   }
 }
 
-function setCatalogPresentation(raw: unknown, config: MutableSidebarConfig): void {
+function setCatalogPresentation(raw: object | undefined, config: MutableSidebarConfig): void {
   const presentation = readPresentation(raw);
   if (presentation && !config.presentation) config.presentation = presentation;
 }
 
-function readCatalogAreas(areas: unknown, config: MutableSidebarConfig): void {
+function readCatalogAreas(areas: object, config: MutableSidebarConfig): void {
   if (!Array.isArray(areas)) return;
-  for (const raw of areas) readAreaEntry(raw, config);
+  for (const raw of areas) readAreaEntry(record(raw), config);
 }
 
-function readNodeConfig(
-  props: Readonly<Record<string, unknown>> | undefined,
-  pageIds: ReadonlySet<string>,
-  config: MutableSidebarConfig,
-): void {
-  if (!props) return;
-  const catalog = record(props.catalog);
-  setCatalogPresentation(catalog?.presentation, config);
-  readCatalogAreas(catalog?.areas, config);
-  const collections = record(catalog?.collections ?? props.collections);
+function readNodeConfig(props: object | undefined, pageIds: ReadonlySet<string>, config: MutableSidebarConfig): void {
+  const node = record(props);
+  if (!node) return;
+  const catalog = record(node.catalog);
+  setCatalogPresentation(record(catalog?.presentation), config);
+  if (Array.isArray(catalog?.areas)) readCatalogAreas(catalog.areas, config);
+  const collections = record(catalog?.collections ?? node.collections);
   if (collections) readCollectionNav(collections, pageIds, config.standaloneCollections, config.pageCountOps);
 }
 

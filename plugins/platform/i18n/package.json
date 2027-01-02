@@ -12,6 +12,16 @@
     "i18next": "25.8.18"
   },
   "madarch": {
-    "id": "i18n"
+    "id": "i18n",
+    "locales": {
+      "ru": {
+        "title": "Языки интерфейса",
+        "description": "Модуль приложения «Языки интерфейса»."
+      },
+      "en": {
+        "title": "I18n",
+        "description": "Application plugin for i18n."
+      }
+    }
   }
 }

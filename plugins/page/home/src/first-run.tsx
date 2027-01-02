@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { fillTarget, hashHref, record, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
+import { fillTarget, hashHref, type UiButtonProps, type UiComponentContext } from "@madarch/contract-ui";
+import { connectionsConnectOperation, connectionsListOperation } from "@madarch/contract-fill";
 import { t } from "./messages.ts";
 
 function pageHref(context: UiComponentContext, pageId: string): string | undefined {
@@ -10,22 +11,21 @@ function catalogHref(context: UiComponentContext): string {
 }
 function connectHref(context: UiComponentContext): string | undefined {
   const sources = pageHref(context, "sources");
-  if (!sources || !context.operations.some(({ name }) => name === "connections.connect")) return undefined;
+  if (!sources || !context.operations.some(({ name }) => name === connectionsConnectOperation.name)) return undefined;
   return `${sources}/connect`;
 }
 
 function useConnectedSource(context: UiComponentContext): boolean {
   const [connected, setConnected] = useState(false);
-  const listable = context.operations.some(({ name }) => name === "connections.list");
+  const listable = context.operations.some(({ name }) => name === connectionsListOperation.name);
   useEffect(() => {
     if (!listable) return;
     const controller = new AbortController();
     const signal = AbortSignal.any([controller.signal, context.signal]);
-    void context.invoke("connections.list", {}, signal).then(
-      (reply) => {
+    void connectionsListOperation.call({ invoke: (name, input) => context.invoke(name, input, signal) }, {}).then(
+      ({ items }) => {
         if (signal.aborted) return;
-        const rows = record(reply)?.items;
-        setConnected(Array.isArray(rows) && rows.length > 0);
+        setConnected(items.length > 0);
       },
       () => undefined,
     );

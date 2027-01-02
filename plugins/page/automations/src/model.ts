@@ -1,39 +1,32 @@
+import { workspaceCurrentOperation } from "@madarch/contract-workspace-state";
+import { eventsCatalogOperation, type EventsCatalogResult } from "@madarch/contract-graph/operations";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { catalogTitle } from "@madarch/contract-i18n";
-import { record, type UiComponentContext } from "@madarch/contract-ui";
+import { jsonObject, record, type JsonValue, type UiComponentContext } from "@madarch/contract-ui";
 import { useRunEvents } from "./run-events.ts";
-import { available, type Bindings, type Row } from "./rows.tsx";
+import { available, type AutomationInvokeError, type Bindings, type EventOption, type Row } from "./rows.tsx";
 
-export type EventOption = { readonly value: string; readonly label: string };
-const parseCatalog = (raw: unknown): EventOption[] => {
-  const items = record(raw)?.items;
-  if (!Array.isArray(items)) return [];
-  return (items as unknown[]).flatMap((entry) => {
-    const row = record(entry);
-    if (!row || typeof row.topic !== "string" || row.triggerable === false) return [];
+type Json = JsonValue | undefined;
+
+const parseCatalog = ({ items }: EventsCatalogResult): EventOption[] =>
+  items.flatMap((row) => {
     const topic = row.topic.trim();
-    if (!topic) return [];
-    return [
-      {
-        value: topic,
-        label: catalogTitle(topic, row, "page.automations"),
-      },
-    ];
+    if (!topic || !row.triggerable) return [];
+    return [{ value: topic, label: catalogTitle(topic, row, "page.automations") }];
   });
-};
 function useReadScope(context: UiComponentContext, operation: string) {
   const { invoke, signal } = context;
   const enabled = available(context, operation);
   return useMemo(() => ({ invoke, signal, enabled }), [invoke, signal, enabled]);
 }
-export function useEventCatalog(context: UiComponentContext): readonly EventOption[] {
-  const scope = useReadScope(context, "events.catalog");
+export function useEventCatalog(context: UiComponentContext, enabled = true): readonly EventOption[] {
+  const scope = useReadScope(context, eventsCatalogOperation.name);
   const [result, set] = useState<{ scope: typeof scope; options: readonly EventOption[] }>();
   useEffect(() => {
-    if (!scope.enabled) return;
+    if (!enabled || !scope.enabled) return;
     const controller = new AbortController();
     const signal = AbortSignal.any([scope.signal, controller.signal]);
-    void scope.invoke("events.catalog", {}, signal).then(
+    void eventsCatalogOperation.call({ invoke: (name, input) => scope.invoke(name, input, signal) }, {}).then(
       (reply) => {
         if (!signal.aborted) set({ scope, options: parseCatalog(reply) });
       },
@@ -42,18 +35,18 @@ export function useEventCatalog(context: UiComponentContext): readonly EventOpti
     return () => {
       controller.abort();
     };
-  }, [scope]);
-  return result?.scope === scope ? result.options : [];
+  }, [enabled, scope]);
+  return enabled && result?.scope === scope ? result.options : [];
 }
 
 type Tab = "rules" | "runs";
-const parseRows = (result: unknown): Row[] => {
-  const items = record(result)?.items;
+const parseRows = (result: Json): Row[] => {
+  const items = jsonObject(result)?.items;
   if (!Array.isArray(items)) throw new Error("Invalid automation list");
-  return (items as unknown[]).map(record).filter((item): item is Row => item !== undefined);
+  return (items as JsonValue[]).map(jsonObject).filter((item): item is Row => item !== undefined);
 };
 const loadList = (invoke: UiComponentContext["invoke"], op: string | undefined, signal: AbortSignal) =>
-  op ? invoke(op, {}, signal).then(parseRows) : Promise.resolve([]);
+  op ? invoke(op, {}, signal).then((raw) => parseRows(raw as Json)) : Promise.resolve([]);
 
 function fetchLists(
   invoke: UiComponentContext["invoke"],
@@ -145,71 +138,73 @@ function useLists(context: UiComponentContext, bindings?: Bindings) {
   };
 }
 
-function checkWrite(value: unknown) {
-  const outcome = record(value)?.outcome;
+function checkWrite(value: Json) {
+  const outcome = jsonObject(value)?.outcome;
   if (outcome !== undefined && outcome !== "committed") throw new Error("Automation write failed");
 }
 
-function committedRule(response: unknown): Row | undefined {
-  const res = record(response);
-  return res?.outcome === "committed" ? record(res.value) : undefined;
-}
-
-function readErrorReason(err: unknown): string | undefined {
-  const message = err instanceof Error ? err.message.trim() : "";
-  return message || undefined;
+function committedRule(response: Json): Row | undefined {
+  const res = jsonObject(response);
+  return res?.outcome === "committed" ? jsonObject(res.value) : undefined;
 }
 
 type ListsData = { readonly rules: readonly Row[]; readonly runs: readonly Row[] } | null;
-type FormatError = (err: unknown, refreshed?: ListsData) => string | undefined;
+type FormatError = (err: AutomationInvokeError, refreshed?: ListsData) => string | undefined;
 
 type InvokeParams = {
   readonly context: UiComponentContext;
   readonly bindings: Bindings | undefined;
   readonly lists: ReturnType<typeof useLists>;
   readonly action: string;
-  readonly input: Readonly<Record<string, unknown>>;
+  readonly input: Readonly<Record<string, Json>>;
   readonly refreshOnError: boolean;
   readonly onError: (reason: string | undefined) => void;
   readonly formatError?: FormatError | undefined;
 };
 
-function applyCommittedUpdate(p: InvokeParams, response: unknown) {
+function applyCommittedUpdate(p: InvokeParams, response: Json) {
   checkWrite(response);
   const updated = p.action === p.bindings?.operations?.rule?.update ? committedRule(response) : undefined;
   if (updated) p.lists.patchRule(updated);
   p.lists.refresh();
 }
 
-type InvokeResult = { readonly ok: boolean; readonly response?: unknown };
+async function reportInvokeError(p: InvokeParams, error: AutomationInvokeError) {
+  const refreshed = p.refreshOnError ? await p.lists.refreshNow() : undefined;
+  p.onError(p.formatError?.(error, refreshed) ?? (error.message.trim() || undefined));
+}
+
+type InvokeResult = { readonly ok: boolean; readonly response?: Json };
 async function runInvoke(p: InvokeParams): Promise<InvokeResult> {
   const { signal } = p.context;
   try {
     const response = await p.context.invoke(p.action, p.input, signal);
     if (signal.aborted) return { ok: false };
-    applyCommittedUpdate(p, response);
-    return { ok: true, response };
+    applyCommittedUpdate(p, response as Json);
+    return { ok: true, response: response as Json };
   } catch (err) {
     if (signal.aborted) return { ok: false };
-    const refreshed = p.refreshOnError ? await p.lists.refreshNow() : undefined;
-    p.onError(p.formatError?.(err, refreshed) ?? readErrorReason(err));
+    const status = record(err)?.status;
+    const error = {
+      status: typeof status === "number" ? status : undefined,
+      message: err instanceof Error ? err.message : "",
+    };
+    await reportInvokeError(p, error);
     return { ok: false };
   }
 }
 
 const browserTimeZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 export function useWorkspaceTimeZone(context: UiComponentContext) {
-  const scope = useReadScope(context, "workspace.current");
+  const scope = useReadScope(context, workspaceCurrentOperation.name);
   const [result, set] = useState<{ scope: typeof scope; zone: string }>();
   useEffect(() => {
     if (!scope.enabled) return;
     const controller = new AbortController();
     const signal = AbortSignal.any([scope.signal, controller.signal]);
-    void scope.invoke("workspace.current", {}, signal).then(
-      (reply) => {
-        const workspace = record(record(reply)?.workspace ?? reply);
-        const value = workspace?.timeZone;
-        if (!signal.aborted && typeof value === "string" && value.trim()) set({ scope, zone: value });
+    void workspaceCurrentOperation.call({ invoke: (name, input) => scope.invoke(name, input, signal) }, {}).then(
+      ({ timeZone }) => {
+        if (!signal.aborted && timeZone) set({ scope, zone: timeZone });
       },
       () => undefined,
     );
@@ -234,7 +229,7 @@ function usePageFilters() {
 
 type InvokeFn = (
   action: string | undefined,
-  input: Readonly<Record<string, unknown>>,
+  input: Readonly<Record<string, Json>>,
   refreshOnError?: boolean,
   formatError?: FormatError,
 ) => Promise<boolean>;
@@ -281,7 +276,8 @@ export function usePage(context: UiComponentContext, bindings?: Bindings) {
     lists.invalidate,
   );
   const filters = usePageFilters();
+  const eventOptions = useEventCatalog(context, !!bindings && !context.route?.[1] && filters.tab === "rules");
   const [editor, edit] = useState<Row>();
-  return { ...lists, ...filters, editor, edit, ...useWriter(context, bindings, lists) };
+  return { ...lists, ...filters, eventOptions, editor, edit, ...useWriter(context, bindings, lists) };
 }
 export type Page = ReturnType<typeof usePage>;

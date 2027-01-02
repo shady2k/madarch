@@ -15,17 +15,16 @@ interface Crumb {
   readonly onSelect?: () => void;
 }
 
-function crumbHref(row: { readonly href?: unknown; readonly path?: unknown }): string | undefined {
-  const path = Array.isArray(row.path) ? row.path.filter((p): p is string => typeof p === "string") : [];
+function crumbHref(row: object): string | undefined {
+  const path = "path" in row && Array.isArray(row.path) ? row.path.filter((p) => typeof p === "string") : [];
   if (path.length) return hashHref(...path);
-  return typeof row.href === "string" ? row.href : undefined;
+  return "href" in row && typeof row.href === "string" ? row.href : undefined;
 }
 
-function parseCrumb(raw: unknown): Crumb | undefined {
-  const row = record(raw) as Partial<Record<keyof Crumb | "path", unknown>> | undefined;
-  if (!row || typeof row.label !== "string" || !row.label.trim()) return undefined;
+function parseCrumb(row: object): Crumb | undefined {
+  if (!("label" in row) || typeof row.label !== "string" || !row.label.trim()) return undefined;
   const href = crumbHref(row);
-  const onSelect = typeof row.onSelect === "function" ? (row.onSelect as () => void) : undefined;
+  const onSelect = "onSelect" in row && typeof row.onSelect === "function" ? (row.onSelect as () => void) : undefined;
   return {
     label: row.label,
     ...(href ? { href } : {}),
@@ -79,8 +78,13 @@ export default function BreadcrumbComponent({
   props,
 }: UiReactComponentProps<UiBreadcrumbProps>): ReactElement | null {
   const typed = props ?? (record(context.props) as UiBreadcrumbProps | undefined);
-  const raw: unknown = typed?.items ?? record(context.data)?.items ?? context.data;
-  const items = Array.isArray(raw) ? raw.map(parseCrumb).filter((c): c is Crumb => c !== undefined) : ([] as Crumb[]);
+  const raw = typed?.items ?? record(context.data)?.items ?? context.data;
+  const items = Array.isArray(raw)
+    ? raw.flatMap((item) => {
+        const row = record(item);
+        return row ? (parseCrumb(row) ?? []) : [];
+      })
+    : [];
   if (!items.length) return null;
 
   return (
@@ -94,7 +98,7 @@ export default function BreadcrumbComponent({
               context={context}
               item={item}
               separator={previous !== undefined && !previous.label.endsWith("/")}
-              isLast={idx === items.length - 1}
+              isLast={idx === items.length - 1 && (items.length > 1 || (!item.href && !item.onSelect))}
             />
           );
         })}

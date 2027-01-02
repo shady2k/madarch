@@ -1,9 +1,15 @@
+import {
+  defineEntityTestOperation,
+  entityDetailWithEdgesReply,
+  entityTestOperations,
+  type EntityCall,
+} from "../test-support/entity-test-operations.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { CODE_ENTITY_PERMISSIONS } from "../apps/madarch/src/code-entities.ts";
+import { presetPluginIds } from "../apps/madarch/src/entities.ts";
 import { readHost } from "../apps/madarch/src/host.ts";
-import { graph } from "../packages/contracts/graph/src/index.ts";
+import { graph, graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import { operations, type OperationContext } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createEntityApiOperation, entityApiOperation } from "../plugins/entity/api-operation/src/index.ts";
@@ -17,7 +23,7 @@ import { createEntityDomain, entityDomain } from "../plugins/entity/domain/src/i
 import { createEntityRepository, entityRepository } from "../plugins/entity/repository/src/index.ts";
 import { createEntitySoftwareSystem, entitySoftwareSystem } from "../plugins/entity/software-system/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
-import { DEV_WORKSPACE_PRESET } from "../plugins/preset/dev-workspace/src/index.ts";
+import { TRACKER_PRESET } from "../plugins/preset/tracker/src/index.ts";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import { createMemoryGraph, createTestHost } from "./dev-workspace-graph.ts";
 
@@ -57,10 +63,9 @@ async function bootSubset(entries: readonly Entry[], harness = createMemoryGraph
   });
   await kernel.start();
   let seq = 0;
-  const call = <T>(name: string, input: unknown) =>
-    kernel.use(operations, (api) => api.invoke(name, input)) as Promise<T>;
-  const create = async (p: string, fields: object) => {
-    const res = await call<{ outcome: string; value: { entity: { id: string } } }>(`${p}.create`, {
+  const call: EntityCall = (operation, input) => kernel.use(operations, (api) => operation.call(api, input));
+  const create = async (p: string, fields: GraphRow) => {
+    const res = await call(entityTestOperations(p).create, {
       requestId: `c-${String(++seq)}`,
       ...fields,
     });
@@ -68,7 +73,13 @@ async function bootSubset(entries: readonly Entry[], harness = createMemoryGraph
     return res.value.entity.id;
   };
   const link = (p: string, relationType: string, fromId: string, toId: string) =>
-    call(`${p}.relation.link`, { requestId: `l-${String(++seq)}`, relationType, fromId, toId, evidence: "test" });
+    call(entityTestOperations(p).link, {
+      requestId: `l-${String(++seq)}`,
+      relationType,
+      fromId,
+      toId,
+      evidence: "test",
+    });
   return { kernel, call, create, link };
 }
 
@@ -77,17 +88,15 @@ void it("boots each of the 6 architectural entity plugins in isolation", async (
     const [prefix, , , sample, needsOwner] = entry;
     const env = await bootSubset([entry]);
     try {
-      const schema = await env.call<{
-        entityType: string;
-        locales: { en: Record<string, string>; ru: Record<string, string> };
-      }>(`${prefix}.schema`, {});
+      const descriptors = entityTestOperations(prefix);
+      const schema = await env.call(descriptors.schema, {});
       assert.equal(schema.entityType, prefix);
       assert.ok(schema.locales.en["title"] && schema.locales.ru["title"]);
       if (needsOwner) {
-        assert.deepEqual((await env.call<{ items: unknown[] }>(`${prefix}.list`, {})).items, []);
+        assert.deepEqual((await env.call(descriptors.list, {})).items, []);
       } else {
         const id = await env.create(prefix, sample);
-        const listed = await env.call<{ items: Array<{ id: string }> }>(`${prefix}.list`, {});
+        const listed = await env.call(descriptors.list, {});
         assert.deepEqual(
           listed.items.map((x) => x.id),
           [id],
@@ -148,7 +157,8 @@ void it("validates domain type enum and enforces specialized relation endpoints"
     await assert.rejects(() => env.link("domain", "domain.contains", dom1, bc));
     await assert.rejects(() => env.link("domain", "architecture.serves-domain", ctr, dom1));
 
-    const sysView = await env.call<{ outgoing: unknown[]; incoming: unknown[] }>("software-system.get", { id: sys1 });
+    const systemGet = defineEntityTestOperation("software-system.get", entityDetailWithEdgesReply);
+    const sysView = await env.call(systemGet, { id: sys1 });
     assert.equal(sysView.outgoing.length, 2);
     assert.equal(sysView.incoming.length, 1);
   } finally {
@@ -158,28 +168,30 @@ void it("validates domain type enum and enforces specialized relation endpoints"
 
 void it("wires all 6 architectural types, excludes document, and derives host permissions from presets", () => {
   const ids: readonly string[] = PRODUCT_MANAGEMENT_PRESET.sections.map((s) => s.id);
+  const presetPermissions = new Set<string>(PRODUCT_MANAGEMENT_PRESET.permissions);
   for (const [prefix] of ARCH_PLUGINS) {
     assert.ok(ids.includes(prefix), `missing section: ${prefix}`);
-    assert.ok(PRODUCT_MANAGEMENT_PRESET.permissions.includes(`${prefix}.read`));
-    assert.ok(PRODUCT_MANAGEMENT_PRESET.permissions.includes(`${prefix}.write`));
+    assert.ok(presetPermissions.has(`${prefix}.read`));
+    assert.ok(presetPermissions.has(`${prefix}.write`));
   }
   assert.ok(!ids.includes("document"));
-  assert.ok(!PRODUCT_MANAGEMENT_PRESET.permissions.includes("document.read"));
-  assert.ok(!PRODUCT_MANAGEMENT_PRESET.permissions.includes("document.write"));
+  const documentPermissions = ["document.read", "document.write"];
+  for (const permission of documentPermissions) assert.ok(!presetPermissions.has(permission));
   const sourceOps: readonly string[] = PRODUCT_MANAGEMENT_PRESET.views.sources.sections.map((s) => s.operation);
-  assert.ok(!sourceOps.includes("document.list"));
+  const documentList = defineEntityTestOperation("document.list", graphRow);
+  assert.ok(!sourceOps.includes(documentList.name));
   const catalogOps: readonly string[] = PRODUCT_MANAGEMENT_PRESET.views.catalog.areas.flatMap((a) =>
     Object.values(a.sections as Record<string, readonly string[]>).flat(),
   );
-  assert.ok(!catalogOps.includes("document.list"));
+  assert.ok(!catalogOps.includes(documentList.name));
 
-  const hostPerms = new Set(readHost({}, true).current().permissions);
-  for (const perm of [
-    ...PRODUCT_MANAGEMENT_PRESET.permissions,
-    ...DEV_WORKSPACE_PRESET.permissions,
-    ...CODE_ENTITY_PERMISSIONS,
-  ]) {
-    assert.ok(hostPerms.has(perm), `host missing derived permission: ${perm}`);
+  const host = readHost({}, true);
+  assert.ok(!host.current().permissions.includes("task.read"));
+  for (const preset of [PRODUCT_MANAGEMENT_PRESET, TRACKER_PRESET]) {
+    host.setComposition?.(() => new Set(presetPluginIds(preset.id)));
+    const hostPerms = new Set(host.current().permissions);
+    for (const perm of preset.permissions) assert.ok(hostPerms.has(perm), `host missing derived permission: ${perm}`);
+    assert.ok(!hostPerms.has(preset.id === TRACKER_PRESET.id ? "template.read" : "tracker.read"));
+    assert.ok(!hostPerms.has("document.read") && !hostPerms.has("document.write"));
   }
-  assert.ok(!hostPerms.has("document.read") && !hostPerms.has("document.write"));
 });

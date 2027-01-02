@@ -46,7 +46,8 @@ export function translateDefault(metadata: unknown, key: string, value: string):
   return typeof namespace === "string" && locales?.en?.[key] === value ? messages(namespace, locales)(key) : value;
 }
 
-function object(value: unknown): value is Readonly<Record<string, unknown>> {
+type I18nValue = string | number | boolean | null | undefined | readonly I18nValue[] | { readonly [key: string]: I18nValue };
+function object(value: I18nValue): value is Readonly<Record<string, I18nValue>> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 function localeTag(value: string): boolean {
@@ -56,16 +57,20 @@ function localeTag(value: string): boolean {
     return false;
   }
 }
-export const isLocaleOverlay = (value: unknown): value is Readonly<Record<string, Dictionaries>> =>
-  object(value) &&
-  Object.values(value).every(
-    (dictionary) =>
-      object(dictionary) &&
-      Object.entries(dictionary).every(
-        ([code, entries]) =>
-          localeTag(code) && object(entries) && Object.values(entries).every((text) => typeof text === "string"),
-      ),
+export const isLocaleOverlay = (value: unknown): value is Readonly<Record<string, Dictionaries>> => {
+  const overlay = value as I18nValue;
+  return (
+    object(overlay) &&
+    Object.values(overlay).every(
+      (dictionary) =>
+        object(dictionary) &&
+        Object.entries(dictionary).every(
+          ([code, entries]) =>
+            localeTag(code) && object(entries) && Object.values(entries).every((text) => typeof text === "string"),
+        ),
+    )
   );
+};
 
 export { entityLabelKeys, missingEntityLabels } from "./entity.ts";
 
@@ -93,10 +98,13 @@ export function missingLabel(
   plugin: string,
   key: string,
   direction: "forward" | "inverse" | "field" | "value" | "title" = "value",
+  quiet = false,
 ): string {
   const language = currentLanguage();
-  const diagnostic = { plugin, key, direction, language };
-  console.error("Missing presentation translation", diagnostic);
+  if (!quiet) {
+    const diagnostic = { plugin, key, direction, language };
+    console.error("Missing presentation translation", diagnostic);
+  }
   return language.split("-")[0] === "ru" ? "Название недоступно" : "Label unavailable";
 }
 
@@ -107,20 +115,27 @@ export function declaredValueLabel(owner: string, locales: Dictionaries | undefi
 }
 
 /** Metadata received from the plugin registry is untrusted at the UI boundary. */
-export function metadataTitle(plugin: string, key: string, locales: unknown): string {
-  const overlay = { [plugin]: locales };
-  const label = isLocaleOverlay(overlay) ? lookupLabel(plugin, overlay[plugin], "title") : undefined;
-  return label ?? missingLabel(plugin, key, "title");
+export function lookupMetadataTitle(plugin: string, key: string, locales: unknown): string | undefined {
+  const namespace = `${plugin}:${key}`;
+  const overlay = { [namespace]: locales };
+  return isLocaleOverlay(overlay) ? lookupLabel(namespace, overlay[namespace], "title") : undefined;
 }
 
-export function recordTitle(plugin: string, title: unknown, id?: unknown): string {
+export function metadataTitle(plugin: string, key: string, locales: unknown, quiet = false): string {
+  return lookupMetadataTitle(plugin, key, locales) ?? missingLabel(plugin, key, "title", quiet);
+}
+
+export function lookupRecordTitle(title: unknown, id?: unknown): string | undefined {
   const label = typeof title === "string" ? title.trim() : "";
-  return label && label !== id && !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(label)
-    ? label
-    : missingLabel(plugin, typeof id === "string" ? id : "title", "title");
+  return label && label !== id && !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(label) ? label : undefined;
 }
 
-export function catalogTitle(topic: string, entry: unknown, viewer: string): string {
-  const owner = object(entry) && typeof entry.owner === "string" ? entry.owner : viewer;
-  return metadataTitle(owner, topic, object(entry) ? entry.locales : undefined);
+export function recordTitle(plugin: string, title: unknown, id?: unknown, quiet = false): string {
+  return lookupRecordTitle(title, id) ?? missingLabel(plugin, typeof id === "string" ? id : "title", "title", quiet);
+}
+
+export function catalogTitle(topic: string, entry: unknown, viewer: string, quiet = false): string {
+  const entryValue = entry as I18nValue;
+  const owner = object(entryValue) && typeof entryValue.owner === "string" ? entryValue.owner : viewer;
+  return metadataTitle(owner, topic, object(entryValue) ? entryValue.locales : undefined, quiet);
 }

@@ -1,3 +1,5 @@
+import { defineEntityTestOperation } from "../test-support/entity-test-operations.ts";
+import { graphRow } from "../packages/contracts/graph/src/index.ts";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -35,6 +37,7 @@ const lookup = createComponentLookup(
   ]),
 );
 
+const entities = defineEntityTestOperation("fixture.entities", graphRow);
 const OPS: UiComponentContext["operations"] = [
   {
     name: "fixture.entities",
@@ -81,7 +84,7 @@ function makeCtx(calls: string[]): UiComponentContext {
     invoke: (op) => {
       calls.push(op);
       return Promise.resolve(
-        op === "fixture.entities"
+        op === entities.name
           ? { items: [{ id: "e1", title: "Edge Router" }] }
           : { items: [{ id: "g1", name: "Edge", definition: "Graph link" }] },
       );

@@ -1,3 +1,5 @@
+import type { AutomationRule } from "../packages/contracts/automation/src/index.ts";
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import assert from "node:assert/strict";
 import { installLocalization, localization, type Localization } from "../packages/contracts/i18n/src/index.ts";
 import { test } from "node:test";
@@ -7,11 +9,14 @@ import {
   makeRule,
   mountAutomations,
   repliesInvoke,
+  automationOps,
+  type AutomationCall,
   clickButton,
   setInputValue,
   setSelectValue,
 } from "./automations-workflow-harness.ts";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
+import { previewAutomationSchedule } from "../plugins/platform/automation-operations/src/rule-operations.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 const wait = async (ms: number) => {
   await SharedReact.act(async () => {
@@ -32,9 +37,9 @@ void test("list rows localize operations, show manual state, and filter rules by
   try {
     assert.doesNotMatch(host.textContent, /fill\.run/);
     assert.match(host.textContent, /Manual/);
-    assert.match(host.textContent, /When the source changes/);
+    assert.match(host.textContent, /On event/);
     assert.match(host.textContent, /Never run/);
-    assert.doesNotMatch(host.textContent, /Manual →/);
+    assert.match(host.textContent, /Manual → (Run fill|Запуск заполнения)/);
     assert.match(host.textContent, /Run fill|Запуск заполнения/);
     assert.equal(host.querySelectorAll('[role="switch"]').length, 2);
     const search = host.querySelector<HTMLInputElement>('input[type="search"]');
@@ -59,12 +64,12 @@ async function assertRunForm(host: HTMLElement) {
   const kindBox = host.querySelector<HTMLInputElement>('input[aria-label="Tasks"]');
   assert.ok(kindBox);
   const order = [...(submit.closest("form")?.querySelectorAll('button[type="submit"], input[type="checkbox"]') ?? [])];
-  assert.equal(order[0], submit);
+  assert.equal(order.at(-1), submit);
   assert.match(host.textContent, /Entities/);
   assert.doesNotMatch(host.textContent, /RAW_SPACE/);
   assert.equal(host.querySelector('input[type="text"]'), null);
 }
-async function assertSettingsForm(host: HTMLElement, calls: { op: string; input: unknown }[]) {
+async function assertSettingsForm(host: HTMLElement, calls: AutomationCall[]) {
   await flush();
   assert.match(host.textContent, /Workflow settings/);
   const trigger = host.querySelector<HTMLSelectElement>('select[aria-label="Trigger"]');
@@ -74,27 +79,27 @@ async function assertSettingsForm(host: HTMLElement, calls: { op: string; input:
   await clickButton(host, /Weekdays|По будням/);
   await wait(300);
   await flush();
-  const preview = calls.find((call) => call.op === "automation.schedule.preview");
+  const preview = calls.find((call) => call.op === previewAutomationSchedule.name);
   assert.deepEqual(preview?.input, { cron: "0 9 * * 1-5", timeZone: "Europe/Moscow", count: 5 });
   assert.match(host.textContent, /Next runs|Ближайшие запуски/);
   const submit = host.querySelector<HTMLFormElement>("form");
   assert.ok(submit);
   await clickButton(host, /^Save$|^Сохранить$/);
-  const saved = calls.find((call) => call.op === "automation.rule.update");
-  assert.deepEqual((saved?.input as { trigger?: unknown } | undefined)?.trigger, {
+  const saved = calls.find((call) => call.op === automationOps.update.name);
+  assert.deepEqual(saved?.input.trigger, {
     cron: "0 9 * * 1-5",
     timeZone: "Europe/Moscow",
   });
 }
 void test("typed workflow route splits the clean run form and workflow settings", async () => {
-  const calls: { op: string; input: unknown }[] = [];
+  const calls: AutomationCall[] = [];
   const invoke = repliesInvoke(
     {
       "workspace.current": { workspace: { timeZone: "Europe/Moscow" } },
       "connections.list": { items: [] },
       "automation.rule.list": { items: [makeRule({ manual: true })] },
       "automation.run.list": { items: [] },
-      "automation.schedule.preview": { occurrences: ["2027-01-04T06:00:00.000Z"] },
+      [previewAutomationSchedule.name]: { occurrences: ["2027-01-04T06:00:00.000Z"] },
       "automation.rule.update": { outcome: "committed" },
     },
     calls,
@@ -113,6 +118,59 @@ void test("typed workflow route splits the clean run form and workflow settings"
     settings.remove();
   }
 });
+function withAvailability(ctx: UiComponentContext): UiComponentContext {
+  return {
+    ...ctx,
+    operations: ctx.operations.map((op) => {
+      if (!op.dispatch) return op;
+      return {
+        ...op,
+        dispatch: {
+          ...op.dispatch,
+          availability: {
+            operation: "fill.plan",
+            problemPath: ["blockedByAi"],
+            readyPath: ["aiAvailable"],
+            hint: "blocked",
+            details: {
+              operation: "ai.settings.policy.get",
+              label: "ready",
+              fields: [{ label: "model", path: ["model"] }],
+            },
+            action: { label: "configure", href: "#settings?section=ai-agent" },
+          },
+          locales: {
+            en: { blocked: "Agent unavailable", ready: "Agent ready", model: "Model", configure: "Configure" },
+          },
+        },
+      };
+    }),
+  };
+}
+
+for (const ready of [false, true]) {
+  void test(`run availability handles agent readiness: ${String(ready)}`, async () => {
+    const invoke = repliesInvoke({
+      "connections.list": { items: [{ id: "git", displayName: "Git" }] },
+      "automation.rule.list": { items: [makeRule({ manual: true })] },
+      "automation.run.list": { items: [] },
+      "fill.plan": { aiAvailable: ready },
+      "ai.settings.policy.get": { model: "fixture-model" },
+    });
+    const ctx = withAvailability(makeContext(["automations", "fill-from-sources", "run"], invoke));
+    const host = await mountAutomations(ctx);
+    try {
+      await flush();
+      const button = host.querySelector<HTMLButtonElement>('form button[type="submit"]');
+      assert.equal(button?.disabled, !ready);
+      const notice = host.querySelector('[data-testid="dispatch-availability"]');
+      assert.match(notice?.textContent ?? "", ready ? /Agent ready.*fixture-model/ : /Agent unavailable/);
+    } finally {
+      host.remove();
+    }
+  });
+}
+
 void test("typed run form disables the type catalog when the rule is paused", async () => {
   const invoke = repliesInvoke({
     "connections.list": { items: [] },
@@ -126,7 +184,7 @@ void test("typed run form disables the type catalog when the rule is paused", as
     assert.ok(kindBox);
     assert.equal(kindBox.disabled, true);
     const selectAll = [...host.querySelectorAll<HTMLButtonElement>("button")].find(
-      (button) => button.textContent === "Select all",
+      (button) => button.textContent === "Select visible",
     );
     assert.equal(selectAll?.disabled, true);
   } finally {
@@ -145,7 +203,7 @@ const makeLocale = (lang: "en" | "ru"): Localization => ({
     return text;
   },
 });
-const localizedRule = (trigger: unknown = { manual: true }) => ({
+const localizedRule = (trigger: AutomationRule["trigger"] = { manual: true }) => ({
   ...makeRule(trigger),
   titles: { en: "Fill from sources", ru: "Заполнение из источников" },
 });
@@ -243,12 +301,11 @@ void test("workflow history shows the localized rule title for runs", async () =
 async function flushAsync(attempts = 8) {
   for (let index = 0; index < attempts; index += 1) await flush();
 }
-const ruleWithInput = (input: Record<string, unknown>) => ({
+const ruleWithInput = (input: GraphRow) => ({
   ...makeRule({ manual: true }, "Fill from sources", "fill-from-sources"),
   input,
 });
-type Call = { readonly op: string; readonly input: unknown };
-const runFixture = (): Record<string, unknown> => ({
+const runFixture = (): GraphRow => ({
   runId: "run-1",
   ruleId: "fill-from-sources",
   ruleRevision: "rev-1",
@@ -324,23 +381,23 @@ const fillFixture = () => ({
   startedAt: "2026-12-24T12:10:51Z",
   finishedAt: "2026-12-24T12:12:00Z",
 });
-function detailsInvoke(getRun: () => Record<string, unknown>, calls: Call[]): UiComponentContext["invoke"] {
+function detailsInvoke(getRun: () => GraphRow, calls: AutomationCall[]): UiComponentContext["invoke"] {
   return (name, input) => {
-    calls.push({ op: name, input });
-    if (name === "automation.rule.list") {
+    calls.push({ op: name, input: graphRow.parse(input ?? {}) });
+    if (name === automationOps.rules.name) {
       const rule = ruleWithInput({
         source: { repository: "repo", path: "docs", kind: "git-repo", revision: "rev-1" },
         kinds: ["document", "task"],
       });
       return Promise.resolve({ items: [rule] });
     }
-    if (name === "automation.run.list") return Promise.resolve({ items: [getRun()] });
-    if (name === "automation.run.get") return Promise.resolve({ run: getRun(), progress: progressFixture });
-    if (name === "fill.status") {
+    if (name === automationOps.runs.name) return Promise.resolve({ items: [getRun()] });
+    if (name === automationOps.getRun.name) return Promise.resolve({ run: getRun(), progress: progressFixture });
+    if (name === automationOps.fillStatus.name) {
       const fill = fillFixture();
       return Promise.resolve({ running: true, runs: 1, lastRun: fill, report: fill });
     }
-    if (name === "automation.run.cancel") return Promise.resolve({ outcome: "committed", value: { id: "run-1" } });
+    if (name === automationOps.cancel.name) return Promise.resolve({ outcome: "committed", value: { id: "run-1" } });
     return Promise.resolve({ items: [] });
   };
 }
@@ -384,7 +441,7 @@ void test("run rows and workflow history link to the run details screen", async 
   }
 });
 void test("typed run form opens the run details screen after starting", async () => {
-  const calls: Call[] = [];
+  const calls: AutomationCall[] = [];
   const invoke = repliesInvoke(
     {
       "workspace.current": { workspace: { timeZone: "Europe/Moscow" } },
@@ -405,7 +462,7 @@ void test("typed run form opens the run details screen after starting", async ()
       submit.click();
     });
     await flushAsync();
-    assert.ok(calls.some((call) => call.op === "automation.run.start"));
+    assert.ok(calls.some((call) => call.op === automationOps.start.name));
     assert.equal(location.hash, "#automations/fill-from-sources/runs/run-started");
   } finally {
     host.remove();
@@ -424,9 +481,7 @@ function assertDetailsText(host: HTMLElement) {
   const tiles = [...host.querySelectorAll<HTMLElement>('[data-variant="tile"]')].map((tile) =>
     [...tile.querySelectorAll("h3, p")].map((item) => item.textContent.trim()).join("="),
   );
-  for (const tile of ["Created=2", "Updated=1", "Deleted=0", "Up to date=4", "Skipped=0", "Failed=1"]) {
-    assert.ok(tiles.includes(tile), `missing counter tile ${tile}: ${tiles.join(", ")}`);
-  }
+  assert.deepEqual(tiles, ["2=Created", "1=Updated", "0=Deleted", "0=Skipped", "1=Failed"]);
   assert.doesNotMatch(host.textContent, /undefined/);
   assert.match(host.textContent, /Check docs/);
   assert.match(host.textContent, /ADR/);
@@ -438,7 +493,7 @@ function assertDetailsText(host: HTMLElement) {
 }
 void test("run details renders status, source, progress and fill report", async () => {
   let currentRun = runFixture();
-  const calls: Call[] = [];
+  const calls: AutomationCall[] = [];
   const invoke = detailsInvoke(() => currentRun, calls);
   const host = await mountAutomations(makeContext(["automations", "fill-from-sources", "runs", "run-1"], invoke));
   try {
@@ -457,9 +512,7 @@ void test("run details renders status, source, progress and fill report", async 
       stop.click();
     });
     await flushAsync();
-    assert.ok(
-      calls.some((call) => call.op === "automation.run.cancel" && (call.input as { id?: string }).id === "run-1"),
-    );
+    assert.ok(calls.some((call) => call.op === automationOps.cancel.name && call.input.id === "run-1"));
     assert.match(host.textContent, /Failed|Ошибка/);
     assert.match(host.textContent, /Automation progress was not persisted/);
     assert.match(host.textContent, /12\/24\/2026.*3:10:51 PM|24\.12\.2026.*15:10:51/);
@@ -517,11 +570,11 @@ for (const route of [
   void test(`shared run events refresh ${route.join("/")}`, async () => {
     let status = "running";
     const run = () => ({ runId: "run-7", ruleId: "fill-from-sources", name: "Fill from sources", status });
-    const listeners = new Map<string, ((payload: unknown) => void)[]>();
+    const listeners = new Map<string, ((payload: GraphRow) => void)[]>();
     const invoke: ReturnType<typeof repliesInvoke> = (name) => {
-      if (name === "automation.run.list") return Promise.resolve({ items: [run()] });
-      if (name === "automation.run.get") return Promise.resolve({ run: run(), progress: [] });
-      if (name === "automation.rule.list") return Promise.resolve({ items: [makeRule({ manual: true })] });
+      if (name === automationOps.runs.name) return Promise.resolve({ items: [run()] });
+      if (name === automationOps.getRun.name) return Promise.resolve({ run: run(), progress: [] });
+      if (name === automationOps.rules.name) return Promise.resolve({ items: [makeRule({ manual: true })] });
       return Promise.resolve({});
     };
     const host = await mountAutomations({

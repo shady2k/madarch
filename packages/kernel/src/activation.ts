@@ -13,6 +13,8 @@ import {
 } from "./lifecycle.ts";
 import type { Observability } from "./observability.ts";
 import type { Tracer } from "./tracing.ts";
+export type AdmissionValidator = (ids: readonly string[]) => void;
+
 interface Generation {
   lifecycle: Lifecycle;
   plugins: readonly AdmittedPlugin[];
@@ -60,6 +62,7 @@ export class Activation {
     private readonly tracing: Tracer,
     private readonly subscribeWhen: Observability["subscribeWhen"],
     private readonly grants?: FrozenGrants,
+    private readonly validators: readonly AdmissionValidator[] = [],
   ) {}
   start(plugins: readonly Plugin[]): Promise<void> {
     return (this.starting ??= this.load(plugins));
@@ -67,6 +70,7 @@ export class Activation {
   private async load(plugins: readonly Plugin[]): Promise<void> {
     if (this.closed) throw new Error("Kernel is stopped");
     const admitted = admitPlugins(plugins, this.grants);
+    this.validateSelection(admitted.map(({ caps }) => caps.id));
     const logs: Observability["subscribeWhen"] = (l, active) =>
       this.subscribeWhen(l, () => !this.closed && this.logReady && active());
     const lifecycle = new Lifecycle(this.tracing, logs);
@@ -75,6 +79,10 @@ export class Activation {
     lifecycle.publish(this.events);
     [generation.published, this.logReady] = [true, lifecycle.ready()];
     this.tracing.loggerFor("kernel").log("kernel.plugins-published");
+  }
+  validateSelection(ids: Iterable<string>): void {
+    const snapshot = Object.freeze([...new Set(ids)]);
+    for (const validate of this.validators) validate(snapshot);
   }
   ready(): boolean {
     const ready = !this.closed && (this.current?.lifecycle.ready() ?? false);
@@ -125,6 +133,7 @@ export class Activation {
     const plugins = old.plugins.map((item) => (item.caps.id === incoming.caps.id ? incoming : item));
     this.verifyPlugins(old, incoming, plugins);
     validateGraph(plugins);
+    this.validateSelection(plugins.map(({ caps }) => caps.id));
     const affected = stagedPlugins(plugins, incoming, recovery && !old.lifecycle.ready());
     const candidate = createGen(old.lifecycle.fork(affected), plugins);
     for (const [id, plan] of candidate.plans)
