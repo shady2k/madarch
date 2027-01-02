@@ -17,7 +17,6 @@ import {
   eventRelation,
   graph,
   GRAPH_MAX_LIMIT,
-  hasGeneratedStatementSuffix,
   publicGraphTitle,
   type Graph,
   type Scope,
@@ -118,37 +117,6 @@ function formatEventLabels(row: readonly string[], visible: ReturnType<typeof sn
     ),
   };
 }
-const needsHistoricalTitle = (item: EventRow, visible: ReturnType<typeof snapshotOf>["nodes"]) =>
-  item.entityType === "statement" &&
-  item.entityId !== undefined &&
-  !visible.has(item.entityId) &&
-  item.summary !== undefined &&
-  hasGeneratedStatementSuffix(item.summary);
-async function historicalStatementTitles(
-  backend: Graph,
-  scope: Scope,
-  page: EventPage,
-  visible: ReturnType<typeof snapshotOf>["nodes"],
-  readableTypes: ReadonlySet<string> | undefined,
-  signal: AbortSignal,
-): Promise<ReadonlyMap<string, string>> {
-  const candidates = page.items
-    .flatMap((item) => [item, ...(item.groupEvents ?? [])])
-    .filter((item) => needsHistoricalTitle(item, visible));
-  const unique = [...new Map(candidates.map((item) => [`${item.entityId ?? ""}:${item.occurredAt}`, item])).values()];
-  const titles = new Map<string, string>();
-  await Promise.all(
-    unique.map(async (item) => {
-      const id = item.entityId ?? "";
-      const read = await backend
-        .read(scope, { ids: [`node:${id}`], limit: 1, asOf: item.occurredAt }, signal)
-        .catch(() => undefined);
-      const node = read ? snapshotOf(read.items, readableTypes).nodes.get(id) : undefined;
-      if (node) titles.set(`${id}:${item.occurredAt}`, graphNodeSummary(node).title);
-    }),
-  );
-  return titles;
-}
 async function eventLabels(
   backend: Graph,
   scope: Scope,
@@ -160,40 +128,19 @@ async function eventLabels(
   const memberTargets = page.items.map((item) => item.groupEvents?.map(labelIds) ?? []);
   const ids = [...new Set([...targets.flat(), ...memberTargets.flat(2)])];
   if (!ids.length)
-    return {
-      rows: targets.map(() => ({ label: undefined, members: [] as ReturnType<typeof formatEventLabels>[] })),
-      historical: new Map<string, string>(),
-    };
+    return targets.map(() => ({ label: undefined, members: [] as ReturnType<typeof formatEventLabels>[] }));
   const allItems: Awaited<ReturnType<Graph["read"]>>["items"][number][] = [];
   for (let offset = 0; offset < ids.length; offset += GRAPH_MAX_LIMIT) {
     const chunk = ids.slice(offset, offset + GRAPH_MAX_LIMIT).map((id) => `node:${id}`);
     const pageRead = await backend.read(scope, { ids: chunk, limit: chunk.length }, signal);
     allItems.push(...pageRead.items);
   }
-  const readableTypes = entityTypesForRead(context);
-  const { nodes: visible } = snapshotOf(allItems, readableTypes);
-  const historical = await historicalStatementTitles(backend, scope, page, visible, readableTypes, signal);
-  return {
-    rows: targets.map((row, index) => ({
-      label: formatEventLabels(row, visible),
-      members: (memberTargets[index] ?? []).map((memberRow) => formatEventLabels(memberRow, visible)),
-    })),
-    historical,
-  };
+  const { nodes: visible } = snapshotOf(allItems, entityTypesForRead(context));
+  return targets.map((row, index) => ({
+    label: formatEventLabels(row, visible),
+    members: (memberTargets[index] ?? []).map((memberRow) => formatEventLabels(memberRow, visible)),
+  }));
 }
-const enrichWithLabels = (
-  event: ProjectedEvent,
-  label: ReturnType<typeof formatEventLabels>,
-  historical: ReadonlyMap<string, string>,
-): ProjectedEvent => {
-  const id = event.entityType === "statement" ? event.entityId : undefined;
-  const resolved = id ? (label?.labels[id] ?? historical.get(`${id}:${event.occurredAt}`)) : undefined;
-  return {
-    ...event,
-    ...label,
-    ...(resolved ? { summary: resolved } : {}),
-  };
-};
 function eventHandler(backend: Graph, resolve: (c: OperationContext) => Scope, life: AbortSignal) {
   return async ({ technical, ...query }: EventsListInput, context: OperationContext) => {
     const sig = AbortSignal.any([life, context.signal]);
@@ -204,7 +151,7 @@ function eventHandler(backend: Graph, resolve: (c: OperationContext) => Scope, l
     const page = await load(sc, { category: query.id ? "all" : "changes", ...query }, sig);
     const visible = causeLookup(page, (id) => load(sc, { id, limit: 1 }, sig));
     const detail = technical === true && context.can?.("events.audit.read") === true;
-    const [items, { rows: labels, historical }] = await Promise.all([
+    const [items, labels] = await Promise.all([
       Promise.all(page.items.map((event) => projectEvent(event, visible, detail))),
       eventLabels(backend, sc, page, context, sig),
     ]);
@@ -212,10 +159,8 @@ function eventHandler(backend: Graph, resolve: (c: OperationContext) => Scope, l
       ...page,
       items: items.map((event, index) => {
         const entry = labels[index];
-        const groupEvents = event.groupEvents?.map((member, mIndex) =>
-          enrichWithLabels(member, entry?.members[mIndex], historical),
-        );
-        return { ...enrichWithLabels(event, entry?.label, historical), ...(groupEvents?.length && { groupEvents }) };
+        const groupEvents = event.groupEvents?.map((member, mIndex) => ({ ...member, ...entry?.members[mIndex] }));
+        return { ...event, ...entry?.label, ...(groupEvents?.length && { groupEvents }) };
       }),
     });
   };

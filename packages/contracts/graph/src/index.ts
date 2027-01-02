@@ -1,5 +1,5 @@
 import type { EventOperationCode, EventPresentation, EventResultCode } from "@madarch/contract-event-log";
-export { hasGeneratedStatementSuffix, proposedStatementName, publicGraphTitle } from "./statement-name.ts";
+export { proposedStatementName, publicGraphTitle } from "./statement-name.ts";
 import type { GraphObservation } from "./graph-observation.ts";
 import type { EventLogEntry, EventPurpose } from "@madarch/contract-event-log";
 import type { Audit } from "@madarch/contract-audit";

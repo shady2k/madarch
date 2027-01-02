@@ -29,8 +29,6 @@ function trimToWordBoundary(slice: string, nextChar: string | undefined): string
   return stripDangling(bounded) || slice.trimEnd();
 }
 
-export const hasGeneratedStatementSuffix = (title: string): boolean => generatedSuffix.test(title);
-
 /** Project a generated key to a readable assertion label without changing its identity. */
 export function publicGraphTitle(type: unknown, title: string, text?: unknown): string {
   if (type !== "statement" || !generatedSuffix.test(title)) return title;
