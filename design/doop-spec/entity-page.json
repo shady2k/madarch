@@ -50,7 +50,6 @@
         {
           "kind": "order",
           "selectors": [
-            "[data-region='title-actions'] [data-testid='entity-action-about-type']",
             "[data-region='title-actions'] [data-testid='entity-action-edit']",
             "[data-region='title-actions'] [data-testid='entity-action-more']"
           ],

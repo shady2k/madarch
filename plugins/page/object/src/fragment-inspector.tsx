@@ -629,18 +629,25 @@ export function RecordEvidence({
   ) : null;
 }
 
-function statementTextShownInTitle(row: JsonObject, text: string, titleFragment?: FragmentAddress): boolean {
-  return Boolean(titleFragment && matches(row, titleFragment) && text.trim() === titleFragment.text?.trim());
+function statementTextAlreadyDisplayed(row: JsonObject, text: string, fields: readonly FragmentAddress[]): boolean {
+  const normalize = (value: string) => value.replace(/\s+/g, " ").trim();
+  const copy = normalize(text);
+  const preview = copy.replace(/(?:…|\.{3})$/, "").trimEnd();
+  return fields.some((field) => {
+    if (!field.text || !matches(row, field)) return false;
+    const displayed = normalize(field.text);
+    return displayed === copy || (preview.length > 0 && preview !== copy && displayed.startsWith(preview));
+  });
 }
 
 export function InlineQuotedStatements({
   context,
   rows,
-  titleFragment,
+  displayedFields,
 }: {
   readonly context: UiComponentContext;
   readonly rows: readonly JsonObject[];
-  readonly titleFragment?: FragmentAddress | undefined;
+  readonly displayedFields: readonly FragmentAddress[];
 }) {
   return rows.map((row) => {
     const statement = jsonObject(row.statement);
@@ -648,11 +655,15 @@ export function InlineQuotedStatements({
     const text = optionalStr(statement?.text);
     const quotes = rowSources(row).filter((source) => source.resolvedKind === "quote");
     if (!id || !text || !quotes.length) return null;
-    const shownInTitle = statementTextShownInTitle(row, text, titleFragment);
+    const showText = !statementTextAlreadyDisplayed(row, text, displayedFields);
     return (
       <section key={id} className="flex flex-col gap-2 border-t border-line pt-3" data-region="quoted-statement">
-        <div className="font-semibold text-ink">{t("card-statement")}</div>
-        {shownInTitle ? null : <p className="m-0 whitespace-pre-wrap text-ink">{text}</p>}
+        {showText ? (
+          <>
+            <div className="font-semibold text-ink">{t("card-statement")}</div>
+            <p className="m-0 whitespace-pre-wrap text-ink">{text}</p>
+          </>
+        ) : null}
         {quotes.map((source) => (
           <QuoteSource key={JSON.stringify(source)} context={context} source={source} />
         ))}

@@ -33,7 +33,6 @@ const entityClean1440 = `<!doctype html>
   <main id="app">
     <div data-region="title">
       <div data-region="title-actions">
-        <a data-testid="entity-action-about-type" href="#catalog?type=use-case.list">О типе</a>
         <button data-testid="entity-action-edit" type="button">Изменить</button>
         <button data-testid="entity-action-more" type="button" aria-label="Другие действия">…</button>
       </div>

@@ -15,6 +15,7 @@ export type UiLayout = ObjectLayout;
 export interface UiObjectSchema {
   readonly entityType: string;
   readonly kind: string;
+  readonly typeTitle?: string | undefined;
   readonly titleField: string;
   readonly keyFields?: readonly string[];
   readonly fieldRules: Readonly<Record<string, FieldRule>>;

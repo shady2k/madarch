@@ -406,6 +406,7 @@ export interface UiSheetProps {
 
 export interface UiBreadcrumbItem {
   readonly label: string;
+  readonly icon?: string;
   readonly href?: string;
   readonly path?: readonly string[];
   readonly onSelect?: () => void;
@@ -413,6 +414,7 @@ export interface UiBreadcrumbItem {
 
 export interface UiBreadcrumbProps {
   readonly items: readonly UiBreadcrumbItem[];
+  readonly linkLast?: boolean;
 }
 
 export interface UiDialogProps {
