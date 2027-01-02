@@ -73,9 +73,14 @@ function useFilterState(props: Readonly<Record<string, unknown>> | undefined, gr
   return { query, selected, toggleFacet, onQueryChange };
 }
 
+function readFacetInput(context: UiComponentContext): readonly object[] | undefined {
+  const facets = context.props?.facets ?? record(context.data)?.facets;
+  return Array.isArray(facets) ? facets : undefined;
+}
+
 export default function FilterBarComponent({ context }: UiReactComponentProps): ReactElement {
   const placeholder = typeof context.props?.placeholder === "string" ? context.props.placeholder : t("filter-records");
-  const groups = readGroups(context.props?.facets ?? record(context.data)?.facets);
+  const groups = readGroups(readFacetInput(context));
   const { query, selected, toggleFacet, onQueryChange } = useFilterState(context.props, groups);
   const shared = { context, placeholder, groups, query, selected, onQueryChange, onToggle: toggleFacet };
   if (context.props?.collapsible === true) return <CollapsibleFilterBar {...shared} />;

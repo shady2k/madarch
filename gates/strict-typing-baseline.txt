@@ -452,10 +452,6 @@ plugins/ui/field-heading/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29f
 plugins/ui/file-card/src/browser.tsx	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
 plugins/ui/filter-bar/src/browser.tsx	strict-typing/unknown	5f7294fb615a0e29813ae099
 plugins/ui/filter-bar/src/browser.tsx	strict-typing/unknown	5f7294fb615a0e29813ae099
-plugins/ui/filter-bar/src/facets.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/ui/filter-bar/src/facets.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/ui/filter-bar/src/facets.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/ui/filter-bar/src/facets.ts	strict-typing/unknown	17c7f54bcd24b4689de3e545
 plugins/ui/filter-bar/src/toolbar.tsx	strict-typing/unknown	0568b2b423082fc5479def55
 plugins/ui/filter-bar/src/toolbar.tsx	strict-typing/unknown	0568b2b423082fc5479def55
 plugins/ui/form/src/form-parts.tsx	strict-typing/unknown	b120675b952d56646e87a509
