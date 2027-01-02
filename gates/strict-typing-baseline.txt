@@ -259,7 +259,4 @@ plugins/renderer/likec4/src/xyflow-react.d.ts	strict-typing/unknown	1e178dbc3794
 plugins/storage/graph-memory/src/index.ts	strict-typing/string-operation-filter	e02509f4b28bcd33d2faf364
 plugins/ui/action-binding/src/browser.tsx	strict-typing/unknown	ac11667fdac85d9e897e9989
 plugins/ui/charts/src/browser.tsx	strict-typing/unknown	6a1d1e18ce0998bb08fc7aa5
-plugins/ui/evidence-panel/src/excerpt.tsx	strict-typing/unknown	18fd69fcc7e1757d608c75b1
-plugins/ui/evidence-panel/src/excerpt.tsx	strict-typing/unknown	5ff9d4a69876264cc2acfd86
-plugins/ui/sequence-view/src/data.ts	strict-typing/unknown	6a703a2432f0b57128c302b4
 plugins/ui/table/src/table-views.tsx	strict-typing/unknown	c1b3a10fbf56111916d41c9d

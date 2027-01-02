@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { record } from "@madarch/contract-ui";
 
 interface Item {
@@ -22,10 +23,16 @@ function rows(input: object | undefined, key: "participants" | "steps"): readonl
   return Array.isArray(value) ? objectRows(value) : [];
 }
 
+const jsonRows = z.array(
+  z
+    .custom<object>((entry) => record(entry) !== undefined)
+    .optional()
+    .catch(undefined),
+);
+
 function parseRows(value: string): readonly object[] {
   try {
-    const parsed: unknown = JSON.parse(value);
-    return Array.isArray(parsed) ? objectRows(parsed) : [];
+    return jsonRows.parse(JSON.parse(value)).filter((entry): entry is object => entry !== undefined);
   } catch {
     return [];
   }
