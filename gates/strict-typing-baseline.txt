@@ -370,7 +370,6 @@ plugins/page/object/src/list-create.tsx	strict-typing/unknown	663561b961c35def39
 plugins/page/object/src/model.ts	strict-typing/unknown	3a9f1d4b97d853a08e16a982
 plugins/page/object/src/model.ts	strict-typing/unknown	f76537f997a2e9db6fd4ac0f
 plugins/page/object/src/regions.tsx	strict-typing/unknown	6a703a2432f0b57128c302b4
-plugins/page/object/src/regions.tsx	strict-typing/unknown	84ec7025c2368b35dda95430
 plugins/page/object/src/regions.tsx	strict-typing/unknown	c45d1dcf1f6469b00a56614b
 plugins/page/object/src/regions.tsx	strict-typing/unknown	d84340ea5b96ad7dec5712f2
 plugins/page/object/src/relations-editor.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
