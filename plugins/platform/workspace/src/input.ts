@@ -21,7 +21,9 @@ function parseStringList(value: RawInput, field: string): readonly string[] | un
   return out;
 }
 function optIdPrefixes(value: RawInput): IdPrefixMap | undefined {
-  return value === undefined ? undefined : parseIdPrefixes(value);
+  if (value === undefined) return undefined;
+  if (value === null || typeof value !== "object") throw new Error("Invalid idPrefixes configuration");
+  return parseIdPrefixes(value);
 }
 
 const pick = <K extends string, V>(key: K, value: V | undefined): { [P in K]?: V } =>

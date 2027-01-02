@@ -11,6 +11,7 @@ import {
 } from "@madarch/contract-event-log";
 import type { Audit } from "@madarch/contract-audit";
 import {
+  isLocaleOverlay,
   localization,
   lookupLabel,
   lookupMetadataTitle,
@@ -264,9 +265,10 @@ function visibleReceiptTitle(
   operation: string | undefined,
   payload: ReturnType<typeof record>,
 ) {
-  return operation && ctx.operations.some((op) => op.name === operation)
-    ? lookupMetadataTitle("page.logs", operation, isJsonValue(payload?.title) ? payload.title : undefined)
-    : undefined;
+  if (!operation || !ctx.operations.some((op) => op.name === operation)) return undefined;
+  const namespace = `page.logs:${operation}`;
+  const candidate = { [namespace]: payload?.title };
+  return isLocaleOverlay(candidate) ? lookupLabel(namespace, candidate[namespace], "title") : undefined;
 }
 function receiptTargetTitle(ctx: UiComponentContext, item: EventItem) {
   const target = record(record(item.payload)?.target);

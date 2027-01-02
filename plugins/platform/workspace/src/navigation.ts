@@ -46,6 +46,7 @@ function writeNavigation({ store }: NavigationOptions): OperationSpec {
     mode: "write",
     inputSchema: updateNavigationSchema,
     validate: (input) => {
+      if (input === null || typeof input !== "object") return false;
       try {
         parseNavigation(input);
         return true;
