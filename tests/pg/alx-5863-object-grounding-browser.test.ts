@@ -4,6 +4,7 @@ import { test } from "node:test";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium, type Page } from "playwright-core";
+import { entityId } from "../../packages/entity-runtime/src/identity.ts";
 import { withAppServer } from "../../test-support/app-server.ts";
 import { seedScreens } from "../../tools/doop-sync/screen-fixtures.ts";
 import { findChromium } from "../ui-browser-cdp.test.ts";
@@ -19,16 +20,38 @@ const statementPreview = "Требование без отдельного на�
 const adrTitle = "Авторизация CLI и MCP";
 const snapshots = process.env.MADARCH_OBJECT_SCREENSHOTS;
 
+const journeyTitle = "Путь участника";
+const unreadableSource = "statement-0123456789abcdef";
 const fixtures = [
+  {
+    saveId: "root-source",
+    fact: { kind: "node", type: "statement" },
+    input: { page: "{fr-001}", name: statementPreview, text: statement, order: 0, language: "ru" },
+  },
+  {
+    saveId: "user-journey",
+    fact: { kind: "node", type: "user-journey" },
+    input: { identifier: "UJ-001", name: journeyTitle, outcome: "Участник входит в пространство." },
+  },
   {
     saveId: "fr-002",
     fact: { kind: "node", type: "requirement" },
-    input: { identifier: "FR-002", title: null, status: "draft", statement },
+    input: { identifier: "FR-002", title: null, status: "draft", statement, evidence: { source: "{root-source}" } },
+  },
+  {
+    fact: { kind: "edge", type: "has-statement" },
+    input: { fromId: "{fr-002}", toId: "{root-source}" },
   },
   {
     saveId: "adr-0008",
     fact: { kind: "node", type: "adr" },
-    input: { identifier: "ADR-0008", title: adrTitle, status: "accepted", context: "Политика доступа к операциям." },
+    input: {
+      identifier: "ADR-0008",
+      title: adrTitle,
+      status: "accepted",
+      context: "Политика доступа к операциям.",
+      evidence: { source: unreadableSource },
+    },
   },
   {
     saveId: "fr-002-statement",
@@ -53,11 +76,6 @@ const fixtures = [
     input: { identifier: "FR-003", title: "Просмотр критерия", statement: "Карточку можно открыть." },
   },
   {
-    saveId: "ac-001",
-    fact: { kind: "node", type: "acceptance-criterion" },
-    input: { identifier: "AC-001", statement: criterion, requiredRelations: { verifies: ["{fr-003}"] } },
-  },
-  {
     saveId: "ac-quote",
     fact: { kind: "node", type: "quote" },
     input: { name: "Цитата для AC-001", author: "Александр", text: quote, captureVia: "chat", reportedBy: "fixture" },
@@ -70,13 +88,23 @@ const fixtures = [
     saveId: "ac-statement",
     fact: { kind: "node", type: "statement" },
     input: {
-      page: "{ac-001}",
+      page: await entityId("acceptance-criterion", ["AC-001", null]),
       name: "Формулировка критерия",
       fragmentField: "statement",
       fragmentId: "statement",
       order: 0,
       text: criterion,
       language: "ru",
+    },
+  },
+  {
+    saveId: "ac-001",
+    fact: { kind: "node", type: "acceptance-criterion" },
+    input: {
+      identifier: "AC-001",
+      statement: criterion,
+      evidence: { source: "{ac-statement}" },
+      requiredRelations: { verifies: ["{fr-003}"] },
     },
   },
   {
@@ -89,7 +117,8 @@ const fixtures = [
   },
 ];
 
-const heading = "[data-region='title'] h1";
+const titleRegion = "[data-region='title']";
+const heading = `${titleRegion} h1`;
 const body = "[data-region='body']";
 const properties = "[data-region='properties']";
 const diagram = "[data-around-diagram]";
@@ -132,6 +161,9 @@ async function snapshot(page: Page, name: string, width: number) {
 
 async function checkCriterion(page: Page, origin: string, id: string | undefined, width: number) {
   await openRecord(page, origin, "istqb.acceptance-criterion", id, criterion);
+  const quoteLink = page.locator(titleRegion).locator("a[href*='doc.quote']");
+  await quoteLink.waitFor();
+  assert.match(await quoteLink.innerText(), /Александр/);
   const evidence = page.locator(body).getByRole("button", { name: "Основание", exact: true });
   await evidence.waitFor();
   assert.equal(await page.locator(body).getByText(criterion, { exact: true }).count(), 0);
@@ -204,10 +236,62 @@ async function checkUntitledRequirement(page: Page, origin: string, id: string |
   await checkType(page, "Требование", "requirement.list");
 }
 
+async function checkRootEvidence(
+  page: Page,
+  origin: string,
+  ids: ReadonlyMap<string, string>,
+  width: number,
+  language: "ru" | "en",
+) {
+  const ru = language === "ru";
+  await openRecord(page, origin, "doc.requirement", ids.get("fr-002"), /^Требование без отдельного названия/, language);
+  const header = page.locator(titleRegion);
+  const link = header.locator("a[href*='doc.statement']");
+  await link.waitFor();
+  assert.equal(await link.innerText(), ru ? "Основание" : "Evidence");
+  assert.equal(await link.getAttribute("href"), `#object/doc.statement/${String(ids.get("root-source"))}`);
+  assert.doesNotMatch(await header.innerText(), /Требование без отдельного названия выводит полную формулировку…/);
+  await page.locator("[data-body-item='statement']").getByText(statement, { exact: true }).waitFor();
+  await snapshot(page, `root-evidence-${language}`, width);
+  await link.click();
+  const type = header.getByTestId("trail").getByRole("link", { name: ru ? "Утверждение" : "Statement", exact: true });
+  await type.waitFor();
+  assert.equal(await page.locator(heading).innerText(), statementPreview);
+  await snapshot(page, `root-statement-${language}`, width);
+}
+
+async function checkOtherSingularTypes(page: Page, origin: string, ids: ReadonlyMap<string, string>, width: number) {
+  for (const language of ["ru", "en"] as const) {
+    await checkRootEvidence(page, origin, ids, width, language);
+    await openRecord(page, origin, "doc.use-case", ids.get("use-case"), "Пригласить участника", language);
+    await page
+      .locator(titleRegion)
+      .getByTestId("trail")
+      .getByRole("link", {
+        name: language === "ru" ? "Сценарий использования" : "Use case",
+        exact: true,
+      })
+      .waitFor();
+    await snapshot(page, `use-case-${language}`, width);
+    await openRecord(page, origin, "doc.user-journey", ids.get("user-journey"), journeyTitle, language);
+    await page
+      .locator(titleRegion)
+      .getByTestId("trail")
+      .getByRole("link", {
+        name: language === "ru" ? "Пользовательский маршрут" : "User journey",
+        exact: true,
+      })
+      .waitFor();
+    await snapshot(page, `user-journey-${language}`, width);
+  }
+}
+
 async function checkAdr(page: Page, origin: string, id: string | undefined, width: number) {
   await openRecord(page, origin, "doc.adr", id, adrTitle);
   await page.getByRole("link", { name: "Архитектурное решение", exact: true }).first().waitFor();
   await snapshot(page, "adr-0008", width);
+  assert.doesNotMatch(await page.locator(titleRegion).innerText(), new RegExp(unreadableSource));
+  assert.equal(await page.locator(titleRegion).locator("a[href*='doc.statement']").count(), 0);
   await checkType(page, "Архитектурное решение", "adr.list");
   await openRecord(page, origin, "doc.adr", id, adrTitle, "en");
   await checkType(page, "Architecture Decision Record", "adr.list");
@@ -215,7 +299,7 @@ async function checkAdr(page: Page, origin: string, id: string | undefined, widt
 
 void test(
   "Displays object type links, keys, statements and evidence on both viewports",
-  { timeout: 150_000 },
+  { timeout: 240_000 },
   async () => {
     const source = mkdtempSync(join(tmpdir(), "alx-5863-source-"));
     try {
@@ -240,6 +324,7 @@ void test(
               { width: 390, height: 844 },
             ]) {
               await page.setViewportSize(viewport);
+              await checkOtherSingularTypes(page, origin, ids, viewport.width);
               await checkUntitledRequirement(page, origin, ids.get("fr-002"), viewport.width);
               await checkCriterion(page, origin, ids.get("ac-001"), viewport.width);
               await checkRequirement(page, origin, ids.get("fr-001"), viewport.width);

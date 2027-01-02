@@ -25,7 +25,7 @@
   "rel-has-statement:forward": "Has statement",
   "rel-has-statement:inverse": "Has statement",
   "space": "Entities",
-  "title": "Statements",
+  "title": "Statement",
   "value-acceptance:accepted": "Accepted",
   "value-acceptance:needs-review": "Needs review",
   "value-acceptance:proposed": "Proposed",

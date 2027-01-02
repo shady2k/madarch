@@ -43,7 +43,7 @@
   "value-draft": "Draft",
   "space": "Entities",
   "steps": "Main flow",
-  "title": "Use cases",
+  "title": "Use case",
   "field-alternativeFlows": "Alternative flows",
   "field-alternativeFlows-purpose": "Branches, exceptions, and error handling.",
   "alternativeFlows": "Alternative flows",

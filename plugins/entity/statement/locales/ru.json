@@ -25,7 +25,7 @@
   "rel-has-statement:forward": "Имеет утверждение",
   "rel-has-statement:inverse": "Имеет утверждение",
   "space": "Сущности",
-  "title": "Утверждения",
+  "title": "Утверждение",
   "value-acceptance:accepted": "Принято",
   "value-acceptance:needs-review": "Нужна проверка",
   "value-acceptance:proposed": "Предложено",
