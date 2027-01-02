@@ -423,29 +423,24 @@ function findPathCollectionOps(operations: UiComponentContext["operations"]) {
   );
 }
 
-function readRowId(row: unknown, idField: string): string | undefined {
+function readRowField(row: object, field: string): string | undefined {
   const rec = record(row);
-  const direct = rec?.[idField];
+  const direct = rec?.[field];
   if (typeof direct === "string" && direct) return direct;
-  const entity = record(rec?.entity);
-  const nested = entity?.[idField];
+  const nested = record(rec?.entity)?.[field];
   return typeof nested === "string" && nested ? nested : undefined;
 }
 
-function readRowPath(row: unknown, titleField: string): string | undefined {
-  const rec = record(row);
-  const direct = rec?.[titleField];
-  if (typeof direct === "string" && direct) return direct;
-  const entity = record(rec?.entity);
-  const nested = entity?.[titleField];
-  return typeof nested === "string" && nested ? nested : undefined;
-}
-
-function extractListRows(raw: unknown): readonly unknown[] {
-  const res = record(raw);
+function extractListRows(response: object | undefined): readonly object[] {
+  const res = record(response);
   if (!res) return [];
   for (const key of ["items", "rows", "entities"]) {
-    if (Array.isArray(res[key])) return res[key];
+    const rows = res[key];
+    if (Array.isArray(rows))
+      return rows.flatMap((row) => {
+        const checked = record(row);
+        return checked ? [checked] : [];
+      });
   }
   return [];
 }
@@ -472,8 +467,8 @@ async function lookupPathMatch(
   const raw = op.entityType
     ? await context.invoke("graph.search", { type: op.entityType, fields, offset: 0, limit: 1 }, context.signal)
     : await context.invoke(op.name, { where: fields, limit: 1 }, context.signal);
-  const hit = extractListRows(raw).find((row) => readRowPath(row, pathField) === filePath);
-  const id = hit ? readRowId(hit, readDetailIdField(collection)) : undefined;
+  const hit = extractListRows(record(raw)).find((row) => readRowField(row, pathField) === filePath);
+  const id = hit ? readRowField(hit, readDetailIdField(collection)) : undefined;
   return id ? { entityKind, id } : undefined;
 }
 
