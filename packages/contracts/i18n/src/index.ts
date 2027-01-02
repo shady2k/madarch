@@ -40,7 +40,7 @@ export function messages(namespace: string, dictionaries: Dictionaries) {
 export function enumLabel(owner: string, locales: Dictionaries | undefined, value: string): string {
   return declaredValueLabel(owner, locales, value);
 }
-export function translateDefault(metadata: unknown, key: string, value: string): string {
+export function translateDefault(metadata: object | undefined, key: string, value: string): string {
   if (!metadata || typeof metadata !== "object") return value;
   if (!("namespace" in metadata) || typeof metadata.namespace !== "string" || !("locales" in metadata)) return value;
   const namespace = metadata.namespace;
@@ -132,21 +132,21 @@ function readDictionaries(namespace: string, overlay: object): Dictionaries | un
 }
 
 /** Metadata received from the plugin registry is untrusted at the UI boundary. */
-export function lookupMetadataTitle(plugin: string, key: string, locales: unknown): string | undefined {
+export function lookupMetadataTitle(plugin: string, key: string, locales: I18nValue): string | undefined {
   const namespace = `${plugin}:${key}`;
   return lookupLabel(namespace, readDictionaries(namespace, { [namespace]: locales }), "title");
 }
 
-export function metadataTitle(plugin: string, key: string, locales: unknown, quiet = false): string {
+export function metadataTitle(plugin: string, key: string, locales: I18nValue, quiet = false): string {
   return lookupMetadataTitle(plugin, key, locales) ?? missingLabel(plugin, key, "title", quiet);
 }
 
-export function lookupRecordTitle(title: unknown, id?: unknown): string | undefined {
+export function lookupRecordTitle(title: string | undefined, id?: string): string | undefined {
   const label = typeof title === "string" ? title.trim() : "";
   return label && label !== id && !/^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i.test(label) ? label : undefined;
 }
 
-export function recordTitle(plugin: string, title: unknown, id?: unknown, quiet = false): string {
+export function recordTitle(plugin: string, title: string | undefined, id?: string, quiet = false): string {
   return lookupRecordTitle(title, id) ?? missingLabel(plugin, typeof id === "string" ? id : "title", "title", quiet);
 }
 
