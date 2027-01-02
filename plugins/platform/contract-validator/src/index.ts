@@ -1,6 +1,12 @@
 import type { Plugin, ServiceCall } from "@madarch/plugin-api";
 import { validators } from "../../../../vendor/contract-validator/generated.mjs";
-import { assertCallbackRecord, assertJsonData, MAX_JSON_INPUT_NODES, type JsonData } from "./json-data.ts";
+import {
+  assertCallbackRecord,
+  assertJsonData,
+  MAX_JSON_INPUT_NODES,
+  type JsonData,
+  type RawJsonInput,
+} from "./json-data.ts";
 import { schemaKey } from "./schema-key.ts";
 import {
   collectDeclaredPropertyNames,
@@ -10,7 +16,7 @@ import {
   validationIssuesFrom,
 } from "./validation.ts";
 
-function assertRuntimeInput(input: unknown): asserts input is JsonData {
+function assertRuntimeInput(input: RawJsonInput): asserts input is JsonData {
   try {
     assertJsonData(input, "$", MAX_JSON_INPUT_NODES);
   } catch (error) {
@@ -21,7 +27,7 @@ function assertRuntimeInput(input: unknown): asserts input is JsonData {
   }
 }
 
-function compile(schema: unknown): (input: unknown) => void {
+function compile(schema: RawJsonInput): (input: RawJsonInput) => void {
   assertJsonData(schema);
   const validator = validators.get(schemaKey(schema));
   if (!validator)
@@ -38,18 +44,18 @@ function compile(schema: unknown): (input: unknown) => void {
   };
 }
 
-function hasCallbacks(value: unknown, methods: readonly string[]): boolean {
+function hasCallbacks(value: RawJsonInput, methods: readonly string[]): boolean {
   if (value === null || typeof value !== "object") return false;
   return methods.every((method) => typeof Reflect.get(value, method) === "function");
 }
 
 // The registry validates this host-only declaration (which carries legacy parsers and handlers).
-function isOperationProvider(value: unknown): boolean {
+function isOperationProvider(value: RawJsonInput): boolean {
   if (value === null || typeof value !== "object") return false;
   return "operations" in value && Array.isArray(value.operations);
 }
 
-function isControl(kind: NonNullable<ServiceCall["controls"]>[number] | undefined, value: unknown): boolean {
+function isControl(kind: NonNullable<ServiceCall["controls"]>[number] | undefined, value: RawJsonInput): boolean {
   if (kind === "signal") return value instanceof AbortSignal;
   if (kind === "callback") return typeof value === "function";
   if (kind === "handle") return typeof value === "symbol";
@@ -57,7 +63,11 @@ function isControl(kind: NonNullable<ServiceCall["controls"]>[number] | undefine
   return kind === "operation-provider" && isOperationProvider(value);
 }
 
-function assertArgument(kind: NonNullable<ServiceCall["controls"]>[number] | undefined, value: unknown, path: string) {
+function assertArgument(
+  kind: NonNullable<ServiceCall["controls"]>[number] | undefined,
+  value: RawJsonInput,
+  path: string,
+) {
   if (kind === "client-grant") assertCallbackRecord(value, "live", path);
   else if (value !== undefined && !isControl(kind, value)) assertJsonData(value, path);
 }
@@ -72,7 +82,7 @@ export function createContractValidator(options: { mode?: "strict" | "boundary" 
   return {
     ...plugin,
     compile,
-    assertInput(input: unknown) {
+    assertInput(input: RawJsonInput) {
       if (input === undefined) return;
       assertRuntimeInput(input);
     },
