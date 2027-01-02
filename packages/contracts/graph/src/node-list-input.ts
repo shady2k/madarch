@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { NodeListFilter, NodeListRelation } from "./index.ts";
 
+import { graphValue } from "./graph-values.ts";
+
 const nonBlank = z.string().refine((value) => value.trim().length > 0);
 
 const nodeListRelation: z.ZodType<NodeListRelation> = z.object({
@@ -15,7 +17,7 @@ const nodeListFilterLeaf = z
   .object({
     op: z.enum(["eq", "neq", "in", "contains", "is-empty", "not-empty"]),
     field: nonBlank,
-    value: z.unknown().optional(),
+    value: graphValue.optional(),
     items: z.never().optional(),
   })
   .refine((leaf) => !("items" in leaf));

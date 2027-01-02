@@ -21,7 +21,7 @@ export {
   toNodeSortString,
 } from "./node-sort.ts";
 export { decodeGraphReadRow, graphRow, graphValue, type GraphRow, type GraphValue } from "./graph-values.ts";
-import type { GraphBatchItem } from "./graph-values.ts";
+import type { GraphBatchItem, GraphRow, GraphValue } from "./graph-values.ts";
 export { graphBatchItems, type GraphBatchItem } from "./graph-values.ts";
 
 /** graphId is the isolation boundary. */
@@ -83,7 +83,7 @@ export type NodeListFilter =
   | {
       readonly op: "eq" | "neq" | "in" | "contains" | "is-empty" | "not-empty";
       readonly field: string;
-      readonly value?: unknown;
+      readonly value?: GraphValue | undefined;
     }
   | {
       readonly op: "and" | "or";
@@ -92,7 +92,7 @@ export type NodeListFilter =
 export interface NodeListQuery {
   readonly nodeType: string;
   readonly asOf?: string;
-  readonly where?: Readonly<Record<string, unknown>>;
+  readonly where?: GraphRow;
   readonly nodeFields?: readonly { readonly field: string; readonly value: string; readonly ignoreCase?: boolean }[];
   readonly arrayContains?: readonly { readonly field: string; readonly value: string }[];
   readonly filter?: NodeListFilter;
@@ -206,7 +206,7 @@ export type OrderedEdge = {
   readonly placement?: Placement;
   readonly expectedVersion?: number;
   readonly action: "link" | "move" | "unlink";
-  readonly metadata?: Readonly<Record<string, unknown>>;
+  readonly metadata?: GraphRow;
   readonly singleOwner?: boolean;
   readonly canRead: (node: Endpoint) => boolean;
   readonly accepts: (from: Endpoint, to: Endpoint) => boolean;
