@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import type { FocusEvent, MouseEvent } from "react";
 import type { ReactNode } from "./runtime.ts";
 import type { ReactElement, UiRenderOptions } from "./runtime.ts";
 
@@ -52,11 +52,11 @@ interface UiButtonCommonProps extends UiHtmlProps {
   readonly trailing?: ReactNode;
   readonly children?: ReactNode;
   readonly onClick?: (event?: MouseEvent<HTMLElement>) => void;
-  readonly onAuxClick?: (event: unknown) => void;
-  readonly onMouseEnter?: (event: unknown) => void;
-  readonly onMouseLeave?: (event: unknown) => void;
-  readonly onFocus?: (event: unknown) => void;
-  readonly onBlur?: (event: unknown) => void;
+  readonly onAuxClick?: (event: MouseEvent<HTMLElement>) => void;
+  readonly onMouseEnter?: (event: MouseEvent<HTMLElement>) => void;
+  readonly onMouseLeave?: (event: MouseEvent<HTMLElement>) => void;
+  readonly onFocus?: (event: FocusEvent<HTMLElement>) => void;
+  readonly onBlur?: (event: FocusEvent<HTMLElement>) => void;
   readonly onKeyDown?: (event: { readonly key: string }) => void;
 }
 export type UiButtonProps = UiButtonCommonProps &
@@ -377,8 +377,8 @@ export interface UiInputProps extends UiHtmlProps {
   readonly shellSearch?: boolean;
   readonly onChange?: (event: UiInputChangeEvent) => void;
   readonly onKeyDown?: (event: { readonly key: string; preventDefault: () => void }) => void;
-  readonly onFocus?: (event: unknown) => void;
-  readonly onBlur?: (event: unknown) => void;
+  readonly onFocus?: (event: FocusEvent<HTMLElement>) => void;
+  readonly onBlur?: (event: FocusEvent<HTMLElement>) => void;
   readonly ref?: UiRef<HTMLInputElement>;
 }
 

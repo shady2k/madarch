@@ -1,4 +1,4 @@
-import type { MouseEvent } from "react";
+import type { FocusEvent, MouseEvent } from "react";
 import type { ReactNode } from "./runtime.ts";
 import type { UiBadgeVariant, UiButtonSize, UiButtonVariant, UiHtmlProps } from "./components.ts";
 import type { UiFacet } from "./helpers.ts";
@@ -31,11 +31,11 @@ export interface UiNavigationProps extends UiHtmlProps {
   readonly fit?: boolean;
   readonly onNavigate?: () => void;
   readonly onClick?: (event?: MouseEvent<HTMLElement>) => void;
-  readonly onAuxClick?: (event: unknown) => void;
-  readonly onMouseEnter?: (event: unknown) => void;
-  readonly onMouseLeave?: (event: unknown) => void;
-  readonly onFocus?: (event: unknown) => void;
-  readonly onBlur?: (event: unknown) => void;
+  readonly onAuxClick?: (event: MouseEvent<HTMLElement>) => void;
+  readonly onMouseEnter?: (event: MouseEvent<HTMLElement>) => void;
+  readonly onMouseLeave?: (event: MouseEvent<HTMLElement>) => void;
+  readonly onFocus?: (event: FocusEvent<HTMLElement>) => void;
+  readonly onBlur?: (event: FocusEvent<HTMLElement>) => void;
   readonly onKeyDown?: (event: { readonly key: string }) => void;
   readonly "data-settings-nav"?: string;
 }
