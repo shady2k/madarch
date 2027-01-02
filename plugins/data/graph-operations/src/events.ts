@@ -13,7 +13,14 @@ import {
 import { graphNodeSummary, snapshotOf } from "@madarch/graph-query";
 import { DEFAULT_TRACE_SPAN_LIMIT, TraceBuffer } from "./trace-buffer.ts";
 import type { Plugin, PluginContext, ServiceToken } from "@madarch/plugin-api";
-import { eventRelation, graph, GRAPH_MAX_LIMIT, type Graph, type Scope } from "@madarch/contract-graph";
+import {
+  eventRelation,
+  graph,
+  GRAPH_MAX_LIMIT,
+  publicGraphTitle,
+  type Graph,
+  type Scope,
+} from "@madarch/contract-graph";
 import {
   entityTypesForRead,
   operationRegistry,
@@ -61,6 +68,8 @@ async function projectAudit(
     ...(detail && { effectivePrincipal, ...(issuedBy && { issuedBy }) }),
   };
 }
+const cleanEventSummary = (entityType: string | undefined, summary: string | undefined) =>
+  summary === undefined ? {} : { summary: publicGraphTitle(entityType, summary) };
 async function projectEvent(
   { audit, groupEvents, ...row }: EventPage["items"][number],
   visible: (id: string) => Promise<boolean>,
@@ -70,7 +79,12 @@ async function projectEvent(
   const projectedMembers = groupEvents?.length
     ? await Promise.all(groupEvents.map((member) => projectEvent(member, visible, detail)))
     : undefined;
-  const base = { ...row, presentation, ...(projectedMembers?.length && { groupEvents: projectedMembers }) };
+  const base = {
+    ...row,
+    ...cleanEventSummary(row.entityType, row.summary),
+    presentation,
+    ...(projectedMembers?.length && { groupEvents: projectedMembers }),
+  };
   return audit ? { ...base, audit: await projectAudit(audit, visible, detail) } : base;
 }
 type EventRow = EventPage["items"][number];
