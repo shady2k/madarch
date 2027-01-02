@@ -259,7 +259,12 @@ export interface GraphStorage {
     page?: { readonly limit: number; readonly afterId?: string },
   ): Promise<readonly Justification[]>;
   readNodePage?(scope: Scope, query: NodeListQuery, at: number, signal: AbortSignal): Promise<NodeListPage>;
-  readEdges?(scope: Scope, endpointId: string, signal: AbortSignal): Promise<readonly Justification[]>;
+  readEdges?(
+    scope: Scope,
+    endpointId: string,
+    signal: AbortSignal,
+    page?: { readonly limit: number; readonly afterId?: string },
+  ): Promise<readonly Justification[]>;
   getByIds?(scope: Scope, ids: readonly string[], signal: AbortSignal): Promise<readonly Justification[]>;
   getByIdPrefix?(
     scope: Scope,

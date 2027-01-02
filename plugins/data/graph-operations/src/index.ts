@@ -282,9 +282,18 @@ function wireRuntime(backend: Graph, options: GraphOperationsOptions, max: numbe
 }
 type Snapshot = ReturnType<typeof snapshotOf>;
 type ReadSnapshot = (query: Query, withEdges?: boolean) => Promise<Snapshot>;
+async function readNodesByIdChunks(ids: readonly string[], read: ReadSnapshot) {
+  const snapshot = snapshotOf([]);
+  for (let offset = 0; offset < ids.length; offset += GRAPH_MAX_LIMIT) {
+    const chunk = ids.slice(offset, offset + GRAPH_MAX_LIMIT);
+    const page = await read({ ids: chunk.map((id) => `node:${id}`) });
+    for (const [key, node] of page.nodes) snapshot.nodes.set(key, node);
+  }
+  return snapshot;
+}
 async function resolveNodes(ids: readonly string[], read: ReadSnapshot) {
   if (!ids.length) return snapshotOf([]);
-  const snapshot = await read({ ids: ids.map((id) => `node:${id}`) });
+  const snapshot = await readNodesByIdChunks(ids, read);
   const missing = [...new Set(ids)].filter((id) => !snapshot.nodes.has(id));
   for (const id of missing) {
     const direct = await read({ nodeFields: [{ field: "id", value: id }] });
@@ -332,6 +341,7 @@ async function resolveFrontierNodes(snapshot: Snapshot, next: Set<string>, read:
     if (next.has(id)) snapshot.nodes.set(id, node);
   }
 }
+const FRONTIER_READ_CONCURRENCY = 8;
 async function expandFrontier(
   snapshot: Snapshot,
   frontier: readonly string[],
@@ -341,9 +351,13 @@ async function expandFrontier(
 ) {
   const selected = lookup.edgeTypes ? new Set(lookup.edgeTypes) : undefined;
   const next = new Set<string>();
-  for (const id of frontier) {
-    const { edges } = await read({ edgeEndpointId: id }, true);
-    collectEdges(snapshot, edges, id, lookup.direction, selected, next);
+  for (let offset = 0; offset < frontier.length; offset += FRONTIER_READ_CONCURRENCY) {
+    const chunk = frontier.slice(offset, offset + FRONTIER_READ_CONCURRENCY);
+    const pages = await Promise.all(chunk.map((id) => read({ edgeEndpointId: id }, true)));
+    chunk.forEach((id, index) => {
+      const page = pages[index];
+      if (page) collectEdges(snapshot, page.edges, id, lookup.direction, selected, next);
+    });
   }
   await resolveFrontierNodes(snapshot, next, read, attempted);
   return next;

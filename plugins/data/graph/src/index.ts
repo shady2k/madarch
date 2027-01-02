@@ -132,6 +132,39 @@ async function readPrefixPage(
   }
   return rows;
 }
+function edgePageReader(st: GraphStorage, q: Query) {
+  if (q.ids !== undefined || q.idPrefix !== undefined || q.nodeType !== undefined || q.nodeFields !== undefined)
+    return undefined;
+  const endpointId = q.edgeEndpointId;
+  const read = st.readEdges?.bind(st);
+  if (endpointId === undefined || !read) return undefined;
+  return (sc: Scope, sig: AbortSignal, page: { readonly limit: number; readonly afterId?: string }) =>
+    read(sc, endpointId, sig, page);
+}
+async function readEdgePage(
+  st: GraphStorage,
+  sc: Scope,
+  q: Query,
+  sig: AbortSignal,
+  limit: number,
+  at: number,
+  afterId?: string,
+) {
+  const read = edgePageReader(st, q);
+  if (!read) return undefined;
+  const rows: J[] = [];
+  while (rows.length <= limit) {
+    const wanted = limit + 1 - rows.length;
+    const batch = await read(sc, sig, { limit: wanted, ...continuation(afterId) });
+    if (batch.length > wanted || batch.some((item) => item.id === afterId)) return undefined;
+    rows.push(...batch.filter((item) => matchesRead(item, q, at)));
+    if (batch.length < wanted) break;
+    const next = lastRowId(batch);
+    if (next === undefined) return undefined;
+    afterId = next;
+  }
+  return rows;
+}
 async function readKeysetPage(
   st: GraphStorage,
   sc: Scope,
@@ -143,6 +176,9 @@ async function readKeysetPage(
 ) {
   if (q.ids === undefined && q.idPrefix !== undefined && st.getByIdPrefix) {
     return readPrefixPage(st, sc, q, sig, limit, at, afterId);
+  }
+  if (q.ids === undefined && q.edgeEndpointId !== undefined && st.readEdges) {
+    return readEdgePage(st, sc, q, sig, limit, at, afterId);
   }
   return readNodePage(st, sc, q, sig, limit, at, afterId);
 }

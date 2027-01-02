@@ -247,9 +247,9 @@ function bindIndexedReads(storage: GraphStorage, wrapped: GraphStorage, getUnit:
   }
   const edges = storage.readEdges?.bind(storage);
   if (edges) {
-    wrapped.readEdges = (scope, id, signal) => {
+    wrapped.readEdges = (scope, id, signal, page) => {
       const unit = getUnit(scope);
-      if (!unit) return edges(scope, id, signal);
+      if (!unit) return edges(scope, id, signal, page);
       signal.throwIfAborted();
       return unit.tx.readEdges?.(id) ?? wrapped.read(scope, signal);
     };

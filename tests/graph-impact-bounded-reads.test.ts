@@ -11,12 +11,21 @@ import type { OperationProvider } from "../packages/contracts/operations/src/ind
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
+import { selectEndpointEdges } from "../plugins/storage/graph/src/statements.ts";
 
 const T0 = "2026-01-01T00:00:00.000Z";
 const TARGET_FILE = "file-5bf97a9a94060f8d9e2e8cf63b7c18054d0ae15903dd7764de1ad50132441466";
 
 type Fact = { readonly kind: string; readonly value: Record<string, unknown> };
-type Stats = { fullScans: number; getByIds: number; readNodes: number; readEdges: number; rowsRead: number };
+type Stats = {
+  fullScans: number;
+  getByIds: number;
+  readNodes: number;
+  readEdges: number;
+  rowsRead: number;
+  edgeRowsRead: number;
+  nodeRowsRead: number;
+};
 type ImpactItem = {
   id: string;
   type: string;
@@ -31,7 +40,16 @@ type ImpactResult = {
   truncated: boolean;
   cursor?: string;
 };
-const zero = (): Stats => ({ fullScans: 0, getByIds: 0, readNodes: 0, readEdges: 0, rowsRead: 0 });
+const zero = (): Stats => ({
+  fullScans: 0,
+  getByIds: 0,
+  readNodes: 0,
+  readEdges: 0,
+  rowsRead: 0,
+  edgeRowsRead: 0,
+  nodeRowsRead: 0,
+});
+const compareId = (a: string, b: string) => (a < b ? -1 : Number(a !== b));
 
 function addNode(rows: Map<string, Justification>, id: string, entityType: string) {
   rows.set(`node:${id}`, {
@@ -63,37 +81,82 @@ function addBackground(rows: Map<string, Justification>, count: number) {
   }
 }
 
-function makeStorage(rows: Map<string, Justification>, stats: Stats): GraphStorage {
-  const track = (xs: Justification[]) => {
+function indexEdgesByEndpoint(rows: Map<string, Justification>) {
+  const index = new Map<string, Justification[]>();
+  const add = (ep: unknown, row: Justification) => {
+    if (typeof ep !== "string") return;
+    const list = index.get(ep) ?? [];
+    list.push(row);
+    index.set(ep, list);
+  };
+  for (const row of rows.values()) {
+    const f = row.fact as Fact;
+    if (f.kind !== "edge") continue;
+    add(f.value["fromId"], row);
+    if (f.value["toId"] !== f.value["fromId"]) add(f.value["toId"], row);
+  }
+  for (const list of index.values()) list.sort((a, b) => compareId(a.id, b.id));
+  return index;
+}
+
+function sliceEdgePage(
+  list: readonly Justification[],
+  page?: { readonly limit: number; readonly afterId?: string },
+): Justification[] {
+  const afterId = page?.afterId;
+  const filtered = afterId !== undefined ? list.filter((row) => row.id > afterId) : list;
+  return page ? filtered.slice(0, page.limit) : [...filtered];
+}
+
+function matchNodes(
+  rows: Map<string, Justification>,
+  type: string | undefined,
+  fields?: readonly { readonly field: string; readonly value: string }[],
+) {
+  return [...rows.values()].filter((r) => {
+    const f = r.fact as Fact;
+    if (f.kind !== "node") return false;
+    if (type !== undefined && f.value["entityType"] !== type) return false;
+    return (fields ?? []).every((p) => f.value[p.field] === p.value);
+  });
+}
+
+function makeStorage(
+  rows: Map<string, Justification>,
+  stats: Stats,
+  options?: { readonly ignoreEdgePage?: boolean },
+): GraphStorage {
+  let [cachedSize, edgeIndex] = [-1, new Map<string, Justification[]>()];
+  const cache = {
+    get: (ep: string) =>
+      (rows.size !== cachedSize ? ((cachedSize = rows.size), (edgeIndex = indexEdgesByEndpoint(rows))) : edgeIndex).get(
+        ep,
+      ) ?? [],
+  };
+  const track = (xs: Justification[], kind: "edge" | "node" | "other") => {
     stats.rowsRead += xs.length;
+    if (kind === "edge") stats.edgeRowsRead += xs.length;
+    if (kind === "node") stats.nodeRowsRead += xs.length;
     return Promise.resolve(xs);
   };
   return {
     transaction: () => Promise.resolve({ outcome: "committed" }),
-    read: () => ((stats.fullScans += 1), track([...rows.values()])),
+    read: () => ((stats.fullScans += 1), track([...rows.values()], "other")),
     getByIds: (_s, ids) => {
       stats.getByIds += 1;
-      return track(ids.flatMap((id) => (rows.has(id) ? [rows.get(id) as Justification] : [])));
-    },
-    readEdges: (_s, ep) => {
-      stats.readEdges += 1;
       return track(
-        [...rows.values()].filter((r) => {
-          const f = r.fact as Fact;
-          return f.kind === "edge" && (f.value["fromId"] === ep || f.value["toId"] === ep);
-        }),
+        ids.flatMap((id) => (rows.has(id) ? [rows.get(id) as Justification] : [])),
+        "node",
       );
+    },
+    readEdges: (_s, ep, _sig, page) => {
+      stats.readEdges += 1;
+      const list = cache.get(ep);
+      return track(options?.ignoreEdgePage ? [...list] : sliceEdgePage(list, page), "edge");
     },
     readNodes: (_s, type, _sig, fields) => {
       stats.readNodes += 1;
-      return track(
-        [...rows.values()].filter((r) => {
-          const f = r.fact as Fact;
-          if (f.kind !== "node") return false;
-          if (type !== undefined && f.value["entityType"] !== type) return false;
-          return (fields ?? []).every((p) => f.value[p.field] === p.value);
-        }),
-      );
+      return track(matchNodes(rows, type, fields), "node");
     },
   };
 }
@@ -128,10 +191,16 @@ function createTestKernel(storage: GraphStorage, onProvider: (p: OperationProvid
   });
 }
 
-async function boot(rows: Map<string, Justification>, allowedTypes: readonly string[]) {
+async function boot(
+  rows: Map<string, Justification>,
+  allowedTypes: readonly string[],
+  options?: { readonly ignoreEdgePage?: boolean },
+) {
   const stats = zero();
   let provider!: OperationProvider;
-  const kernel = createTestKernel(makeStorage(rows, stats), (p) => (provider = p));
+  const kernel = createTestKernel(makeStorage(rows, stats, options), (p) => {
+    provider = p;
+  });
   await kernel.start();
   const op = provider.operations.find((entry) => entry.name === "graph.impact");
   assert.ok(op, "graph.impact operation must exist");
@@ -169,6 +238,21 @@ function seedAclGraph() {
   return rows;
 }
 
+function seedHubGraph(fanIn: number, middleType = "file", withDepth2Requirement = false) {
+  const rows = new Map<string, Justification>();
+  addNode(rows, "hub", "file");
+  for (let i = 0; i < fanIn; i++) {
+    const id = `mid-${String(i).padStart(5, "0")}`;
+    addNode(rows, id, middleType);
+    addEdge(rows, `e-hub-${String(i).padStart(5, "0")}`, id, "hub", "code.depends_on");
+  }
+  if (withDepth2Requirement) {
+    addNode(rows, "req-deep", "requirement");
+    addEdge(rows, "e-deep", "req-deep", "mid-00550", "code.depends_on");
+  }
+  return rows;
+}
+
 async function testBoundedEmptyResult() {
   const rows = new Map<string, Justification>();
   addBackground(rows, 1500);
@@ -196,6 +280,79 @@ async function testBoundedEmptyResult() {
   } finally {
     await env.kernel.stop();
   }
+}
+
+async function testHighDegreeHubKeyset() {
+  const rows = seedHubGraph(1500);
+  const env = await boot(rows, ["file", "requirement", "adr"]);
+  try {
+    const res = await env.impact({
+      id: "hub",
+      direction: "dependents",
+      depth: 1,
+      entityTypes: ["requirement", "adr"],
+    });
+    assert.deepEqual(res.items, []);
+    assert.equal(res.truncated, false);
+    assert.equal(env.stats.fullScans, 0);
+    assert.ok(env.stats.edgeRowsRead <= 1505, `expected linear edge reads, got ${String(env.stats.edgeRowsRead)}`);
+    assert.equal(env.stats.nodeRowsRead, 1501);
+  } finally {
+    await env.kernel.stop();
+  }
+}
+
+async function testWideFrontierDepth2() {
+  const rows = seedHubGraph(600, "component", true);
+  const env = await boot(rows, ["file", "component", "requirement"]);
+  try {
+    const res = await env.impact({
+      id: "hub",
+      direction: "dependents",
+      depth: 2,
+      entityTypes: ["requirement"],
+    });
+    assert.deepEqual(
+      res.items.map((x) => x.id),
+      ["req-deep"],
+    );
+    assert.equal(res.items[0]?.depth, 2);
+    assert.equal(env.stats.fullScans, 0);
+    assert.ok(env.stats.edgeRowsRead <= 1250, `expected linear edge reads, got ${String(env.stats.edgeRowsRead)}`);
+    assert.ok(env.stats.nodeRowsRead <= 605, `expected chunked node reads, got ${String(env.stats.nodeRowsRead)}`);
+  } finally {
+    await env.kernel.stop();
+  }
+}
+
+async function testLegacyEdgeReaderFallback() {
+  const rows = seedHubGraph(600, "component", true);
+  const env = await boot(rows, ["file", "component", "requirement"], { ignoreEdgePage: true });
+  try {
+    const res = await env.impact({
+      id: "hub",
+      direction: "dependents",
+      depth: 2,
+      entityTypes: ["requirement"],
+    });
+    assert.deepEqual(
+      res.items.map((x) => x.id),
+      ["req-deep"],
+    );
+    assert.equal(env.stats.fullScans, 0);
+  } finally {
+    await env.kernel.stop();
+  }
+}
+
+function testEndpointEdgesSql() {
+  const plain = selectEndpointEdges(false, false);
+  assert.ok(!plain.includes("LIMIT") && !plain.includes("id > $3"));
+  const limited = selectEndpointEdges(false, true);
+  assert.ok(limited.includes("LIMIT $3") && !limited.includes("id > $3"));
+  const paged = selectEndpointEdges(true, true);
+  assert.equal(paged.split("AND id > $3").length - 1, 2);
+  assert.ok(paged.includes("LIMIT $4"));
 }
 
 async function testPaginationAndAcl(env: Awaited<ReturnType<typeof boot>>) {
@@ -286,6 +443,10 @@ async function testCursorExpiry(rows: Map<string, Justification>, env: Awaited<R
 
 void describe("bounded graph.impact reads", () => {
   void it("avoids full scans and quadratic row reads on a large unrelated background", testBoundedEmptyResult);
+  void it("pages high-degree hub edges with keyset without quadratic re-reads", testHighDegreeHubKeyset);
+  void it("chunks neighbor lookups and traverses wide frontiers linearly", testWideFrontierDepth2);
+  void it("falls back cleanly when readEdges ignores pagination options", testLegacyEdgeReaderFallback);
+  void it("builds parameterized keyset SQL for endpoint edges", testEndpointEdgesSql);
   void it("preserves paths through allowed intermediate types, enforces ACL, and supports edgeTypes/to/cursor", async () => {
     const rows = seedAclGraph();
     const env = await boot(rows, ["file", "component", "requirement", "service"]);
