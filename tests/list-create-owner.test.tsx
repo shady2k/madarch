@@ -218,7 +218,12 @@ const STUB_MAP: Readonly<Record<string, (props: object) => ReactElement>> = {
   "ui.record-picker": (props) => recordPickerStub(props as UiRecordPickerProps),
 };
 
-const createSchemaReply = { schema: { keyEdge: { target: "software-system" }, fields: [] } };
+const createSchemaReply = {
+  type: "test-type",
+  prerequisites: [],
+  relations: [],
+  schema: { keyEdge: { target: "software-system" }, fields: [] },
+};
 
 function createdOwner(input?: GraphRow) {
   const [write] = graphRow.array().parse(input?.writes);
