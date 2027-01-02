@@ -93,8 +93,9 @@ function readRoleSource(raw: RoleValue): UiRoleSource | undefined {
   const operation = str(row?.operation as RoleValue);
   if (!operation) return undefined;
   const rawInput = row?.input;
+  if (rawInput === undefined) return { operation };
   const input = isJsonValue(rawInput) ? jsonObject(rawInput) : undefined;
-  return { operation, ...(input ? { input } : {}) };
+  return input ? { operation, input } : undefined;
 }
 
 export function roleSetFromState(raw: unknown): UiRoleSet | undefined {
