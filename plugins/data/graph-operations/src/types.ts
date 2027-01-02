@@ -6,7 +6,7 @@ import {
   type TypesInput,
 } from "@madarch/contract-graph/operations";
 import { typesSchema } from "./graph-operations.operation-schemas.ts";
-import { groundedEntries } from "./grounded-create.ts";
+import { createGrounding, groundedEntries } from "./grounded-create.ts";
 import type {
   EntitySchemaMetadata as Schema,
   EntityWriteAction,
@@ -232,9 +232,11 @@ function detail(
 ) {
   const common = { type, prerequisites: prerequisites(schema, allowed), relations: relations(schema, allowed) };
   if (!compact) return { ...common, schema: scopedSchema(schema, allowed) };
+  const grounding = createGrounding(schema);
   return {
     ...common,
     title: schema.title ?? schema.menu ?? type,
+    ...(grounding && { grounding }),
     ...(schema.idPrefix && { idPrefix: schema.idPrefix }),
     fields: inputFields(schema, allowed),
     relations: common.relations.filter(({ targetTypes }) => targetTypes !== undefined),

@@ -15,7 +15,7 @@ import { obj, type Row } from "./grounding.ts";
 type Unit = {
   scope: Scope;
   tx: GraphTransaction;
-  statements: Map<string, Scope>;
+  evidence: Map<string, Scope>;
   groundable: Map<string, Scope>;
   active: boolean;
 };
@@ -43,7 +43,7 @@ function currentUnit(current: AsyncLocalStorage<Unit>, scope: Scope) {
 }
 
 async function checkStatements(unit: Unit, policy?: NodeWritePolicy) {
-  for (const [id, writer] of unit.statements) {
+  for (const [id, writer] of unit.evidence) {
     const rows = await unit.tx.getByIds([id]);
     const gaps = await validateEvidence(unit.tx, writer, rows, false, policy);
     if (gaps.length) throw new UnconfirmedStatement(gaps);
@@ -131,7 +131,7 @@ function createAtomic(
           return;
         }
         try {
-          const unit: Unit = { scope, tx, statements: new Map(), groundable: new Map(), active: true };
+          const unit: Unit = { scope, tx, evidence: new Map(), groundable: new Map(), active: true };
           execution.results = await processUnit(unit, current, work, signal, policy);
           if (options?.dryRun) throw new DryRun();
           if (receipt)
@@ -159,7 +159,8 @@ function trackWrittenRow(unit: Unit, scope: Scope, row: Justification, policy?: 
   const raw = fact["value"];
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return;
   const value = obj(raw);
-  if (value["entityType"] === "statement") unit.statements.set(row.id, scope);
+  if (value["entityType"] === "statement" || obj(value["evidence"])["kind"] === "structural")
+    unit.evidence.set(row.id, scope);
   else if (isGroundable(value, policy)) unit.groundable.set(row.id, scope);
 }
 

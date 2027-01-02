@@ -46,6 +46,7 @@ export const schema = {
     },
   },
   key: ["name"],
+  structuralGrounding: true,
   keyEdge: {
     role: "code.test-case-file",
     relationType: "code.test-case-file",

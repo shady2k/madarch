@@ -1,3 +1,4 @@
+import { citationGroundingSchema } from "@madarch/contract-graph/operations";
 import type { OperationSchema } from "@madarch/contract-operations";
 import {
   closed,
@@ -115,6 +116,9 @@ function writeInput(s: EntitySchema, fields: Readonly<Record<string, OperationSc
   return closed(
     {
       ...provenanceInput,
+      ...(s.structuralGrounding && {
+        evidence: { anyOf: [...evidenceInput.anyOf, citationGroundingSchema("structural")] },
+      }),
       ...fields,
       requestId,
       ...(required.length ? { requiredRelations } : {}),

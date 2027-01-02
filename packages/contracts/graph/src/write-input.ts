@@ -17,19 +17,40 @@ export const writeHeader = {
   dryRun: z.boolean().optional(),
 };
 const sourceId = readId.refine((id) => !id.startsWith("@local:"), "Expected an existing source ID");
+const citationFields = {
+  id: sourceId,
+  source: readId,
+  path: readId,
+  commitSha: readId,
+  lineStart: z.int().positive(),
+  lineEnd: z.int().positive(),
+  digest: z.string().regex(GRAPH_WRITE_PATTERNS.digest),
+};
+const citationString = { type: "string", minLength: 1 } as const;
+export const citationGroundingSchema = (kind: "citation" | "structural", description?: string) =>
+  ({
+    type: "object",
+    additionalProperties: false,
+    ...(description && { description }),
+    required: ["kind", "id", "source", "path", "commitSha", "lineStart", "lineEnd", "digest"],
+    properties: {
+      kind: { type: "string", enum: [kind] },
+      id: citationString,
+      source: citationString,
+      path: citationString,
+      commitSha: citationString,
+      lineStart: { type: "integer", minimum: 1 },
+      lineEnd: { type: "integer", minimum: 1 },
+      digest: { type: "string", pattern: GRAPH_WRITE_PATTERNS.digest.source },
+    },
+  }) as const;
+
+export const structuralWriteEvidence = z.strictObject({ kind: z.literal("structural"), ...citationFields });
 const writeGrounding = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("quote"), text: readId, author: readId, context: readId }),
   z.strictObject({ kind: z.literal("quote-ref"), id: sourceId }),
-  z.strictObject({
-    kind: z.literal("citation"),
-    id: sourceId,
-    source: readId,
-    path: readId,
-    commitSha: readId,
-    lineStart: z.int().positive(),
-    lineEnd: z.int().positive(),
-    digest: z.string().regex(GRAPH_WRITE_PATTERNS.digest),
-  }),
+  z.strictObject({ kind: z.literal("citation"), ...citationFields }),
+  structuralWriteEvidence,
 ]);
 export const graphGroundedWriteInput = z.strictObject({
   ...writeHeader,

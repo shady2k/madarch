@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { proposedStatementName } from "@madarch/contract-graph";
 import type { GraphWriteEnvelope, GroundedWriteInput } from "@madarch/contract-graph/operations";
-import type { OperationContext } from "@madarch/contract-operations";
+import type { EntitySchemaMetadata, OperationContext } from "@madarch/contract-operations";
 
 type Entry = Extract<GraphWriteEnvelope, { writes: unknown }>["writes"][number];
 type Grounding = GroundedWriteInput["create"]["grounding"];
@@ -9,7 +9,7 @@ type Problem = { code: string; path: string; reason: string; nextAction: string 
 const statementRef = "@local:statement:statement";
 const quoteRef = "@local:quote:quote";
 
-function groundingSource(grounding: Grounding): {
+function groundingSource(grounding: Exclude<Grounding, { kind: "structural" }>): {
   toId: string;
   evidence: string | Record<string, string | number>;
   writes: Entry[];
@@ -31,18 +31,20 @@ function groundingSource(grounding: Grounding): {
   };
 }
 
-const plainField = ({ kind }: { kind: string }) => kind !== "step-list" && kind !== "text-list";
-const groundableFields = (type: string, context: OperationContext) =>
-  (context.visibleEntitySchemas?.().get(type)?.grounding?.blocks ?? []).filter(plainField);
-function binding({ type, field, input }: GroundedWriteInput["create"], context: OperationContext) {
-  const candidates = new Map<string, string>();
-  for (const block of groundableFields(type, context)) {
-    const text = input[block.field];
-    if (typeof text === "string" && text.trim()) candidates.set(block.field, text);
-  }
-  if (field === undefined) return candidates.size === 1 ? [...candidates][0] : undefined;
-  const text = candidates.get(field);
-  return text === undefined ? undefined : ([field, text] as const);
+export function createGrounding(schema: EntitySchemaMetadata | undefined) {
+  if (schema?.structuralGrounding) return { kind: "structural" } as const;
+  const fields = schema?.grounding?.blocks?.filter(({ kind }) => kind === "field").map(({ field }) => field) ?? [];
+  return fields.length ? ({ kind: "text", fields } as const) : undefined;
+}
+
+function binding({ field, input }: GroundedWriteInput["create"], method: CreateGrounding) {
+  const fields = method?.kind === "text" ? method.fields : [];
+  const candidates = fields.flatMap((key) => {
+    const text = input[key];
+    return typeof text === "string" && text.trim() ? [[key, text] as const] : [];
+  });
+  if (field !== undefined) return candidates.find(([key]) => field === key);
+  return candidates.length === 1 ? candidates[0] : undefined;
 }
 
 function statementSummary(input: GroundedWriteInput["create"]["input"], text: string): string {
@@ -93,11 +95,51 @@ const managedEvidence = {
   nextAction: "Remove create.input.evidence and supply the source in create.grounding.",
 };
 
+type CreateGrounding = ReturnType<typeof createGrounding>;
+
+function structuralEntries(
+  { type, input, grounding, field, language }: GroundedWriteInput["create"],
+  method: CreateGrounding,
+  problems: Problem[],
+): Entry[] {
+  if (method?.kind !== "structural" || field !== undefined || language !== undefined) {
+    problems.push({
+      code: "invalid_structural_grounding",
+      path: "/create/grounding",
+      reason: "Structural grounding requires a type that declares it and has no field or language.",
+      nextAction: `Supply a verified source for the declared owner and required relations. Run madarch types ${type} --json.`,
+    });
+    return [];
+  }
+  if (Object.hasOwn(input, "ownerEvidence")) {
+    problems.push({
+      ...managedEvidence,
+      path: "/create/input/ownerEvidence",
+      nextAction: "Remove create.input.ownerEvidence and supply the source in create.grounding.",
+    });
+    return [];
+  }
+  return [{ type, action: "create", label: "entity", input: { ...input, evidence: grounding } }];
+}
+
+const structuralGroundingRequired = (type: string): Problem => ({
+  code: "structural_grounding_required",
+  path: "/create/grounding",
+  reason: "This type uses structural grounding.",
+  nextAction: `Provide a verified excerpt with grounding.kind "structural". Run madarch types ${type} --json.`,
+});
+
 export function groundedEntries(input: GroundedWriteInput, context: OperationContext, problems: Problem[]): Entry[] {
   const { type, input: fields, grounding } = input.create;
-  const anchor = binding(input.create, context);
-  if (!anchor || Object.hasOwn(fields, "evidence")) {
-    problems.push(anchor ? managedEvidence : invalidBinding(type));
+  if (Object.hasOwn(fields, "evidence")) {
+    problems.push(managedEvidence);
+    return [];
+  }
+  const method = createGrounding(context.visibleEntitySchemas?.().get(type));
+  if (grounding.kind === "structural") return structuralEntries(input.create, method, problems);
+  const anchor = binding(input.create, method);
+  if (!anchor) {
+    problems.push(method?.kind === "structural" ? structuralGroundingRequired(type) : invalidBinding(type));
     return [];
   }
   const { toId, evidence, writes } = groundingSource(grounding);

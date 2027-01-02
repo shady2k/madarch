@@ -6,7 +6,13 @@ import {
   graphGroundedWriteInput,
   writeHeader,
 } from "./write-input.ts";
-export { GRAPH_WRITE_ACTIONS, GRAPH_WRITE_LIMITS, GRAPH_WRITE_PATTERNS } from "./write-input.ts";
+export {
+  citationGroundingSchema,
+  structuralWriteEvidence,
+  GRAPH_WRITE_ACTIONS,
+  GRAPH_WRITE_LIMITS,
+  GRAPH_WRITE_PATTERNS,
+} from "./write-input.ts";
 import { defineOperation, type Operations } from "@madarch/contract-operations";
 import { z } from "zod";
 import type { NodeListRelation, NodeListSort } from "./index.ts";
