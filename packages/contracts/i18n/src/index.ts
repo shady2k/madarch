@@ -42,11 +42,24 @@ export function enumLabel(owner: string, locales: Dictionaries | undefined, valu
 }
 export function translateDefault(metadata: unknown, key: string, value: string): string {
   if (!metadata || typeof metadata !== "object") return value;
-  const { namespace, locales } = metadata as { namespace?: unknown; locales?: Dictionaries };
-  return typeof namespace === "string" && locales?.en?.[key] === value ? messages(namespace, locales)(key) : value;
+  if (!("namespace" in metadata) || typeof metadata.namespace !== "string" || !("locales" in metadata)) return value;
+  const namespace = metadata.namespace;
+  const locales = readDictionaries(namespace, { [namespace]: metadata.locales });
+  return locales ? translateMatchingDefault(namespace, locales, key, value) : value;
 }
 
-type I18nValue = string | number | boolean | null | undefined | readonly I18nValue[] | { readonly [key: string]: I18nValue };
+function translateMatchingDefault(namespace: string, locales: Dictionaries, key: string, value: string): string {
+  return locales.en?.[key] === value ? messages(namespace, locales)(key) : value;
+}
+
+type I18nValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly I18nValue[]
+  | { readonly [key: string]: I18nValue };
 function object(value: I18nValue): value is Readonly<Record<string, I18nValue>> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -114,11 +127,14 @@ export function declaredValueLabel(owner: string, locales: Dictionaries | undefi
   return lookupLabel(plugin, locales, key) ?? missingLabel(plugin, key, "value");
 }
 
+function readDictionaries(namespace: string, overlay: object): Dictionaries | undefined {
+  return isLocaleOverlay(overlay) ? overlay[namespace] : undefined;
+}
+
 /** Metadata received from the plugin registry is untrusted at the UI boundary. */
 export function lookupMetadataTitle(plugin: string, key: string, locales: unknown): string | undefined {
   const namespace = `${plugin}:${key}`;
-  const overlay = { [namespace]: locales };
-  return isLocaleOverlay(overlay) ? lookupLabel(namespace, overlay[namespace], "title") : undefined;
+  return lookupLabel(namespace, readDictionaries(namespace, { [namespace]: locales }), "title");
 }
 
 export function metadataTitle(plugin: string, key: string, locales: unknown, quiet = false): string {
@@ -134,8 +150,14 @@ export function recordTitle(plugin: string, title: unknown, id?: unknown, quiet 
   return lookupRecordTitle(title, id) ?? missingLabel(plugin, typeof id === "string" ? id : "title", "title", quiet);
 }
 
-export function catalogTitle(topic: string, entry: unknown, viewer: string, quiet = false): string {
-  const entryValue = entry as I18nValue;
-  const owner = object(entryValue) && typeof entryValue.owner === "string" ? entryValue.owner : viewer;
-  return metadataTitle(owner, topic, object(entryValue) ? entryValue.locales : undefined, quiet);
+export function catalogTitle(
+  topic: string,
+  entry: {
+    readonly owner?: string;
+    readonly locales?: { readonly [language: string]: Readonly<{ title: string; description?: string | undefined }> };
+  },
+  viewer: string,
+  quiet = false,
+): string {
+  return metadataTitle(entry.owner ?? viewer, topic, entry.locales, quiet);
 }
