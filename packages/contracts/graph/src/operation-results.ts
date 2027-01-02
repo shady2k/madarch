@@ -33,8 +33,36 @@ const prerequisite = z.object({
   relation: string,
   targetTypes: string.array(),
   minCount: count,
-  requiredWhen: z.enum(["always", "fill"]),
+  requiredWhen: z.enum(["always", "fill", "lifecycle"]),
+  requiredFor: string.array().optional(),
+  direction: z.enum(["in", "out"]).optional(),
+  parent: z.boolean().optional(),
   dependsOn: string.optional(),
+});
+const actionInput = z.object({
+  action: string,
+  operation: string,
+  contract: z.enum(["generic", "native"]).optional(),
+  required: string.array(),
+  optional: string.array().optional(),
+  enums: z.record(string, string.array()).optional(),
+  requiredRelations: z
+    .record(
+      string,
+      z.object({
+        count,
+        targetTypes: string.array(),
+        dependsOn: string.optional(),
+      }),
+    )
+    .optional(),
+  relationField: string.optional(),
+});
+const groundingInfo = z.object({
+  kinds: z.object({ kind: string, required: string.array() }).array(),
+  fields: string.array().optional(),
+  publication: z.object({ field: string.optional(), values: string.array() }).optional(),
+  allowedReferenceTargets: z.record(string, string.array()).optional(),
 });
 const typeDetail = z.object({
   type: string,
@@ -56,6 +84,8 @@ const compactTypeDetail = typeDetail.extend({
     .array(),
   writeExample: graphGroundedWriteInput.optional(),
   examples: z.object({ cli: string }).optional(),
+  actions: actionInput.array().optional(),
+  grounding: groundingInfo.optional(),
 });
 const typeUnavailable = z.object({
   status: z.literal("unavailable"),

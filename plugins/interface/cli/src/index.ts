@@ -7,6 +7,7 @@ import {
   operationLocale,
   publicOperationFailure,
   listOperations,
+  readCallerValidationIssues,
   readOperationValidationIssues,
   type OperationValidationIssue,
   type Operations,
@@ -197,7 +198,12 @@ type ListOptions = {
   limit?: number;
   cursor?: string;
 };
-function addListCommand(program: Command, ops: () => ReturnType<typeof target>, sink: ParseSink, useJson: () => boolean) {
+function addListCommand(
+  program: Command,
+  ops: () => ReturnType<typeof target>,
+  sink: ParseSink,
+  useJson: () => boolean,
+) {
   program
     .command("list", { hidden: true })
     .description("List permitted operations (default 50, maximum 100 per page)")
@@ -345,7 +351,10 @@ function commanderResult(error: CommanderError, sink: ParseSink, useJson: boolea
     useJson,
   );
 }
-function problemFieldAndNext(problems: ReturnType<typeof toProblems> | undefined, fallback: ReturnType<typeof errorCodeAndNext>) {
+function problemFieldAndNext(
+  problems: ReturnType<typeof toProblems> | undefined,
+  fallback: ReturnType<typeof errorCodeAndNext>,
+) {
   const first = problems?.[0];
   return {
     field: first ? first.field : fallback.field,
@@ -379,9 +388,10 @@ function commandFailure(
   if (error instanceof CommanderError) return commanderResult(error, sink, useJson);
   const publicFailure = publicOperationFailure(error, runtime.locale);
   const issues = readOperationValidationIssues(error);
+  const callerIssues = readCallerValidationIssues(error) ?? issues;
   const message = publicFailure?.error ?? safeError(error, issues);
   if (runtime.observability) logEvent(runtime.observability, "cli.error", { command, error: message });
-  return cliError(failureEnvelope(publicFailure, message, issues), useJson);
+  return cliError(failureEnvelope(publicFailure, message, callerIssues), useJson);
 }
 function normalizeDefaultArgs(args: readonly string[]): readonly string[] {
   return !args.length || (args.length === 1 && args[0] === "--json") ? ["status", ...args] : args;

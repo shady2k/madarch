@@ -1,12 +1,12 @@
 import { mcp } from "@madarch/contract-mcp";
-import { readOperationValidationIssues } from "@madarch/contract-operations";
+import { readCallerValidationIssues } from "@madarch/contract-operations";
 import type { Plugin, PluginContext } from "@madarch/plugin-api";
 import { McpServer, WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { invokeTool, listTools } from "./tools.ts";
 
 function failureText(error: unknown): string {
-  const issues = readOperationValidationIssues(error);
+  const issues = readCallerValidationIssues(error);
   if (!issues?.length) return "Operation unavailable. Check the input and pairing.";
   const summaries = [...new Set(issues.map((issue) => issue.message))].join("; ");
   const details = issues.map((issue) => `${issue.path} (${issue.code}): ${issue.message}; ${issue.fix}`);

@@ -195,6 +195,26 @@ function entityWriteResolver(ic: InvokeCtx, access: A.HostAccess, check: () => v
     };
   };
 }
+const DESCRIBED_WRITE_ACTIONS: readonly O.EntityWriteAction[] = [
+  "create",
+  "update",
+  "relation.link",
+  "relation.unlink",
+  "confirm",
+];
+function entityWriteDescriber(ic: InvokeCtx, access: A.HostAccess, check: () => void) {
+  return (type: string): Readonly<Partial<Record<O.EntityWriteAction, O.EntityWriteDescription>>> => {
+    check();
+    const out: Partial<Record<O.EntityWriteAction, O.EntityWriteDescription>> = {};
+    for (const action of DESCRIBED_WRITE_ACTIONS) {
+      const entry = availableEntityWrite(ic, access, type, action);
+      const inputSchema = entry?.descriptor.inputSchema;
+      if (!entry || !inputSchema) continue;
+      out[action] = { operation: entry.descriptor.name, inputSchema };
+    }
+    return out;
+  };
+}
 function permitsRunEntity(run: O.RunPrincipal, entry: R.CompiledOperation, operation: string) {
   const { entityType } = entry.descriptor;
   if (run.entityTypes === undefined) return allowedRun(run, entry);
@@ -361,7 +381,10 @@ function operationContext(
     ...journalCallbacks(journal),
     invoke,
     can: (permission: string) => (check(), !ic.client && !scope && access.permissions.includes(permission)),
-    ...(features?.plan && { canPlanEntityWrite: planEntityWrite(ic, access, check) }),
+    ...(features?.plan && {
+      canPlanEntityWrite: planEntityWrite(ic, access, check),
+      describeEntityWrites: entityWriteDescriber(ic, access, check),
+    }),
     ...(allowsWriteContext(features?.write, ic.via) && {
       resolveEntityWrite: entityWriteResolver(ic, access, check),
     }),

@@ -8,8 +8,8 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { ApplyOutcome, Graph, GraphRow, GraphValue, GraphWriteResult, Scope } from "@madarch/contract-graph";
 import {
+  readCallerValidationIssues,
   readOperationErrorCode,
-  readOperationValidationIssues,
   readRollbackValidation,
   type EntityWriteAction,
   type EntityWritePrimitive,
@@ -78,6 +78,31 @@ async function bindingInput(entry: Entry, writes: readonly Entry[], backend: Gra
   return { fragmentField: binding.field, fragmentId: binding.id, fragmentStepId: binding.id, fragmentDigest: digest };
 }
 
+function issuePathToPointer(raw: string): string {
+  if (!raw || raw === "/" || raw === "$") return "";
+  if (raw.startsWith("/")) return raw;
+  if (!raw.startsWith("$")) return `/${raw}`;
+  const segments: string[] = [];
+  let i = 1;
+  while (i < raw.length) {
+    if (raw[i] === ".") {
+      i += 1;
+      const start = i;
+      while (i < raw.length && raw[i] !== "." && raw[i] !== "[") i += 1;
+      segments.push(raw.slice(start, i));
+    } else if (raw[i] === "[") {
+      const end = raw.indexOf("]", i);
+      if (end === -1) break;
+      const token = raw.slice(i + 1, end);
+      i = end + 1;
+      segments.push(token.startsWith('"') && token.endsWith('"') ? token.slice(1, -1) : token);
+    } else {
+      break;
+    }
+  }
+  return segments.length ? `/${segments.map((s) => s.replace(/~/g, "~0").replace(/\//g, "~1")).join("/")}` : "";
+}
+
 function issuesFor(error: object | null, path: string, type: string): Problem[] {
   if (error instanceof EvidenceReferenceError)
     return [
@@ -88,12 +113,12 @@ function issuesFor(error: object | null, path: string, type: string): Problem[] 
         "Use @local:<label>:<type> with a matching label from an earlier entity write.",
       ),
     ];
-  const issues = readOperationValidationIssues(error);
+  const issues = readCallerValidationIssues(error);
   if (issues) {
     return issues.map((issue) =>
       problem(
         issue.code,
-        `${path}${issue.path === "/" ? "" : issue.path}`,
+        `${path}${issuePathToPointer(issue.path)}`,
         issue.message,
         `${issue.fix} ${typeGuide(type)}`,
         issue.expected,

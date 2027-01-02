@@ -3,12 +3,14 @@ export { defineOperation, type OperationImplementation, type TypedOperation } fr
 export * from "./authoring-guide.ts";
 export { listOperations, operationListSchema } from "./discovery.ts";
 export {
+  attachCallerValidationIssues,
   isOperationErrorCode,
   isWriteVersionConflict,
   localizeWriteRefusal,
   operationLocale,
   PublicOperationError,
   publicOperationFailure,
+  readCallerValidationIssues,
   readOperationErrorCode,
   readOperationValidationIssues,
   readRollbackValidation,
@@ -35,9 +37,19 @@ export function operationActor({ principal, audit }: ActorContext): string {
 type SchemaRequirement = { target: string | readonly string[]; count: number; targetOwnerRelation?: string };
 type SchemaDirectedRelation = { relation?: string | undefined; from: string; to: string };
 type SchemaGroundingRelation = {
-  targets: readonly string[];
-  targetContext?: Readonly<Record<string, readonly { target: string }[]>>;
+  readonly relation?: string;
+  readonly targets: readonly string[];
+  readonly count?: number;
+  readonly minCount?: boolean;
+  readonly incoming?: boolean;
+  readonly parent?: boolean;
+  readonly requiredFor?: readonly string[];
+  readonly targetContext?: Readonly<Record<string, readonly { target: string }[]>>;
 };
+export interface EntityWriteDescription {
+  readonly operation: string;
+  readonly inputSchema: OperationSchema;
+}
 export interface EntitySchemaMetadata {
   title?: string;
   kind?: string;
@@ -60,7 +72,8 @@ export interface EntitySchemaMetadata {
   dag?: EntityDependencies;
   directedRelations?: { outgoing: readonly SchemaDirectedRelation[]; inverse: readonly SchemaDirectedRelation[] };
   grounding?: {
-    blocks?: readonly { readonly field: string; readonly kind: string }[];
+    publication?: { readonly field?: string; readonly values?: readonly string[] };
+    blocks?: readonly { readonly field: string; readonly kind: string; readonly required?: boolean }[];
     requiredRelations?: readonly SchemaGroundingRelation[];
     allowedReferenceTargets?: Readonly<Record<string, readonly string[]>>;
   };
@@ -89,6 +102,10 @@ export interface OperationContext {
   readonly journalRun?: (run: AuditRunResult) => void;
   readonly can?: (permission: string) => boolean;
   readonly canPlanEntityWrite?: (type: string, action: EntityWriteAction) => boolean;
+  /** Read-only compiled input schemas for the caller's permitted write actions on a type. */
+  readonly describeEntityWrites?: (
+    type: string,
+  ) => Readonly<Partial<Record<EntityWriteAction, EntityWriteDescription>>>;
   /** Resolve a registered write primitive without dispatching a nested operation. */
   readonly inEntityWriteTransaction?: true;
   readonly resolveEntityWrite?: (type: string, action: EntityWriteAction) => EntityWritePrimitive | undefined;
