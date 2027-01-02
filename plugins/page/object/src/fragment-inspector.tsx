@@ -1,4 +1,3 @@
-import { isJsonValue } from "@madarch/contract-object";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import {
   createRequestId,
@@ -29,15 +28,6 @@ export interface FragmentAddress {
 }
 
 const isJsonArray = (value: JsonValue | undefined): value is readonly JsonValue[] => Array.isArray(value);
-
-function checkedFragmentRows(rows: readonly unknown[]): JsonObject[] {
-  const result: JsonObject[] = [];
-  for (const row of rows) {
-    const checked = isJsonValue(row) ? jsonObject(row) : undefined;
-    if (checked) result.push(checked);
-  }
-  return result;
-}
 
 const isAbsent = (value: JsonValue | undefined) => value === undefined || value === null;
 const nonBlank = (value: JsonValue | undefined): value is string =>
@@ -624,8 +614,8 @@ export function recordQuoteSource(row: JsonObject | undefined) {
   return row && rowSources(row).find((source) => source.resolvedKind === "quote");
 }
 
-export function findFragmentStatement(rows: readonly unknown[], statementId: string) {
-  return checkedFragmentRows(rows).find((row) => citationStatementId(row) === statementId);
+export function findFragmentStatement(rows: readonly JsonObject[], statementId: string) {
+  return rows.find((row) => citationStatementId(row) === statementId);
 }
 
 export function RecordEvidence({
@@ -647,9 +637,9 @@ export function InlineQuotedStatements({
   rows,
 }: {
   readonly context: UiComponentContext;
-  readonly rows: readonly unknown[];
+  readonly rows: readonly JsonObject[];
 }) {
-  return checkedFragmentRows(rows).map((row) => {
+  return rows.map((row) => {
     const statement = jsonObject(row.statement);
     const id = optionalStr(statement?.id);
     const text = optionalStr(statement?.text);
@@ -674,9 +664,7 @@ export function CardEvidence({
   readonly context: UiComponentContext;
   readonly model: UiObjectModel;
 }): ReactElement | null {
-  const sources = fragmentSources(checkedFragmentRows(model.fragmentStatements ?? [])).filter(
-    (source) => source.resolvedKind !== "quote",
-  );
+  const sources = fragmentSources(model.fragmentStatements ?? []).filter((source) => source.resolvedKind !== "quote");
   return sources.length ? <FragmentEvidence context={context} sources={sources} label={t("card-sources")} /> : null;
 }
 
@@ -717,9 +705,9 @@ function parseReference(raw: JsonValue): ParsedFragmentReference | undefined {
 const refEntryKey = (link: ParsedFragmentReference): string =>
   `${link.href}::${link.surface ?? ""}::${String(link.occurrence ?? "")}`;
 
-export function fragmentReferences(rows: readonly unknown[], address: FragmentAddress): ParsedFragmentReference[] {
+export function fragmentReferences(rows: readonly JsonObject[], address: FragmentAddress): ParsedFragmentReference[] {
   const links = new Map<string, ParsedFragmentReference>();
-  for (const row of checkedFragmentRows(rows)) {
+  for (const row of rows) {
     const references = matches(row, address) ? jsonObject(row)?.references : undefined;
     if (!isJsonArray(references)) continue;
     for (const raw of references) {
@@ -1051,7 +1039,7 @@ function resolveEffectiveAddress(rows: readonly JsonObject[], address: FragmentA
 }
 
 function inspectorState(model: UiObjectModel, address: FragmentAddress) {
-  const rows = checkedFragmentRows(model.fragmentStatements ?? []);
+  const rows = model.fragmentStatements ?? [];
   const effectiveAddr = resolveEffectiveAddress(rows, address);
   const statementSources = fragmentSources(rows, effectiveAddr);
   const fallbackSource = statementSources.length === 0 ? propertyEvidenceSource(model) : undefined;

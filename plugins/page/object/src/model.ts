@@ -132,15 +132,25 @@ function extractProperties(entity: JsonObject, schema: UiObjectSchema): Readonly
 const asNonEmpty = (value: JsonValue | undefined): string | undefined =>
   typeof value === "string" && value.trim() ? value : undefined;
 
+function parseStatements(value: readonly object[]): JsonObject[] {
+  return value.flatMap((entry) => {
+    const row = isJsonValue(entry) ? jsonObject(entry) : undefined;
+    return row ? [row] : [];
+  });
+}
+
 async function loadBlocks(
   context: UiComponentContext,
   ref: ObjectRef,
   signal: AbortSignal,
-): Promise<{ items: readonly UiBodyItem[]; statements: readonly unknown[] }> {
+): Promise<{ items: readonly UiBodyItem[]; statements: readonly JsonObject[] }> {
   const blockOps = context.operations.filter((op) => op.objectRole === "blocks");
   if (blockOps.length !== 1 || !blockOps[0]) return { items: [], statements: [] };
   const result = record(await context.invoke(blockOps[0].name, { owner: ref }, signal));
-  return { items: parseRawBodyItems(result), statements: Array.isArray(result?.statements) ? result.statements : [] };
+  return {
+    items: parseRawBodyItems(result),
+    statements: parseStatements(Array.isArray(result?.statements) ? result.statements : []),
+  };
 }
 
 function bodyItemFormat(entity: JsonObject, entry: UiObjectSchema["bodyFields"][number]): string {
@@ -322,8 +332,13 @@ function checkedObject(value: object | undefined): JsonObject | undefined {
   return isJsonValue(defined) ? jsonObject(defined) : undefined;
 }
 
-function unwrapLoaded(sObj: JsonObject | undefined, detailRaw: unknown, binding: UiObjectBinding, ref: ObjectRef) {
-  const dObj = checkedObject(record(detailRaw));
+function unwrapLoaded(
+  sObj: JsonObject | undefined,
+  detailRaw: object | undefined,
+  binding: UiObjectBinding,
+  ref: ObjectRef,
+) {
+  const dObj = checkedObject(detailRaw);
   if (!sObj || !dObj) return undefined;
   const entity = binding.detail.entityField ? jsonObject(dObj[binding.detail.entityField]) : dObj;
   const schema = buildSchema(sObj, binding, ref);
@@ -455,7 +470,7 @@ export async function loadObjectModel(
       ? graphDetail(context, binding, ref, signal, checkedSchema)
       : context.invoke(binding.detail.operation, { [binding.detail.inputField]: ref.id }, signal),
   ]);
-  const parsed = unwrapLoaded(schemaRaw, detailRaw, binding, ref);
+  const parsed = unwrapLoaded(schemaRaw, record(detailRaw), binding, ref);
   if (!parsed) throw new Error("unavailable");
   const prefix = binding.detail.operation.replace(/\.get$/, "");
   const [blocks, tr, recordSources] = await Promise.all([
