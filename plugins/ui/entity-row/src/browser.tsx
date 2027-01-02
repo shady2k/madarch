@@ -16,7 +16,7 @@ function rowLabel(p: { readonly context: UiComponentContext; readonly raw: UiEnt
         className="break-words font-medium text-ink underline-offset-2 hover:underline"
         {...(raw["aria-label"] ? { "aria-label": raw["aria-label"] } : {})}
       >
-        {raw.label as ReactNode}
+        {raw.label}
       </a>
     );
   }
@@ -31,18 +31,18 @@ function rowLabel(p: { readonly context: UiComponentContext; readonly raw: UiEnt
         {...(raw["aria-label"] ? { "aria-label": raw["aria-label"] } : {})}
         onClick={raw.onOpen}
       >
-        {raw.label as ReactNode}
+        {raw.label}
       </Button>
     );
   }
-  return <span className="break-words font-medium text-ink">{raw.label as ReactNode}</span>;
+  return <span className="break-words font-medium text-ink">{raw.label}</span>;
 }
 
-function rowAttrs(raw: UiEntityRowProps): Record<string, unknown> {
-  const attrs: Record<string, unknown> = {};
-  if (raw.tabIndex !== undefined) attrs.tabIndex = raw.tabIndex;
-  if (raw.selected) attrs["data-selected"] = "true";
-  return attrs;
+function rowAttrs(raw: UiEntityRowProps) {
+  return {
+    ...(raw.tabIndex !== undefined ? { tabIndex: raw.tabIndex } : {}),
+    ...(raw.selected ? { "data-selected": "true" } : {}),
+  };
 }
 
 function hasSecondary(raw: UiEntityRowProps): boolean {
@@ -53,9 +53,9 @@ function RowMeta({ raw }: { readonly raw: UiEntityRowProps }): ReactElement | nu
   if (!hasSecondary(raw)) return null;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-meta text-muted">
-      {raw.context as ReactNode}
-      {raw.source as ReactNode}
-      {raw.meta as ReactNode}
+      {raw.context}
+      {raw.source}
+      {raw.meta}
     </div>
   );
 }
@@ -73,17 +73,15 @@ export default function EntityRow({ context, props }: UiReactComponentProps<UiEn
       data-testid={testId}
     >
       <div className="flex min-w-0 items-start gap-3">
-        {raw.leading as ReactNode}
+        {raw.leading}
         <div className="min-w-0 flex-1">
           {rowLabel({ context, raw })}
-          {raw.description ? (
-            <div className="break-words text-small text-secondary">{raw.description as ReactNode}</div>
-          ) : null}
+          {raw.description ? <div className="break-words text-small text-secondary">{raw.description}</div> : null}
           <RowMeta raw={raw} />
         </div>
-        {raw.trailing as ReactNode}
+        {raw.trailing}
       </div>
-      {raw.actions ? <div className="flex flex-wrap items-center gap-1.5">{raw.actions as ReactNode}</div> : null}
+      {raw.actions ? <div className="flex flex-wrap items-center gap-1.5">{raw.actions}</div> : null}
     </div>
   );
 }

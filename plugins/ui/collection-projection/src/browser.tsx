@@ -1,7 +1,6 @@
 import type { ReactElement } from "react";
 import {
   cn,
-  record,
   staticCollection,
   type JsonValue,
   type ObjectRef,
@@ -14,10 +13,11 @@ import {
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
-const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
+const str = (value: JsonValue | undefined): string | undefined =>
+  typeof value === "string" && value.trim() ? value : undefined;
 
-function resolveSource(raw: UiCollectionProjectionProps): ObjectRef | undefined {
-  const source = record(raw.source);
+function resolveSource(raw: Pick<Partial<UiCollectionProjectionProps>, "source">): ObjectRef | undefined {
+  const source = raw.source;
   const entityKind = str(source?.entityKind);
   const id = str(source?.id);
   return entityKind && id ? { entityKind, id } : undefined;

@@ -241,8 +241,11 @@ function FieldsMobileCards({
 }
 
 function hasFieldKey(raw: UiCollectionViewProps, key: string): boolean {
-  const fields: unknown = raw.fields;
-  return Array.isArray(fields) && fields.some((item: { readonly key?: unknown }) => item.key === key);
+  const fields = raw.fields;
+  return (
+    Array.isArray(fields) &&
+    fields.some((item: NonNullable<UiCollectionViewProps["fields"]>[number]) => item.key === key)
+  );
 }
 
 interface FieldsViewProps {
