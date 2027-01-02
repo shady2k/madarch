@@ -174,17 +174,27 @@ export interface OperationDispatch {
 }
 type SchemaType = "object" | "array" | "string" | "integer" | "number" | "boolean";
 type Nullable<T extends SchemaType> = readonly [T, "null"] | readonly ["null", T];
+type SchemaKeyword =
+  | string
+  | number
+  | boolean
+  | null
+  | readonly SchemaKeyword[]
+  | { readonly [key: string]: SchemaKeyword | undefined };
 export type OperationSchema =
   | {
       readonly type: "object" | Nullable<"object">;
       readonly additionalProperties: false;
-      readonly [keyword: string]: unknown;
+      readonly [keyword: string]: SchemaKeyword | undefined;
     }
   | {
       readonly type: Exclude<SchemaType, "object"> | "null" | Nullable<Exclude<SchemaType, "object">>;
-      readonly [keyword: string]: unknown;
+      readonly [keyword: string]: SchemaKeyword | undefined;
     }
-  | { readonly anyOf: readonly [OperationSchema, ...OperationSchema[]]; readonly [keyword: string]: unknown };
+  | {
+      readonly anyOf: readonly [OperationSchema, ...OperationSchema[]];
+      readonly [keyword: string]: SchemaKeyword | undefined;
+    };
 export const entityBaseAttributes = {
   id: { en: "Record ID", ru: "ID записи" },
   shortId: { en: "Code", ru: "Код" },

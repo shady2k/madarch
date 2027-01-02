@@ -303,7 +303,11 @@ void test("revoke during validate callback prevents handler from starting", asyn
 void test("build validation rejects duplicates, foreign prefix, owner mismatch, and bad schema", async () => {
   const h = makeHost();
   assert.throws(() => createOperations({ host: h.host, providers: [echoBinding, auxBinding] }));
-  const badSchema: S = { ...textSchema, parse: (input: z.infer<typeof echoText>) => echoText.parse(input) };
+  const badSchema: S = { ...textSchema };
+  Object.defineProperty(badSchema, "parse", {
+    enumerable: true,
+    value: (input: z.infer<typeof echoText>) => echoText.parse(input),
+  });
   const badProviders: OperationProvider[] = [
     { owner: "echo-provider", prefix: "echo", operations: [spec("echo.read"), spec("echo.read")] },
     { owner: "echo-provider", prefix: "echo", operations: [spec("graph.read")] },
