@@ -1,3 +1,5 @@
+import type { ReactNode } from "./runtime.ts";
+
 /** Table cells supplied by UI Kit composites that render interactive content. */
 export interface UiTableLayout {
   readonly responsive?: "scroll";
@@ -11,7 +13,7 @@ export interface UiTableLayout {
   readonly rows: readonly {
     readonly id: string;
     readonly testId?: string;
-    readonly cells: Readonly<Record<string, unknown>>;
+    readonly cells: Readonly<Record<string, ReactNode>>;
   }[];
 }
 

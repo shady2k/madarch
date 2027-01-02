@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactElement, type ReactNode } from "react";
+import { useMemo, useState, type ReactElement } from "react";
 import { messages } from "@madarch/contract-i18n";
 import type {
   UiButtonProps,
@@ -102,7 +102,7 @@ export function SelectionDirectory({
   const disabled = input.disabled === true;
   return (
     <div className="grid min-w-0 gap-3">
-      {input.controls as ReactNode}
+      {input.controls}
       <SelectionControls
         context={context}
         query={query}
