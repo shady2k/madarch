@@ -289,8 +289,8 @@ export function withRollbackValidation<T extends object>(result: T, issue: Opera
   return result;
 }
 
-export function readRollbackValidation(result: unknown): Readonly<OperationValidationIssue> | undefined {
-  return result && typeof result === "object" ? rollbackIssues.get(result) : undefined;
+export function readRollbackValidation(result: object): Readonly<OperationValidationIssue> | undefined {
+  return rollbackIssues.get(result);
 }
 
 const MAX_VALIDATION_ISSUES = 20;

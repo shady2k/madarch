@@ -489,7 +489,8 @@ function logHandlerFailure(
   });
 }
 function settledResponse(outcome: string, result: InvocationResult) {
-  const issue = outcome === "rolled_back" ? O.readRollbackValidation(result) : undefined;
+  const issue =
+    outcome === "rolled_back" && result && typeof result === "object" ? O.readRollbackValidation(result) : undefined;
   if (issue) return { kind: "validation", code: issue.code, issues: [issue] } as const;
   return { kind: outcome === "committed" ? responseKind(result) : "internal" } as const;
 }
