@@ -1,6 +1,7 @@
 import { InvalidArgumentError, type Command } from "commander";
 import { graphValue, type GraphRow, type GraphValue } from "@madarch/contract-graph";
 import {
+  graphGroundedWriteInput,
   graphOperation,
   graphTypesInput,
   graphShowInput,
@@ -11,30 +12,105 @@ import {
   graphBatchInput,
 } from "@madarch/contract-graph/operations";
 import {
+  attachCallerValidationIssues,
   PublicOperationError,
   type OperationValidationIssue,
   type TypedOperation,
 } from "@madarch/contract-operations";
 
 type Invoke = <In, Out>(operation: TypedOperation<In, Out>, input: NoInfer<In>, json: boolean) => Promise<void>;
-type ParseResult<T> =
-  | { success: true; data: T }
-  | { success: false; error: { issues: readonly { path: PropertyKey[]; code: string; message: string }[] } };
+type ZodIssueLike = {
+  path: PropertyKey[];
+  code: string;
+  message: string;
+  keys?: readonly string[];
+  errors?: readonly (readonly ZodIssueLike[])[];
+};
+type ParseResult<T> = { success: true; data: T } | { success: false; error: { issues: readonly ZodIssueLike[] } };
 
-function parseWithIssues<T>(
-  schema: { safeParse: (raw: unknown) => ParseResult<T> },
+const CLI_SAFE_KEY_RE = /^[A-Za-z_$][A-Za-z0-9_$-]{0,63}$/;
+const CLI_SENSITIVE_KEY_RE = /(password|passwd|secret|token|api[-_]?key|auth|cookie|credential)/i;
+
+function pointerJoin(base: readonly PropertyKey[], extra?: string): string {
+  const parts = extra !== undefined ? [...base, extra] : base;
+  if (!parts.length) return "/";
+  return `/${parts.map((p) => String(p).replace(/~/g, "~0").replace(/\//g, "~1")).join("/")}`;
+}
+
+function safeCliKey(key: string): string {
+  return CLI_SAFE_KEY_RE.test(key) && !CLI_SENSITIVE_KEY_RE.test(key) ? key : "<field>";
+}
+
+const GROUNDING_ALLOWED_BY_KIND: ReadonlyMap<string, readonly string[]> = new Map(
+  graphGroundedWriteInput.shape.create.shape.grounding.options.map((branch) => [
+    branch.shape.kind.value,
+    Object.keys(branch.shape).sort(),
+  ]),
+);
+
+function groundingHint(raw: unknown): string {
+  if (!raw || typeof raw !== "object" || !("create" in raw)) return "";
+  const create = (raw as { create?: unknown }).create;
+  if (!create || typeof create !== "object" || !("grounding" in create)) return "";
+  const grounding = (create as { grounding?: unknown }).grounding;
+  if (!grounding || typeof grounding !== "object" || !("kind" in grounding)) return "";
+  const kind = (grounding as { kind?: unknown }).kind;
+  const allowed = typeof kind === "string" ? GROUNDING_ALLOWED_BY_KIND.get(kind) : undefined;
+  return allowed?.length ? `; for kind="${String(kind)}", allowed fields are: ${allowed.join(", ")}` : "";
+}
+
+function pickUnionBranch(errors: readonly (readonly ZodIssueLike[])[], raw: unknown): readonly ZodIssueLike[] {
+  if (raw && typeof raw === "object") {
+    if ("create" in raw && errors[1]?.length) return errors[1];
+    if ("writes" in raw && errors[0]?.length) return errors[0];
+  }
+  return errors.slice().sort((a, b) => a.length - b.length)[0] ?? [];
+}
+
+function flattenZodIssues(
+  issues: readonly ZodIssueLike[],
   raw: unknown,
   fix: string,
-): T {
+  caller: boolean,
+): OperationValidationIssue[] {
+  const out: OperationValidationIssue[] = [];
+  const hint = groundingHint(raw);
+  for (const issue of issues) {
+    if (issue.code === "invalid_union" && issue.errors?.length) {
+      out.push(...flattenZodIssues(pickUnionBranch(issue.errors, raw), raw, fix, caller));
+      continue;
+    }
+    if (issue.code === "unrecognized_keys" && issue.keys?.length) {
+      const hasGroundingHint = issue.path.includes("grounding") ? hint : "";
+      for (const key of issue.keys) {
+        const safe = caller ? safeCliKey(key) : "<field>";
+        out.push({
+          path: pointerJoin(issue.path, safe),
+          code: "additionalProperties",
+          message: caller && safe !== "<field>" ? `unknown field "${safe}"` : "unknown field",
+          fix: `${fix}${hasGroundingHint}`,
+        });
+      }
+      continue;
+    }
+    out.push({
+      path: pointerJoin(issue.path),
+      code: issue.code,
+      message: issue.message,
+      fix: `${fix}${issue.path.includes("grounding") ? hint : ""}`,
+    });
+  }
+  return out;
+}
+
+function parseWithIssues<T>(schema: { safeParse: (raw: unknown) => ParseResult<T> }, raw: unknown, fix: string): T {
   const parsed = schema.safeParse(raw);
   if (parsed.success) return parsed.data;
-  const issues: OperationValidationIssue[] = parsed.error.issues.map((issue) => ({
-    path: issue.path.length ? `/${issue.path.map(String).join("/")}` : "/",
-    code: issue.code,
-    message: issue.message,
-    fix,
-  }));
-  throw new PublicOperationError("validation", "Invalid input", issues);
+  const logIssues = flattenZodIssues(parsed.error.issues, raw, fix, false);
+  const callerIssues = flattenZodIssues(parsed.error.issues, raw, fix, true);
+  const error = new PublicOperationError("validation", "Invalid input", logIssues);
+  attachCallerValidationIssues(error, callerIssues);
+  throw error;
 }
 function positive(raw: string) {
   const value = Number(raw);
@@ -62,7 +138,8 @@ export function addGraphCommands(program: Command, invoke: Invoke): void {
     .action((types: string[], { json, query }: { json?: boolean; query?: string }) => {
       if (types.length && query !== undefined)
         throw new InvalidArgumentError("Choose one or more types or --query, not both");
-      const raw = types.length === 1 ? { type: types[0] } : types.length > 1 ? { types } : query !== undefined ? { query } : {};
+      const raw =
+        types.length === 1 ? { type: types[0] } : types.length > 1 ? { types } : query !== undefined ? { query } : {};
       return invoke(
         graphOperation.types,
         parseWithIssues(graphTypesInput, raw, "Run madarch types to list enabled types."),
@@ -202,7 +279,11 @@ function addWriteCommand(command: (name: string, description: string) => Command
     .action(async (options: WriteOptions) =>
       invoke(
         graphOperation.write,
-        parseWithIssues(graphWriteInput, await readWriteInput(options), "Run madarch types <type> --json for input fields."),
+        parseWithIssues(
+          graphWriteInput,
+          await readWriteInput(options),
+          "Run madarch types <type> --json for input fields.",
+        ),
         !!options.json,
       ),
     );
@@ -425,7 +506,8 @@ function formatKeyValue(key: string, value: GraphValue | undefined): string[] {
   if (value === undefined || value === null) return [];
   if (Array.isArray(value)) {
     if (!value.length) return [];
-    if (value.every((item) => item === null || typeof item !== "object")) return [`${key}\t${value.map(cell).join(", ")}`];
+    if (value.every((item) => item === null || typeof item !== "object"))
+      return [`${key}\t${value.map(cell).join(", ")}`];
     return [key, ...value.map(formatArrayItem)];
   }
   if (typeof value === "object") {
@@ -437,13 +519,7 @@ function formatKeyValue(key: string, value: GraphValue | undefined): string[] {
 }
 
 function formatReceiptItem(item: Row): string {
-  return [
-    item.ref,
-    item.status,
-    item.action,
-    item.id,
-    item.version !== undefined ? `v${cell(item.version)}` : "",
-  ]
+  return [item.ref, item.status, item.action, item.id, item.version !== undefined ? `v${cell(item.version)}` : ""]
     .filter(Boolean)
     .map(cell)
     .join("\t");
@@ -494,7 +570,8 @@ export function formatGraph(output: Row, operation?: string): string {
   const row = output;
   if (operation === graphOperation.types.name) return formatTypes(row);
   if (row.status === "unknown") return "unknown";
-  if (typeof row.text === "string") return row.truncated ? `${row.text}\n${formatContinuation(row.continuation)}` : row.text;
+  if (typeof row.text === "string")
+    return row.truncated ? `${row.text}\n${formatContinuation(row.continuation)}` : row.text;
   if (Array.isArray(row.types)) return table(row.types, ["type", "count"]).join("\n");
   if (Array.isArray(row.items)) {
     return formatItems(row, row.items, operation);

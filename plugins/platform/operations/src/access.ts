@@ -1,4 +1,9 @@
-import { PublicOperationError, readOperationValidationIssues } from "@madarch/contract-operations";
+import {
+  attachCallerValidationIssues,
+  PublicOperationError,
+  readCallerValidationIssues,
+  readOperationValidationIssues,
+} from "@madarch/contract-operations";
 import type { Actor, Via } from "@madarch/contract-audit";
 import { awaitWithSignal } from "@madarch/operation-scope";
 import type {
@@ -92,7 +97,10 @@ export async function parseInput(
     const issues = readOperationValidationIssues(error);
     if (issues) {
       const summary = [...new Set(issues.map((issue) => issue.message))].join("; ");
-      throw new PublicOperationError("validation", `Invalid input: ${summary}`, issues);
+      const publicError = new PublicOperationError("validation", `Invalid input: ${summary}`, issues);
+      const callerIssues = readCallerValidationIssues(error);
+      if (callerIssues) attachCallerValidationIssues(publicError, callerIssues);
+      throw publicError;
     }
     throw new PublicOperationError("validation", ERR_INVALID_INPUT);
   }

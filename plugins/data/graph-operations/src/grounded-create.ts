@@ -31,6 +31,12 @@ function groundingSource(grounding: Exclude<Grounding, { kind: "structural" }>):
   };
 }
 
+const plainField = ({ kind }: { kind: string }) => kind !== "step-list" && kind !== "text-list";
+export const plainGroundableFields = (schema: EntitySchemaMetadata | undefined) =>
+  (schema?.grounding?.blocks ?? []).filter(plainField);
+export const groundableFields = (type: string, context: OperationContext) =>
+  plainGroundableFields(context.visibleEntitySchemas?.().get(type));
+
 export function createGrounding(schema: EntitySchemaMetadata | undefined) {
   if (schema?.structuralGrounding) return { kind: "structural" } as const;
   const fields = schema?.grounding?.blocks?.filter(({ kind }) => kind === "field").map(({ field }) => field) ?? [];
@@ -129,13 +135,18 @@ const structuralGroundingRequired = (type: string): Problem => ({
   nextAction: `Provide a verified excerpt with grounding.kind "structural". Run madarch types ${type} --json.`,
 });
 
-export function groundedEntries(input: GroundedWriteInput, context: OperationContext, problems: Problem[]): Entry[] {
+export function groundedEntries(
+  input: GroundedWriteInput,
+  context: OperationContext,
+  problems: Problem[],
+  schema?: EntitySchemaMetadata,
+): Entry[] {
   const { type, input: fields, grounding } = input.create;
   if (Object.hasOwn(fields, "evidence")) {
     problems.push(managedEvidence);
     return [];
   }
-  const method = createGrounding(context.visibleEntitySchemas?.().get(type));
+  const method = createGrounding(schema ?? context.visibleEntitySchemas?.().get(type));
   if (grounding.kind === "structural") return structuralEntries(input.create, method, problems);
   const anchor = binding(input.create, method);
   if (!anchor) {

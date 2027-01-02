@@ -529,12 +529,41 @@ void test("typed graph types preserves the grounded write example for an authori
         ["quote", {}],
       ]),
     canPlanEntityWrite: () => true,
+    describeEntityWrites: (type) =>
+      ({
+        create: {
+          operation: `${type}.create`,
+          inputSchema:
+            type === "requirement"
+              ? {
+                  type: "object" as const,
+                  additionalProperties: false as const,
+                  required: ["statement"],
+                  properties: { statement: { type: "string" } },
+                }
+              : {
+                  type: "object" as const,
+                  additionalProperties: false as const,
+                  properties: {},
+                },
+          parse: () => ({}),
+        },
+        "relation.link": {
+          operation: `${type}.relation.link`,
+          inputSchema: {
+            type: "object" as const,
+            additionalProperties: false as const,
+            properties: {},
+          },
+          parse: () => ({}),
+        },
+      }),
   };
   const typed = graphOperationsClient({ invoke: (_name, input) => typesOperation.handler(input, context) });
   const input = { type: "requirement" };
   await assert.rejects(typed.types({ type: "" }), /type/);
   const raw = await typesOperation.handler(input, context);
-  assert.match(JSON.stringify(raw), /receipt-requirement-example/);
+  assert.match(JSON.stringify(raw), /requirement-example/);
   assert.deepEqual(await typed.types(input), raw);
 });
 

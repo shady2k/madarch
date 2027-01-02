@@ -12,6 +12,7 @@ export {
   GRAPH_WRITE_ACTIONS,
   GRAPH_WRITE_LIMITS,
   GRAPH_WRITE_PATTERNS,
+  graphGroundedWriteInput,
 } from "./write-input.ts";
 import { defineOperation, type Operations } from "@madarch/contract-operations";
 import { z } from "zod";
