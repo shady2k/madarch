@@ -1196,6 +1196,7 @@
     "plugins/interface/mcp": {
       "name": "@madarch/plugin-mcp",
       "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-mcp": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
