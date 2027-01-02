@@ -227,5 +227,9 @@
   "receipt-write-title": "Write data",
   "receipt-title": "Data operation",
   "graph-write-batch": "Batch graph write",
-  "column-operation": "Operation"
+  "column-operation": "Operation",
+  "group-facts-one": "{{count}} fact",
+  "group-facts-few": "{{count}} facts",
+  "group-facts-many": "{{count}} facts",
+  "group-open-journal": "Event in journal ↗"
 }
