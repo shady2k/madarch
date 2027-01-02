@@ -7,7 +7,9 @@ import {
   parseRawBodyItems,
 } from "@madarch/contract-object";
 import {
+  jsonObject,
   record,
+  type JsonObject,
   resolveObjectBinding,
   type JsonValue,
   type ObjectRef,
@@ -50,11 +52,7 @@ function parseGroundingSchema(raw: unknown): UiObjectSchema["grounding"] {
 const groundedFieldSet = (grounding: UiObjectSchema["grounding"]): ReadonlySet<string> | undefined =>
   grounding ? new Set(grounding.blocks.map((b) => b.field)) : undefined;
 
-function buildSchema(
-  schemaRaw: Readonly<Record<string, unknown>>,
-  binding: UiObjectBinding,
-  ref: ObjectRef,
-): UiObjectSchema | undefined {
+function buildSchema(schemaRaw: JsonObject, binding: UiObjectBinding, ref: ObjectRef): UiObjectSchema | undefined {
   const id = extractSchemaIdentity(schemaRaw, ref.entityKind);
   if (!id) return undefined;
   const titleField = resolveTitleField(id.titleField, binding);
@@ -88,7 +86,7 @@ function shortenTitle(text: string, max = MAX_FALLBACK_TITLE): string {
   return `${(space > max * 0.5 ? cut.slice(0, space) : cut).trimEnd()}…`;
 }
 function bodyMirrorsTitle(
-  entity: Readonly<Record<string, unknown>>,
+  entity: JsonObject,
   bodyFields: readonly { readonly field: string }[],
   title: string,
 ): boolean {
@@ -99,7 +97,7 @@ function bodyMirrorsTitle(
   });
 }
 function extractTitle(
-  entity: Readonly<Record<string, unknown>>,
+  entity: JsonObject,
   titleField: string,
   bodyFields: readonly { readonly field: string }[],
   fallback: string,
@@ -118,10 +116,7 @@ function extractTitle(
   return recordTitle("page.object", title, fallback);
 }
 
-function extractProperties(
-  entity: Readonly<Record<string, unknown>>,
-  schema: UiObjectSchema,
-): Readonly<Record<string, JsonValue>> {
+function extractProperties(entity: JsonObject, schema: UiObjectSchema): Readonly<Record<string, JsonValue>> {
   const skip = new Set([schema.titleField, ...schema.bodyFields.map((b) => b.field)]);
   const props: Record<string, JsonValue> = {};
   for (const field of Object.keys(schema.fieldRules)) {
@@ -132,7 +127,7 @@ function extractProperties(
   return props;
 }
 
-const asNonEmpty = (value: unknown): string | undefined =>
+const asNonEmpty = (value: JsonValue | undefined): string | undefined =>
   typeof value === "string" && value.trim() ? value : undefined;
 
 async function loadBlocks(
@@ -146,34 +141,22 @@ async function loadBlocks(
   return { items: parseRawBodyItems(result), statements: Array.isArray(result?.statements) ? result.statements : [] };
 }
 
-function bodyItemFormat(
-  entity: Readonly<Record<string, unknown>>,
-  entry: UiObjectSchema["bodyFields"][number],
-): string {
+function bodyItemFormat(entity: JsonObject, entry: UiObjectSchema["bodyFields"][number]): string {
   const format = entry.formatField ? entity[entry.formatField] : undefined;
   return typeof format === "string" && format ? format : entry.format;
 }
 
-function bodyItemLanguage(
-  entity: Readonly<Record<string, unknown>>,
-  entry: UiObjectSchema["bodyFields"][number],
-): string | undefined {
+function bodyItemLanguage(entity: JsonObject, entry: UiObjectSchema["bodyFields"][number]): string | undefined {
   const raw = entry.languageField ? entity[entry.languageField] : undefined;
   return typeof raw === "string" && raw.trim().length > 0 ? raw : undefined;
 }
 
-function bodyItemParticipants(
-  entity: Readonly<Record<string, unknown>>,
-  entry: UiObjectSchema["bodyFields"][number],
-): JsonValue | undefined {
+function bodyItemParticipants(entity: JsonObject, entry: UiObjectSchema["bodyFields"][number]): JsonValue | undefined {
   const raw = entry.participantsField ? entity[entry.participantsField] : undefined;
   return raw !== undefined && isJsonValue(raw) ? raw : undefined;
 }
 
-function toFieldBodyItem(
-  entity: Readonly<Record<string, unknown>>,
-  entry: UiObjectSchema["bodyFields"][number],
-): UiBodyItem | undefined {
+function toFieldBodyItem(entity: JsonObject, entry: UiObjectSchema["bodyFields"][number]): UiBodyItem | undefined {
   const val = entity[entry.field];
   if (val === undefined || val === null || !isJsonValue(val)) return undefined;
   const participants = bodyItemParticipants(entity, entry);
@@ -188,11 +171,7 @@ function toFieldBodyItem(
   };
 }
 
-function fieldBodyItems(
-  entity: Readonly<Record<string, unknown>>,
-  schema: UiObjectSchema,
-  displayTitle: string,
-): UiBodyItem[] {
+function fieldBodyItems(entity: JsonObject, schema: UiObjectSchema, displayTitle: string): UiBodyItem[] {
   const normalizedTitle = normalizeText(displayTitle);
   return schema.bodyFields.flatMap((entry) => {
     const val = entity[entry.field];
@@ -202,17 +181,17 @@ function fieldBodyItems(
   });
 }
 
-const verifyIdentity = (e: Readonly<Record<string, unknown>>, s: UiObjectSchema, b: UiObjectBinding, ref: ObjectRef) =>
+const verifyIdentity = (e: JsonObject, s: UiObjectSchema, b: UiObjectBinding, ref: ObjectRef) =>
   e[b.detail.idField] === ref.id && (typeof e["entityType"] !== "string" || e["entityType"] === s.entityType);
 
 export interface LoadedObjectModel {
   readonly model: UiObjectModel;
   readonly binding: UiObjectBinding;
   readonly prefix: string;
-  readonly rawEntity: Readonly<Record<string, unknown>>;
-  readonly rawSchema: Readonly<Record<string, unknown>>;
-  readonly outgoing: unknown;
-  readonly incoming: unknown;
+  readonly rawEntity: JsonObject;
+  readonly rawSchema: JsonObject;
+  readonly outgoing: JsonValue | undefined;
+  readonly incoming: JsonValue | undefined;
   readonly hasMissingDependencies?: boolean;
   readonly translation: ObjectTranslationState;
   readonly sourceOperation?: string;
@@ -222,7 +201,7 @@ function selfEmbed(
   context: UiComponentContext,
   ref: ObjectRef,
   schema: UiObjectSchema,
-  entity: Readonly<Record<string, unknown>>,
+  entity: JsonObject,
 ): readonly UiBodyItem[] {
   if (
     !schema.selfEmbed ||
@@ -241,8 +220,8 @@ function selfEmbed(
 
 function defaultQuerySourceOperation(
   schema: UiObjectSchema,
-  rawSchema: Readonly<Record<string, unknown>>,
-  entity: Readonly<Record<string, unknown>>,
+  rawSchema: JsonObject,
+  entity: JsonObject,
 ): string | undefined {
   const field = schema.selfEmbed && rawSchema["systemConfig"] === true ? schema.navigationSourceField : undefined;
   return entity["isDefault"] === true && field ? asNonEmpty(entity[field]) : undefined;
@@ -250,8 +229,8 @@ function defaultQuerySourceOperation(
 
 function resolveDisplayTitle(
   context: UiComponentContext,
-  sourceOperation: unknown,
-  entity: Readonly<Record<string, unknown>>,
+  sourceOperation: string | undefined,
+  entity: JsonObject,
   schema: UiObjectSchema,
   fallback: string,
 ): string {
@@ -261,19 +240,20 @@ function resolveDisplayTitle(
   return localized ?? collection?.label ?? extractTitle(entity, schema.titleField, schema.bodyFields, fallback);
 }
 
-const modelRevision = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : 0);
-const hasMissingDependencies = (value: unknown) => Array.isArray(value) && value.length > 0;
+const modelRevision = (value: JsonValue | undefined) =>
+  typeof value === "number" && Number.isFinite(value) ? value : 0;
+const hasMissingDependencies = (value: JsonValue | undefined) => Array.isArray(value) && value.length > 0;
 
 function buildObjectModel(
   context: UiComponentContext,
   binding: UiObjectBinding,
   ref: ObjectRef,
   schema: UiObjectSchema,
-  entity: Readonly<Record<string, unknown>>,
-  dObj: Readonly<Record<string, unknown>>,
+  entity: JsonObject,
+  dObj: JsonObject,
   blocks: Awaited<ReturnType<typeof loadBlocks>>,
-  displayEntity: Readonly<Record<string, unknown>>,
-  titleSourceOperation?: unknown,
+  displayEntity: JsonObject,
+  titleSourceOperation?: string,
 ): UiObjectModel {
   const title = resolveDisplayTitle(context, titleSourceOperation, displayEntity, schema, ref.id);
   return {
@@ -300,13 +280,13 @@ function assembleModel(
   ref: ObjectRef,
   parsed: {
     schema: UiObjectSchema;
-    entity: Readonly<Record<string, unknown>>;
-    rawSchema: Readonly<Record<string, unknown>>;
-    dObj: Readonly<Record<string, unknown>>;
+    entity: JsonObject;
+    rawSchema: JsonObject;
+    dObj: JsonObject;
   },
   blocks: Awaited<ReturnType<typeof loadBlocks>>,
-  tr: { displayEntity: Readonly<Record<string, unknown>>; translation: ObjectTranslationState },
-  titleSourceOperation?: unknown,
+  tr: { displayEntity: JsonObject; translation: ObjectTranslationState },
+  titleSourceOperation?: string,
 ): LoadedObjectModel {
   const { schema, entity, rawSchema, dObj } = parsed;
   const source = schema.navigationSourceField ? entity[schema.navigationSourceField] : undefined;
@@ -334,28 +314,48 @@ function assembleModel(
   };
 }
 
+function checkedObject(value: object | undefined): JsonObject | undefined {
+  if (!value) return undefined;
+  // In-process operation replies can include optional fields set to undefined.
+  const defined = Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined));
+  return isJsonValue(defined) ? jsonObject(defined) : undefined;
+}
+
 function unwrapLoaded(schemaRaw: unknown, detailRaw: unknown, binding: UiObjectBinding, ref: ObjectRef) {
-  const [sObj, dObj] = [record(schemaRaw), record(detailRaw)];
+  const [sObj, dObj] = [checkedObject(record(schemaRaw)), checkedObject(record(detailRaw))];
   if (!sObj || !dObj) return undefined;
-  const entity = binding.detail.entityField ? record(dObj[binding.detail.entityField]) : dObj;
+  const entity = binding.detail.entityField ? jsonObject(dObj[binding.detail.entityField]) : dObj;
   const schema = buildSchema(sObj, binding, ref);
   if (!entity || !schema || !verifyIdentity(entity, schema, binding, ref)) return undefined;
   return { dObj, entity, rawSchema: sObj, schema };
 }
 
+function withNeighborMetadata(edge: JsonObject): JsonObject {
+  const neighbor = jsonObject(edge.neighbor);
+  const rest = { ...edge };
+  delete rest["targetType"];
+  delete rest["label"];
+  return {
+    ...rest,
+    ...(neighbor?.type !== undefined && { targetType: neighbor.type }),
+    ...(neighbor?.title !== undefined && { label: neighbor.title }),
+  };
+}
+
 function cardEdges(page: unknown) {
   const value = record(page);
   if (value?.status !== "found" || !Array.isArray(value.items)) throw new Error("unavailable");
-  return (value.items as unknown[]).flatMap((item) => {
-    const edge = record(item);
-    if (!edge) return [];
-    const neighbor = record(edge.neighbor);
-    return [{ ...edge, targetType: neighbor?.type, label: neighbor?.title }];
-  });
+  const edges: JsonObject[] = [];
+  for (const item of value.items) {
+    const edge = checkedObject(record(item));
+    if (!edge) continue;
+    edges.push(withNeighborMetadata(edge));
+  }
+  return edges;
 }
 
 async function loadGraphEdges(context: UiComponentContext, id: string, signal: AbortSignal) {
-  const edges: Readonly<Record<string, unknown>>[] = [];
+  const edges: JsonObject[] = [];
   let cursor: string | undefined;
   do {
     const page = record(await context.invoke("graph.neighbors", { id, ...(cursor && { cursor }) }, signal));
@@ -377,7 +377,7 @@ function requiredGraphDependency(item: unknown) {
   return { relation: value.relationType, targets: value.targets as unknown[] };
 }
 
-function missingGraphDependencies(schema: unknown, edges: readonly Readonly<Record<string, unknown>>[], id: string) {
+function missingGraphDependencies(schema: unknown, edges: readonly JsonObject[], id: string) {
   const raw = record(schema);
   const dependencies = record(raw?.dag)?.dependencies;
   if (!Array.isArray(dependencies)) return [];
@@ -397,8 +397,8 @@ function missingGraphDependencies(schema: unknown, edges: readonly Readonly<Reco
   });
 }
 
-function graphEntity(shown: Readonly<Record<string, unknown>> | undefined, id: string) {
-  const fields = record(shown?.fields);
+function graphEntity(shown: JsonObject | undefined, id: string) {
+  const fields = jsonObject(shown?.fields);
   if (shown?.status !== "found" || shown.id !== id || !fields || shown.fieldsTruncated === true)
     throw new Error("unavailable");
   return { ...fields, ...(shown.evidence ? { evidence: shown.evidence } : {}) };
@@ -412,7 +412,7 @@ async function graphDetail(
   schema: Promise<unknown>,
 ) {
   const shown = record(await context.invoke("graph.show", { id: ref.id, include: ["fields", "evidence"] }, signal));
-  const entity = graphEntity(shown, ref.id);
+  const entity = graphEntity(checkedObject(shown), ref.id);
   const [edges, rawSchema] = await Promise.all([loadGraphEdges(context, ref.id, signal), schema]);
   const { entityField, outgoingField, incomingField } = binding.detail;
   return {
@@ -422,6 +422,9 @@ async function graphDetail(
     ...(incomingField ? { [incomingField]: edges.filter((edge) => edge.toId === ref.id) } : {}),
   };
 }
+
+const operationName = (value: JsonValue | undefined): string | undefined =>
+  typeof value === "string" ? value : undefined;
 
 export async function loadObjectModel(
   context: UiComponentContext,
@@ -451,5 +454,5 @@ export async function loadObjectModel(
   ]);
   const titleSource =
     parsed.dObj["titleSourceOperation"] ?? defaultQuerySourceOperation(parsed.schema, parsed.rawSchema, parsed.entity);
-  return assembleModel(context, binding, ref, parsed, blocks, tr, titleSource);
+  return assembleModel(context, binding, ref, parsed, blocks, tr, operationName(titleSource));
 }
