@@ -238,10 +238,12 @@ function bindIndexedReads(storage: GraphStorage, wrapped: GraphStorage, getUnit:
   // Indexed reads use the transaction snapshot while a unit is open.
   const nodes = storage.readNodes?.bind(storage);
   if (nodes) {
-    wrapped.readNodes = (scope, type, signal, fields) => {
+    if (storage.supportsNodeIds) (wrapped as { supportsNodeIds?: true }).supportsNodeIds = true;
+    wrapped.readNodes = (scope, type, signal, fields, page) => {
       const unit = getUnit(scope);
-      if (!unit) return nodes(scope, type, signal, fields);
+      if (!unit) return nodes(scope, type, signal, fields, page);
       signal.throwIfAborted();
+      if (page?.nodeIds !== undefined) return wrapped.read(scope, signal);
       return (type === undefined ? undefined : unit.tx.readNodes?.(type, fields)) ?? wrapped.read(scope, signal);
     };
   }

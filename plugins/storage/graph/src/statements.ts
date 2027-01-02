@@ -157,6 +157,12 @@ SELECT id, fact, valid_from, revoked_at FROM (
 ) AS endpoint_edges
 ORDER BY id${hasLimit ? (hasAfterId ? " LIMIT $4" : " LIMIT $3") : ""}`;
 export const SELECT_ENDPOINT_EDGES = selectEndpointEdges(false, false);
+export const selectNodesByExactIds = (hasAfterId: boolean, hasLimit: boolean) => `
+SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
+WHERE graph_id = $1 AND fact->>'kind' = 'node'
+  AND left(btrim(fact #>> '{value,id}'), 128) = ANY($2::text[])
+  AND (fact #>> '{value,id}') = ANY($3::text[])${hasAfterId ? " AND id > $4" : ""}
+ORDER BY id${hasLimit ? (hasAfterId ? " LIMIT $5" : " LIMIT $4") : ""}`;
 export const SELECT_NODES_BY_FIELDS = `
 SELECT id, fact, valid_from, revoked_at FROM madarch_graph_justifications
 WHERE (id LIKE 'node:%' OR id LIKE 'edge:%') AND fact->>'kind' = 'node'

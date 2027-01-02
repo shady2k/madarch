@@ -217,9 +217,30 @@ type ReadRows = (
   sql: string,
   params: readonly SQL.GraphSqlParameter[],
 ) => Promise<Justification[]>;
+function pgIdPrefix(id: string): string {
+  return [...id.trim()].slice(0, 128).join("");
+}
+function readNodesByExactIds(
+  read: ReadRows,
+  graphId: string,
+  signal: AbortSignal,
+  nodeIds: readonly string[],
+  page: { readonly limit: number; readonly afterId?: string },
+) {
+  if (!nodeIds.length) return Promise.resolve([]);
+  const prefixes = [...new Set(nodeIds.map(pgIdPrefix))];
+  const rawIds = [...new Set(nodeIds)];
+  const afterId = page.afterId;
+  const params: SQL.GraphSqlParameter[] = [graphId, prefixes, rawIds];
+  if (afterId !== undefined) params.push(afterId);
+  params.push(page.limit);
+  return read(signal, SQL.selectNodesByExactIds(afterId !== undefined, true), params);
+}
 function nodeReader(svc: Storage, read: ReadRows): NonNullable<GraphStorage["readNodes"]> {
   return (scope, nodeType, signal, fields, page) => {
     const { graphId } = scope;
+    if (page?.nodeIds !== undefined && nodeType === undefined && !fields?.length)
+      return readNodesByExactIds(read, graphId, signal, page.nodeIds, page);
     if (nodeType === undefined) return readUntypedNodes(svc, read, scope, signal, fields);
     return read(signal, ...nodeLookup(graphId, nodeType, fields, page));
   };
@@ -308,6 +329,7 @@ function createPgGraphStorage(
     read: createSnapshotReader(svc),
     ...countMethods(svc),
     ...progressiveQueries(svc),
+    supportsNodeIds: true,
     readNodes: nodeReader(svc, readTx),
     readNodePage: (scope, q, at, signal) =>
       runNodePageQuery(

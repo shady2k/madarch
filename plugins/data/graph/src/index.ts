@@ -37,21 +37,25 @@ const badField = (p?: FieldSpec) =>
   !p || !nonempty(p.field) || !isStr(p.value) || !(p.ignoreCase === undefined || typeof p.ignoreCase === "boolean");
 const badFields = (fs: Query["nodeFields"]) => fs !== undefined && (!Array.isArray(fs) || fs.some(badField));
 const unwrap = (i: J) => (/^(node|edge|overlay):/.test(i.id) ? i.fact : i);
-const badEndpoints = (ids: Query["edgeEndpointIds"]) =>
-  ids !== undefined && (!Array.isArray(ids) || !ids.every(nonempty));
+const badIdList = (ids?: readonly string[]) => ids !== undefined && (!Array.isArray(ids) || !ids.every(nonempty));
 function checkEdgeQuery(q: Query) {
   if (q.edgeEndpointId !== undefined && !nonempty(q.edgeEndpointId)) throw new Error("Invalid edgeEndpointId");
-  if (badEndpoints(q.edgeEndpointIds)) throw new Error("Invalid edgeEndpointIds");
+  if (badIdList(q.edgeEndpointIds)) throw new Error("Invalid edgeEndpointIds");
 }
 function checkQuery(q: Query) {
   if (q.asOf !== undefined && !Number.isFinite(Date.parse(q.asOf))) throw new Error("Invalid asOf");
   if (q.idPrefix !== undefined && !nonempty(q.idPrefix)) throw new Error("Invalid idPrefix");
   checkEdgeQuery(q);
+  if (badIdList(q.nodeIds)) throw new Error("Invalid nodeIds");
   if (badFields(q.nodeFields)) throw new Error("Invalid nodeFields");
 }
 type ReadFact = { kind: string | undefined; value: Row };
+const normalizedNodeIds = (q: Query): readonly string[] | undefined =>
+  q.nodeIds === undefined ? undefined : [...new Set(q.nodeIds)].sort();
 const mNode = (f: ReadFact, type?: string) =>
   type === undefined || (f.kind === "node" && f.value["entityType"] === type);
+const mNodeIds = (f: ReadFact, nodeIds?: readonly string[]) =>
+  !nodeIds || (f.kind === "node" && isStr(f.value["id"]) && nodeIds.includes(f.value["id"]));
 function normalizedEdgeEndpoints(q: Query): readonly string[] | undefined {
   if (q.edgeEndpointId === undefined && q.edgeEndpointIds === undefined) return undefined;
   const ids = [...(q.edgeEndpointId === undefined ? [] : [q.edgeEndpointId]), ...(q.edgeEndpointIds ?? [])];
@@ -81,18 +85,24 @@ const edgeArg = (ids: readonly string[]): string | readonly string[] =>
   ids.length === 1 && ids[0] !== undefined ? ids[0] : ids;
 const readEndpointRows = (st: GraphStorage, sc: Scope, ids: readonly string[], sig: AbortSignal) =>
   ids.length && st.readEdges ? st.readEdges(sc, edgeArg(ids), sig) : Promise.resolve([]);
+const readByNodeIdsFallback = (st: GraphStorage, sc: Scope, nodeIds: readonly string[], sig: AbortSignal) =>
+  nodeIds.length ? st.read(sc, sig) : Promise.resolve([]);
+const isNodeFieldQuery = (q: Query) => q.nodeType !== undefined || q.nodeFields !== undefined;
 function readRows(st: GraphStorage, sc: Scope, q: Query, sig: AbortSignal) {
   if (q.ids !== undefined) return readByIds(st, sc, q.ids, sig);
   if (q.idPrefix !== undefined) return readByIdPrefix(st, sc, q.idPrefix, sig);
+  if (q.nodeIds !== undefined) return readByNodeIdsFallback(st, sc, q.nodeIds, sig);
   const endpoints = normalizedEdgeEndpoints(q);
   if (endpoints !== undefined && st.readEdges) return readEndpointRows(st, sc, endpoints, sig);
-  if ((q.nodeType !== undefined || q.nodeFields !== undefined) && st.readNodes)
-    return st.readNodes(sc, q.nodeType, sig, q.nodeFields);
-  return st.read(sc, sig);
+  return isNodeFieldQuery(q) && st.readNodes ? st.readNodes(sc, q.nodeType, sig, q.nodeFields) : st.read(sc, sig);
 }
 const continuation = (afterId?: string) => (afterId === undefined ? {} : { afterId });
 const pageReader = (st: GraphStorage, q: Query) =>
-  q.ids || q.idPrefix !== undefined || normalizedEdgeEndpoints(q) !== undefined || q.nodeType === undefined
+  q.ids ||
+  q.idPrefix !== undefined ||
+  q.nodeIds !== undefined ||
+  normalizedEdgeEndpoints(q) !== undefined ||
+  q.nodeType === undefined
     ? undefined
     : st.readNodes?.bind(st);
 
@@ -153,9 +163,14 @@ async function readPrefixPage(
   }
   return rows;
 }
+const onlyEdgeQuery = (q: Query) =>
+  q.ids === undefined &&
+  q.nodeIds === undefined &&
+  q.idPrefix === undefined &&
+  q.nodeType === undefined &&
+  q.nodeFields === undefined;
 function edgePageReader(st: GraphStorage, q: Query) {
-  if (q.ids !== undefined || q.idPrefix !== undefined || q.nodeType !== undefined || q.nodeFields !== undefined)
-    return undefined;
+  if (!onlyEdgeQuery(q)) return undefined;
   const endpoints = normalizedEdgeEndpoints(q);
   const read = st.readEdges?.bind(st);
   if (endpoints === undefined || !read) return undefined;
@@ -186,7 +201,39 @@ async function readEdgePage(
   }
   return rows;
 }
-async function readKeysetPage(
+const isExactNodeIdsQuery = (q: Query) =>
+  q.ids === undefined &&
+  q.nodeIds !== undefined &&
+  q.idPrefix === undefined &&
+  q.nodeType === undefined &&
+  !q.nodeFields?.length;
+function nodeIdsPageReader(st: GraphStorage, q: Query) {
+  const nodeIds = normalizedNodeIds(q);
+  const read = st.readNodes?.bind(st);
+  if (nodeIds === undefined || !read || !st.supportsNodeIds) return undefined;
+  return { nodeIds, read };
+}
+async function collectKeysetRows(
+  fetchBatch: (wanted: number, afterId?: string) => Promise<readonly J[]>,
+  q: Query,
+  limit: number,
+  at: number,
+  afterId?: string,
+) {
+  const rows: J[] = [];
+  while (rows.length <= limit) {
+    const wanted = limit + 1 - rows.length;
+    const batch = await fetchBatch(wanted, afterId);
+    if (batch.length > wanted || batch.some((item) => item.id === afterId)) return undefined;
+    rows.push(...batch.filter((item) => matchesRead(item, q, at)));
+    if (batch.length < wanted) break;
+    const next = lastRowId(batch);
+    if (next === undefined) return undefined;
+    afterId = next;
+  }
+  return rows;
+}
+function readNodeIdsPage(
   st: GraphStorage,
   sc: Scope,
   q: Query,
@@ -195,6 +242,28 @@ async function readKeysetPage(
   at: number,
   afterId?: string,
 ) {
+  const reader = nodeIdsPageReader(st, q);
+  if (!reader) return Promise.resolve(undefined);
+  if (!reader.nodeIds.length) return Promise.resolve([]);
+  return collectKeysetRows(
+    (wanted, after) =>
+      reader.read(sc, undefined, sig, undefined, { limit: wanted, nodeIds: reader.nodeIds, ...continuation(after) }),
+    q,
+    limit,
+    at,
+    afterId,
+  );
+}
+function readKeysetPage(
+  st: GraphStorage,
+  sc: Scope,
+  q: Query,
+  sig: AbortSignal,
+  limit: number,
+  at: number,
+  afterId?: string,
+) {
+  if (isExactNodeIdsQuery(q)) return readNodeIdsPage(st, sc, q, sig, limit, at, afterId);
   if (q.ids === undefined && q.idPrefix !== undefined && st.getByIdPrefix) {
     return readPrefixPage(st, sc, q, sig, limit, at, afterId);
   }
@@ -230,7 +299,11 @@ async function readNodePage(
   return rows;
 }
 const matchAll = (f: ReadFact, q: Query) =>
-  f.kind !== "overlay" && mNode(f, q.nodeType) && mEdge(f, normalizedEdgeEndpoints(q)) && mFields(f, q.nodeFields);
+  f.kind !== "overlay" &&
+  mNode(f, q.nodeType) &&
+  mNodeIds(f, normalizedNodeIds(q)) &&
+  mEdge(f, normalizedEdgeEndpoints(q)) &&
+  mFields(f, q.nodeFields);
 const bare = (q: Query) =>
   q.idPrefix === undefined &&
   q.nodeType === undefined &&
@@ -263,6 +336,7 @@ const cursorKey = (sc: Scope, q: Query) =>
     q.ids,
     q.idPrefix,
     q.nodeType,
+    normalizedNodeIds(q),
     normalizedEdgeEndpoints(q),
     q.nodeFields,
     q.asOf,
