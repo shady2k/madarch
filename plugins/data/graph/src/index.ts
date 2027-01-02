@@ -77,8 +77,10 @@ function readByIdPrefix(st: GraphStorage, sc: Scope, prefix: string, sig: AbortS
     st.getByIdPrefix?.(sc, prefix, sig) ?? st.read(sc, sig).then((rs) => rs.filter((i) => i.id.startsWith(prefix)))
   );
 }
+const edgeArg = (ids: readonly string[]): string | readonly string[] =>
+  ids.length === 1 && ids[0] !== undefined ? ids[0] : ids;
 const readEndpointRows = (st: GraphStorage, sc: Scope, ids: readonly string[], sig: AbortSignal) =>
-  ids.length && st.readEdges ? st.readEdges(sc, ids, sig) : Promise.resolve([]);
+  ids.length && st.readEdges ? st.readEdges(sc, edgeArg(ids), sig) : Promise.resolve([]);
 function readRows(st: GraphStorage, sc: Scope, q: Query, sig: AbortSignal) {
   if (q.ids !== undefined) return readByIds(st, sc, q.ids, sig);
   if (q.idPrefix !== undefined) return readByIdPrefix(st, sc, q.idPrefix, sig);
@@ -158,7 +160,7 @@ function edgePageReader(st: GraphStorage, q: Query) {
   const read = st.readEdges?.bind(st);
   if (endpoints === undefined || !read) return undefined;
   return (sc: Scope, sig: AbortSignal, page: { readonly limit: number; readonly afterId?: string }) =>
-    endpoints.length ? read(sc, endpoints, sig, page) : Promise.resolve([]);
+    endpoints.length ? read(sc, edgeArg(endpoints), sig, page) : Promise.resolve([]);
 }
 async function readEdgePage(
   st: GraphStorage,

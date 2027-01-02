@@ -282,18 +282,27 @@ function wireRuntime(backend: Graph, options: GraphOperationsOptions, max: numbe
 }
 type Snapshot = ReturnType<typeof snapshotOf>;
 type ReadSnapshot = (query: Query, withEdges?: boolean) => Promise<Snapshot>;
-async function readNodesByIdChunks(ids: readonly string[], read: ReadSnapshot) {
-  const snapshot = snapshotOf([]);
+async function readNodeIdPass(snapshot: Snapshot, ids: readonly string[], read: ReadSnapshot) {
   for (let offset = 0; offset < ids.length; offset += GRAPH_MAX_LIMIT) {
-    const chunk = ids.slice(offset, offset + GRAPH_MAX_LIMIT);
-    const page = await read({ ids: chunk.map((id) => `node:${id}`) });
+    const page = await read({ ids: ids.slice(offset, offset + GRAPH_MAX_LIMIT) });
     for (const [key, node] of page.nodes) snapshot.nodes.set(key, node);
   }
+}
+async function readNodesByIdChunks(ids: readonly string[], read: ReadSnapshot) {
+  const snapshot = snapshotOf([]);
+  const unique = [...new Set(ids)];
+  await readNodeIdPass(
+    snapshot,
+    unique.map((id) => `node:${id}`),
+    read,
+  );
+  const missing = unique.filter((id) => !snapshot.nodes.has(id));
+  if (missing.length) await readNodeIdPass(snapshot, missing, read);
   return snapshot;
 }
 async function resolveNodes(ids: readonly string[], read: ReadSnapshot) {
   if (!ids.length) return snapshotOf([]);
-  const snapshot = await readNodesByIdChunks(ids, read);
+  const snapshot = await read({ ids: ids.map((id) => `node:${id}`) });
   const missing = [...new Set(ids)].filter((id) => !snapshot.nodes.has(id));
   for (const id of missing) {
     const direct = await read({ nodeFields: [{ field: "id", value: id }] });

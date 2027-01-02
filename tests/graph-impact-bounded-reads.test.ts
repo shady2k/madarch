@@ -468,12 +468,45 @@ async function testCursorExpiry(rows: Map<string, Justification>, env: Awaited<R
   );
 }
 
+async function testUnprefixedNeighborIds() {
+  const rows = new Map<string, Justification>();
+  for (const [id, entityType] of [
+    ["a", "service"],
+    ["b", "module"],
+    ["c", "service"],
+  ] as const) {
+    rows.set(id, { id, fact: { kind: "node", value: { id, entityType } }, validFrom: T0 });
+  }
+  rows.set("ab", {
+    id: "ab",
+    fact: { kind: "edge", value: { id: "ab", fromId: "a", toId: "b", relationType: "uses" } },
+    validFrom: T0,
+  });
+  rows.set("bc", {
+    id: "bc",
+    fact: { kind: "edge", value: { id: "bc", fromId: "b", toId: "c", relationType: "uses" } },
+    validFrom: T0,
+  });
+  const env = await boot(rows, ["service", "module"]);
+  try {
+    const res = await env.impact({ id: "a", to: "c" });
+    assert.deepEqual(res.items[0]?.path, [
+      { from: "a", relation: "uses", to: "b", reversed: false },
+      { from: "b", relation: "uses", to: "c", reversed: false },
+    ]);
+    assert.equal(env.stats.fullScans, 0);
+  } finally {
+    await env.kernel.stop();
+  }
+}
+
 void describe("bounded graph.impact reads", () => {
   void it("avoids full scans and quadratic row reads on a large unrelated background", testBoundedEmptyResult);
   void it("pages high-degree hub edges with keyset without quadratic re-reads", testHighDegreeHubKeyset);
   void it("batches wide frontier edge reads instead of N+1 per-node queries", testWideFrontierDepth2Batched);
   void it("skips alias lookups and expansion for ACL-closed wide frontiers", testWideClosedFrontierNoAliasLookup);
   void it("falls back cleanly when readEdges ignores pagination options", testLegacyEdgeReaderFallback);
+  void it("resolves unprefixed legacy neighbor justification IDs without alias lookups", testUnprefixedNeighborIds);
   void it("builds parameterized ANY + keyset SQL for endpoint edges", testEndpointEdgesSql);
   void it("preserves paths through allowed intermediate types, enforces ACL, and supports edgeTypes/to/cursor", async () => {
     const rows = seedAclGraph();
