@@ -9,10 +9,26 @@ import type {
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
-type Row = Record<string, unknown>;
+interface StageChoice {
+  readonly id: string;
+  readonly label: string;
+  readonly order: number;
+}
 const hasOp = (ctx: UiComponentContext, name: string) => ctx.operations.some((o) => o.name === name);
-const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
-const labelOf = (r: Row) => str(r.name) || str(r.title) || str(r.id);
+function stageText(row: object | undefined, key: string): string {
+  const value = record(row)?.[key];
+  return typeof value === "string" ? value.trim() : "";
+}
+function stageChoice(row: object): StageChoice | undefined {
+  const fields = record(row);
+  const id = fields?.id;
+  if (typeof id !== "string" || !id) return undefined;
+  return {
+    id,
+    label: stageText(row, "name") || stageText(row, "title") || id.trim(),
+    order: typeof fields.order === "number" ? fields.order : Number.MAX_SAFE_INTEGER,
+  };
+}
 
 const STAGE_PAGE_LIMIT = 100;
 
@@ -20,8 +36,8 @@ async function readStagesForMilestone(
   ctx: UiComponentContext,
   milestoneId: string,
   signal: AbortSignal,
-): Promise<Row[]> {
-  const items: Row[] = [];
+): Promise<StageChoice[]> {
+  const items: StageChoice[] = [];
   for (let offset = 0; ; ) {
     const res = record(
       await ctx.invoke(
@@ -35,8 +51,8 @@ async function readStagesForMilestone(
         signal,
       ),
     );
-    const page = Array.isArray(res?.items) ? res.items.map(record).filter((x): x is Row => Boolean(x)) : [];
-    items.push(...page);
+    const page = Array.isArray(res?.items) ? res.items.map(record).filter((value) => value !== undefined) : [];
+    items.push(...page.flatMap((row) => stageChoice(row) ?? []));
     offset += page.length;
     const total = typeof res?.total === "number" ? res.total : offset;
     if (!page.length || offset >= total) return items;
@@ -52,13 +68,12 @@ async function loadStages(ctx: UiComponentContext, id: string, signal: AbortSign
     ),
   );
   const out = Array.isArray(nb?.items) ? nb.items.map(record) : [];
-  const hits = [...new Set(out.map((e) => str(e?.toId) || str(e?.id)).filter(Boolean))];
+  const hits = [...new Set(out.map((e) => stageText(e, "toId") || stageText(e, "id")).filter(Boolean))];
   if (hits.length !== 1) return null;
   const milestoneId = hits[0];
   if (!milestoneId) return null;
   const items = await readStagesForMilestone(ctx, milestoneId, signal);
-  const ord = (r: Row) => (typeof r.order === "number" ? r.order : Number.MAX_SAFE_INTEGER);
-  return [...items].sort((a, b) => ord(a) - ord(b) || labelOf(a).localeCompare(labelOf(b)));
+  return [...items].sort((a, b) => a.order - b.order || a.label.localeCompare(b.label));
 }
 
 async function runMove(ctx: UiComponentContext, card: UiObjectCardContext, toStageId: string) {
@@ -81,7 +96,7 @@ function StagePickerBody({
 }: {
   ctx: UiComponentContext;
   card: UiObjectCardContext;
-  stages: readonly Row[];
+  stages: readonly StageChoice[];
 }): ReactElement {
   const [Alert, Button] = [ctx.component<UiAlertProps>("ui.alert"), ctx.component<UiButtonProps>("ui.button")];
   const [st, setSt] = useState<{ busy: boolean; error?: string | undefined }>({ busy: false });
@@ -92,15 +107,14 @@ function StagePickerBody({
   };
   if (card.revision === undefined) return <Alert variant="problem">{t("revision-required")}</Alert>;
   if (!stages.length) return <p className="m-0 text-small text-muted">{t("no-stages")}</p>;
-  const rows = stages.filter((s): s is Row & { id: string } => typeof s.id === "string" && Boolean(s.id));
   return (
     <div className="flex flex-col gap-2">
       {st.error ? <Alert variant="problem">{st.error}</Alert> : null}
       <p className="m-0 text-small text-secondary">{t("choose-stage")}</p>
       <div className="flex flex-col gap-1.5">
-        {rows.map((s) => (
+        {stages.map((s) => (
           <Button key={s.id} type="button" variant="outline" disabled={st.busy} onClick={() => void move(s.id)}>
-            {st.busy ? t("moving-stage") : labelOf(s)}
+            {st.busy ? t("moving-stage") : s.label}
           </Button>
         ))}
       </div>
@@ -110,7 +124,7 @@ function StagePickerBody({
 
 export default function MoveStageAction({ context }: UiReactComponentProps): ReactElement | null {
   const card = context.objectCard;
-  const [stages, setStages] = useState<readonly Row[] | null>(null);
+  const [stages, setStages] = useState<readonly StageChoice[] | null>(null);
   const ok = Boolean(card && hasOp(context, "task.move-stage") && hasOp(context, "graph.search"));
   useEffect(() => {
     if (!ok || !card) return;

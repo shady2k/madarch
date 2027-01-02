@@ -23,7 +23,7 @@ import {
   type GraphTextContinuation,
 } from "./text-state.ts";
 
-function asFileSourceResponse(value: unknown): FileSourceResponse {
+function asFileSourceResponse(value: object | undefined): FileSourceResponse {
   const data = record(value);
   if (!data) return { status: "missing" };
   const status = data.status;
@@ -49,7 +49,7 @@ function fetchTextPage(
       if (signal.aborted) return;
       setState((prev) => {
         if (prev.requestKey !== reqKey) return prev;
-        return mergeFileSourcePage(prev, asFileSourceResponse(res), next);
+        return mergeFileSourcePage(prev, asFileSourceResponse(record(res)), next);
       });
     },
     () => {
