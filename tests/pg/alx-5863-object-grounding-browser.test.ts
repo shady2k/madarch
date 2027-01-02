@@ -204,7 +204,7 @@ async function checkType(page: Page, label: string, operation: string) {
   const header = page.locator("[data-region='title']");
   const link = header.getByTestId("trail").getByRole("link", { name: label, exact: true });
   assert.equal(await header.getByTestId("entity-action-about-type").count(), 0);
-  assert.equal(await link.isVisible(), true, `The header has a visible type link named ${label}`);
+  await link.waitFor();
   const href = await link.getAttribute("href");
   assert.ok(href);
   assert.equal(new URLSearchParams(href.split("?")[1]).get("type"), operation);
@@ -217,6 +217,7 @@ async function checkUntitledRequirement(page: Page, origin: string, id: string |
   const fullStatement = page.locator("[data-body-item='statement']");
   const fullText = fullStatement.getByText(statement, { exact: true });
   await fullText.waitFor();
+  await page.locator(titleRegion).getByText("Черновик", { exact: true }).waitFor();
   await snapshot(page, "fr-002", width);
   assert.deepEqual(
     {
