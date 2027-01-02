@@ -278,13 +278,7 @@ plugins/ui/collection-view/src/fields.tsx	strict-typing/unknown	3ee877a0938dd154
 plugins/ui/component-inspector/src/format.ts	strict-typing/unknown	62475b815eeb7c179e526899
 plugins/ui/component-inspector/src/format.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/component-inspector/src/format.ts	strict-typing/unknown	e9a3cfb85d84524f28ad7b64
-plugins/ui/criteria-list/src/browser.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/ui/criteria-list/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/criteria-list/src/browser.tsx	strict-typing/unknown	cefb434c53a880360cf6b113
 plugins/ui/disclosure/src/browser.tsx	strict-typing/unknown	b90c0beb5fa941a6a7fe898a
-plugins/ui/entity-page/src/browser.tsx	strict-typing/unknown	7ef50c07974345a04cedcc42
-plugins/ui/entity-page/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/entity-page/src/browser.tsx	strict-typing/unknown	ca943e00bd8ac33169c26e2c
 plugins/ui/entity-row/src/browser.tsx	strict-typing/unknown	498177d0bef54c29985f7b87
 plugins/ui/entity-row/src/browser.tsx	strict-typing/unknown	6ac6c044e5b72be46de86def
 plugins/ui/entity-workspace/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
