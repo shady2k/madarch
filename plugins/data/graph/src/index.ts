@@ -306,6 +306,7 @@ const matchAll = (f: ReadFact, q: Query) =>
   mFields(f, q.nodeFields);
 const bare = (q: Query) =>
   q.idPrefix === undefined &&
+  q.nodeIds === undefined &&
   q.nodeType === undefined &&
   normalizedEdgeEndpoints(q) === undefined &&
   q.nodeFields === undefined;

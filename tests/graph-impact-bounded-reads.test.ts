@@ -4,6 +4,7 @@ import {
   graph,
   graphStorage,
   GRAPH_EVENTS,
+  type Graph,
   type GraphStorage,
   type Justification,
 } from "../packages/contracts/graph/src/index.ts";
@@ -528,6 +529,61 @@ async function testCursorExpiry(rows: Map<string, Justification>, env: Awaited<R
   );
 }
 
+async function bootGraphApi(rows: Map<string, Justification>) {
+  let graphApi!: Graph;
+  const kernel = createKernel({
+    plugins: [
+      {
+        manifest: { version: "0.1.0", id: "s", requires: [], provides: [graphStorage] },
+        setup: (c) => {
+          c.provide(graphStorage, makeStorage(rows, zero()));
+        },
+      },
+      createGraph(),
+      {
+        manifest: { version: "0.1.0", id: "c", requires: [graph], provides: [] },
+        setup: (c) => {
+          graphApi = c.get(graph) as Graph;
+        },
+      },
+    ],
+    grants: {
+      s: { read: [], provide: [graphStorage] },
+      "system.graph": { read: [graphStorage], provide: [{ ...graph, extensions: GRAPH_EVENTS }] },
+      c: { read: [graph], provide: [] },
+    },
+  });
+  await kernel.start();
+  return { kernel, graphApi };
+}
+
+async function testOverlayExcludedByNodeIds() {
+  const rows = new Map<string, Justification>();
+  rows.set("overlay:ov1", {
+    id: "overlay:ov1",
+    fact: { kind: "overlay", value: { id: "ov1", entityType: "service" } },
+    validFrom: T0,
+  });
+  addNode(rows, "n1", "service");
+  const { kernel, graphApi } = await bootGraphApi(rows);
+  try {
+    const scope = { graphId: "w1", subject: "u1", revision: "r1" };
+    const sig = new AbortController().signal;
+    const byId = await graphApi.read(scope, { ids: ["overlay:ov1"], includeJustifications: true }, sig);
+    assert.equal(byId.items.length, 1);
+    const empty = await graphApi.read(scope, { ids: ["overlay:ov1"], nodeIds: [], includeJustifications: true }, sig);
+    assert.deepEqual(empty.items, []);
+    const nonEmpty = await graphApi.read(
+      scope,
+      { ids: ["overlay:ov1"], nodeIds: ["n1"], includeJustifications: true },
+      sig,
+    );
+    assert.deepEqual(nonEmpty.items, []);
+  } finally {
+    await kernel.stop();
+  }
+}
+
 void describe("bounded graph.impact reads", () => {
   void it("avoids full scans and quadratic row reads on a large unrelated background", testBoundedEmptyResult);
   void it("pages high-degree hub edges with keyset without quadratic re-reads", testHighDegreeHubKeyset);
@@ -538,6 +594,7 @@ void describe("bounded graph.impact reads", () => {
     testArbitraryJustificationKeyAndExactId,
   );
   void it("falls back cleanly when storage lacks nodeIds or ignores edge pagination", testLegacyEdgeReaderFallback);
+  void it("excludes overlays when Query.nodeIds is set", testOverlayExcludedByNodeIds);
   void it("builds parameterized ANY + keyset SQL for edges and exact nodeIds", testSqlStatements);
   void it("preserves paths through allowed intermediate types, enforces ACL, and supports edgeTypes/to/cursor", async () => {
     const rows = seedAclGraph();

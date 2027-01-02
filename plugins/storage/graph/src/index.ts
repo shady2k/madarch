@@ -218,7 +218,7 @@ type ReadRows = (
   params: readonly SQL.GraphSqlParameter[],
 ) => Promise<Justification[]>;
 function pgIdPrefix(id: string): string {
-  return [...id.trim()].slice(0, 128).join("");
+  return [...id.replace(/^ +| +$/g, "")].slice(0, 128).join("");
 }
 function readNodesByExactIds(
   read: ReadRows,
