@@ -22,6 +22,7 @@ interface Field {
   readonly type: FieldType;
   readonly translatable?: true;
   readonly technical?: true;
+  readonly internal?: true;
   readonly nullable?: boolean;
   readonly values?: readonly string[];
   readonly recordFields?: Readonly<Record<string, Field>>;

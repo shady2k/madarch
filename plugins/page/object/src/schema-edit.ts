@@ -113,12 +113,14 @@ function editSchema(raw: JsonObject, md: Readonly<Record<string, string>>): Pars
   const relationsEndpointValues = parseEndpointValues(rel.endpointValues);
   const keys = new Set(strArr(raw.key));
   const rules = extractFieldRules(raw, md);
-  const fields = Object.entries(rules).map(([name, rule]) => ({
-    name,
-    kind: ruleKind(rule, md[name] === "markdown"),
-    immutable: keys.has(name),
-    ...(rule.values?.length ? { values: rule.values } : {}),
-  }));
+  const fields = Object.entries(rules)
+    .filter(([, rule]) => !rule.internal)
+    .map(([name, rule]) => ({
+      name,
+      kind: ruleKind(rule, md[name] === "markdown"),
+      immutable: keys.has(name),
+      ...(rule.values?.length ? { values: rule.values } : {}),
+    }));
   return { fields, orderedRelations, relationsOut, relationsIn, relationsEndpoints, relationsEndpointValues };
 }
 

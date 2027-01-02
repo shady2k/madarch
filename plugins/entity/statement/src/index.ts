@@ -95,7 +95,26 @@ function decorateRecordWrite(ctx: PluginContext, o: Options, op: EntityOperation
 }
 export function createEntityStatement(o: Options): Plugin {
   const extra = (ctx: PluginContext) => [
-    custom(ctx, o, "details", get, idInput),
+    {
+      ...custom(
+        ctx,
+        o,
+        "details",
+        async (a, input) => {
+          const detail = await get(a, input);
+          return detail
+            ? {
+                ...detail,
+                grounds: detail.outgoing.filter(
+                  (edge) => "relationType" in edge && edge.relationType === "grounded-in",
+                ),
+              }
+            : null;
+        },
+        idInput,
+      ),
+      objectRole: "sources" as const,
+    },
     custom(ctx, o, "page", page, pageInput),
     custom(ctx, o, "orphans", (a, i) => page(a, i, true), orphansInput),
     custom(ctx, o, "dependents", dependents, dependentsInput),

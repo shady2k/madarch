@@ -15,7 +15,10 @@ type NormalizeValue =
   | { readonly [key: string]: NormalizeValue };
 type NormalizeRecord = Readonly<Record<string, NormalizeValue>>;
 
-const technicalRule = (value: NormalizeValue) => (typeof value === "boolean" ? { technical: value } : {});
+const visibilityRules = (rule: NormalizeRecord) => ({
+  ...(typeof rule.technical === "boolean" ? { technical: rule.technical } : {}),
+  ...(rule.internal === true ? { internal: true as const } : {}),
+});
 
 const sourceFileRule = (value: NormalizeValue) =>
   value === "single" || value === "comma-list" ? ({ sourceFile: value } as const) : {};
@@ -30,7 +33,7 @@ function parseFieldRule(raw: NormalizeValue): FieldRule | undefined {
   if (!isPlainRecord(raw) || typeof raw.type !== "string") return undefined;
   const values = Array.isArray(raw.values) && raw.values.every((v) => typeof v === "string") ? raw.values : undefined;
   return {
-    ...technicalRule(raw.technical),
+    ...visibilityRules(raw),
     ...sourceFileRule(raw.sourceFile),
     ...recordReferenceRule(raw.recordReferences),
     type: raw.type,
