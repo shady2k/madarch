@@ -1,3 +1,4 @@
+import { defineOperation } from "@madarch/contract-operations";
 import { createRequestId, record, type UiComponentContext } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import type { LoadedObjectModel } from "./model.ts";
@@ -10,6 +11,24 @@ interface WriteField {
   readonly status: "fresh" | "stale";
   readonly sourceLang?: string;
 }
+
+interface TranslationWriteInput {
+  readonly id: string;
+  readonly locale: string;
+  readonly requestId: string;
+  readonly expectedSourceVersion: number;
+  readonly expectedOverlayRevision: number;
+  readonly fields: Readonly<Record<string, WriteField>>;
+}
+
+export const translationWriteOperation = (prefix: string) =>
+  defineOperation<TranslationWriteInput, "committed" | "rolled_back" | undefined>(
+    `${prefix}.translation.write`,
+    (raw) => {
+      const outcome = record(raw)?.outcome;
+      return outcome === "committed" || outcome === "rolled_back" ? outcome : undefined;
+    },
+  );
 
 const toWriteField = (e: FieldTranslationEntry): WriteField => ({
   value: e.value,
@@ -64,7 +83,7 @@ export async function sendManualTranslation(
     expectedOverlayRevision: loaded.translation.overlayRevision,
     fields,
   };
-  const outcome = record(await ctx.invoke(`${loaded.prefix}.translation.write`, input, ctx.signal))?.["outcome"];
+  const outcome = await translationWriteOperation(loaded.prefix).call(ctx, input, ctx.signal);
   if (outcome === "committed") return null;
   return outcome === "rolled_back" ? t("translation-conflict") : t("translation-failed");
 }
