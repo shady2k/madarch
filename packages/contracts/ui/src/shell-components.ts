@@ -1,6 +1,6 @@
 import type { UiCollectionBinding, UiPageDefinition } from "./page.ts";
 import type { UiActiveTab, UiTarget } from "./target.ts";
-import type { UiComponentContext } from "./runtime.ts";
+import type { ReactNode, UiComponentContext } from "./runtime.ts";
 
 export interface UiShellLabels {
   readonly openNavigation?: string;
@@ -20,7 +20,7 @@ export interface UiShellLabels {
 }
 
 export interface UiShellProps {
-  readonly children?: unknown;
+  readonly children?: ReactNode;
   readonly route?: readonly string[];
   readonly activeTarget?: UiTarget;
   readonly activeTab?: UiActiveTab;

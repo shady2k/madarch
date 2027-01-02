@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { useEffect, useMemo, useState, type ReactElement } from "react";
 import type { UiComponentContext, UiReactComponentProps, UiShellProps } from "@madarch/contract-ui";
 import { ShellBody } from "./body.tsx";
@@ -97,7 +96,7 @@ export default function ShellPlugin({ context, props }: UiReactComponentProps<Ui
         {...(raw.onScrollContainer ? { onScrollContainer: raw.onScrollContainer } : {})}
         {...shellRouteProps(currentRoute, raw)}
       >
-        {raw.children as ReactNode}
+        {raw.children}
       </ShellBody>
     </div>
   );
