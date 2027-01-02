@@ -1,7 +1,10 @@
+import { z } from "zod";
+import { jsonObject } from "@madarch/contract-ui";
+import type { JsonValue, JsonObject } from "@madarch/contract-ui";
 import type { Auth, AuthAction } from "@madarch/contract-auth";
 import { canonicalEntityTypes, legacyEntityTypes, type EntityTypeMap } from "@madarch/contract-operations";
 
-export type Fields = Readonly<Record<string, unknown>>;
+export type Fields = JsonObject;
 export type OAuthRoute = Readonly<{
   readonly auth: () => Auth | undefined;
   readonly scope?: () => Readonly<{ workspaceId: string; revision: string }> | undefined;
@@ -16,14 +19,14 @@ export const legacyTypes = legacyEntityTypes;
 const ACTION_NAMES = new Set(["read", "create", "update", "delete"]);
 const RESPONSE_CODE: string = "code";
 
-export const text = (value: unknown): value is string =>
+export const text = (value: JsonValue | undefined): value is string =>
   typeof value === "string" &&
   value.length > 0 &&
   value.length <= 256 &&
   value.trim().length > 0 &&
   !value.includes("\0");
 
-export function rawField(fields: Fields, ...names: string[]): unknown {
+export function rawField(fields: Fields, ...names: string[]): JsonValue | undefined {
   for (const name of names) {
     if (Object.hasOwn(fields, name)) return fields[name];
   }
@@ -46,21 +49,21 @@ const split = (value: string): string[] =>
     .split(/[\s,]+/)
     .filter((item) => item.length > 0);
 
-export function parseList(value: unknown): string[] | undefined {
+export function parseList(value: JsonValue | undefined): string[] | undefined {
   if (typeof value === "string") return split(value);
   if (Array.isArray(value) && value.every((item): item is string => typeof item === "string"))
     return value.flatMap(split);
   return undefined;
 }
 
-export function parseActions(value: unknown): AuthAction[] | undefined {
+export function parseActions(value: JsonValue | undefined): AuthAction[] | undefined {
   const list = parseList(value);
   if (!list || list.length === 0 || list.length > 4) return undefined;
   const unique = [...new Set(list)];
   return unique.every((item) => ACTION_NAMES.has(item)) ? (unique as AuthAction[]) : undefined;
 }
 
-export function parseTypes(value: unknown): string[] | undefined {
+export function parseTypes(value: JsonValue | undefined): string[] | undefined {
   const list = parseList(value);
   if (!list || list.length === 0 || list.length > 256) return undefined;
   const unique = [...new Set(list)];
@@ -80,14 +83,9 @@ export function queryFields(url: URL): Fields | undefined {
   return fromSearch(url.searchParams);
 }
 
-function isFields(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
 async function readJson(request: Request): Promise<Fields | undefined> {
   try {
-    const value: unknown = await request.json();
-    return isFields(value) ? value : undefined;
+    return jsonObject(z.json().parse(await request.json()));
   } catch {
     return undefined;
   }
@@ -122,7 +120,7 @@ export function wantsJson(request: Request): boolean {
   return (jsonAccepted && !htmlAccepted) || type === "application/json";
 }
 
-export const json = (data: unknown, status = 200, extra: Record<string, string> = {}): Response =>
+export const json = (data: JsonValue, status = 200, extra: Record<string, string> = {}): Response =>
   Response.json(data, {
     status,
     headers: { "cache-control": "no-store", "x-content-type-options": "nosniff", ...extra },

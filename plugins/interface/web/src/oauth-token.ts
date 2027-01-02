@@ -1,3 +1,4 @@
+import type { JsonValue } from "@madarch/contract-ui";
 import type { Auth, AuthAction, OAuthTokens } from "@madarch/contract-auth";
 import {
   field,
@@ -94,8 +95,8 @@ async function exchangeCode(
 }
 
 function parseOptionalField<T>(
-  raw: unknown,
-  parser: (value: unknown) => T | undefined,
+  raw: JsonValue | undefined,
+  parser: (value: JsonValue | undefined) => T | undefined,
 ): { readonly ok: true; readonly value?: T } | { readonly ok: false } {
   if (raw === undefined) return { ok: true };
   const value = parser(raw);
@@ -118,7 +119,7 @@ function scopeTokens(fields: Fields, map: TypeMap): { actions: string[]; types: 
 
 function parseScopePart<T>(
   tokens: string[],
-  parser: (value: unknown) => T | undefined,
+  parser: (value: JsonValue | undefined) => T | undefined,
 ): { readonly ok: true; readonly value?: T } | { readonly ok: false } {
   if (tokens.length === 0) return { ok: true };
   const value = parser(tokens);
@@ -136,7 +137,7 @@ function scopeField(fields: Fields, map: TypeMap): { actions?: AuthAction[]; typ
   };
 }
 
-function acceptedTypesField(value: unknown, map: TypeMap): string[] | undefined {
+function acceptedTypesField(value: JsonValue | undefined, map: TypeMap): string[] | undefined {
   const list = parseTypes(value);
   return list ? canonicalTypes(list, map) : undefined;
 }

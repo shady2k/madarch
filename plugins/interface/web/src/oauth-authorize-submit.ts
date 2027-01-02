@@ -1,3 +1,4 @@
+import type { JsonValue } from "@madarch/contract-ui";
 import type { Auth, AuthGrant } from "@madarch/contract-auth";
 import { validateAuthorize, type AuthorizeParams } from "./oauth-authorize-params.ts";
 import {
@@ -23,7 +24,7 @@ const DECISIONS = new Map<string, "approve" | "deny">([
   ["reject", "deny"],
 ]);
 
-function truthy(value: unknown): boolean {
+function truthy(value: JsonValue | undefined): boolean {
   return value === true || value === "true" || value === "1";
 }
 
