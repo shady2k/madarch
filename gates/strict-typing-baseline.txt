@@ -28,16 +28,13 @@ packages/contracts/localization/src/index.ts	strict-typing/unknown	a354dfe5ff3d2
 packages/contracts/localization/src/index.ts	strict-typing/unknown	a354dfe5ff3d2868f3e138bf
 packages/contracts/marketplace-files/src/index.ts	strict-typing/unknown	6ef9d240ef1d5a264333ba54
 packages/contracts/object/src/validate.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-packages/contracts/object/src/validate.ts	strict-typing/unknown	144651654ae89ac5abf938b7
-packages/contracts/object/src/validate.ts	strict-typing/unknown	1c7915a00453140d54cf45eb
+packages/contracts/object/src/validate.ts	strict-typing/unknown	a47b149fb89ab9da23e5af9e
 packages/contracts/object/src/validate.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 packages/contracts/object/src/view-parse.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 packages/contracts/object/src/view-parse.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 packages/contracts/object/src/view-parse.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 packages/contracts/operations/src/authoring-guide.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 packages/contracts/operations/src/authoring-guide.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-packages/contracts/operations/src/discovery.ts	strict-typing/unknown	c2212d71df27515076a6fae1
-packages/contracts/operations/src/discovery.ts	strict-typing/unknown	c2212d71df27515076a6fae1
 packages/contracts/operations/src/index.ts	strict-typing/unknown	3ca8423e3afcf4efadbea9ff
 packages/contracts/operations/src/index.ts	strict-typing/unknown	781b894e35cd3d3839f908c7
 packages/contracts/operations/src/index.ts	strict-typing/unknown	9a93e22c9261fa24b1be40ce
@@ -59,7 +56,6 @@ packages/contracts/ui/src/components.ts	strict-typing/unknown	d60cc00b26d0dbcec4
 packages/contracts/ui/src/helpers.ts	strict-typing/unknown	2ebbf7b69226be11622ac51c
 packages/contracts/ui/src/helpers.ts	strict-typing/unknown	98d3cf70e28a0c84e9b9b43a
 packages/contracts/ui/src/helpers.ts	strict-typing/unknown	a4a93b9db080c2d9e245bc2b
-packages/contracts/ui/src/helpers.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 packages/contracts/ui/src/helpers.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 packages/contracts/ui/src/layout.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 packages/contracts/ui/src/page.ts	strict-typing/unknown	363a81d500a8f322b0b1c111
