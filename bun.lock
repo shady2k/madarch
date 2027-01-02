@@ -2316,6 +2316,7 @@
         "@madarch/contract-i18n": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
+        "zod": "4.6.7",
       },
     },
     "plugins/ui/server-folder-picker": {
