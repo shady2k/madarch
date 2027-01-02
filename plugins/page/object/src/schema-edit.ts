@@ -99,8 +99,8 @@ export function allowedRelationsFor(
   });
 }
 
-export function parseEditSchema(rawSchema: unknown, md: Readonly<Record<string, string>> = {}): ParsedEditSchema {
-  return editSchema(jsonObject(isJsonValue(rawSchema) ? rawSchema : undefined) ?? {}, md);
+export function parseEditSchema(rawSchema: JsonObject, md: Readonly<Record<string, string>> = {}): ParsedEditSchema {
+  return editSchema(rawSchema, md);
 }
 
 function editSchema(raw: JsonObject, md: Readonly<Record<string, string>>): ParsedEditSchema {

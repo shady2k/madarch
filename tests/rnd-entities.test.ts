@@ -1,3 +1,5 @@
+import { isJsonValue } from "../packages/contracts/object/src/index.ts";
+import { jsonObject } from "../packages/contracts/ui/src/index.ts";
 import type { ServiceToken } from "../packages/plugin-api/src/index.ts";
 import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import assert from "node:assert/strict";
@@ -319,7 +321,8 @@ void it("enforces dated immutable snapshots for completed and superseded researc
 });
 
 async function verifyCommaSourceCreateAndDraftEdit(env: Env) {
-  const editSchema = parseEditSchema(await env.call("research.schema", {}));
+  const rawSchema = await env.call("research.schema", {});
+  const editSchema = parseEditSchema(jsonObject(isJsonValue(rawSchema) ? rawSchema : undefined) ?? {});
   assert.equal(editSchema.fields.find((f) => f.name === "sources")?.kind, "list");
 
   const commaUrl = "https://example.com/report?range=1,2";
