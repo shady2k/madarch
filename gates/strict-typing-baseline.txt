@@ -260,14 +260,6 @@ plugins/storage/graph-memory/src/index.ts	strict-typing/string-operation-filter	
 plugins/ui/action-binding/src/browser.tsx	strict-typing/unknown	ac11667fdac85d9e897e9989
 plugins/ui/action-binding/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/charts/src/browser.tsx	strict-typing/unknown	6a1d1e18ce0998bb08fc7aa5
-plugins/ui/collection-page/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/collection-projection/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/collection-view/src/browser.tsx	strict-typing/unknown	fb06bf51bd17a7566936deda
-plugins/ui/collection-view/src/fields.tsx	strict-typing/unknown	33ceafcd78e1e45faa1776ef
-plugins/ui/collection-view/src/fields.tsx	strict-typing/unknown	3ee877a0938dd154fe7939aa
-plugins/ui/entity-row/src/browser.tsx	strict-typing/unknown	498177d0bef54c29985f7b87
-plugins/ui/entity-row/src/browser.tsx	strict-typing/unknown	6ac6c044e5b72be46de86def
-plugins/ui/entity-workspace/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/evidence-panel/src/excerpt.tsx	strict-typing/unknown	18fd69fcc7e1757d608c75b1
 plugins/ui/evidence-panel/src/excerpt.tsx	strict-typing/unknown	5ff9d4a69876264cc2acfd86
 plugins/ui/file-card/src/browser.tsx	strict-typing/unknown	6e22299ee28c9f5f04ec22a7

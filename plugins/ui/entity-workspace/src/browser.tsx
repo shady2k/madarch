@@ -10,7 +10,8 @@ import {
   type UiTabsProps,
 } from "@madarch/contract-ui";
 
-const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
+const str = (value: string | undefined): string | undefined =>
+  typeof value === "string" && value.trim() ? value : undefined;
 
 function normalizeTrail(raw: UiEntityWorkspaceProps["trail"]): readonly UiBreadcrumbItem[] | undefined {
   if (!raw?.length) return undefined;
@@ -124,7 +125,7 @@ function WorkspaceContent({
   readonly raw: UiEntityWorkspaceProps;
 }): ReactNode {
   if (activeDefinitionTab(raw)) {
-    return <div data-slot="definition">{raw.definition as ReactNode}</div>;
+    return <div data-slot="definition">{raw.definition}</div>;
   }
   const showDefinition = !raw.tabs?.length && raw.definition !== undefined;
   return (

@@ -122,13 +122,13 @@ interface EmptyActionConfig {
   readonly onClick?: () => void;
 }
 
-function isEmptyActionConfig(value: unknown): value is EmptyActionConfig {
+function isEmptyActionConfig(value: NonNullable<UiCollectionViewProps["empty"]>["action"]): value is EmptyActionConfig {
   return (
     typeof value === "object" &&
     value !== null &&
     !("$$typeof" in value) &&
     "label" in value &&
-    typeof (value as { label?: unknown }).label === "string"
+    typeof value.label === "string"
   );
 }
 
