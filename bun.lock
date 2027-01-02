@@ -1299,6 +1299,7 @@
         "@madarch/contract-object": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "react": "19.3.0",
+        "zod": "4.6.7",
       },
     },
     "plugins/page/onboarding": {
@@ -1512,6 +1513,7 @@
         "@madarch/contract-renderer": "workspace:*",
         "@madarch/contract-ui": "workspace:*",
         "@madarch/plugin-api": "workspace:*",
+        "zod": "4.6.7",
       },
     },
     "plugins/renderer/charts": {

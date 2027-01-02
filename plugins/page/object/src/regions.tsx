@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { Fragment, useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { declaredValueLabel, lookupLabel } from "@madarch/contract-i18n";
 import {
@@ -559,6 +560,21 @@ function wrapRecordSummary(context: UiComponentContext, content: ReactElement): 
   return <RecordSummary>{content}</RecordSummary>;
 }
 
+const textListArray = z.array(
+  z
+    .union([
+      z.string(),
+      z.object({ text: z.string().optional().catch(undefined), label: z.string().optional().catch(undefined) }),
+    ])
+    .nullable()
+    .catch(null),
+);
+
+function parsedTextListItem(item: z.infer<typeof textListArray>[number]): string[] {
+  const text = typeof item === "string" ? item : (item?.text ?? item?.label ?? "");
+  return text.trim() ? [text] : [];
+}
+
 function textListItems(value: JsonValue): string[] {
   if (Array.isArray(value)) {
     return value.flatMap((entry) => {
@@ -570,8 +586,8 @@ function textListItems(value: JsonValue): string[] {
   }
   if (typeof value === "string" && value.trim()) {
     try {
-      const parsed: unknown = JSON.parse(value);
-      if (Array.isArray(parsed)) return textListItems(parsed as JsonValue);
+      const parsed = textListArray.safeParse(JSON.parse(value));
+      if (parsed.success) return parsed.data.flatMap(parsedTextListItem);
     } catch {
       return value
         .split(/\r?\n/)
