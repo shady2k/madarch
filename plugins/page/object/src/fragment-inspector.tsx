@@ -1,3 +1,4 @@
+import { sourceExcerptOperation, type SourceExcerptInput } from "@madarch/contract-source";
 import { useEffect, useRef, useState, type ReactElement } from "react";
 import {
   createRequestId,
@@ -125,7 +126,7 @@ interface FragmentSource {
   readonly quoteContext?: string;
   readonly quoteReportedBy?: string;
   readonly approvalBinding?: SourceApprovalBinding;
-  readonly excerpt?: { path: string; commitSha: string; sourceId: string; statementId: string };
+  readonly excerpt?: SourceExcerptInput;
 }
 
 const citationStatementId = (row: JsonValue | undefined) => jsonObject(jsonObject(row)?.statement)?.id;
@@ -361,8 +362,9 @@ function CitationExcerpt({
   const Button = context.component<UiButtonProps>("ui.button");
   const File = context.component("ui.file-card");
   const open = async () => {
-    const result = record(await context.invoke("source.excerpt", source.excerpt, context.signal).catch(() => null));
-    setContent(typeof result?.content === "string" ? result.content : "");
+    if (!source.excerpt) return;
+    const result = await sourceExcerptOperation.call(context, source.excerpt, context.signal).catch(() => "");
+    setContent(result);
   };
   return (
     <>
@@ -384,7 +386,7 @@ const canLoadExcerpt = (context: UiComponentContext, source: FragmentSource) =>
   Boolean(
     source.excerpt &&
     context.hasReactComponent?.("ui.file-card") &&
-    context.operations.some(({ name }) => name === "source.excerpt"),
+    context.operations.some(({ name }) => name === sourceExcerptOperation.name),
   );
 
 function SourceWithQuote({

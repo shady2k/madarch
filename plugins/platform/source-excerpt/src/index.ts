@@ -2,7 +2,7 @@ import { excerptSchema } from "./excerpt.operation-schemas.ts";
 import { excerptInput } from "./input.ts";
 import { recheckOperation } from "./recheck.ts";
 import type { Plugin } from "@madarch/plugin-api";
-import { evidenceLines, gitSource, type SourceProvider } from "@madarch/contract-source";
+import { evidenceLines, gitSource, sourceExcerptOperation, type SourceProvider } from "@madarch/contract-source";
 import {
   defineOperation,
   operationRegistry,
@@ -82,7 +82,7 @@ function matchingCommit(sha: string | null, revision: string, requested: string)
 const binding = { owner: "source", prefix: "source" };
 function excerptProvider(git: SourceProvider, ops: Operations, entityKind?: string): OperationProvider {
   const operation: OperationSpec = {
-    name: "source.excerpt",
+    name: sourceExcerptOperation.name,
     description: "Read exact Git lines of a visible statement source",
     locales: { en: { title: "Read source excerpt" }, ru: { title: "Чтение фрагмента исходного кода" } },
     permission: "file.read",

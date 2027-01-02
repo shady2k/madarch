@@ -1,3 +1,4 @@
+import { defineOperation } from "@madarch/contract-operations";
 import type { ServiceToken } from "@madarch/plugin-api";
 
 export interface SourceFile {
@@ -179,3 +180,15 @@ function sparseEvidenceLines(note: string): number[] | undefined {
   }
   return [...lines].sort((a, b) => a - b);
 }
+
+export interface SourceExcerptInput {
+  readonly path: string;
+  readonly commitSha: string;
+  readonly sourceId: string;
+  readonly statementId: string;
+  readonly lines?: readonly number[];
+}
+
+export const sourceExcerptOperation = defineOperation<SourceExcerptInput, string>("source.excerpt", (raw) =>
+  raw !== null && typeof raw === "object" && "content" in raw && typeof raw.content === "string" ? raw.content : "",
+);
