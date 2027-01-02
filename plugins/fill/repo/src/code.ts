@@ -96,21 +96,19 @@ export function evFor(
 }
 
 export function addCodeContents(ctx: BuildCtx, rel: string, fileRef: string, text: string, digest: string): void {
-  const lines = text.split("\n");
+  const lines = text.split(/\r?\n/);
   const seenSyms = new Set<string>();
   const language = languageOf(rel);
   const isTest = TEST_FILE_RE.test(rel);
-  for (const sym of extractSymbols(text)) {
+  for (const sym of extractSymbols(rel, text)) {
     if (seenSyms.has(sym.name)) continue;
     seenSyms.add(sym.name);
     const symRef = refFor(ctx.kinds.symbol, ctx.meta.name, `${rel}#${sym.name}`);
     const ev = evFor(ctx, rel, sym.lineStart, sym.lineEnd, digest);
     const vals = {
       name: sym.name,
-      code: lines
-        .slice(sym.lineStart - 1, Math.min(sym.lineEnd, sym.lineStart + 99))
-        .join("\n")
-        .slice(0, 8000),
+      // Evidence verification reads code as source text. Graph reads bound their own previews.
+      code: lines.slice(sym.lineStart - 1, sym.lineEnd).join("\n"),
       symbol_kind: sym.kind,
       qualified_name: `${rel}#${sym.name}`,
       language,

@@ -1,3 +1,5 @@
+import ts from "typescript";
+
 interface ExtractedSymbol {
   readonly name: string;
   readonly kind: "function" | "class" | "interface" | "type" | "enum" | "const";
@@ -13,10 +15,6 @@ interface ExtractedImport {
 }
 
 const CODE_EXTS = new Set([".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"]);
-const FN_RE = /^(export\s+)?(default\s+)?(async\s+)?function\s+([A-Za-z_$][\w$]*)\b/;
-const CLASS_RE = /^(export\s+)?(default\s+)?(abstract\s+)?class\s+([A-Za-z_$][\w$]*)\b/;
-const TYPE_RE = /^(export\s+)?(interface|type|enum)\s+([A-Za-z_$][\w$]*)\b/;
-const CONST_RE = /^export\s+(const|let)\s+([A-Za-z_$][\w$]*)\b/;
 const FROM_RE = /(?:import|export)\s+(?:type\s+)?(?:[\s\S]*?\s+from\s+)?["']([^"']+)["']/;
 const CALL_IMP_RE = /\b(?:import|require)\(\s*["']([^"']+)["']\s*\)/g;
 
@@ -39,71 +37,77 @@ function stripBlockComment(line: string, inBlock: boolean): { text: string; inBl
   return { text: text.slice(0, start), inBlock: true };
 }
 
-function braceDelta(line: string): { delta: number; hasOpen: boolean } {
-  let delta = 0;
-  let hasOpen = false;
-  for (const ch of line) {
-    if (ch === "{") {
-      delta += 1;
-      hasOpen = true;
-    } else if (ch === "}") delta -= 1;
-  }
-  return { delta, hasOpen };
+type NamedDeclaration =
+  | ts.FunctionDeclaration
+  | ts.ClassDeclaration
+  | ts.InterfaceDeclaration
+  | ts.TypeAliasDeclaration
+  | ts.EnumDeclaration;
+
+const declarationKinds: Record<NamedDeclaration["kind"], ExtractedSymbol["kind"]> = {
+  [ts.SyntaxKind.FunctionDeclaration]: "function",
+  [ts.SyntaxKind.ClassDeclaration]: "class",
+  [ts.SyntaxKind.InterfaceDeclaration]: "interface",
+  [ts.SyntaxKind.TypeAliasDeclaration]: "type",
+  [ts.SyntaxKind.EnumDeclaration]: "enum",
+};
+
+function isNamedDeclaration(node: ts.Statement): node is NamedDeclaration {
+  return Object.hasOwn(declarationKinds, node.kind);
 }
 
-function findBlockEnd(lines: readonly string[], startIdx: number): number {
-  let depth = 0;
-  let opened = false;
-  for (let i = startIdx; i < lines.length; i += 1) {
-    const line = lines[i] ?? "";
-    const step = braceDelta(line);
-    depth += step.delta;
-    opened = opened || step.hasOpen;
-    if (opened && depth <= 0) return i + 1;
-    if (!opened && line.includes(";")) return i + 1;
-  }
-  return startIdx + 1;
+function* bindingNames(name: ts.BindingName): Iterable<ts.Identifier> {
+  if (ts.isIdentifier(name)) yield name;
+  else for (const element of name.elements) if (ts.isBindingElement(element)) yield* bindingNames(element.name);
 }
 
-function matchFnOrClass(trimmed: string): Omit<ExtractedSymbol, "lineStart" | "lineEnd"> | null {
-  const fn = FN_RE.exec(trimmed);
-  if (fn?.[4]) return { name: fn[4], kind: "function", exported: Boolean(fn[1]), isAbstract: false };
-  const cls = CLASS_RE.exec(trimmed);
-  return cls?.[4] ? { name: cls[4], kind: "class", exported: Boolean(cls[1]), isAbstract: Boolean(cls[3]) } : null;
+type SymbolDeclaration = Omit<ExtractedSymbol, "lineStart" | "lineEnd">;
+
+function hasModifier(node: NamedDeclaration | ts.VariableStatement, kind: ts.SyntaxKind): boolean {
+  return ts.getModifiers(node)?.some((modifier) => modifier.kind === kind) ?? false;
 }
 
-function matchTypeOrConst(trimmed: string): Omit<ExtractedSymbol, "lineStart" | "lineEnd"> | null {
-  const ty = TYPE_RE.exec(trimmed);
-  if (ty?.[2] && ty[3]) {
-    return {
-      name: ty[3],
-      kind: ty[2] as "interface" | "type" | "enum",
-      exported: Boolean(ty[1]),
-      isAbstract: false,
-    };
-  }
-  const cn = CONST_RE.exec(trimmed);
-  return cn?.[2] ? { name: cn[2], kind: "const", exported: true, isAbstract: false } : null;
+function variableSymbols(node: ts.VariableStatement): SymbolDeclaration[] {
+  const { declarations, flags } = node.declarationList;
+  if (!(flags & (ts.NodeFlags.Const | ts.NodeFlags.Let)) || flags & ts.NodeFlags.Using) return [];
+  if (!hasModifier(node, ts.SyntaxKind.ExportKeyword)) return [];
+  return declarations.flatMap(({ name }) =>
+    [...bindingNames(name)].map(({ text }) => ({ name: text, kind: "const", exported: true, isAbstract: false })),
+  );
 }
 
-const matchSymbol = (trimmed: string) => matchFnOrClass(trimmed) ?? matchTypeOrConst(trimmed);
-
-function isTopLevelDecl(raw: string, trimmed: string): boolean {
-  return Boolean(trimmed) && !trimmed.startsWith("//") && !raw.startsWith("  ") && !raw.startsWith("\t");
+function declaredSymbols(node: ts.Statement): SymbolDeclaration[] {
+  if (ts.isVariableStatement(node)) return variableSymbols(node);
+  if (!isNamedDeclaration(node) || !node.name) return [];
+  return [
+    {
+      name: node.name.text,
+      kind: declarationKinds[node.kind],
+      exported: hasModifier(node, ts.SyntaxKind.ExportKeyword),
+      isAbstract: hasModifier(node, ts.SyntaxKind.AbstractKeyword),
+    },
+  ];
 }
 
-export function extractSymbols(content: string): ExtractedSymbol[] {
-  const lines = content.split("\n");
+export function extractSymbols(path: string, content: string): ExtractedSymbol[] {
+  const source = ts.createSourceFile(path, content, ts.ScriptTarget.Latest);
   const out: ExtractedSymbol[] = [];
-  let inBlock = false;
-  for (let i = 0; i < lines.length; i += 1) {
-    const stripped = stripBlockComment(lines[i] ?? "", inBlock);
-    inBlock = stripped.inBlock;
-    const trimmed = stripped.text.trim();
-    if (!isTopLevelDecl(stripped.text, trimmed)) continue;
-    const match = matchSymbol(trimmed);
-    if (!match) continue;
-    out.push({ ...match, lineStart: i + 1, lineEnd: match.kind === "const" ? i + 1 : findBlockEnd(lines, i) });
+  let line = 1;
+  let newline = content.indexOf("\n");
+  // Git locators count LF-delimited lines. The parser also recognizes Unicode line separators.
+  function lineAt(offset: number): number {
+    while (newline !== -1 && newline < offset) {
+      line += 1;
+      newline = content.indexOf("\n", newline + 1);
+    }
+    return line;
+  }
+  for (const node of source.statements) {
+    const declarations = declaredSymbols(node);
+    if (!declarations.length) continue;
+    const lineStart = lineAt(node.getStart(source));
+    const lineEnd = lineAt(node.getEnd() - 1);
+    for (const declaration of declarations) out.push({ ...declaration, lineStart, lineEnd });
   }
   return out;
 }

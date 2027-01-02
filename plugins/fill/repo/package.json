@@ -8,7 +8,8 @@
   "dependencies": {
     "@madarch/contract-fill": "workspace:*",
     "@madarch/plugin-api": "workspace:*",
-    "@madarch/contract-source": "workspace:*"
+    "@madarch/contract-source": "workspace:*",
+    "typescript": "5.9.3"
   },
   "madarch": {
     "id": "repo",
