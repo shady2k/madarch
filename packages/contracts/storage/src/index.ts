@@ -1,11 +1,22 @@
 import type { EventOperationCode, EventPresentation, EventResultCode } from "@madarch/contract-event-log";
 import type { EventLogEntry } from "@madarch/contract-event-log";
 import type { ServiceToken } from "@madarch/plugin-api";
+type SqlValue =
+  | string
+  | number
+  | boolean
+  | bigint
+  | null
+  | undefined
+  | Date
+  | Uint8Array
+  | readonly SqlValue[]
+  | { readonly [key: string]: SqlValue };
 export interface StorageTransaction {
   query(
     statement: string,
-    params?: readonly unknown[],
-  ): Promise<{ readonly rows: ReadonlyArray<Readonly<Record<string, unknown>>> }>;
+    params?: readonly SqlValue[],
+  ): Promise<{ readonly rows: ReadonlyArray<Readonly<Record<string, SqlValue>>> }>;
 }
 export interface OutboxEntry {
   readonly key: string;
@@ -50,7 +61,7 @@ export interface Storage {
     initialize(): Promise<void>;
     stage(transaction: symbol, entries: readonly OutboxEntry[]): Promise<void>;
     relay(transaction: symbol, deliver: (payloads: readonly string[]) => Promise<void>): Promise<number>;
-    execute(statement: string, params?: readonly unknown[]): ReturnType<StorageTransaction["query"]>;
+    execute: StorageTransaction["query"];
   };
   readonly eventLog?: {
     initialize(): Promise<void>;
