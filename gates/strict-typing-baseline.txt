@@ -433,14 +433,6 @@ plugins/platform/fill/src/plan.ts	strict-typing/string-operation-filter	a438f4c2
 plugins/platform/operations/src/audit.ts	strict-typing/string-operation-filter	da393d46b70cfb778ec68b81
 plugins/platform/translation/src/owner-record.ts	strict-typing/string-invoke	f033934755d24acd0ab32b6c
 plugins/queue/pg-boss/src/delivery.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/renderer/archify/src/browser.ts	strict-typing/string-invoke	a0656f99f6f4429f34586056
-plugins/renderer/archify/src/browser.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/renderer/archify/src/browser.ts	strict-typing/unknown	0705d5db2381577b09fbfd42
-plugins/renderer/archify/src/browser.ts	strict-typing/unknown	8944d3254009b5d8f1b02846
-plugins/renderer/archify/src/browser.ts	strict-typing/unknown	bc9985f1c260740381dcdc90
-plugins/renderer/archify/src/browser.ts	strict-typing/unknown	bc9985f1c260740381dcdc90
-plugins/renderer/archify/src/browser.ts	strict-typing/unknown	bc9985f1c260740381dcdc90
-plugins/renderer/archify/src/browser.ts	strict-typing/unknown	fdd191857a6dddd082c2a59a
 plugins/renderer/archify/src/index.ts	strict-typing/unknown	62475b815eeb7c179e526899
 plugins/renderer/likec4/src/browser.ts	strict-typing/string-invoke	7ddb33aa3ea44fb802736225
 plugins/renderer/likec4/src/browser.ts	strict-typing/unknown	7b8cf4d8fb179461ac603656

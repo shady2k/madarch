@@ -1,4 +1,15 @@
+import { defineOperation } from "@madarch/contract-operations";
 import type { ServiceToken } from "@madarch/plugin-api";
+
+export const archifyPreviewOperation = defineOperation<{ readonly source: string }, { readonly html: string }>(
+  "archify.preview",
+  (raw) => {
+    if (!raw || typeof raw !== "object" || !("html" in raw) || typeof raw.html !== "string") {
+      throw new Error("Invalid Archify preview response");
+    }
+    return { html: raw.html };
+  },
+);
 
 export type DiagramFormat = "mermaid" | "likec4" | "archify";
 export type RenderSurface = "card" | "markdown";
