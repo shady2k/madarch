@@ -1,5 +1,5 @@
-import type { Change, Graph } from "@madarch/contract-graph";
-import { batchSnapshot, fold, safeApply, type Access, type RecordData, type Snapshot } from "./graph.ts";
+import type { Change, Graph, GraphBatchItem } from "@madarch/contract-graph";
+import { batchSnapshot, fold, isRecord, safeApply, type Access, type RecordData, type Snapshot } from "./graph.ts";
 import { closed, nonBlank, integerInput } from "./input-schema.ts";
 import { record, string } from "./schema.ts";
 
@@ -30,19 +30,21 @@ export function batchEntries(i: RecordData): RecordData[] {
   return rows.map(record);
 }
 // Verification timestamps drift when the same producer result is retried.
-const evidenceIntent = (value: unknown) => {
-  if (typeof value !== "object" || value === null || Array.isArray(value)) return value;
-  return Object.fromEntries(Object.entries(record(value)).filter(([key]) => key !== "verifiedAt"));
-};
+const evidenceIntent = (value: RecordData): RecordData =>
+  Object.fromEntries(Object.entries(value).filter(([key]) => key !== "verifiedAt"));
+
 const intentOf = (row: RecordData) =>
   Object.fromEntries(
     Object.entries(row)
       .filter(([key]) => key !== "verifiedAt" && key !== "validFrom")
-      .map(([key, value]) => [key, key === "evidence" || key === "ownerEvidence" ? evidenceIntent(value) : value]),
+      .map(([key, value]) => [
+        key,
+        (key === "evidence" || key === "ownerEvidence") && isRecord(value) ? evidenceIntent(value) : value,
+      ]),
   );
 type Progress = NonNullable<Parameters<Graph["apply"]>[5]>["progress"];
-function progressOf(raw: unknown): Progress {
-  const { runId, producerId, processed, total } = record(raw);
+function progressOf(input: RecordData): Progress {
+  const { runId, producerId, processed, total } = record(input["progress"]);
   if (
     typeof processed !== "number" ||
     typeof total !== "number" ||
@@ -54,8 +56,14 @@ function progressOf(raw: unknown): Progress {
     throw new Error("Invalid batch progress");
   return { runId: string(runId), producerId: string(producerId), processed, total };
 }
-export type Prepared = { changes: readonly Change[]; item: { id: string; changed: boolean }; value: unknown };
-export function remember(snap: Snapshot, p: Prepared): Prepared {
+interface BatchPlanEntry {
+  readonly changes: readonly Change[];
+  readonly item: GraphBatchItem;
+}
+export interface Prepared<T> extends BatchPlanEntry {
+  readonly value: T;
+}
+export function remember<T extends BatchPlanEntry>(snap: Snapshot, p: T): T {
   for (const change of p.changes) fold(snap, change);
   return p;
 }
@@ -64,9 +72,9 @@ export function commitBatch(
   a: Access,
   i: RecordData,
   ids: readonly string[],
-  plan: (s: Snapshot) => Prepared[],
+  plan: (s: Snapshot) => readonly BatchPlanEntry[],
 ) {
-  const progress = progressOf(i["progress"]);
+  const progress = progressOf(i);
   const items = batchEntries(i);
   if (progress.processed < items.length) throw new Error("Invalid batch progress");
   return safeApply(g, a.scope, string(i["requestId"]), [], a.signal, undefined, {

@@ -6,19 +6,27 @@ export interface CliObservability {
   logs: ExtensionPoint<(entry: { message: string; fields: Readonly<Record<string, unknown>> }) => void>;
   metric(name: string): number;
 }
-export type CliResult = Readonly<{ exitCode: number; format?: "text"; output: unknown }>;
+export type CliResult = Readonly<{
+  exitCode: number;
+  format?: "text";
+  stream?: "stdout" | "stderr";
+  output: unknown;
+}>;
 export interface CliRuntime {
+  readonly locale?: "en" | "ru";
   readonly health?: () => CliHealth;
   readonly observability?: CliObservability;
   readonly operations?: Operations;
   readonly client?: (url?: string) => Remote;
+  readonly status?: (url?: string) => Promise<CliHealth>;
+  readonly version?: string;
   readonly connect?: (url?: string, adapter?: "cli" | "mcp", name?: string) => Promise<unknown>;
   readonly mcp?: (url?: string) => Promise<void>;
 }
 export type Remote = {
+  describeAll?(): Promise<readonly OperationDescriptor[]>;
   list(): Promise<readonly string[]>;
   describe(name: string): Promise<OperationDescriptor | undefined>;
   invoke: Operations["invoke"];
-  health(): Promise<CliHealth>;
 };
 export type ParseSink = { result?: CliResult; out: string; err: string };

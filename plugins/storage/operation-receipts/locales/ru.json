@@ -1,4 +1,6 @@
 {
   "operation.receipt.title": "Операция",
-  "operation.receipt.description": "Результат выполнения операции записан"
+  "operation.receipt.description": "Результат выполнения операции записан",
+  "fill.run.finished.title": "Запуск заполнения",
+  "fill.run.finished.description": "Итог запуска заполнения"
 }

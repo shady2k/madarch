@@ -12,6 +12,16 @@
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "view-selector"
+    "id": "view-selector",
+    "locales": {
+      "ru": {
+        "title": "Выбор представления",
+        "description": "Компонент интерфейса «Выбор представления»."
+      },
+      "en": {
+        "title": "View selector",
+        "description": "Interface component for view selector."
+      }
+    }
   }
 }

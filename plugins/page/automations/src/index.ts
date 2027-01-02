@@ -34,15 +34,22 @@ export function createAutomationsView() {
 }
 
 function withRunEvents(view: Plugin): Plugin {
-  const events = {
-    name: "events",
-    version: "1.0.0",
-    extensions: ["started", "finished", "cancelled", "progress"].map((transition) => ({
-      slot: "event.subscription",
-      id: `automation.run.${transition}`,
-      eventVersion: "1.0.0",
-      accessOperation: "automation.run.list",
-    })),
+  return {
+    ...view,
+    manifest: {
+      ...view.manifest,
+      optional: [
+        {
+          name: "events",
+          version: "1.0.0",
+          extensions: ["started", "finished", "cancelled", "progress"].map((transition) => ({
+            slot: "event.subscription",
+            id: `automation.run.${transition}`,
+            eventVersion: "1.0.0",
+            accessOperation: "automation.run.list",
+          })),
+        },
+      ],
+    },
   };
-  return { ...view, manifest: { ...view.manifest, optional: [events] } };
 }

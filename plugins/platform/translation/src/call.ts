@@ -1,8 +1,9 @@
+import type { Operations } from "@madarch/contract-operations";
 import type { RunPrincipal } from "@madarch/contract-ai";
 
 export interface OperationCatalog {
   list(): readonly string[];
-  invoke(name: string, input: unknown, signal?: AbortSignal): Promise<unknown>;
+  invoke: Operations["invoke"];
 }
 
 export interface GraphCallContext {

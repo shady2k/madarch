@@ -1,3 +1,4 @@
+import type { EventOperationCode, EventPresentation, EventResultCode } from "@madarch/contract-event-log";
 import type { EventLogEntry } from "@madarch/contract-event-log";
 import type { ServiceToken } from "@madarch/plugin-api";
 export interface StorageTransaction {
@@ -9,6 +10,7 @@ export interface StorageTransaction {
 export interface OutboxEntry {
   readonly key: string;
   readonly payload: string;
+  readonly coalesce?: boolean;
 }
 interface EventLogQuery {
   readonly id?: string | undefined;
@@ -17,17 +19,19 @@ interface EventLogQuery {
   readonly entityType?: string | undefined;
   readonly entityId?: string | undefined;
   readonly search?: string | undefined;
-  readonly category?: "changes" | "errors" | "technical" | "all" | undefined;
-  readonly outcome?: "success" | "error" | "in-progress" | undefined;
+  readonly category?: "changes" | "runs" | "errors" | "technical" | "all" | undefined;
+  readonly outcome?: EventResultCode | undefined;
+  readonly operation?: EventOperationCode | undefined;
   readonly runId?: string | undefined;
   readonly actor?: string | undefined;
   readonly via?: string | undefined;
   readonly until?: string | undefined;
   readonly since?: string | undefined;
   readonly cursor?: string | undefined;
+  readonly afterSnapshot?: string | undefined;
   readonly limit?: number | undefined;
 }
-type EventLogRecord = EventLogEntry & { readonly seq: number };
+type EventLogRecord = EventLogEntry & { readonly seq: number; readonly presentation?: EventPresentation };
 export interface Storage {
   transaction<T>(
     signal: AbortSignal,
@@ -50,7 +54,12 @@ export interface Storage {
     list(
       q: EventLogQuery,
       signal?: AbortSignal,
-    ): Promise<{ readonly items: readonly EventLogRecord[]; readonly cursor?: string }>;
+    ): Promise<{
+      readonly items: readonly EventLogRecord[];
+      readonly cursor?: string;
+      readonly snapshot?: string;
+      readonly total?: number;
+    }>;
   };
   migrate(id: string, checksum: string, work: (tx: StorageTransaction) => Promise<void>): Promise<void>;
 }

@@ -1,12 +1,14 @@
 import { locales, t } from "./messages.ts";
 export const schema = {
+  dag: "dependencies",
+  sources: ["diataxis.framework"],
   prefix: "document",
   catalogId: "local.document",
   kind: "doc.document",
   title: t("title"),
   locales,
   menu: t("menu"),
-  idPrefix: "doc-",
+  idPrefix: "DOC",
   summaryField: "content",
   titleField: "title",
   fields: {
@@ -31,6 +33,7 @@ export const schema = {
     },
     path: {
       type: "path",
+      sourceFile: "single",
       nullable: true,
     },
     sourceLineStart: { type: "integer", nullable: true },
@@ -45,11 +48,39 @@ export const schema = {
   },
   key: ["identifier"],
   relations: {
-    out: ["documents", "describes", "defines", "hasPart", "linksTo", "partOf", "uses", "ownedBy", "authoredBy"],
+    exact: [
+      {
+        relation: "authoredBy",
+        to: "person",
+        labels: { en: ["Authored by", "Author of"], ru: ["Автор", "Автор для"] },
+      },
+    ] as const,
+    out: [
+      "has-statement",
+      "documents",
+      "describes",
+      "defines",
+      "hasPart",
+      "linksTo",
+      "partOf",
+      "uses",
+      "ownedBy",
+      "authoredBy",
+    ],
     in: ["documents", "describes", "defines", "hasPart", "linksTo", "partOf", "authored", "owns"],
-    endpoints: {
-      authoredBy: [["document"], ["person"]],
-    },
   },
-  presentation: { version: "1.0.0", acceptsBlocks: true },
+  presentation: {
+    version: "1.0.0",
+    acceptsBlocks: true,
+    bodyFields: [
+      { field: "content", format: "markdown" },
+      { field: "commands", format: "plain" },
+    ],
+  },
+  grounding: {
+    blocks: [
+      { field: "content", kind: "field" },
+      { field: "commands", kind: "text-list" },
+    ],
+  },
 } as const;

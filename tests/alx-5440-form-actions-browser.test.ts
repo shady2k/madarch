@@ -1,3 +1,4 @@
+import { browserWorkspaceCalls, browserWorkspaceOps } from "../test-support/browser-workspace-operations.ts";
 import { test } from "node:test";
 import { launchCdpPage, startMemoryWebServer } from "./ui-browser-cdp.test.ts";
 import { assertFocusAndValidation, assertFormLayout } from "./alx-5440-form-actions-assertions.ts";
@@ -9,7 +10,7 @@ void test(
   async () => {
     const server = await startMemoryWebServer();
     try {
-      await server.invoke("workspace.create", {
+      await browserWorkspaceCalls(server)(browserWorkspaceOps.create, {
         name: "Form actions test",
         template: "product-management",
         contentLanguage: "ru",

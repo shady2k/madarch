@@ -1,0 +1,176 @@
+[
+  {
+    "operation": "workspace.create",
+    "input": {
+      "name": "Doop screen verification",
+      "template": "product-management",
+      "contentLanguage": "ru"
+    }
+  },
+  {
+    "saveId": "system",
+    "input": {
+      "name": "Управление пространством"
+    },
+    "fact": {
+      "kind": "node",
+      "type": "software-system"
+    }
+  },
+  {
+    "saveId": "role",
+    "input": {
+      "name": "Владелец пространства",
+      "summary": "Отвечает за доступ участников.",
+      "requiredRelations": {
+        "partOf": ["{system}"]
+      }
+    },
+    "fact": {
+      "kind": "node",
+      "type": "role"
+    }
+  },
+  {
+    "saveId": "ungrounded",
+    "input": {
+      "name": "Проверяющий",
+      "summary": "Проверяет доступ.",
+      "requiredRelations": {
+        "partOf": ["{system}"]
+      }
+    },
+    "fact": {
+      "kind": "node",
+      "type": "role"
+    }
+  },
+  {
+    "saveId": "use-case",
+    "input": {
+      "identifier": "UC-005",
+      "name": "Пригласить участника",
+      "goal": "Участник получает доступ к пространству.",
+      "preconditions": "Пространство уже создано.",
+      "ownerId": "{system}",
+      "participants": "[{\"id\":\"owner\",\"label\":\"Владелец\",\"targetRef\":\"{role}\"}]"
+    },
+    "fact": {
+      "kind": "node",
+      "type": "use-case"
+    }
+  },
+  {
+    "saveId": "other-use-case",
+    "input": {
+      "identifier": "UC-006",
+      "name": "Проверить права",
+      "goal": "Участник получает доступ к пространству.",
+      "ownerId": "{system}",
+      "participants": "[{\"id\":\"owner\",\"label\":\"Владелец\",\"targetRef\":\"{role}\"}]"
+    },
+    "fact": {
+      "kind": "node",
+      "type": "use-case"
+    }
+  },
+  {
+    "input": {
+      "fromId": "{use-case}",
+      "toId": "{role}"
+    },
+    "fact": {
+      "kind": "edge",
+      "type": "primaryActor"
+    }
+  },
+  {
+    "input": {
+      "fromId": "{other-use-case}",
+      "toId": "{role}"
+    },
+    "fact": {
+      "kind": "edge",
+      "type": "primaryActor"
+    }
+  },
+  {
+    "operation": "connections.connect",
+    "saveId": "source",
+    "input": {
+      "type": "source.worktree",
+      "location": "{repo-root}",
+      "name": "Doop fixture source"
+    }
+  },
+  {
+    "saveId": "fr-001",
+    "input": {
+      "identifier": "FR-001",
+      "title": "Основания для ответа ИИ",
+      "statement": "Каждое слово, предложение и блок в ответе ИИ опираются на факты. Для любого фрагмента можно посмотреть его основания по нажатию.",
+      "type": "Требование",
+      "status": "draft"
+    },
+    "fact": {
+      "kind": "node",
+      "type": "requirement"
+    }
+  },
+  {
+    "saveId": "fr-001-quote",
+    "input": {
+      "author": "Александр",
+      "text": "ИИ не должен выдумывать, поэтому каждое предложение, каждое слово, каждый блок должно опираться на факт. Должна быть возможность увидеть факты по любому слову, предложению, блоку. Всё должно быть кликабельно.",
+      "context": "Диалог о требованиях к ответам ИИ",
+      "captureVia": "chat",
+      "reportedBy": "madarch-product-agent"
+    },
+    "fact": {
+      "kind": "node",
+      "type": "quote"
+    }
+  },
+  {
+    "saveId": "fr-001-statement",
+    "input": {
+      "page": "{fr-001}",
+      "name": "FR-001: формулировка",
+      "fragmentField": "statement",
+      "order": 0,
+      "text": "Каждое слово, предложение и блок в ответе ИИ опираются на факты.",
+      "language": "ru",
+      "author": "madarch-product-agent",
+      "authorKind": "agent",
+      "availability": "available",
+      "support": "unverified",
+      "acceptance": "proposed",
+      "freshness": "fresh"
+    },
+    "fact": {
+      "kind": "node",
+      "type": "statement"
+    }
+  },
+  {
+    "input": {
+      "fromId": "{fr-001}",
+      "toId": "{fr-001-statement}"
+    },
+    "fact": {
+      "kind": "edge",
+      "type": "has-statement"
+    }
+  },
+  {
+    "input": {
+      "fromId": "{fr-001-statement}",
+      "toId": "{fr-001-quote}",
+      "evidence": "quote"
+    },
+    "fact": {
+      "kind": "edge",
+      "type": "grounded-in"
+    }
+  }
+]

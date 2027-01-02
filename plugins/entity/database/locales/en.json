@@ -1,14 +1,15 @@
 {
   "description": "Data stores and migrations",
   "field-dbms": "DBMS",
+  "field-erDiagram": "Database schema",
   "field-migrations": "Migrations",
   "field-name": "Name",
   "field-path": "Path",
   "menu": "Databases",
   "rel-code.database-repository:forward": "Database in repository",
-  "rel-code.database-repository:inverse": "Incoming: Database in repository",
+  "rel-code.database-repository:inverse": "Database in repository",
   "rel-code.table-database:forward": "Table in database",
-  "rel-code.table-database:inverse": "Incoming: Table in database",
+  "rel-code.table-database:inverse": "Table in database",
   "rel-contains:forward": "Contains",
   "rel-contains:inverse": "Contained in",
   "rel-dependsOn:forward": "Depends on",
@@ -18,5 +19,10 @@
   "rel-partOf:forward": "Part of",
   "rel-partOf:inverse": "Contains part",
   "space": "Entities",
-  "title": "Database"
+  "title": "Database",
+  "field-dbms-purpose": "Database management system engine and variant.",
+  "field-erDiagram-purpose": "Generated or stored entity-relationship diagram definition.",
+  "field-migrations-purpose": "Schema migration definitions or references.",
+  "field-name-purpose": "Name of the database.",
+  "field-path-purpose": "Repository path to the database schema or config."
 }

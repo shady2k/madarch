@@ -6,6 +6,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@madarch/contract-event-log": "workspace:*",
     "@madarch/contract-graph": "workspace:*",
     "@madarch/plugin-api": "workspace:*"
   },
@@ -16,6 +17,16 @@
         "name": "graph.storage",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Граф в памяти",
+        "description": "Хранилище «Граф в памяти»."
+      },
+      "en": {
+        "title": "Graph memory",
+        "description": "Storage plugin for graph memory."
+      }
+    }
   }
 }

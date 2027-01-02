@@ -6,7 +6,9 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@madarch/contract-fill": "workspace:*",
     "@madarch/contract-i18n": "workspace:*",
+    "@madarch/contract-object": "workspace:*",
     "@madarch/contract-ui": "workspace:*",
     "react": "19.3.0"
   },
@@ -21,6 +23,16 @@
         "slot": "page",
         "id": "home"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Главная страница",
+        "description": "Страница приложения «Главная страница»."
+      },
+      "en": {
+        "title": "Home",
+        "description": "Application page for home."
+      }
+    }
   }
 }

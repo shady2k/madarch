@@ -1,6 +1,5 @@
-import { DEV_WORKSPACE_PRESET } from "@madarch/plugin-dev-workspace";
-import { PRODUCT_MANAGEMENT_PRESET } from "@madarch/plugin-product-management";
-import { CODE_ENTITY_PERMISSIONS } from "./code-entities.ts";
+import { z } from "zod";
+import { PLATFORM_PERMISSIONS, resolveHostPermissions } from "./composition.ts";
 
 export interface HostAccess {
   readonly principal: { readonly id: string };
@@ -14,76 +13,36 @@ export interface HostAccess {
 export interface Host {
   current(): HostAccess;
   subscribe(listener: (change?: { readonly workspaceId?: string; readonly principalId?: string }) => void): () => void;
+  setComposition?(
+    resolve: (workspaceId: string) => ReadonlySet<string> | undefined,
+    resolvePermissions?: (workspaceId: string) => readonly string[],
+  ): void;
   setWorkspace(workspaceId: string, notifyIfUnchanged?: boolean): void;
 }
 
-const PLATFORM_PERMISSIONS = [
-  "workspace.read",
-  "workspace.write",
-  "auth.manage",
-  "marketplace.read",
-  "marketplace.write",
-  "graph.read",
-  "events.audit.read",
-  "graph.apply",
-  "block.read",
-  "block.write",
-  "automation.read",
-  "automation.write",
-  "fill.read",
-  "fill.write",
-  "translation.write",
-] as const;
-
-const LOCAL_PERMISSIONS = Object.freeze([
-  ...new Set([
-    ...PLATFORM_PERMISSIONS,
-    ...PRODUCT_MANAGEMENT_PRESET.permissions,
-    ...DEV_WORKSPACE_PRESET.permissions,
-    ...CODE_ENTITY_PERMISSIONS,
-  ]),
-]);
-
-const isNonEmpty = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  value !== null && typeof value === "object" && !Array.isArray(value);
-
-function parsePermissions(value: unknown): readonly string[] | undefined {
-  if (!Array.isArray(value)) return undefined;
-  const out: string[] = [];
-  for (const item of value) {
-    if (!isNonEmpty(item)) return undefined;
-    out.push(item.trim());
-  }
-  return Object.freeze(out);
-}
-
-function parseWorkspaceId(value: unknown): string | undefined {
-  if (value === undefined || value === "") return "";
-  return typeof value === "string" ? value.trim() : undefined;
-}
+const nonEmptyString = z.string().trim().min(1);
+const accessSchema = z.object({
+  principal: z.object({ id: nonEmptyString }),
+  workspaceId: z.string().trim().optional().default(""),
+  revision: nonEmptyString,
+  permissions: z.array(nonEmptyString),
+});
 
 function parseAccess(raw: string, signal: AbortSignal): HostAccess | undefined {
-  let parsed: unknown;
   try {
-    parsed = JSON.parse(raw) as unknown;
+    const parsed = accessSchema.safeParse(JSON.parse(raw) as unknown);
+    if (!parsed.success) return undefined;
+    return Object.freeze({
+      principal: Object.freeze({ id: parsed.data.principal.id }),
+      workspaceId: parsed.data.workspaceId,
+      revision: parsed.data.revision,
+      permissions: Object.freeze(parsed.data.permissions),
+      opaque: undefined,
+      signal,
+    });
   } catch {
     return undefined;
   }
-  if (!isRecord(parsed) || !isRecord(parsed.principal)) return undefined;
-  const principalId = parsed.principal.id;
-  const workspaceId = parseWorkspaceId(parsed.workspaceId);
-  const permissions = parsePermissions(parsed.permissions);
-  if (!isNonEmpty(principalId) || workspaceId === undefined || !isNonEmpty(parsed.revision) || !permissions)
-    return undefined;
-  return Object.freeze({
-    principal: Object.freeze({ id: principalId.trim() }),
-    workspaceId,
-    revision: parsed.revision.trim(),
-    permissions,
-    opaque: undefined,
-    signal,
-  });
 }
 
 function defaultAccess(interactive: boolean, initialWorkspaceId: string, signal: AbortSignal): HostAccess {
@@ -101,7 +60,7 @@ function defaultAccess(interactive: boolean, initialWorkspaceId: string, signal:
     principal: Object.freeze({ id: "local" }),
     workspaceId: initialWorkspaceId,
     revision: "1",
-    permissions: LOCAL_PERMISSIONS,
+    permissions: [...PLATFORM_PERMISSIONS, "workspace.owner"],
     opaque: undefined,
     signal,
   });
@@ -113,8 +72,25 @@ export function readHost(env: NodeJS.ProcessEnv, interactive = false, initialWor
   const fallback = defaultAccess(interactive, initialWorkspaceId, signal);
   let current = raw ? (parseAccess(raw, signal) ?? defaultAccess(false, "", signal)) : fallback;
   const listeners = new Set<(change?: { readonly workspaceId?: string; readonly principalId?: string }) => void>();
+  let composition: ((workspaceId: string) => ReadonlySet<string> | undefined) | undefined;
+  let permissionsResolver: ((workspaceId: string) => readonly string[]) | undefined;
   return {
-    current: () => current,
+    setComposition(resolve, resolvePermissions) {
+      composition = resolve;
+      permissionsResolver = resolvePermissions;
+    },
+    current: () =>
+      raw || !interactive
+        ? current
+        : {
+            ...current,
+            permissions: [
+              ...(permissionsResolver
+                ? permissionsResolver(current.workspaceId)
+                : resolveHostPermissions(composition?.(current.workspaceId) ?? new Set())),
+              "workspace.owner",
+            ],
+          },
     subscribe(listener) {
       listeners.add(listener);
       return () => {

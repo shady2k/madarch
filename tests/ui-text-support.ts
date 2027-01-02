@@ -13,9 +13,7 @@ import Typography from "../plugins/ui/typography/src/browser.tsx";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const { createRoot } = __modules["react-dom/client"] as {
-  readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
-};
+const { createRoot } = __modules["react-dom/client"] as Pick<typeof import("react-dom/client"), "createRoot">;
 const react = { slot: "component", version: "1.0.0", framework: "react" } as const;
 const lookup = createComponentLookup(
   new Map(
@@ -44,7 +42,7 @@ const context: UiComponentContext = {
   renderComponent: () => Promise.resolve(document.createElement("div")),
 };
 
-export async function renderComponent(Component: UiReactComponent, props: Record<string, unknown>) {
+export async function renderComponent(Component: UiReactComponent, props: NonNullable<UiComponentContext["props"]>) {
   const host = document.body.appendChild(document.createElement("div"));
   const root = createRoot(host);
   await SharedReact.act(async () => {

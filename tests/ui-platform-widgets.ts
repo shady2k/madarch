@@ -1,7 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { operations, type Operations } from "../packages/contracts/operations/src/index.ts";
 import {
@@ -21,9 +21,9 @@ import { createThemeDefault, themeDefaultUi } from "../plugins/ui/theme-default/
 interface ReactLike {
   readonly act: (cb: () => void | Promise<void>) => Promise<void>;
   readonly createElement: (
-    type: unknown,
-    props: Record<string, unknown> | null,
-    ...children: unknown[]
+    type: string | symbol | object | ((props: never) => ReactNode),
+    props: object | null,
+    ...children: ReactNode[]
   ) => ReactElement;
   readonly useState: <T>(initial: T) => [T, (next: T | ((prev: T) => T)) => void];
 }

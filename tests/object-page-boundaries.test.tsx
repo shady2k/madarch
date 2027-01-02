@@ -12,8 +12,15 @@ import {
   targetKey,
   type UiActiveTab,
   type UiComponentContext,
-  type UiComponentType,
+  type UiAlertProps,
+  type UiTabsProps,
 } from "../packages/contracts/ui/src/index.ts";
+import { fixtureProps, fixtureUiContext } from "../test-support/ui-fixture-component.ts";
+import {
+  entityTestOperations,
+  defineEntityTestOperation,
+  entityDetailReply,
+} from "../test-support/entity-test-operations.ts";
 import { runUiArchitecture } from "../gates/ui-architecture.ts";
 import { runUiImportBoundary } from "../gates/ui-import-boundary.ts";
 import { runUiKitReuse } from "../gates/ui-kit-reuse.ts";
@@ -30,7 +37,8 @@ afterEach(() => {
 });
 
 const flush = () => new Promise((r) => setTimeout(r, 30));
-const str = (v: unknown) => (typeof v === "string" ? v : "");
+const milestoneSchema = entityTestOperations("milestone").schema;
+const milestoneGet = defineEntityTestOperation("milestone.get", entityDetailReply);
 
 function withTempRepo<T>(files: Readonly<Record<string, string>>, run: (dir: string) => T): T {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "madarch-obj-bound-"));
@@ -47,22 +55,20 @@ function withTempRepo<T>(files: Readonly<Record<string, string>>, run: (dir: str
 }
 
 function makeTabsCtx(discoveryCurrent: boolean): UiComponentContext {
-  const Tabs: UiComponentType<{ items: readonly { id: string; label: string; href?: string }[] }> = ({ items }) =>
-    createElement(
-      "div",
-      { "data-testid": "tabs" },
-      ...items.map((it) => createElement("span", { key: it.id, "data-tab": it.id }, it.label)),
-    );
   return {
-    instanceId: "tabs-1",
-    componentId: "ui.shell",
-    operations: [],
-    signal: new AbortController().signal,
+    ...fixtureUiContext(
+      {
+        "ui.tabs": fixtureProps<UiTabsProps>(({ items }) =>
+          createElement(
+            "div",
+            { "data-testid": "tabs" },
+            ...(items ?? []).map((it) => createElement("span", { key: it.id, "data-tab": it.id }, it.label)),
+          ),
+        ),
+      },
+      { instanceId: "tabs-1", componentId: "ui.shell" },
+    ),
     discoveryCurrent,
-    renderBlock: () => document.createElement("div"),
-    renderComponent: () => Promise.resolve(document.createElement("div")),
-    component: <P extends object>() => Tabs as unknown as UiComponentType<P>,
-    invoke: () => Promise.reject(new Error("unused")),
   };
 }
 
@@ -131,8 +137,8 @@ function makeBlockErrorOps(): OperationDescriptor[] {
         detail: { operation: "milestone.get", idField: "id", inputField: "id", entityField: "entity" },
       },
     },
-    { name: "milestone.schema", owner: "milestone", description: "schema", entityKind: "milestone" },
-    { name: "milestone.get", owner: "milestone", description: "get", entityKind: "milestone" },
+    { name: milestoneSchema.name, owner: "milestone", description: "schema", entityKind: "milestone" },
+    { name: milestoneGet.name, owner: "milestone", description: "get", entityKind: "milestone" },
     {
       name: "block.list-by-owner",
       owner: "block",
@@ -145,18 +151,22 @@ function makeBlockErrorOps(): OperationDescriptor[] {
 
 function makeBlockErrorCtx(): UiComponentContext {
   return {
-    instanceId: "obj-err",
-    componentId: "page.object",
-    operations: makeBlockErrorOps(),
-    signal: new AbortController().signal,
+    ...fixtureUiContext(
+      {
+        "ui.alert": fixtureProps<UiAlertProps>((p) =>
+          createElement("div", { role: "alert" }, typeof p.children === "string" ? p.children : ""),
+        ),
+      },
+      {
+        instanceId: "obj-err",
+        componentId: "page.object",
+        operations: makeBlockErrorOps(),
+      },
+      () => null,
+    ),
     activeTarget: { kind: "object", ref: { entityKind: "milestone", id: "ms-1" } },
-    renderBlock: () => document.createElement("div"),
-    renderComponent: () => Promise.resolve(document.createElement("div")),
-    component: <P extends object>(id: string) =>
-      ((p: Record<string, unknown>) =>
-        id === "ui.alert" ? createElement("div", { role: "alert" }, str(p.children)) : null) as UiComponentType<P>,
     invoke: (name) => {
-      if (name === "milestone.schema") {
+      if (name === milestoneSchema.name) {
         return Promise.resolve({
           entityType: "milestone",
           kind: "milestone",
@@ -165,7 +175,7 @@ function makeBlockErrorCtx(): UiComponentContext {
           presentation: { version: "1.0.0", acceptsBlocks: true, bodyFields: [] },
         });
       }
-      if (name === "milestone.get") {
+      if (name === milestoneGet.name) {
         return Promise.resolve({ entity: { id: "ms-1", entityType: "milestone", name: "M1", version: 1 } });
       }
       return Promise.reject(new Error("Graph pagination limit exceeded"));

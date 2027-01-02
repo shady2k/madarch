@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { defineOperation } from "../packages/contracts/operations/src/index.ts";
+import { fillRun } from "../test-support/fill-test-operations.ts";
 import { entityExtensions } from "../packages/entity-runtime/src/index.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
 import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
@@ -8,7 +11,14 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import type { FillProducer } from "../packages/contracts/fill/src/index.ts";
-import { graph, graphStorage, GRAPH_EVENTS } from "../packages/contracts/graph/src/index.ts";
+import {
+  decodeGraphReadRow,
+  graph,
+  graphRow,
+  graphStorage,
+  GRAPH_EVENTS,
+  type GraphRow,
+} from "../packages/contracts/graph/src/index.ts";
 import { operationRegistry, operations } from "../packages/contracts/operations/src/index.ts";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import { createGraph } from "../plugins/data/graph/src/index.ts";
@@ -29,17 +39,19 @@ import { createFill } from "../plugins/platform/fill/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
 
-interface ItemRow {
-  readonly kind: "node" | "edge";
-  readonly value: Record<string, unknown>;
-}
-interface RunEnvelope {
-  readonly outcome: string;
-  readonly value: {
-    readonly status: string;
-    readonly producers: ReadonlyArray<{ readonly producerId: string; readonly status: string }>;
-  };
-}
+type ItemRow = NonNullable<ReturnType<typeof decodeGraphReadRow>>["fact"];
+const producerRunReply = graphRow.and(
+  z.object({
+    outcome: z.string(),
+    value: z.object({
+      status: z.string(),
+      producers: z.array(z.object({ producerId: z.string(), status: z.string() })),
+    }),
+  }),
+);
+const runWithProducerStatus = defineOperation<GraphRow, z.infer<typeof producerRunReply>>(fillRun.name, (raw) =>
+  producerRunReply.parse(raw),
+);
 const BROKEN: FillProducer = {
   id: "broken",
   name: "Broken",
@@ -125,7 +137,7 @@ function makeKernel() {
     inspectExtensions: ({ name }) => (name.startsWith("entity.") ? entityExtensions : undefined),
   });
 }
-const strField = (obj: Record<string, unknown>, key: string): string => (typeof obj[key] === "string" ? obj[key] : "");
+const strField = (obj: GraphRow, key: string): string => (typeof obj[key] === "string" ? obj[key] : "");
 async function readItems(kernel: ReturnType<typeof createKernel>): Promise<ItemRow[]> {
   return kernel.use(graph, async (svc) => {
     const page = await svc.read(
@@ -133,7 +145,11 @@ async function readItems(kernel: ReturnType<typeof createKernel>): Promise<ItemR
       { includeJustifications: true },
       new AbortController().signal,
     );
-    return (page.items as readonly { readonly fact: unknown }[]).map((row) => row.fact as ItemRow);
+    return page.items.map((item) => {
+      const row = decodeGraphReadRow(item);
+      assert.ok(row, "Expected a graph fact");
+      return row.fact;
+    });
   });
 }
 void test("fill.run isolates failing producers, handles abort, and extracts real madarch tables", async () => {
@@ -142,18 +158,18 @@ void test("fill.run isolates failing producers, handles abort, and extracts real
   const kernel = makeKernel();
   await kernel.start();
   try {
-    const res = (await kernel.use(operations, (ops) =>
-      ops.invoke("fill.run", { source: { kind: "directory", path: dir } }),
-    )) as RunEnvelope;
+    const res = await kernel.use(operations, (ops) =>
+      runWithProducerStatus.call(ops, { source: { kind: "directory", path: dir } }),
+    );
     assert.equal(res.value.status, "partial");
     assert.equal(res.value.producers.find((p) => p.producerId === "broken")?.status, "failed");
     assert.equal(res.value.producers.find((p) => p.producerId === "repo")?.status, "completed");
-    const real = (await kernel.use(operations, (ops) =>
-      ops.invoke("fill.run", {
+    const real = await kernel.use(operations, (ops) =>
+      runWithProducerStatus.call(ops, {
         source: { kind: "git-repo", path: path.resolve("."), include: ["plugins/storage/graph"] },
         producers: ["repo", "db-schema"],
       }),
-    )) as RunEnvelope;
+    );
     assert.equal(real.outcome, "committed");
     const tables = (await readItems(kernel)).filter((i) => i.kind === "node" && i.value.entityType === "table");
     const names = new Set(tables.map((t) => strField(t.value, "name")));
@@ -161,7 +177,9 @@ void test("fill.run isolates failing producers, handles abort, and extracts real
     const ac = new AbortController();
     ac.abort(new Error("cancel"));
     await assert.rejects(() =>
-      kernel.use(operations, (ops) => ops.invoke("fill.run", { source: { kind: "directory", path: dir } }, ac.signal)),
+      kernel.use(operations, (ops) =>
+        runWithProducerStatus.call(ops, { source: { kind: "directory", path: dir } }, ac.signal),
+      ),
     );
   } finally {
     await kernel.stop();
