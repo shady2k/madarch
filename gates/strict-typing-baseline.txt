@@ -275,9 +275,6 @@ plugins/ui/collection-projection/src/browser.tsx	strict-typing/unknown	b4cf14681
 plugins/ui/collection-view/src/browser.tsx	strict-typing/unknown	fb06bf51bd17a7566936deda
 plugins/ui/collection-view/src/fields.tsx	strict-typing/unknown	33ceafcd78e1e45faa1776ef
 plugins/ui/collection-view/src/fields.tsx	strict-typing/unknown	3ee877a0938dd154fe7939aa
-plugins/ui/component-inspector/src/format.ts	strict-typing/unknown	62475b815eeb7c179e526899
-plugins/ui/component-inspector/src/format.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
-plugins/ui/component-inspector/src/format.ts	strict-typing/unknown	e9a3cfb85d84524f28ad7b64
 plugins/ui/disclosure/src/browser.tsx	strict-typing/unknown	b90c0beb5fa941a6a7fe898a
 plugins/ui/entity-row/src/browser.tsx	strict-typing/unknown	498177d0bef54c29985f7b87
 plugins/ui/entity-row/src/browser.tsx	strict-typing/unknown	6ac6c044e5b72be46de86def

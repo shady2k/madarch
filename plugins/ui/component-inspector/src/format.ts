@@ -1,18 +1,20 @@
 import { colorTheme } from "@madarch/contract-ui";
-import type { UiInspection } from "@madarch/contract-ui";
+import { z } from "zod";
+import type { JsonValue, UiInspection } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
-function formatProp(value: unknown): string {
+function formatProp(value: JsonValue): string {
   if (typeof value === "string") return value;
   if (typeof value === "number" || typeof value === "boolean" || value === null) return String(value);
   return JSON.stringify(value);
 }
 
+const propObject = z.record(z.string(), z.json());
+
 function parseProps(raw: string): [string, string][] {
   try {
-    const parsed: unknown = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return [];
-    return Object.entries(parsed as Record<string, unknown>).map(([key, value]) => [key, formatProp(value)]);
+    const parsed = propObject.parse(JSON.parse(raw));
+    return Object.entries(parsed).map(([key, value]) => [key, formatProp(value)]);
   } catch {
     return [];
   }
