@@ -1,3 +1,4 @@
+import type { JsonValue } from "@madarch/contract-ui";
 import { screenAttributes, screenComponent } from "./screen-inspection.tsx";
 import { subscribeEvent } from "./event-client.ts";
 import { t } from "./messages.ts";
@@ -95,9 +96,7 @@ const EXTRA_KEYS = [
   "scroll",
 ] as const;
 function envExtras(env: ComposeEnv): Partial<UiComponentContext> {
-  const out: Record<string, unknown> = {};
-  for (const key of EXTRA_KEYS) if (env[key] !== undefined) out[key] = env[key];
-  return out as Partial<UiComponentContext>;
+  return Object.fromEntries(EXTRA_KEYS.flatMap((key) => (env[key] === undefined ? [] : [[key, env[key]]])));
 }
 function buildContext(
   node: UiComponentNode,
@@ -105,7 +104,7 @@ function buildContext(
   signal: AbortSignal,
   depth: number,
   active: ReadonlySet<string>,
-  resolved: { readonly data?: unknown; readonly children?: readonly HTMLElement[] },
+  resolved: { readonly data?: JsonValue; readonly children?: readonly HTMLElement[] },
 ): UiComponentContext {
   const next = new Set(active);
   next.add(node.instanceId);
@@ -149,7 +148,7 @@ async function prepareResolved(
   signal: AbortSignal,
   depth: number,
   active: ReadonlySet<string>,
-): Promise<{ readonly data?: unknown; readonly children?: readonly HTMLElement[]; readonly error?: string }> {
+): Promise<{ readonly data?: JsonValue; readonly children?: readonly HTMLElement[]; readonly error?: string }> {
   const bound = node.binding ? await resolveBinding(node.binding, env.operations, env.invoke, signal) : {};
   if (bound.error) return { error: bound.error };
   const children = await renderNodeChildren(node, env, signal, depth, active);

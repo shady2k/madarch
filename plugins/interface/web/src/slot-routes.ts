@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { hashHref, type UiComponentContext, type UiPageDefaultRule, type UiPageRoute } from "@madarch/contract-ui";
 import type { ComposeEnv, PageEntry } from "./compose.ts";
 import { selectPath } from "./binding.ts";
@@ -20,7 +21,8 @@ async function matchesDefaultRule(rule: UiPageDefaultRule, env: ComposeEnv): Pro
   const { operation, input, select, exists } = rule.when;
   if (!env.operations.some((op) => op.name === operation)) return false;
   const result = await env.invoke(operation, input ?? {}, env.signal).catch(() => undefined);
-  return Boolean(selectPath(result, select)) === (exists ?? true);
+  const parsed = z.json().safeParse(result);
+  return Boolean(parsed.success && selectPath(parsed.data, select)) === (exists ?? true);
 }
 
 async function pickDefaultPage(pages: ReadonlyMap<string, PageEntry>, env: ComposeEnv): Promise<PageEntry | undefined> {
