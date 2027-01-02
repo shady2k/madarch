@@ -358,10 +358,6 @@ plugins/page/catalog/src/schema-diagram.ts	strict-typing/unknown	377c77f98b0d1e4
 plugins/page/object/src/around.tsx	strict-typing/unknown	ac11667fdac85d9e897e9989
 plugins/page/object/src/browser.tsx	strict-typing/string-operation-filter	e603df6d7873047b2a7983e9
 plugins/page/object/src/embed-view-data.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/page/object/src/embed-view-data.ts	strict-typing/unknown	561ced5e851a51674f49081d
-plugins/page/object/src/embed-view-data.ts	strict-typing/unknown	8fe9a69982ce48b0a0a28dfb
-plugins/page/object/src/embed-view-data.ts	strict-typing/unknown	9a1010e1497acfabe2dfe53f
-plugins/page/object/src/embed-view-data.ts	strict-typing/unknown	b098b6d163d44b1c80ee73fb
 plugins/page/object/src/format-value.tsx	strict-typing/unknown	d1319d62bba6b7647002073a
 plugins/page/object/src/fragment-inspector.tsx	strict-typing/string-invoke	cae2a6c31536a656ec6cffe8
 plugins/page/object/src/fragment-inspector.tsx	strict-typing/string-operation-filter	50e9ec303edc181a25c877ba
