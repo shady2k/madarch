@@ -2,6 +2,7 @@ const graphemes = new Intl.Segmenter();
 const generatedSuffix = / \([0-9a-f]{20}\)$/;
 const MAX_EXCERPT_GRAPHEMES = 80;
 const DANGLING_SUFFIX = /[\s([{«„“"'`,;:\-–—]+$/u;
+const WORD_BREAK_AFTER = /[\s.,;:!?…)\]}>»"'”’]/u;
 
 function stripDangling(value: string): string {
   return value.replace(DANGLING_SUFFIX, "");
@@ -22,11 +23,13 @@ function rawExcerpt(text: string): { readonly slice: string; readonly end: numbe
 }
 
 function trimToWordBoundary(slice: string, nextChar: string | undefined): string {
-  const cutMidWord = nextChar !== undefined && !/\s/u.test(nextChar);
+  const cutMidWord = nextChar !== undefined && !WORD_BREAK_AFTER.test(nextChar);
   const lastSpace = cutMidWord ? slice.search(/\s\S*$/u) : -1;
   const bounded = lastSpace > 0 ? slice.slice(0, lastSpace) : slice;
   return stripDangling(bounded) || slice.trimEnd();
 }
+
+export const hasGeneratedStatementSuffix = (title: string): boolean => generatedSuffix.test(title);
 
 /** Project a generated key to a readable assertion label without changing its identity. */
 export function publicGraphTitle(type: unknown, title: string, text?: unknown): string {

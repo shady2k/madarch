@@ -54,6 +54,14 @@ void test("publicGraphTitle without text strips only digest suffix and never dro
   assert.equal(publicGraphTitle("statement", name, exact80), exact80);
 });
 
+void test("publicGraphTitle keeps complete word when punctuation immediately follows the 80th grapheme", () => {
+  const prefix = `${"а".repeat(74)} слово`;
+  assert.equal(prefix.length, 80);
+  const full = `${prefix}, затем продолжение текста`;
+  const name = proposedStatementName(full, DIGEST);
+  assert.equal(publicGraphTitle("statement", name, full), `${prefix}…`);
+});
+
 void test("publicGraphTitle with text leaves exact 80-grapheme text untouched and falls back cleanly on single long token", () => {
   const exact = "a".repeat(80);
   assert.equal(proposedStatementName(exact, DIGEST), `${exact} (${HEX})`);
