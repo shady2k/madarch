@@ -64,8 +64,10 @@ function isObjectControl(kind: NonNullable<ServiceCall["controls"]>[number] | un
 }
 
 function assertArgument(kind: NonNullable<ServiceCall["controls"]>[number] | undefined, value: unknown, path: string) {
-  if (kind === "client-grant") assertCallbackRecord(value, "live", path);
-  else if (value !== undefined && !isControl(kind, value)) assertJsonData(value, path);
+  if (kind === "client-grant") {
+    if (!isObject(value)) throw new Error(`${path} must be a plain object`);
+    assertCallbackRecord(value, "live", path);
+  } else if (value !== undefined && !isControl(kind, value)) assertJsonData(value, path);
 }
 
 /** @public */

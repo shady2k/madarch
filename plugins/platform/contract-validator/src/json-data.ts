@@ -98,7 +98,7 @@ export function assertJsonData(value: unknown, path = "$", maxNodes?: number): a
 }
 
 // Only the named own, enumerable data property may carry a callback; do not invoke it here.
-export function assertCallbackRecord(value: unknown, field: string, path: string): void {
+export function assertCallbackRecord(value: object, field: string, path: string): void {
   if (!isPlainObject(value)) {
     throw new Error(`${path} must be a plain object`);
   }
