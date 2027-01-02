@@ -1,6 +1,9 @@
+import { isJsonValue } from "@madarch/contract-object";
 import { useEffect, useState, type Dispatch, type ReactElement, type SetStateAction } from "react";
 import {
+  jsonObject,
   record,
+  type JsonObject,
   type UiAlertProps,
   type UiButtonProps,
   type UiChoiceMenuProps,
@@ -45,12 +48,11 @@ interface TargetGroup {
 
 export const PAGE_SIZE = 50;
 
-const strOf = (obj: Readonly<Record<string, unknown>> | undefined, key: string): string =>
-  typeof obj?.[key] === "string" ? obj[key] : "";
+const strOf = (obj: JsonObject | undefined, key: string): string => (typeof obj?.[key] === "string" ? obj[key] : "");
 
 const hasOp = (ctx: UiComponentContext, name: string): boolean => ctx.operations.some((op) => op.name === name);
 
-function labelForTarget(item: Readonly<Record<string, unknown>>, fallbackId: string): string {
+function labelForTarget(item: JsonObject, fallbackId: string): string {
   return (
     strOf(item, "title") ||
     strOf(item, "name") ||
@@ -61,20 +63,14 @@ function labelForTarget(item: Readonly<Record<string, unknown>>, fallbackId: str
   );
 }
 
-function parseTargetItems(rawItems: readonly unknown[], excludeId: string): TargetOption[] {
+function parseTargetItems(items: readonly object[], excludeId: string): TargetOption[] {
   const out: TargetOption[] = [];
-  for (const raw of rawItems) {
-    const item = record(raw);
+  for (const raw of items) {
+    const item = isJsonValue(raw) ? jsonObject(raw) : undefined;
     const id = strOf(item, "id");
-    if (id && id !== excludeId) out.push({ value: id, label: labelForTarget(item ?? {}, id) });
+    if (item && id && id !== excludeId) out.push({ value: id, label: labelForTarget(item, id) });
   }
   return out;
-}
-
-function totalOf(res: Readonly<Record<string, unknown>> | undefined, fallback: number): number {
-  const rawTotal = res?.total;
-  if (typeof rawTotal !== "number") return fallback;
-  return Number.isFinite(rawTotal) ? rawTotal : fallback;
 }
 
 function findTargetOp(context: UiComponentContext, prefix: string) {
@@ -110,10 +106,11 @@ async function fetchPrefixOptions(
 ): Promise<TargetGroup> {
   const rawRes = await queryTargets(context, prefix, q, signal);
   const res = record(rawRes);
-  const rawItems: readonly unknown[] = Array.isArray(res?.items) ? res.items : [];
+  const items = Array.isArray(res?.items) ? res.items : [];
+  const total = res?.total;
   return {
-    options: parseTargetItems(rawItems, q.excludeId),
-    total: totalOf(res, rawItems.length),
+    options: parseTargetItems(items, q.excludeId),
+    total: typeof total === "number" && Number.isFinite(total) ? total : items.length,
   };
 }
 
