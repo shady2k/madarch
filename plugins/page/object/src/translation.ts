@@ -1,4 +1,4 @@
-import { record, type UiComponentContext } from "@madarch/contract-ui";
+import { record, type JsonObject, type UiComponentContext } from "@madarch/contract-ui";
 import {
   parseOverlay,
   parseSettings,
@@ -57,12 +57,12 @@ async function isEntryStale(entry: FieldTranslationEntry, source: string, conten
 }
 
 async function resolveEntries(
-  rawEntity: Readonly<Record<string, unknown>>,
+  rawEntity: JsonObject,
   entries: Readonly<Record<string, FieldTranslationEntry>>,
   contentLanguage: string,
   translatableFields: readonly string[],
 ) {
-  const display: Record<string, unknown> = { ...rawEntity };
+  const display = { ...rawEntity };
   const [freshFields, staleFields]: [string[], string[]] = [[], []];
   const allowAll = translatableFields.length === 0;
   for (const [field, entry] of Object.entries(entries)) {
@@ -112,7 +112,7 @@ async function loadOverlayState(
   context: UiComponentContext,
   prefix: string,
   refId: string,
-  rawEntity: Readonly<Record<string, unknown>>,
+  rawEntity: JsonObject,
   cfg: { contentLanguage: string; targetLang: string; translatableFields: readonly string[] },
   signal: AbortSignal,
 ) {
@@ -141,13 +141,13 @@ export async function loadObjectTranslation(
   context: UiComponentContext,
   prefix: string,
   refId: string,
-  rawEntity: Readonly<Record<string, unknown>>,
+  rawEntity: JsonObject,
   rawSchema: Readonly<Record<string, unknown>>,
   readingLang: string | undefined,
   signal: AbortSignal,
 ): Promise<{
   readonly translation: ObjectTranslationState;
-  readonly displayEntity: Readonly<Record<string, unknown>>;
+  readonly displayEntity: JsonObject;
 }> {
   const targetLang = canonicalLocale(readingLang);
   const translatableFields = readTranslatableFields(rawSchema);
