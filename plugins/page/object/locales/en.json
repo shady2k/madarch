@@ -88,6 +88,7 @@
   "step-inspector": "Step {{order}} details",
   "inspect-fragment": "Inspect fragment",
   "all-card-relations": "All card relations",
+  "card-statement": "Statement",
   "card-sources": "Record sources",
   "fragment-evidence": "Evidence",
   "no-fragment-evidence": "No linked evidence",
@@ -98,6 +99,7 @@
   "fragment-references": "Mentioned entities",
   "no-fragment-references": "No linked entities.",
   "fragment-all-roles": "All roles",
+  "fragment-statement-text": "Statement text",
   "fragment-text": "Fragment",
   "fragment-status": "Verification status",
   "fragment-status-verified": "Reviewed by human",
@@ -110,6 +112,7 @@
   "fragment-approve-failed": "Could not confirm fragment.",
   "fragment-approve-forbidden": "Only a human in an interactive session can confirm.",
   "fragment-approve-source": "Evidence to confirm",
+  "fragment-quote-attribution": "As told by {{author}}",
   "fragment-quote-heading": "Quote · Verbatim",
   "fragment-quote-reported-by": "Reported by agent {{agent}}",
   "fragment-quote-reported-by-unknown": "Reported by agent",
@@ -117,7 +120,6 @@
   "fragment-open-quote": "Open quote",
   "collapse-relations": "Collapse relations",
   "expand-relations": "Show relations",
-  "source-quote": "quote by {{author}}",
   "source-quote-plain": "quote",
   "around-diagram-subtitle": "Nodes: {{nodes}} · Relations: {{edges}}"
 }

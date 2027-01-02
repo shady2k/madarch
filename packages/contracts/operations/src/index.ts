@@ -51,6 +51,7 @@ export interface EntitySchemaMetadata {
         readonly type: string;
         readonly requiredOnCreate?: boolean;
         readonly generatedOnCreate?: boolean;
+        readonly internal?: true;
         readonly nullable?: boolean;
         readonly values?: readonly string[];
       }
@@ -235,7 +236,7 @@ export interface OperationSpec extends OperationMetadata {
 }
 export type OperationLocales = Readonly<Record<string, Readonly<{ readonly title: string }>>>;
 interface OperationMetadata {
-  readonly objectRole?: "blocks" | "rows" | "views" | "save-view";
+  readonly objectRole?: "blocks" | "rows" | "views" | "save-view" | "sources";
   readonly collection?: CollectionPresentation;
   readonly entityKind?: string;
   readonly entityType?: string;

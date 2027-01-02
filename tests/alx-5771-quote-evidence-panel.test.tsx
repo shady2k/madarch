@@ -3,11 +3,13 @@ import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { installLocalization, localization, type Dictionaries } from "../packages/contracts/i18n/src/index.ts";
 import type { UiComponentContext, UiObjectModel, UiRadioGroupProps } from "../packages/contracts/ui/src/index.ts";
+import { isJsonValue } from "../packages/contracts/object/src/index.ts";
+import { jsonObject } from "../packages/contracts/ui/src/index.ts";
 import { graphRow } from "../packages/contracts/graph/src/index.ts";
 import { fixtureComponent } from "../test-support/ui-fixture-component.ts";
 import type { Edge, Node } from "../packages/entity-runtime/src/index.ts";
 import { details, type Access } from "../plugins/entity/statement/src/sources.ts";
-import { FragmentInspector } from "../plugins/page/object/src/fragment-inspector.tsx";
+import { FragmentInspector, RecordEvidence } from "../plugins/page/object/src/fragment-inspector.tsx";
 import ButtonPlugin from "../plugins/ui/button/src/browser.tsx";
 import DisclosurePlugin from "../plugins/ui/disclosure/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
@@ -330,6 +332,32 @@ const mixedGrounds = [
     },
   },
 ];
+
+test("the record renders authorized quote and file sources using the same source projection", async () => {
+  const access = makeAccess(
+    new Map([
+      ["stmt-1", sampleStmt],
+      ["quote-1", sampleQuote],
+    ]),
+  );
+  const [restricted] = await details({ ...access, context: { ...access.context, describeWorkspaceReads: () => [] } }, [
+    { node: sampleStmt, edges: [quoteEdge] },
+  ]);
+  withLocale("ru", () => {
+    const render = (grounds: unknown) => {
+      const raw = { statement: sampleStmt, grounds };
+      const row = isJsonValue(raw) ? jsonObject(raw) : undefined;
+      if (!row) throw new Error("Invalid source fixture");
+      return renderToStaticMarkup(createElement(RecordEvidence, { context: makeContext(), row }));
+    };
+    const visible = render(mixedGrounds);
+    expect(visible).toContain("Со слов: Александр");
+    expect(visible).toContain("<blockquote");
+    expect(visible).toContain("docs/spec.md:10–12");
+    expect(visible).not.toContain("Подтверждено источником");
+    expect(render(restricted?.outgoing)).toBe("");
+  });
+});
 
 function mixedModel(): UiObjectModel {
   return {

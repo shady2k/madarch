@@ -233,16 +233,21 @@ function describeSource(raw: JsonValue | undefined, row: JsonValue | undefined):
   return targetId ? { label, targetId } : { label };
 }
 
+function rowSources(row: JsonObject): FragmentSource[] {
+  const grounds = row.grounds;
+  if (!isJsonArray(grounds)) return [];
+  return grounds.flatMap((ground) => {
+    if (jsonObject(ground)?.redacted === true) return [];
+    const source = describeSource(ground, row);
+    return source ? [source] : [];
+  });
+}
+
 function fragmentSources(rows: readonly JsonObject[], address?: FragmentAddress): FragmentSource[] {
   const sources = new Map<string, FragmentSource>();
   for (const row of rows) {
     if (!matches(row, address)) continue;
-    const grounds = jsonObject(row)?.grounds;
-    if (!isJsonArray(grounds)) continue;
-    for (const ground of grounds) {
-      const source = describeSource(ground, row);
-      if (source) sources.set(JSON.stringify(source), source);
-    }
+    for (const source of rowSources(row)) sources.set(JSON.stringify(source), source);
   }
   return [...sources.values()];
 }
@@ -532,6 +537,9 @@ function reportedByText(agent: string): string {
   return t("fragment-quote-reported-by", { agent: trimmed });
 }
 
+export const quoteAttribution = ({ quoteAuthor }: FragmentSource) =>
+  quoteAuthor ? t("fragment-quote-attribution", { author: quoteAuthor }) : undefined;
+
 function QuoteSource({ context, source }: { readonly context: UiComponentContext; readonly source: FragmentSource }) {
   const Button = context.component<UiButtonProps>("ui.button");
   const href = resolveDirectHref(context, source);
@@ -539,16 +547,18 @@ function QuoteSource({ context, source }: { readonly context: UiComponentContext
   return (
     <div className="flex w-full flex-col gap-1.5" data-source-kind="quote">
       <div className="text-small font-semibold text-ink">{t("fragment-quote-heading")}</div>
+      {source.quoteAuthor ? (
+        <span className="text-caption text-secondary" data-quote-author="">
+          {quoteAttribution(source)}
+        </span>
+      ) : null}
       <blockquote className="m-0 border-s-2 border-[var(--quote-border)] ps-3 text-small whitespace-pre-wrap text-ink">
         {text}
       </blockquote>
-      {source.quoteAuthor || source.quoteReportedBy ? (
-        <div className="flex flex-col gap-0.5 text-caption text-secondary">
-          {source.quoteAuthor ? <span data-quote-author="">{source.quoteAuthor}</span> : null}
-          {source.quoteReportedBy ? (
-            <span data-quote-reported-by="">{reportedByText(source.quoteReportedBy)}</span>
-          ) : null}
-        </div>
+      {source.quoteReportedBy ? (
+        <span className="text-caption text-secondary" data-quote-reported-by="">
+          {reportedByText(source.quoteReportedBy)}
+        </span>
       ) : null}
       {href ? (
         <Button variant="link" size="content" href={href} className="self-start">
@@ -610,20 +620,51 @@ function FragmentEvidence({
   );
 }
 
-function cardEvidenceSources(rows: readonly JsonObject[]): FragmentSource[] {
-  const sources = new Map<string, FragmentSource>();
-  for (const source of fragmentSources(rows)) {
-    sources.set(JSON.stringify(source), source);
-  }
-  for (const row of rows) {
-    const grounds = jsonObject(row)?.grounds;
-    if (!isJsonArray(grounds)) continue;
-    for (const ground of grounds) {
-      const source = describeSource(ground, row);
-      if (source?.resolvedKind === "quote") sources.set(JSON.stringify(source), source);
-    }
-  }
-  return [...sources.values()];
+export function recordQuoteSource(row: JsonObject | undefined) {
+  return row && rowSources(row).find((source) => source.resolvedKind === "quote");
+}
+
+export function findFragmentStatement(rows: readonly unknown[], statementId: string) {
+  return checkedFragmentRows(rows).find((row) => citationStatementId(row) === statementId);
+}
+
+export function RecordEvidence({
+  context,
+  row,
+}: {
+  readonly context: UiComponentContext;
+  readonly row: JsonObject | undefined;
+}): ReactElement | null {
+  if (!row) return null;
+  const sources = rowSources(row);
+  return sources.length ? (
+    <FragmentEvidence context={context} sources={sources} label={t("card-sources")} collapsible={false} />
+  ) : null;
+}
+
+export function InlineQuotedStatements({
+  context,
+  rows,
+}: {
+  readonly context: UiComponentContext;
+  readonly rows: readonly unknown[];
+}) {
+  return checkedFragmentRows(rows).map((row) => {
+    const statement = jsonObject(row.statement);
+    const id = optionalStr(statement?.id);
+    const text = optionalStr(statement?.text);
+    const quotes = rowSources(row).filter((source) => source.resolvedKind === "quote");
+    if (!id || !text || !quotes.length) return null;
+    return (
+      <section key={id} className="flex flex-col gap-2 border-t border-line pt-3" data-region="quoted-statement">
+        <div className="font-semibold text-ink">{t("card-statement")}</div>
+        <p className="m-0 whitespace-pre-wrap text-ink">{text}</p>
+        {quotes.map((source) => (
+          <QuoteSource key={JSON.stringify(source)} context={context} source={source} />
+        ))}
+      </section>
+    );
+  });
 }
 
 export function CardEvidence({
@@ -633,7 +674,9 @@ export function CardEvidence({
   readonly context: UiComponentContext;
   readonly model: UiObjectModel;
 }): ReactElement | null {
-  const sources = cardEvidenceSources(checkedFragmentRows(model.fragmentStatements ?? []));
+  const sources = fragmentSources(checkedFragmentRows(model.fragmentStatements ?? [])).filter(
+    (source) => source.resolvedKind !== "quote",
+  );
   return sources.length ? <FragmentEvidence context={context} sources={sources} label={t("card-sources")} /> : null;
 }
 
@@ -927,11 +970,19 @@ function ApprovalControl({
   );
 }
 
-function FragmentText({ context, text }: { readonly context: UiComponentContext; readonly text?: string | undefined }) {
+function FragmentText({
+  context,
+  text,
+  label = t("fragment-text"),
+}: {
+  readonly context: UiComponentContext;
+  readonly text?: string | undefined;
+  readonly label?: string;
+}) {
   if (!text) return null;
   const Disclosure = context.component<UiDisclosureProps>("ui.disclosure");
   return (
-    <Disclosure appearance="plain" label={t("fragment-text")} collapsible={false}>
+    <Disclosure appearance="plain" label={label} collapsible={false}>
       <p className="m-0 text-small text-ink">{text}</p>
     </Disclosure>
   );
@@ -1023,6 +1074,7 @@ export function FragmentInspector({
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const backButton = useMobileInspectorFocus(address);
   const { sources, status, statement, approvableOptions } = inspectorState(model, address);
+  const statementText = optionalStr(statement?.text);
   return (
     <section data-region="fragment-inspector" className="flex flex-col gap-3">
       <Button ref={backButton} variant="ghost" onClick={onBack}>
@@ -1032,8 +1084,9 @@ export function FragmentInspector({
       <div className="flex flex-col items-start gap-2" data-verification-status={status}>
         <StatusBadge context={context} status={status} />
       </div>
-      <FragmentText context={context} text={address.text} />
+      <FragmentText context={context} text={address.text === statementText ? undefined : address.text} />
       <FragmentEvidence context={context} sources={sources} collapsible={false} />
+      <FragmentText context={context} text={statementText} label={t("fragment-statement-text")} />
       <ApprovalControl
         context={context}
         status={status}
