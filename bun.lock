@@ -451,6 +451,7 @@
     "packages/contracts/ui": {
       "name": "@madarch/contract-ui",
       "dependencies": {
+        "@madarch/contract-graph": "workspace:*",
         "@madarch/contract-object": "workspace:*",
         "@madarch/contract-operations": "workspace:*",
         "@madarch/contract-workspace-state": "workspace:*",
