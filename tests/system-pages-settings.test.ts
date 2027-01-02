@@ -136,7 +136,6 @@ function makeHost(workspaceId = "") {
         workspaceId: active,
         revision: "1",
         permissions: Object.freeze(["workspace.read", "workspace.write"]),
-        opaque: undefined,
         signal,
       }),
     subscribe: (fn: (c?: { workspaceId?: string }) => void) => (listeners.add(fn), () => void listeners.delete(fn)),

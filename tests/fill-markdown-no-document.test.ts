@@ -107,7 +107,6 @@ function makeKernel(only: readonly string[], extra: FillProducer[] = []) {
       workspaceId: "g-md",
       revision: "1",
       permissions: perms,
-      opaque: undefined,
       signal: new AbortController().signal,
     }),
     subscribe: () => () => {},

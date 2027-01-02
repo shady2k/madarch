@@ -103,7 +103,6 @@ function createPgEventsKernel(workspaceId: string, auditReads = false, catalog =
       workspaceId: ws,
       revision: "1",
       permissions: ["graph.read", "graph.apply", ...(canReadTrace ? ["events.audit.read"] : [])],
-      opaque: undefined,
       signal,
     }),
     subscribe: () => () => {},

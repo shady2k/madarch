@@ -62,7 +62,7 @@ void test("text pages preserve a Unicode character at the byte boundary and repo
     resolve: (q) => q,
     save: (p) => p,
   });
-  const context = { principal: { id: "s" }, workspaceId: "g", revision: "1", opaque: null, signal };
+  const context = { principal: { id: "s" }, workspaceId: "g", revision: "1", signal };
   const client = graphOperationsClient({
     async invoke(name, input) {
       const op = ops.find((spec) => spec.name === name);
@@ -100,7 +100,7 @@ void test("invalid traversal inputs are rejected before graph reads", async () =
     },
     { resolve: (q) => q, save: (p) => p },
   );
-  const context = { principal: { id: "s" }, workspaceId: "g", revision: "1", opaque: null, signal };
+  const context = { principal: { id: "s" }, workspaceId: "g", revision: "1", signal };
   for (const [descriptor, input] of [
     [graphOperation.neighbors, { id: "a", relationTypes: [""] }],
     [graphOperation.impact, { id: "a", depth: 21 }],

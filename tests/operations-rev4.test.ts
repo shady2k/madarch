@@ -25,7 +25,6 @@ function makeHost(perms: string[] = ["echo.read", "echo.write"]) {
     workspaceId: s.ws,
     revision: s.rev,
     permissions: s.perms,
-    opaque: { tag: s.ws },
     signal: s.ctrl.signal,
   });
   const revoke = () => {

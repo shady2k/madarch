@@ -50,7 +50,6 @@ function host(permissions: string[]) {
       workspaceId: "ws",
       revision: "1",
       permissions,
-      opaque: undefined,
       signal: new AbortController().signal,
     }),
     subscribe: () => () => {},

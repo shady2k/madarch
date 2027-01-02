@@ -20,7 +20,6 @@ const makeHost = () => ({
     workspaceId: "ws-1",
     revision: "1",
     permissions: ["diagram.read"],
-    opaque: undefined,
     signal: new AbortController().signal,
   }),
   subscribe: () => () => {},

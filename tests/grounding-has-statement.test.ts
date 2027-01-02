@@ -42,7 +42,6 @@ const hostOf = (permissions: readonly string[], workspaceId: string) => ({
     revision: "1",
     permissions,
     via: "cli" as const,
-    opaque: undefined,
     signal: new AbortController().signal,
   }),
   subscribe: () => () => {},

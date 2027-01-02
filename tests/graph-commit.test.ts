@@ -45,7 +45,6 @@ function makeSimpleHost() {
       workspaceId: "a",
       revision: "1",
       permissions: perms,
-      opaque: {},
       signal: ctrl.signal,
     }),
     subscribe: (l: () => void) => {
@@ -210,7 +209,6 @@ void test("stopped graph-operations refuses retained apply and read handlers", a
     principal: { id: "alice" },
     workspaceId: "a",
     revision: "1",
-    opaque: {},
     signal: new AbortController().signal,
   };
   const readOp = saved.operations.find((o) => o.name === "graph.read");

@@ -85,7 +85,6 @@ function makeEnv(bad: boolean, onTx?: (n: number) => void) {
       workspaceId: SCOPE.graphId,
       revision: "1",
       permissions: ["fill.read", "fill.write", "repository.read", "repository.write"],
-      opaque: undefined,
       signal: new AbortController().signal,
     }),
     subscribe: () => () => {},

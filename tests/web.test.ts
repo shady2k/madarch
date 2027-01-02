@@ -66,7 +66,6 @@ void test("makes collection metadata available from a newly configured provider 
         principal: { id: "reader" },
         workspaceId: "space",
         revision: "1",
-        opaque: undefined,
         signal: new AbortController().signal,
       },
     ),

@@ -35,7 +35,6 @@ const access = {
   workspaceId: "workspace",
   revision: "1",
   permissions: ["demo.read"],
-  opaque: undefined,
   signal: new AbortController().signal,
 };
 

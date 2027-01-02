@@ -165,7 +165,6 @@ function makeAccess(nodesById: ReadonlyMap<string, Node>): Access {
       principal: { id: "fixture" },
       workspaceId: "fixture",
       revision: "1",
-      opaque: undefined,
       signal,
     },
     now: () => "2026-12-31T00:00:00.000Z",

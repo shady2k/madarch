@@ -198,7 +198,6 @@ function makeHost() {
       workspaceId: "g-fill",
       revision: "1",
       permissions: perms,
-      opaque: undefined,
       signal: new AbortController().signal,
     }),
     subscribe: () => () => {},

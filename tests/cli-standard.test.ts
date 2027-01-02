@@ -31,7 +31,6 @@ function makeHost(types?: readonly string[]) {
       workspaceId: "ws-1",
       revision: "1",
       permissions: ["graph.read", "graph.write", "task.read", "defect.read"],
-      opaque: {},
       signal: ctrl.signal,
     }),
     subscribe: () => () => {},
@@ -143,7 +142,11 @@ async function withCli(run: (cli: (args: string[]) => ReturnType<typeof runCli>)
   try {
     await kernel.use(operations, async (ops) => {
       await run((args) =>
-        runCli(args, { operations: ops, health: () => ({ live: true, ready: true }), observability: kernel.observability }),
+        runCli(args, {
+          operations: ops,
+          health: () => ({ live: true, ready: true }),
+          observability: kernel.observability,
+        }),
       );
     });
   } finally {
@@ -273,11 +276,7 @@ void test("formatGraph preserves nested object fields, mixed scalars, refs, and 
   assert.match(receipt, /t1\tcreated\tcreate\tid-1\tv1/);
 });
 
-function assertMatrixStdout(
-  stdout: string,
-  expected: RegExp | "empty" | "json-ok" | "json-err",
-  label: string,
-) {
+function assertMatrixStdout(stdout: string, expected: RegExp | "empty" | "json-ok" | "json-err", label: string) {
   if (expected === "empty") assert.equal(stdout, "", label);
   else if (expected === "json-err") {
     const body = JSON.parse(stdout) as Envelope;
@@ -287,9 +286,12 @@ function assertMatrixStdout(
   else assert.match(stdout, expected, label);
 }
 
-function assertMatrixRow(
-  row: { args: string[]; status: number; stdout: RegExp | "empty" | "json-ok" | "json-err"; stderr: RegExp | "empty" },
-) {
+function assertMatrixRow(row: {
+  args: string[];
+  status: number;
+  stdout: RegExp | "empty" | "json-ok" | "json-err";
+  stderr: RegExp | "empty";
+}) {
   const res = spawnSync("bun", ["apps/madarch/src/main.ts", ...row.args], {
     encoding: "utf8",
     timeout: CLI_PROCESS_TIMEOUT_MS,

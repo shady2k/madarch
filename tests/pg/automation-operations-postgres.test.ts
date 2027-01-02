@@ -119,7 +119,6 @@ void test("automation registry previews schedules, persists rules and rejects in
       revision: "1",
       permissions,
       signal: NO_ABORT(),
-      opaque: undefined,
     }),
     subscribe: () => () => undefined,
   };

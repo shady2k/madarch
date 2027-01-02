@@ -158,7 +158,6 @@ test("data-query.rows and data-collection.rows make exactly one paged source cal
       signal,
       workspaceId: "g1",
       revision: "1",
-      opaque: undefined,
       principal: { id: "u1", types: ["*"] },
       describeWorkspaceReads: () => [desc, repoDesc, repoGetDesc],
       scopedInvoke: invoke,
@@ -302,7 +301,6 @@ test("fields metadata without fieldKeys is independent of current page rows", as
     const ctx: OperationContext = {
       workspaceId: "g1",
       revision: "1",
-      opaque: undefined,
       signal: new AbortController().signal,
       principal: { id: "u1", types: ["*"] },
       describeWorkspaceReads: () => [descWithoutFieldKeys],
@@ -364,7 +362,6 @@ test("task.list routes tag, tracker, externalKey through queryNodes without snap
   };
   const ctx: OperationContext = {
     revision: "1",
-    opaque: undefined,
     signal: new AbortController().signal,
     principal: { id: "u1", types: ["*"] },
     workspaceId: "g1",

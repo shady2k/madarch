@@ -344,7 +344,6 @@ void test("does not disclose evidence without authority discovery", async ({ ker
         principal: { id: "fixture" },
         workspaceId: "statement-test",
         revision: "r1",
-        opaque: undefined,
         signal: new AbortController().signal,
       },
     );

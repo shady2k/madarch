@@ -169,7 +169,6 @@ export async function noteDenied(ic: InvokeCtx, name: string, eventId = `op-rece
         principal: { id: binding.principalId },
         revision: "unavailable",
         permissions: [],
-        opaque: undefined,
         signal: AbortSignal.abort(),
       };
       await deniedEntry(ic, name, { workspaceId: binding.workspaceId, audit: auditFor(ic, access, true), eventId });

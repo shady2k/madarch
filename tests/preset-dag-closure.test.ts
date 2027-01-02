@@ -367,7 +367,6 @@ function pmHost(permissions: readonly string[]) {
       revision: "1",
       permissions,
       via: "system" as const,
-      opaque: undefined,
       signal: new AbortController().signal,
     }),
     subscribe: () => () => {},

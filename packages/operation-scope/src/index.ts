@@ -193,8 +193,9 @@ function clientAccess<A extends AccessLike>(a: A, g: ClientGrant, rights: CR, s:
   } as const;
   return {
     ...a,
-    principal: { id, types },
+    // Host-specific data belongs to the original principal.
     opaque: undefined,
+    principal: { id, types },
     permissions,
     clientRights: { actions, types },
     issuedBy: typeof g.issuedBy === "string" ? g.issuedBy : undefined,

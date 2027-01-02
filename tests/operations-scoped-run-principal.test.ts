@@ -49,7 +49,6 @@ const makeAccess = (workspaceId: string, principalId: string, permissions: reado
   workspaceId,
   revision: "1",
   permissions,
-  opaque: {},
   signal: new AbortController().signal,
 });
 const makeAi = (capture: (i: AiOpenInput) => void): Ai => ({

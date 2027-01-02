@@ -110,7 +110,6 @@ function exampleContext() {
     principal: { id: exampleScope.subject },
     workspaceId: exampleScope.graphId,
     revision: exampleScope.revision,
-    opaque: null,
     signal: new AbortController().signal,
   };
 }

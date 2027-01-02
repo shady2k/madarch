@@ -698,7 +698,6 @@ function referenceReadAccess(): Access {
       workspaceId: "ws",
       principal: { id: "reader" },
       revision: "1",
-      opaque: undefined,
       signal: new AbortController().signal,
       describeWorkspaceReads: () => [{ name: "role.get", owner: "role", description: "Read role" }],
     },
@@ -901,7 +900,6 @@ test("statement.get/list/page/detail omit fragmentRefs to unpublished targets af
         principal: { id: "owner", types: ["*"] },
         revision: "1",
         signal: sig,
-        opaque: undefined,
         describeWorkspaceReads: (names) => descriptors.filter((d) => names?.includes(d.name) ?? true),
       };
       const access = { graph: g, scope, signal: sig, context: ctx, now: () => EPOCH };

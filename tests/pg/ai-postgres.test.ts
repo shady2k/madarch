@@ -20,7 +20,6 @@ function makeHost(workspaceId: string) {
     workspaceId,
     revision: "1",
     permissions: ["ai.use"],
-    opaque: undefined,
     signal: NO_ABORT(),
   };
   return { current: () => snap, subscribe: () => () => undefined, setWorkspace: () => undefined };

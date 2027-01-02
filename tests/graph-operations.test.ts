@@ -128,7 +128,6 @@ function hostFixture() {
     workspaceId: s.graphId,
     revision: s.rev,
     permissions: s.expired ? [] : s.perms,
-    opaque: { graphId: s.graphId },
     via: "web" as const,
     signal: ctrl.signal,
   });
@@ -356,7 +355,6 @@ void test("graph read handler rejects a date without a time before storage acces
         principal: { id: "alice" },
         workspaceId: "a",
         revision: "1",
-        opaque: null,
         signal: new AbortController().signal,
       };
       await assert.rejects(read.handler({ asOf: "2026-01-15" }, context), /invalid_format/);
@@ -461,7 +459,6 @@ void test("graph apply handler rejects missing facts instead of returning a sett
         principal: { id: "alice" },
         workspaceId: "a",
         revision: "1",
-        opaque: null,
         signal: new AbortController().signal,
       };
       const input = { requestId: "missing-fact", changes: [{ kind: "support", value: { id: "j1", validFrom: T0 } }] };
@@ -483,7 +480,6 @@ void test("graph write handler rejects an empty batch instead of settling it", a
         principal: { id: "alice" },
         workspaceId: "a",
         revision: "1",
-        opaque: null,
         signal: new AbortController().signal,
       };
       await assert.rejects(write.handler({ key: "empty", dryRun: true, writes: [] }, context), /writes/);
@@ -505,7 +501,6 @@ void test("graph write rejects malformed resolved update targets before invoking
         principal: { id: "alice" },
         workspaceId: "a",
         revision: "1",
-        opaque: null,
         signal: new AbortController().signal,
         resolveEntityWrite: () => ({
           parse: () => ({ id: 42, patch: {} }),
@@ -823,7 +818,6 @@ void test("graph.counts uses the collection type declared in operation metadata"
         principal: { id: "alice" },
         workspaceId: "a",
         revision: "1",
-        opaque: null,
         signal: new AbortController().signal,
         describeWorkspaceReads: (names) => (names?.includes(reportsCollection.name) ? [reportsCollection] : []),
       };

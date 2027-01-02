@@ -63,6 +63,32 @@ test("operationActor uses client name from audit and keeps local owner as local"
   );
   assert.equal(operationActor({ principal: { id: "owner" } }), "owner");
 });
+test("delegated client access does not inherit opaque host data", () => {
+  const access = {
+    workspaceId: "ws-a",
+    revision: "1",
+    principal: { id: "local" },
+    permissions: ["task.read"],
+    signal: new AbortController().signal,
+    opaque: { session: "local-only" },
+  };
+  const base = { current: () => access, subscribe: () => () => {}, permissionsFor: () => ["task.read"] };
+  for (const via of ["cli", "mcp"] as const) {
+    const delegated = clientHost(base, {
+      principalId: "delegate",
+      grantId: "grant-1",
+      workspaceId: access.workspaceId,
+      revision: access.revision,
+      actions: ["read"],
+      types: ["task"],
+      live: () => true,
+      via,
+    }).current();
+    assert.equal(delegated.principal.id, "delegate");
+    assert.equal(delegated.opaque, undefined);
+  }
+  assert.deepEqual(base.current().opaque, { session: "local-only" });
+});
 function clientActor(overrides: NonNullable<Parameters<typeof clientHost>[1]> = {}) {
   const signal = new AbortController().signal;
   const base = {
@@ -71,7 +97,6 @@ function clientActor(overrides: NonNullable<Parameters<typeof clientHost>[1]> = 
       revision: "1",
       principal: { id: "local" },
       permissions: ["task.read", "task.write"],
-      opaque: undefined,
       signal,
     }),
     subscribe: () => () => {},

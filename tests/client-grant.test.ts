@@ -63,7 +63,7 @@ const DEFAULT_PERMS = [
 ];
 function makeHost(p = DEFAULT_PERMS, subjects: Record<string, readonly string[]> = { cli: p }) {
   const signal = new AbortController().signal;
-  const base = { principal: { id: "alice" }, workspaceId: "ws-a", revision: "1", permissions: p, opaque: {}, signal };
+  const base = { principal: { id: "alice" }, workspaceId: "ws-a", revision: "1", permissions: p, signal };
   return { host: { current: () => base, subscribe: () => () => {}, permissionsFor: (id: string) => subjects[id] } };
 }
 function op(
@@ -515,7 +515,6 @@ void test("typed graph types preserves the grounded write example for an authori
     principal,
     workspaceId: "workspace",
     revision: "1",
-    opaque: null,
     signal,
     audit: {
       actor: { ...principal, kind: "agent", name: "Fixture" },
@@ -529,35 +528,34 @@ void test("typed graph types preserves the grounded write example for an authori
         ["quote", {}],
       ]),
     canPlanEntityWrite: () => true,
-    describeEntityWrites: (type) =>
-      ({
-        create: {
-          operation: `${type}.create`,
-          inputSchema:
-            type === "requirement"
-              ? {
-                  type: "object" as const,
-                  additionalProperties: false as const,
-                  required: ["statement"],
-                  properties: { statement: { type: "string" } },
-                }
-              : {
-                  type: "object" as const,
-                  additionalProperties: false as const,
-                  properties: {},
-                },
-          parse: () => ({}),
+    describeEntityWrites: (type) => ({
+      create: {
+        operation: `${type}.create`,
+        inputSchema:
+          type === "requirement"
+            ? {
+                type: "object" as const,
+                additionalProperties: false as const,
+                required: ["statement"],
+                properties: { statement: { type: "string" } },
+              }
+            : {
+                type: "object" as const,
+                additionalProperties: false as const,
+                properties: {},
+              },
+        parse: () => ({}),
+      },
+      "relation.link": {
+        operation: `${type}.relation.link`,
+        inputSchema: {
+          type: "object" as const,
+          additionalProperties: false as const,
+          properties: {},
         },
-        "relation.link": {
-          operation: `${type}.relation.link`,
-          inputSchema: {
-            type: "object" as const,
-            additionalProperties: false as const,
-            properties: {},
-          },
-          parse: () => ({}),
-        },
-      }),
+        parse: () => ({}),
+      },
+    }),
   };
   const typed = graphOperationsClient({ invoke: (_name, input) => typesOperation.handler(input, context) });
   const input = { type: "requirement" };

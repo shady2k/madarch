@@ -38,7 +38,6 @@ function makeHost(permissions: string[], workspaceId = "") {
         workspaceId: state.workspaceId,
         revision: state.revision,
         permissions: Object.freeze([...state.permissions]),
-        opaque: undefined,
         signal,
       }),
     subscribe: (l: (c?: Change) => void) => (

@@ -116,7 +116,6 @@ function fixtureHost(act: readonly (typeof ENT)[number][]) {
       workspaceId: "g-fill",
       revision: "1",
       permissions: perms,
-      opaque: undefined,
       signal: new AbortController().signal,
     }),
     subscribe: () => () => {},

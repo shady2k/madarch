@@ -32,7 +32,7 @@ const plugin: Plugin = {
 const id = "worker-1",
   perms = ["fixture.read", "fixture.write"],
   sig = new AbortController().signal;
-const access = { principal: { id }, workspaceId: "ws-1", revision: "1", permissions: perms, opaque: {}, signal: sig };
+const access = { principal: { id }, workspaceId: "ws-1", revision: "1", permissions: perms, signal: sig };
 const host = { current: () => access, subscribe: () => () => {} };
 const rp = {
   runId: "run-1",

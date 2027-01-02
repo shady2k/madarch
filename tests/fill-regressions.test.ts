@@ -143,7 +143,6 @@ function makeEnv(opts: { perms?: string[]; seed?: number } = {}) {
       workspaceId: SCOPE.graphId,
       revision: "1",
       permissions: perms,
-      opaque: undefined,
       signal: new AbortController().signal,
     }),
     subscribe: () => () => {},

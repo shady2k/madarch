@@ -59,7 +59,6 @@ function makeWorkspaceHost(permissions: string[], workspaceId = "") {
         workspaceId: active,
         revision: "1",
         permissions: Object.freeze([...permissions]),
-        opaque: undefined,
         signal,
       }),
     subscribe: (listener: (c?: { workspaceId?: string }) => void) => (

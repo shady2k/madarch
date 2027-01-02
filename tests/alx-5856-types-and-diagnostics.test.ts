@@ -169,7 +169,6 @@ function buildRegistry() {
     principal: { id: "tester" },
     workspaceId: "ws-test",
     revision: "1",
-    opaque: undefined,
     signal: new AbortController().signal,
     audit: {
       actor: { id: "tester", kind: "agent", name: "Tester" },

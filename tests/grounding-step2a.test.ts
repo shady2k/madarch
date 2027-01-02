@@ -736,7 +736,6 @@ test("legacyUnscopedId blocks duplicates on create/upsert/fill and reconcile pre
     const ctx: OperationContext = {
       workspaceId: "ws-legacy",
       principal,
-      opaque: undefined,
       revision: "1",
       signal: sig,
       audit,

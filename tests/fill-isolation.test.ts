@@ -106,7 +106,6 @@ function makeKernel() {
       workspaceId: "g-iso",
       revision: "1",
       permissions: perms,
-      opaque: undefined,
       signal: new AbortController().signal,
     }),
     subscribe: () => () => {},

@@ -49,7 +49,6 @@ async function createSettingsHarness(
       workspaceId: "ws-1",
       principal: { id: "settings-test" },
       revision: "1",
-      opaque: null,
       signal: AbortSignal.timeout(2000),
     };
     return op.handler(input, ctx);

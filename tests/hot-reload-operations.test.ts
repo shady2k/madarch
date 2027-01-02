@@ -54,7 +54,6 @@ function createFixture(port: number, initial: Plugin) {
         revision: "1",
         permissions: ["read"],
         signal: access.signal,
-        opaque: undefined,
       }),
       subscribe: () => () => {},
     },
