@@ -143,7 +143,7 @@ async function workspaceItems(
   entries: () => EntryItem[],
   contributions: (items: EntryItem[]) => UiContribution[],
   isAvailable: (item: EntryItem) => Promise<boolean>,
-  sync: (items: UiContribution[]) => unknown,
+  sync: (items: UiContribution[]) => void,
   production: boolean,
 ) {
   const list = entries();
