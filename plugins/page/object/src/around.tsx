@@ -190,7 +190,12 @@ interface RelationRowsProps {
   readonly list?: GroupListLink | undefined;
 }
 
-function RelationBadge({ context, idx, badge, list }: {
+function RelationBadge({
+  context,
+  idx,
+  badge,
+  list,
+}: {
   readonly context: UiComponentContext;
   readonly idx: number;
   readonly badge: string | undefined;
@@ -518,10 +523,8 @@ interface AroundPanelProps {
   readonly linkAction?: ReactElement | undefined;
 }
 
-function jumpToAroundDiagram(event: unknown): void {
-  if (!(event instanceof Object && "currentTarget" in event)) return;
-  if (!(event.currentTarget instanceof HTMLElement)) return;
-  const page = event.currentTarget.closest(".ui-object-page");
+function jumpToAroundDiagram(target: HTMLElement): void {
+  const page = target.closest(".ui-object-page");
   const diagram = Array.from(page?.querySelectorAll<HTMLElement>("[data-around-diagram]") ?? []).find(
     (element) => element.closest(".ui-object-page") === page,
   );
@@ -530,6 +533,12 @@ function jumpToAroundDiagram(event: unknown): void {
   diagram.scrollIntoView({ block: "start" });
 }
 
+const handleDiagramJump: NonNullable<UiButtonProps["onClick"]> = (event) => {
+  if (event instanceof Object && "currentTarget" in event && event.currentTarget instanceof HTMLElement) {
+    jumpToAroundDiagram(event.currentTarget);
+  }
+};
+
 function AroundPanel({ context, model, groups, queryHrefs, linkAction, showDiagramJump }: AroundPanelProps) {
   const Header = context.component<UiPageHeaderProps>("ui.page-header");
   const Button = context.component<UiButtonProps>("ui.button");
@@ -537,7 +546,7 @@ function AroundPanel({ context, model, groups, queryHrefs, linkAction, showDiagr
   const actions = (
     <>
       {canJump ? (
-        <Button type="button" variant="ghost" size="sm" onClick={jumpToAroundDiagram}>
+        <Button type="button" variant="ghost" size="sm" onClick={handleDiagramJump}>
           {t("jump-to-around-diagram")}
         </Button>
       ) : null}
