@@ -12,7 +12,7 @@ export const MAX_PROPOSALS_PER_TURN = 32;
 export const MAX_PROPOSALS_TOTAL = 128;
 export const MAX_CITATION_LINES = 100;
 
-export type Value = string | number | boolean | null | readonly Value[] | Row;
+export type Value = Extract<FillAgentParseResult, { ok: true }>["proposals"][number];
 export interface Row {
   readonly [key: string]: Value | undefined;
 }
@@ -67,19 +67,16 @@ function isOwnerRef(value: Value | undefined): value is OwnerRef {
   return isRecord(value) && nonempty(value.ref) && nonempty(value.kind) && isRecord(value.where);
 }
 
-type ParsedResponse =
-  | Exclude<FillAgentParseResult, { ok: true }>
-  | (Omit<Extract<FillAgentParseResult, { ok: true }>, "proposals"> & { readonly proposals: readonly Value[] });
 function responseObject(raw: Raw): Row | undefined {
   return isValue(raw) && isRecord(raw) ? raw : undefined;
 }
-function validStatus(status: Value | undefined): status is Extract<ParsedResponse, { ok: true }>["status"] {
+function validStatus(status: Value | undefined): status is Extract<FillAgentParseResult, { ok: true }>["status"] {
   return status === "continue" || status === "complete" || status === "partial";
 }
 function responseExtras(handoff: string | undefined, completedKinds: readonly string[] | undefined) {
   return { ...(handoff ? { handoff } : {}), ...(completedKinds === undefined ? {} : { completedKinds }) };
 }
-function parseResponseObject(raw: Row): ParsedResponse {
+function parseResponseObject(raw: Row): FillAgentParseResult {
   const { proposals, status, handoff: note, completedKinds: kinds } = raw;
   if (Object.hasOwn(raw, "tokens")) return { ok: false, error: "response must not include tokens" };
   if (!isArray(proposals)) return { ok: false, error: "proposals must be an array" };
@@ -103,7 +100,7 @@ function completedKindList(raw: Value | undefined): readonly string[] | undefine
   if (!isArray(raw) || !raw.every(nonempty)) return false;
   return raw.map((kind) => kind.trim());
 }
-export function parseResponse(text: string): ParsedResponse {
+export function parseResponse(text: string): FillAgentParseResult {
   let raw: Raw;
   try {
     raw = JSON.parse(text);
