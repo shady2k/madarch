@@ -38,7 +38,7 @@ export function isPlainRecord(value: unknown): value is Readonly<Record<string, 
   return proto === Object.prototype || proto === null;
 }
 
-function hasOnlyKeys(obj: ValidateRecord, allowed: ReadonlySet<string>): boolean {
+function hasOnlyKeys(obj: object, allowed: ReadonlySet<string>): boolean {
   return Object.keys(obj).every((key) => !UNSAFE_KEYS.has(key) && allowed.has(key));
 }
 
@@ -62,14 +62,14 @@ export function isJsonValue(value: unknown, maxDepth = MAX_JSON_VALUE_DEPTH): va
 }
 
 function parseObjectRef(raw: ValidateValue): ObjectRef | undefined {
-  if (!isPlainRecord(raw) || !hasOnlyKeys(raw as ValidateRecord, OBJECT_REF_KEYS)) return undefined;
+  if (!isPlainRecord(raw) || !hasOnlyKeys(raw, OBJECT_REF_KEYS)) return undefined;
   const entityKind = nonEmptyString(raw.entityKind);
   const id = nonEmptyString(raw.id);
   return entityKind && id ? Object.freeze({ entityKind, id }) : undefined;
 }
 
-export function parseBlockRef(raw: unknown): BlockRef | undefined {
-  if (!isPlainRecord(raw) || !hasOnlyKeys(raw as ValidateRecord, BLOCK_REF_KEYS)) return undefined;
+export function parseBlockRef(raw: object): BlockRef | undefined {
+  if (!isPlainRecord(raw) || !hasOnlyKeys(raw, BLOCK_REF_KEYS)) return undefined;
   const source = parseObjectRef(raw.source as ValidateValue);
   if (!source) return undefined;
   if (raw.view === undefined) return Object.freeze({ source });
@@ -101,7 +101,7 @@ function optionalBodyExtras(
 }
 
 function parseBodyField(raw: ValidateValue): ObjectBodyField | undefined {
-  if (!isPlainRecord(raw) || !hasOnlyKeys(raw as ValidateRecord, BODY_FIELD_KEYS)) return undefined;
+  if (!isPlainRecord(raw) || !hasOnlyKeys(raw, BODY_FIELD_KEYS)) return undefined;
   const field = nonEmptyString(raw.field);
   const format = nonEmptyString(raw.format);
   const extras = optionalBodyExtras(raw as ValidateRecord);
@@ -147,11 +147,7 @@ function parseRelationSections(raw: ValidateValue): Readonly<Record<string, Rela
 }
 
 export function parseObjectPresentation(raw: unknown): ObjectPresentation | undefined {
-  if (
-    !isPlainRecord(raw) ||
-    !hasOnlyKeys(raw as ValidateRecord, PRESENTATION_KEYS) ||
-    !validPresentationHeader(raw as ValidateRecord)
-  )
+  if (!isPlainRecord(raw) || !hasOnlyKeys(raw, PRESENTATION_KEYS) || !validPresentationHeader(raw as ValidateRecord))
     return undefined;
   const bodyFields =
     raw.bodyFields === undefined ? Object.freeze([]) : parseBodyFields(raw.bodyFields as ValidateValue);
