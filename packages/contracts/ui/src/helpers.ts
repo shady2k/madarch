@@ -80,7 +80,14 @@ export function createRequestId(): string {
   return `local-${Date.now().toString(36)}-${(++fallbackSequence).toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
-type HelperValue = string | number | boolean | null | undefined | readonly HelperValue[] | { readonly [key: string]: HelperValue };
+type HelperValue =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | readonly HelperValue[]
+  | { readonly [key: string]: HelperValue };
 
 function hasWriteConflict(problems: HelperValue): boolean {
   return (
@@ -125,22 +132,21 @@ const PROVENANCE_FIELDS = {
   legacyVerifiedAt: "verified_at",
 } as const;
 
-type HelperRecord = Record<string, HelperValue>;
-
-function expandProvenanceSources(sources: readonly (HelperRecord | undefined)[]): (HelperRecord | undefined)[] {
-  const expanded: (HelperRecord | undefined)[] = [];
-  for (const src of sources) {
+function expandProvenanceSources(sources: readonly (object | undefined)[]): object[] {
+  const expanded: object[] = [];
+  for (const source of sources) {
+    const src = record(source);
     if (!src) continue;
-    const ev = record(src.evidence);
-    if (ev) expanded.push(ev as HelperRecord);
+    const evidence = record(src.evidence);
+    if (evidence) expanded.push(evidence);
     expanded.push(src);
-    const prov = record(src.provenance);
-    if (prov) expanded.push(prov as HelperRecord);
+    const provenance = record(src.provenance);
+    if (provenance) expanded.push(provenance);
   }
   return expanded;
 }
 
-export function provenanceProps(entity: Readonly<Record<string, unknown>>) {
+export function provenanceProps(entity: JsonObject) {
   const info = readProvenance([entity]);
   const merged: Record<string, string> = {};
   if (info.source) merged.source = info.source;
@@ -149,24 +155,24 @@ export function provenanceProps(entity: Readonly<Record<string, unknown>>) {
   if (Object.keys(merged).length > 0) return merged;
   const origin = entity.origin;
   if (typeof origin === "string" && origin.trim().length > 0) return {};
-  if (readStr(expandProvenanceSources([entity as HelperRecord]), [PROVENANCE_FIELDS.source]) === "unknown") return {};
+  if (readStr(expandProvenanceSources([entity]), [PROVENANCE_FIELDS.source]) === "unknown") return {};
   return undefined;
 }
 
-function readStr(sources: readonly (HelperRecord | undefined)[], keys: readonly string[]): string {
-  for (const src of sources) {
-    if (!src) continue;
+function readStr(sources: readonly object[], keys: readonly string[]): string {
+  for (const source of sources) {
+    const src = record(source);
     for (const key of keys) {
-      const val = src[key];
+      const val = src?.[key];
       if (typeof val === "string" && val.trim()) return val.trim();
     }
   }
   return "";
 }
 
-export function readProvenance(sources: readonly (Record<string, unknown> | undefined)[]) {
+export function readProvenance(sources: readonly (object | undefined)[]) {
   const { source, commit, commitSha, verifiedAt, legacyVerifiedAt } = PROVENANCE_FIELDS;
-  const expanded = expandProvenanceSources(sources as readonly (HelperRecord | undefined)[]);
+  const expanded = expandProvenanceSources(sources);
   const sourceName = readStr(expanded, [source]);
   return {
     source: sourceName === "unknown" ? "" : sourceName,
