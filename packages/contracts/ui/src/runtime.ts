@@ -1,4 +1,4 @@
-import type { ReactElement } from "react";
+import type { ReactElement, ReactNode } from "react";
 export type { ReactElement, ReactNode } from "react";
 import type { OperationDescriptor } from "@madarch/contract-operations";
 import type { UiActiveTab, UiTabState, UiTarget } from "./target.ts";
@@ -93,14 +93,14 @@ export interface UiReactComponentProps<P = Readonly<Record<string, unknown>>> {
   readonly props?: P;
 }
 
-export type UiReactComponent<P = never> = (props: UiReactComponentProps<P>) => unknown;
+export type UiReactComponent<P = never> = (props: UiReactComponentProps<P>) => ReactNode;
 
 export interface UiReactPageProps {
   readonly page: UiPageDefinition;
   readonly renderComponent: UiComponentContext["renderComponent"];
 }
 
-export type UiReactPageComponent = (props: UiReactPageProps) => unknown;
+export type UiReactPageComponent = (props: UiReactPageProps) => ReactNode;
 export type UiComponentRender = (context: UiComponentContext) => HTMLElement | Promise<HTMLElement>;
 
 export interface UiSlots {
