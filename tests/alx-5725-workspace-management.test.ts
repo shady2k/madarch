@@ -8,11 +8,7 @@ import type { MarketplaceCatalog } from "../packages/contracts/marketplace/src/i
 import { createWorkspaceStorage } from "../plugins/storage/workspace/src/index.ts";
 import { readOps, writeOps, type WorkspaceOptions } from "../plugins/platform/workspace/src/operations.ts";
 import { createWorkspaceStore, type WorkspaceRecord } from "../plugins/platform/workspace/src/store.ts";
-import {
-  purgeWorkspaceRows,
-  type WorkspaceSqlStorage,
-  type WorkspaceSqlTx,
-} from "../apps/madarch/src/workspace-cleanup.ts";
+import { purgeWorkspaceRowsInTx, type WorkspaceSqlTx } from "../apps/madarch/src/workspace-cleanup.ts";
 
 const emptyCatalog = (): MarketplaceCatalog => ({
   builtin: () => ({ plugins: [], templates: [] }),
@@ -177,11 +173,11 @@ test("workspace.delete keeps workspace intact if onDelete fails", async () => {
   }
 });
 
-function makeFakeStorage(
+function makeFakeTransaction(
   presentTables: ReadonlySet<string>,
   executed: { sql: string; params?: readonly GraphValue[] }[],
-): WorkspaceSqlStorage {
-  const tx: WorkspaceSqlTx = {
+): WorkspaceSqlTx {
+  return {
     query(statement, params) {
       if (statement.startsWith("SELECT to_regclass")) {
         const table = typeof params?.[0] === "string" ? params[0] : "";
@@ -191,15 +187,9 @@ function makeFakeStorage(
       return Promise.resolve({ rows: [] });
     },
   };
-  return {
-    async transaction(_signal, work) {
-      const value = await work(tx, Symbol("tx"));
-      return { outcome: "committed", value };
-    },
-  };
 }
 
-test("purgeWorkspaceRows deletes all migrated workspace-scoped tables in FK order", async () => {
+test("purgeWorkspaceRowsInTx deletes all migrated workspace-scoped tables in FK order", async () => {
   const executed: { sql: string; params?: readonly GraphValue[] }[] = [];
   const present = new Set([
     "madarch_graph_justifications",
@@ -218,7 +208,7 @@ test("purgeWorkspaceRows deletes all migrated workspace-scoped tables in FK orde
     "auth_pairing_requests",
     "madarch_workspace_settings",
   ]);
-  await purgeWorkspaceRows(makeFakeStorage(present, executed), "ws-42", new AbortController().signal);
+  await purgeWorkspaceRowsInTx(makeFakeTransaction(present, executed), "ws-42");
   const sqls = executed.map((item) => item.sql);
   assert.ok(executed.every((item) => item.params?.[0] === "ws-42"));
   assert.ok(!sqls.some((s) => s.includes("madarch_workspace_settings")));
