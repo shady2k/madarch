@@ -78,6 +78,7 @@ function buildSchema(schemaRaw: JsonObject, binding: UiObjectBinding, ref: Objec
   return {
     entityType: id.entityType,
     kind: ref.entityKind,
+    typeTitle: asNonEmpty(schemaRaw.title),
     titleField,
     fieldRules,
     ...(Array.isArray(schemaRaw.key)

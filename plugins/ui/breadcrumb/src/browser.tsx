@@ -11,6 +11,7 @@ import {
 
 interface Crumb {
   readonly label: string;
+  readonly icon: string | undefined;
   readonly href?: string;
   readonly onSelect?: () => void;
 }
@@ -21,12 +22,17 @@ function crumbHref(row: object): string | undefined {
   return "href" in row && typeof row.href === "string" ? row.href : undefined;
 }
 
+function crumbIcon(row: object): string | undefined {
+  return "icon" in row && typeof row.icon === "string" ? row.icon : undefined;
+}
+
 function parseCrumb(row: object): Crumb | undefined {
   if (!("label" in row) || typeof row.label !== "string" || !row.label.trim()) return undefined;
   const href = crumbHref(row);
   const onSelect = "onSelect" in row && typeof row.onSelect === "function" ? (row.onSelect as () => void) : undefined;
   return {
     label: row.label,
+    icon: crumbIcon(row),
     ...(href ? { href } : {}),
     ...(onSelect ? { onSelect } : {}),
   };
@@ -34,6 +40,42 @@ function parseCrumb(row: object): Crumb | undefined {
 
 const LINK_CLASS =
   "block truncate rounded-[var(--radius-control)] text-secondary no-underline outline-none hover:text-ink hover:underline focus-visible:ring-2 focus-visible:ring-ink";
+
+function CrumbContent({
+  context,
+  item,
+  current,
+}: {
+  readonly context: UiComponentContext;
+  readonly item: Crumb;
+  readonly current: boolean;
+}) {
+  if (current)
+    return (
+      <span aria-current="page" className="truncate text-ink">
+        {item.label}
+      </span>
+    );
+  const Button = context.component<UiButtonProps>("ui.button");
+  if (item.onSelect)
+    return (
+      <Button type="button" variant="ghost" size="content" className={LINK_CLASS} onClick={item.onSelect}>
+        {item.label}
+      </Button>
+    );
+  if (!item.href) return <span className="truncate">{item.label}</span>;
+  if (item.icon)
+    return (
+      <Button href={item.href} variant="link" size="content" icon={item.icon} fit>
+        {item.label}
+      </Button>
+    );
+  return (
+    <a href={item.href} className={LINK_CLASS}>
+      {item.label}
+    </a>
+  );
+}
 
 function CrumbItem({
   context,
@@ -46,7 +88,6 @@ function CrumbItem({
   readonly separator: boolean;
   readonly isLast: boolean;
 }) {
-  const Button = context.component<UiButtonProps>("ui.button");
   return (
     <Fragment>
       {separator ? (
@@ -55,19 +96,7 @@ function CrumbItem({
         </li>
       ) : null}
       <li className="inline-flex min-w-0 items-center gap-1.5">
-        {!isLast && item.onSelect ? (
-          <Button type="button" variant="ghost" size="content" className={LINK_CLASS} onClick={item.onSelect}>
-            {item.label}
-          </Button>
-        ) : !isLast && item.href ? (
-          <a href={item.href} className={LINK_CLASS}>
-            {item.label}
-          </a>
-        ) : (
-          <span aria-current={isLast ? "page" : undefined} className={isLast ? "truncate text-ink" : "truncate"}>
-            {item.label}
-          </span>
-        )}
+        <CrumbContent context={context} item={item} current={isLast} />
       </li>
     </Fragment>
   );
@@ -98,7 +127,9 @@ export default function BreadcrumbComponent({
               context={context}
               item={item}
               separator={previous !== undefined && !previous.label.endsWith("/")}
-              isLast={idx === items.length - 1 && (items.length > 1 || (!item.href && !item.onSelect))}
+              isLast={
+                idx === items.length - 1 && (items.length > 1 ? typed?.linkLast !== true : !item.href && !item.onSelect)
+              }
             />
           );
         })}

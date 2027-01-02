@@ -2,6 +2,7 @@ import { z } from "zod";
 import { Fragment, useEffect, useState, type ReactElement, type ReactNode } from "react";
 import { declaredValueLabel, lookupLabel } from "@madarch/contract-i18n";
 import {
+  catalogTypeLocation,
   hashHref,
   loadQueryHrefs,
   provenanceProps,
@@ -14,6 +15,8 @@ import {
   jsonObject,
   type JsonObject,
   type JsonValue,
+  type UiBreadcrumbProps,
+  type UiBodyItem,
   type UiButtonProps,
   type UiComponentContext,
   type UiDisclosureProps,
@@ -29,7 +32,8 @@ import {
   type UiRecordSummaryProps,
 } from "@madarch/contract-ui";
 import { AroundRelations } from "./around.tsx";
-import { BackToListAction, EmbeddedRelationsEditor, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
+import { EmbeddedRelationsEditor, TitleActions, type ObjectEditActions } from "./edit-actions.tsx";
+import { returnHref } from "./return-href.ts";
 import type { ListTitleProps } from "./list-title.tsx";
 import { EmbedItemView } from "./embed-view.tsx";
 import { FormatValue, renderRecordList, safeText } from "./format-value.tsx";
@@ -92,10 +96,15 @@ function renderStatusBadge(
   model: UiObjectModel,
   binding: UiObjectBinding,
 ): ReactElement | undefined {
-  const status = statusValue(model, binding);
-  if (!status || context.hasReactComponent?.("ui.badge") === false) return undefined;
+  const label = statusBadgeLabel({ context, model, binding });
+  if (!label) return undefined;
   const Badge = context.component<UiBadgeProps>("ui.badge");
-  return <Badge variant="outline">{status.label}</Badge>;
+  return <Badge variant="outline">{label}</Badge>;
+}
+
+function statusBadgeLabel({ context, model, binding }: RegionBaseProps): string | undefined {
+  if (context.hasReactComponent?.("ui.badge") === false) return undefined;
+  return statusValue(model, binding)?.label;
 }
 
 function nonEmptyStr(value: JsonValue | undefined): string | undefined {
@@ -247,6 +256,13 @@ function metadataContent(
   );
 }
 
+function entityTypeCrumb({ context, binding, model }: RegionBaseProps): UiBreadcrumbProps["items"][number] | undefined {
+  const label = lookupLabel(`entity.${binding.owner}`, binding.collection.locales, "title") ?? model.schema.typeTitle;
+  if (!label) return undefined;
+  const location = catalogTypeLocation(context.pages, binding.listOperation);
+  return { label, ...(location ? { href: location.typeHref } : {}) };
+}
+
 function renderHeaderMetadata(
   context: UiComponentContext,
   binding: UiObjectBinding,
@@ -320,10 +336,15 @@ export function TitleRegion({
   const metadata = renderHeaderMetadata(context, binding, model, actions, trailing);
   const titleControl = HeaderKeyControl({ context, model, binding });
   const listHref = useCollectionListHref(context, binding, queryHrefs);
+  const Breadcrumb = context.component<UiBreadcrumbProps>("ui.breadcrumb");
+  const typeCrumb = entityTypeCrumb({ context, model, binding });
+  const backCrumb = { label: t("back-to-list"), href: returnHref(context, listHref), icon: "arrow-left" };
   const props: UiPageHeaderProps = {
     variant: "entity",
     title: model.title,
-    breadcrumbs: <BackToListAction context={context} listHref={listHref} />,
+    breadcrumbs: (
+      <Breadcrumb items={typeCrumb ? [backCrumb, typeCrumb] : [backCrumb]} linkLast={Boolean(typeCrumb?.href)} />
+    ),
     actions: <TitleActions context={context} {...(actions ? { actions } : {})} />,
     ...(metadata ? { metadata } : {}),
     ...(titleControl ? { titleControl, titleControlBefore: true } : {}),
@@ -339,7 +360,10 @@ export function TitleRegion({
 }
 
 type PropertyItem = { id: string; label: string; value: ReactNode; type?: string };
-type PropertiesProps = RegionBaseProps & { readonly excludedFields?: ReadonlySet<string> };
+type PropertiesProps = RegionBaseProps & {
+  readonly excludedFields?: ReadonlySet<string>;
+  readonly hasEntityHeader?: boolean;
+};
 
 function isTechnicalKeyField(p: PropertiesProps, field: string): boolean {
   return Boolean(p.model.schema.keyFields?.includes(field) && p.model.schema.fieldRules[field]?.technical);
@@ -487,12 +511,20 @@ function propertyItem(p: PropertiesProps, key: string, value: JsonValue): { item
   };
 }
 
+function excludedPropertyFields(p: PropertiesProps): ReadonlySet<string> {
+  const fields = new Set(p.excludedFields);
+  const headerKey = headerKeyProperty(p.model)?.field;
+  if (headerKey) fields.add(headerKey);
+  if (p.hasEntityHeader && statusBadgeLabel(p)) fields.add("status");
+  return fields;
+}
+
 function propertyItems(p: PropertiesProps) {
   const primary: PropertyItem[] = [];
   const technical: PropertyItem[] = [];
-  const headerKey = headerKeyProperty(p.model)?.field;
+  const excluded = excludedPropertyFields(p);
   for (const [key, value] of Object.entries(p.model.properties)) {
-    if (key === headerKey || p.excludedFields?.has(key)) continue;
+    if (excluded.has(key)) continue;
     const { item, technical: isTechnical } = propertyItem(p, key, value);
     if (isTechnical) technical.push(item);
     else primary.push(item);
@@ -993,11 +1025,10 @@ function buildListLead(
   );
 }
 
-function titleFragment(items: readonly UiObjectModel["body"][number][]): FragmentAddress | undefined {
-  const item = items.find(bodyItemShownInTitle);
-  return item?.kind === "value" && typeof item.value === "string"
-    ? { field: item.id, fragmentId: item.id, text: item.value }
-    : undefined;
+function displayedFieldFragments(items: readonly Extract<UiBodyItem, { kind: "value" }>[]): readonly FragmentAddress[] {
+  return items.flatMap((item) =>
+    typeof item.value === "string" ? [{ field: item.id, fragmentId: item.id, text: item.value }] : [],
+  );
 }
 
 export function BodyRegion(props: BodyRegionProps): ReactElement {
@@ -1027,7 +1058,7 @@ export function BodyRegion(props: BodyRegionProps): ReactElement {
       <InlineQuotedStatements
         context={context}
         rows={model.fragmentStatements ?? []}
-        titleFragment={titleFragment(valueItems)}
+        displayedFields={displayedFieldFragments(valueItems)}
       />
     </section>
   );

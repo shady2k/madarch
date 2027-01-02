@@ -143,7 +143,7 @@ export function BaseLayoutView(p: LayoutSharedProps): ReactElement {
   const extra = actions ? { actions } : {};
   const body = <BodyRegion context={context} model={model} binding={binding} {...fragment.body} />;
   const document = wrapRoleRegion(context, role, "body", t("body"), <BaseDocumentContent {...p} body={body} />);
-  const properties = <PropertiesRegion context={context} model={model} binding={binding} {...extra} />;
+  const properties = <PropertiesRegion context={context} model={model} binding={binding} hasEntityHeader {...extra} />;
   const relations = renderBaseRelations(p, fragment);
   const EntityPage = context.component<UiEntityPageProps>("ui.entity-page");
   return (
@@ -220,7 +220,14 @@ function renderRegionBody(p: CustomNodeProps, region: keyof typeof REGION_LABELS
   const extra = actions ? { actions } : {};
   if (region === "properties")
     return (
-      <PropertiesRegion context={context} model={model} binding={binding} excludedFields={hoistedFields} {...extra} />
+      <PropertiesRegion
+        context={context}
+        model={model}
+        binding={binding}
+        excludedFields={hoistedFields}
+        hasEntityHeader={!p.list}
+        {...extra}
+      />
     );
   if (region === "body") return <BodyRegion context={context} model={model} binding={binding} listTitle={listTitle} />;
   return <RelationsRegion context={context} model={model} showDiagramJump={!p.list} {...extra} />;

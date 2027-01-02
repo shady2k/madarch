@@ -3,7 +3,6 @@ import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type {
   UiBadgeProps,
-  UiBreadcrumbProps,
   UiButtonProps,
   UiComponentContext,
   UiCopyKeyProps,
@@ -12,6 +11,7 @@ import type {
   UiPageHeaderProps,
 } from "../packages/contracts/ui/src/index.ts";
 import { TitleRegion } from "../plugins/page/object/src/regions.tsx";
+import BreadcrumbPlugin from "../plugins/ui/breadcrumb/src/browser.tsx";
 import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import { fixtureComponent, fixtureProps, fixtureUiContext } from "../test-support/ui-fixture-component.ts";
 
@@ -38,13 +38,19 @@ test("ui.page-header entity variant renders the EntityHeading slots in order", (
   expect(metadataStart).toBeLessThan(html.indexOf('data-slot="lead"'));
 });
 
+const catalogPages: NonNullable<UiComponentContext["pages"]> = [
+        {
+          pageId: "catalog",
+          href: "#catalog",
+          page: { id: "catalog", nodes: [{ instanceId: "catalog", componentId: "page.catalog" }] },
+        },
+      ];
+
 function objectContext(): UiComponentContext {
   return fixtureUiContext(
     {
       "ui.page-header": fixtureComponent(PageHeaderPlugin),
-      "ui.breadcrumb": fixtureProps<UiBreadcrumbProps>((props) =>
-        createElement("nav", { "data-slot": "breadcrumb" }, props.items.map((item) => item.label).join(" / ")),
-      ),
+      "ui.breadcrumb": fixtureComponent(BreadcrumbPlugin),
       "ui.badge": fixtureProps<UiBadgeProps>((props) =>
         createElement("span", { "data-badge": String(props.variant) }, props.children),
       ),
@@ -70,7 +76,11 @@ function objectContext(): UiComponentContext {
         return props.iconOnly ? button : createElement("span", { "data-copy-key": value }, value, button);
       }),
     },
-    { instanceId: "obj-1", componentId: "page.object" },
+    {
+      instanceId: "obj-1",
+      componentId: "page.object",
+      pages: catalogPages,
+    },
     () => null,
   );
 }
@@ -89,8 +99,8 @@ function objectFixtures(): { model: UiObjectModel; binding: UiObjectBinding } {
       titleField: "title",
       fieldRules: { identifier: { type: "text" }, title: { type: "text" } },
     },
-    properties: { identifier: "ADR-0008", status: "active", title: "Архитектурное решение" },
-    title: "Архитектурное решение",
+    properties: { identifier: "ADR-0008", status: "active", title: "CLI authentication" },
+    title: "CLI authentication",
     body: [],
     ref: { entityKind: "doc.adr", id: "a1" },
   };
@@ -104,7 +114,9 @@ function objectFixtures(): { model: UiObjectModel; binding: UiObjectBinding } {
       space: "Entities",
       columns: ["title"],
       label: "Архитектурные решения",
-      locales: { en: { "field-identifier": "Identifier", "value-active": "Active" } },
+      locales: {
+        en: { title: "Architecture Decision Record", "field-identifier": "Identifier", "value-active": "Active" },
+      },
     },
   };
   return { model, binding };
@@ -116,14 +128,24 @@ test("page/object TitleRegion delegates heading, key and metadata to ui.page-hea
   const metadataStart = html.indexOf("page-header-metadata");
   expect(html).toContain('data-region="title"');
   expect(html).toContain("page-header-entity");
-  expect(html).toContain("Архитектурное решение");
+  expect(html).toContain("CLI authentication");
   expect(html).toContain("ADR-0008");
   expect(html).toContain('data-testid="copy-key-ADR-0008"');
   expect(html).toContain("ui-metadata-line");
-  expect(html.indexOf('data-slot="breadcrumb"')).toBeLessThan(html.indexOf("<h1"));
+  expect(html.indexOf('href="#catalog?type=adr.list"')).toBeLessThan(html.indexOf("<h1"));
   expect(metadataStart).toBeGreaterThan(html.indexOf("</h1>"));
   expect(html.indexOf('data-badge="outline"')).toBeGreaterThan(metadataStart);
   expect(html).toContain(">Active<");
+});
+
+test("read-only object keeps the type link without a status or key", () => {
+  const { model, binding } = objectFixtures();
+  const html = renderToStaticMarkup(
+    createElement(TitleRegion, { context: objectContext(), model: { ...model, properties: {} }, binding }),
+  );
+  expect(html).toMatch(/<a[^>]+href="#catalog\?type=adr\.list"[^>]*>Architecture Decision Record<\/a>/);
+  expect(html).not.toContain("copy-key-ADR-0008");
+  expect(html).not.toContain('data-badge="outline"');
 });
 
 test("ui.page-header wraps titleControlBefore above heading on narrow screens", () => {
