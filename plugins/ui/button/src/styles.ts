@@ -1,4 +1,4 @@
-import { cn, type UiButtonSize, type UiButtonVariant } from "@madarch/contract-ui";
+import { cn, type UiButtonProps, type UiButtonSize, type UiButtonVariant } from "@madarch/contract-ui";
 
 const DEFAULT_RADIUS = "rounded-[var(--radius-control)]";
 const LARGE_RADIUS = "rounded-[calc(var(--radius-control)_+_2px)]";
@@ -46,7 +46,7 @@ const BASE_BUTTON =
 
 const DISPLAY_TOKENS = new Set(["grid", "inline-grid", "block", "inline-block", "flex", "inline-flex"]);
 
-export function isCurrentAria(value: unknown): boolean {
+export function isCurrentAria(value: UiButtonProps["aria-current"]): boolean {
   return value !== undefined && value !== false && value !== "false";
 }
 

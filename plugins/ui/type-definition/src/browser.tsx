@@ -12,7 +12,8 @@ import {
 } from "@madarch/contract-ui";
 import { DefinitionHeader } from "./header.tsx";
 
-const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
+const str = (value: string | undefined): string | undefined =>
+  typeof value === "string" && value.trim() ? value : undefined;
 
 function About({
   context,
@@ -96,7 +97,7 @@ export default function TypeDefinitionPlugin({
       <About context={context} raw={raw} />
       <DefinitionSchema context={context} raw={raw} />
       <SourceSection context={context} raw={raw} />
-      {raw.children as ReactNode}
+      {raw.children}
     </section>
   );
 }

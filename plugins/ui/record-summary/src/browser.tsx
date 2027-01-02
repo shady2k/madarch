@@ -10,7 +10,8 @@ import {
 import { t } from "./messages.ts";
 import { PrimarySection, SummaryList } from "./summary-list.tsx";
 
-const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
+const str = (value: string | undefined): string | undefined =>
+  typeof value === "string" && value.trim() ? value : undefined;
 
 function summaryItems(raw: UiRecordSummaryProps): readonly UiRecordSummaryItem[] {
   const source = raw.items ?? raw.properties ?? [];
@@ -86,7 +87,7 @@ function TechnicalSection({
 }
 
 function EmptySummary({ raw }: { readonly raw: UiRecordSummaryProps }): ReactElement {
-  return <p className="m-0 text-small text-muted">{raw.empty as ReactNode}</p>;
+  return <p className="m-0 text-small text-muted">{raw.empty}</p>;
 }
 
 function resolveRaw(
@@ -129,7 +130,7 @@ export default function RecordSummaryPlugin({
 }: UiReactComponentProps<UiRecordSummaryProps>): ReactElement | null {
   const raw = resolveRaw(props, context);
   const { primary, technical } = splitItems(raw);
-  const children = raw.children as ReactNode;
+  const children = raw.children;
   if (onlyChildren(raw, primary, technical, children)) return <>{children}</>;
   if (noRecords(raw, primary, technical, children)) return null;
   const variant = raw.variant ?? "default";

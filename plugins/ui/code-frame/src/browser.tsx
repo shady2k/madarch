@@ -14,7 +14,7 @@ import { t } from "./messages.ts";
 
 type NormalizedLine = {
   readonly text?: string;
-  readonly content?: unknown;
+  readonly content?: ReactNode;
   readonly number: number;
   readonly tone?: UiCodeFrameLineTone;
 };
@@ -22,8 +22,8 @@ type NormalizedLine = {
 const BODY_CLASS =
   "ui-code-frame-body m-0 w-full max-w-full overflow-x-auto p-3 font-mono text-code leading-[var(--fs-code-line)]";
 
-function lineList(value: unknown): readonly (string | UiCodeFrameLine)[] | undefined {
-  return Array.isArray(value) ? (value as readonly (string | UiCodeFrameLine)[]) : undefined;
+function lineList(value: UiCodeFrameProps["lines"]): readonly (string | UiCodeFrameLine)[] | undefined {
+  return Array.isArray(value) ? value : undefined;
 }
 
 function normalizeLine(line: string | UiCodeFrameLine, index: number, start: number): NormalizedLine {
@@ -44,7 +44,7 @@ function normalizeLines(raw: UiCodeFrameProps, start: number): NormalizedLine[] 
 }
 
 function lineValue(line: NormalizedLine): ReactNode {
-  return (line.content as ReactNode) ?? line.text ?? "";
+  return line.content ?? line.text ?? "";
 }
 
 function renderTokens(
@@ -140,7 +140,7 @@ function headerActions(raw: UiCodeFrameProps, context: UiComponentContext): Reac
     value !== undefined && context.hasReactComponent?.("ui.button") ? (
       <ButtonCopy context={context} value={value} />
     ) : null;
-  const custom = raw.actions as ReactNode | undefined;
+  const custom = raw.actions;
   return custom ?? copyButton;
 }
 function frameHeader(raw: UiCodeFrameProps, context: UiComponentContext): ReactElement | null {
@@ -223,7 +223,7 @@ function domProps(raw: UiCodeFrameProps) {
 export default function CodeFrameComponent({ context, props }: UiReactComponentProps<UiCodeFrameProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiCodeFrameProps;
   const lines = normalizeLines(raw, raw.startLine ?? 1);
-  const children = raw.children as ReactNode;
+  const children = raw.children;
   return (
     <div
       {...domProps(raw)}

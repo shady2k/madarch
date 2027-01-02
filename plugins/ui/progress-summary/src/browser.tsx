@@ -88,8 +88,8 @@ function SummaryHeader({
   );
 }
 
-function SummaryValue({ value }: { readonly value: unknown }): ReactElement {
-  return <p className="m-0 font-sans text-title text-ink">{value as ReactNode}</p>;
+function SummaryValue({ value }: { readonly value: ReactNode }): ReactElement {
+  return <p className="m-0 font-sans text-title text-ink">{value}</p>;
 }
 
 function SummaryExtras({
@@ -104,7 +104,7 @@ function SummaryExtras({
       {raw.value !== undefined ? <SummaryValue value={raw.value} /> : null}
       {raw.progress ? <ProgressScale context={context} progress={raw.progress} /> : null}
       {raw.metrics?.length ? <SummaryMetrics context={context} metrics={raw.metrics} /> : null}
-      {raw.children as ReactNode}
+      {raw.children}
     </>
   );
 }
