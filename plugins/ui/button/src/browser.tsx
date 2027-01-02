@@ -22,8 +22,10 @@ function stripCustomProps(raw: UiButtonProps) {
     copyValue: _copy,
     variant: _v,
     size: _s,
+    underline: _u,
     fit: _f,
     fullWidth: _fw,
+    selectable: _sel,
     icon: _icon,
     iconTone: _iconTone,
     trailing: _trailing,
@@ -40,7 +42,7 @@ function stripCustomProps(raw: UiButtonProps) {
     ref: _ref,
     ...rest
   } = raw;
-  void [_copy, _v, _s, _f, _fw, _icon, _iconTone, _trailing, _d, _dr, _c, _t, _ad, _href, _ref];
+  void [_copy, _v, _s, _u, _f, _fw, _sel, _icon, _iconTone, _trailing, _d, _dr, _c, _t, _ad, _href, _ref];
   return { children, type, target, rel, rest };
 }
 
@@ -63,8 +65,10 @@ function resolveState(raw: UiButtonProps, reasonId: string) {
   const className = buildButtonClassName({
     variant,
     size,
+    ...(raw.underline !== undefined ? { underline: raw.underline } : {}),
     fit,
     fullWidth,
+    selectable: Boolean(raw.selectable),
     isLink: raw.href !== undefined,
     disabled,
     active,
@@ -129,16 +133,16 @@ function renderControl(
 function renderButtonChildren(
   context: UiReactComponentProps<UiButtonProps>["context"],
   raw: UiButtonProps,
-  children: unknown,
+  children: ReactNode,
 ): ReactNode {
-  if (raw.icon === undefined) return children as ReactNode;
+  if (raw.icon === undefined) return children;
   const Icon = context.component<UiIconProps>("ui.icon");
   const iconClass = raw.iconTone === "default" ? "shrink-0" : "shrink-0 text-muted";
   return (
     <>
       <Icon name={raw.icon} size={16} className={iconClass} />
-      <span className="min-w-0 flex-1 truncate">{children as ReactNode}</span>
-      {raw.trailing as ReactNode}
+      <span className="min-w-0 flex-1 truncate">{children}</span>
+      {raw.trailing}
     </>
   );
 }
@@ -187,11 +191,13 @@ function CopyButton({
     ) : (
       <>
         {glyph}
-        <span>{raw.children as ReactNode}</span>
+        <span>{raw.children}</span>
       </>
     );
+  const { icon: _icon, ...base } = raw;
+  void _icon;
   const props = {
-    ...raw,
+    ...base,
     children,
     onClick: () => {
       void writeClipboard(raw.copyValue, field.current).then((ok) => {
@@ -203,7 +209,7 @@ function CopyButton({
   return (
     <>
       {renderControl(context, resolveState(props, reasonId), stripCustomProps(props), props)}
-      <Input ref={field} className="sr-only" aria-hidden tabIndex={-1} value={raw.copyValue} readOnly />
+      <Input ref={field} className="ui-visually-hidden" aria-hidden tabIndex={-1} value={raw.copyValue} readOnly />
     </>
   );
 }

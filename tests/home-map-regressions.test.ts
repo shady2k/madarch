@@ -1,6 +1,9 @@
+import PageLoading from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { graphOperation } from "../packages/contracts/graph/src/operations.ts";
 import type { UiComponentContext } from "../packages/contracts/ui/src/index.ts";
 import { mountReactComponent } from "../plugins/interface/web/src/react-mount.tsx";
 import { createComponentLookup } from "../plugins/interface/web/src/react-registry.tsx";
@@ -9,11 +12,12 @@ import Badge from "../plugins/ui/badge/src/browser.tsx";
 import Button from "../plugins/ui/button/src/browser.tsx";
 import Card from "../plugins/ui/card/src/browser.tsx";
 import Icon from "../plugins/ui/icon/src/browser.tsx";
+import CollectionProjection from "../plugins/ui/collection-projection/src/browser.tsx";
 import CollectionView from "../plugins/ui/collection-view/src/browser.tsx";
+import EventFeed from "../plugins/ui/event-feed/src/browser.tsx";
 import TableView from "../plugins/ui/table/src/browser.tsx";
 import PageHeader from "../plugins/ui/page-header/src/browser.tsx";
 import Sheet from "../plugins/ui/sheet/src/browser.tsx";
-import Skeleton from "../plugins/ui/skeleton/src/browser.tsx";
 import Tabs from "../plugins/ui/tabs/src/browser.tsx";
 import { PRODUCT_MANAGEMENT_PRESET } from "../plugins/preset/product-management/src/index.ts";
 import Home from "../plugins/page/home/src/browser.tsx";
@@ -32,10 +36,12 @@ const lookup = createComponentLookup(
     ["ui.card", { render: Card as typeof Home, framework: "react" }],
     ["ui.icon", { render: Icon as typeof Home, framework: "react" }],
     ["ui.collection-view", { render: CollectionView as typeof Home, framework: "react" }],
+    ["ui.event-feed", { render: EventFeed as typeof Home, framework: "react" }],
+    ["ui.collection-projection", { render: CollectionProjection as typeof Home, framework: "react" }],
     ["ui.table", { render: TableView as typeof Home, framework: "react" }],
     ["ui.page-header", { render: PageHeader as typeof Home, framework: "react" }],
     ["ui.sheet", { render: Sheet as typeof Home, framework: "react" }],
-    ["ui.skeleton", { render: Skeleton as typeof Home, framework: "react" }],
+    ["ui.page-loading", { render: PageLoading as typeof Home, framework: "react" }],
     ["ui.tabs", { render: Tabs as typeof Home, framework: "react" }],
     ["page.events", { render: EventsView as typeof Home, framework: "react" }],
   ]),
@@ -48,10 +54,20 @@ const op = (name: string, label?: string) => ({
   ...(label ? { entityKind: name.split(".")[0] ?? name, collection: { space: "S", label, columns: ["title"] } } : {}),
 });
 
+const files = op("file.list", "Files");
+const fillStatus = op("fill.status");
+const connections = op("connections.list");
+const components = op("component.list");
+const diagrams = op("diagram.list");
+const decisions = op("adr.list", "Decisions");
+const audit = op("audit.list");
+const events = op("events.list");
+const workspace = op("workspace.current");
+
 async function mountHome(
   operations: UiComponentContext["operations"],
   invoke: UiComponentContext["invoke"],
-  props: Readonly<Record<string, unknown>> = PRODUCT_MANAGEMENT_PRESET.views.home,
+  props: UiComponentContext["props"] = PRODUCT_MANAGEMENT_PRESET.views.home,
   pages?: UiComponentContext["pages"],
 ) {
   let el: HTMLElement | undefined;
@@ -81,9 +97,9 @@ void test("ProjectMap renders Files card for populated and error, and omits empt
   const prev = location.hash;
   location.hash = "#page/home";
   try {
-    const ops = [op("file.list", "Files")];
+    const ops = [files];
     const populated = await mountHome(ops, (name) =>
-      Promise.resolve(name === "file.list" ? { items: [{ id: "f-1", path: "src/app.ts" }] } : { items: [] }),
+      Promise.resolve(name === files.name ? { items: [{ id: "f-1", path: "src/app.ts" }] } : { items: [] }),
     );
     const filesCard = cardByTitle(populated, "Files");
     assert.ok(filesCard);
@@ -96,7 +112,7 @@ void test("ProjectMap renders Files card for populated and error, and omits empt
     assert.equal(cardByTitle(empty, "Files"), undefined);
 
     const failed = await mountHome(ops, (name) =>
-      name === "file.list" ? Promise.reject(new Error("boom")) : Promise.resolve({ items: [] }),
+      name === files.name ? Promise.reject(new Error("boom")) : Promise.resolve({ items: [] }),
     );
     assert.ok(cardByTitle(failed, "Files")?.textContent.includes("Couldn't load records."));
 
@@ -119,21 +135,23 @@ void test("ProjectMap skips empty collections and updates first-run guidance as 
   const prev = location.hash;
   location.hash = "#page/home";
   try {
-    const ops = [op("sample.list", "Samples"), op("other.list", "Other"), op("graph.counts"), op("fill.status")];
+    const sample = op("sample.list", "Samples");
+    const ops = [sample, op("other.list", "Other"), op(graphOperation.counts.name), fillStatus];
+    const collections = new Set(ops.filter((descriptor) => descriptor.collection).map(({ name }) => name));
     let count = 0;
     let running = false;
     const calls: string[] = [];
     const invoke: UiComponentContext["invoke"] = (name) => {
       calls.push(name);
-      if (name === "graph.counts") return Promise.resolve({ "sample.list": count, "other.list": 0 });
-      if (name === "fill.status") return Promise.resolve({ running });
+      if (name === graphOperation.counts.name) return Promise.resolve({ "sample.list": count, "other.list": 0 });
+      if (name === fillStatus.name) return Promise.resolve({ running });
       return Promise.resolve({ items: [{ id: "r-1", title: "A sample" }] });
     };
     const empty = await mountHome(ops, invoke, starterProps);
     assert.equal(empty.querySelectorAll("section.ui-card li").length, 3);
     assert.ok(empty.querySelector('a[href="#catalog"]'));
     assert.deepEqual(
-      calls.filter((name) => name.endsWith(".list")),
+      calls.filter((name) => collections.has(name)),
       [],
     );
     running = true;
@@ -145,8 +163,8 @@ void test("ProjectMap skips empty collections and updates first-run guidance as 
     assert.ok(cardByTitle(partial, "Samples")?.textContent.includes("A sample"));
     assert.equal(cardByTitle(partial, "Other"), undefined);
     assert.deepEqual(
-      calls.filter((name) => name.endsWith(".list")),
-      ["sample.list"],
+      calls.filter((name) => collections.has(name)),
+      [sample.name],
     );
   } finally {
     location.hash = prev;
@@ -184,22 +202,22 @@ void test("FirstRun offers fill first when a source is connected and fill is ava
   try {
     const ops = [
       op("graph.counts"),
-      op("connections.list"),
+      connections,
       op("connections.connect"),
-      op("fill.status"),
+      fillStatus,
       op("fill.run"),
       op("automation.run.start"),
     ];
     const calls: string[] = [];
     const invoke: UiComponentContext["invoke"] = (name) => {
       calls.push(name);
-      if (name === "graph.counts") return Promise.resolve({});
-      if (name === "connections.list") return Promise.resolve({ items: [{ id: "src-1" }] });
-      if (name === "fill.status") return Promise.resolve({ running: false });
+      if (name === graphOperation.counts.name) return Promise.resolve({});
+      if (name === connections.name) return Promise.resolve({ items: [{ id: "src-1" }] });
+      if (name === fillStatus.name) return Promise.resolve({ running: false });
       return Promise.resolve({ items: [] });
     };
     const el = await mountHome(ops, invoke, starterProps, connectedPages);
-    assert.ok(calls.includes("connections.list"));
+    assert.ok(calls.includes(connections.name));
     assert.ok(el.textContent.includes("Source connected."));
     assert.ok(el.textContent.includes("Done"));
     const links = [...el.querySelectorAll("a")];
@@ -225,8 +243,8 @@ void test("ProjectMap displays both component and diagram architecture cards whe
   try {
     const ops = [op("component.list", "Components"), op("diagram.list", "Diagrams")];
     const el = await mountHome(ops, (name) => {
-      if (name === "component.list") return Promise.resolve({ items: [{ id: "cmp-1", title: "API Gateway" }] });
-      if (name === "diagram.list") return Promise.resolve({ items: [{ id: "dgm-1", title: "System Map" }] });
+      if (name === components.name) return Promise.resolve({ items: [{ id: "cmp-1", title: "API Gateway" }] });
+      if (name === diagrams.name) return Promise.resolve({ items: [{ id: "dgm-1", title: "System Map" }] });
       return Promise.resolve({ items: [] });
     });
     assert.ok(cardByTitle(el, "Components")?.textContent.includes("API Gateway"));
@@ -244,12 +262,13 @@ void test("What changed includes fresh ADR past card limit of 5 when event log i
     title: `Decision ${String(i + 1)}`,
     updatedAt: `2026-12-0${String(i + 1)}T00:00:00Z`,
   }));
-  const calls: Array<[string, unknown]> = [];
+  const calls: Array<[string, GraphRow]> = [];
   try {
-    const el = await mountHome([op("adr.list", "Decisions"), op("events.list")], (name, input) => {
-      calls.push([name, input]);
-      if (name === "adr.list") {
-        const lim = (input as { limit?: number } | undefined)?.limit ?? 100;
+    const el = await mountHome([decisions, events], (name, input) => {
+      const data = graphRow.parse(input ?? {});
+      calls.push([name, data]);
+      if (name === decisions.name) {
+        const lim = typeof data.limit === "number" ? data.limit : 100;
         return Promise.resolve({ items: adrs.slice(0, lim) });
       }
       return Promise.resolve({ items: [] });
@@ -265,7 +284,7 @@ void test("What changed includes fresh ADR past card limit of 5 when event log i
     const panel = el.querySelector('[role="tabpanel"]');
     const first = panel?.querySelector("tbody tr")?.textContent;
     assert.ok(first?.includes("Decision 6"));
-    assert.ok(calls.some(([n, i]) => n === "adr.list" && !(i as { limit?: number } | undefined)?.limit));
+    assert.ok(calls.some(([n, i]) => n === decisions.name && !i.limit));
   } finally {
     location.hash = prev;
   }
@@ -292,16 +311,16 @@ void test("Changes tab passes declared events.operation to view.events when even
       events: { operation: "audit.list", input: { limit: 1 }, displayLimit: 10 },
     };
     const el = await mountHome(
-      [op("audit.list")],
+      [audit],
       (name) => {
         calls.push(name);
-        return Promise.resolve(name === "audit.list" ? { items: [ev] } : { items: [] });
+        return Promise.resolve(name === audit.name ? { items: [ev] } : { items: [] });
       },
       props,
     );
     assert.ok(el.textContent.includes("Audit event visible"));
     assert.ok(!el.textContent.includes("Events unavailable"));
-    assert.ok(calls.length >= 2 && calls.every((n) => n === "audit.list"));
+    assert.ok(calls.length >= 2 && calls.every((n) => n === audit.name));
   } finally {
     location.hash = prev;
   }
@@ -321,16 +340,16 @@ void test("loadHome starts metadata, statements, and section reads in parallel w
   const startedBarrier = new Promise<void>((resolve) => {
     allStarted = resolve;
   });
-  const pending: Record<string, (value: unknown) => void> = {};
+  const pending: Record<string, (value: GraphRow) => void> = {};
   const ctx: UiComponentContext = {
     instanceId: "home-par",
     componentId: "page.home",
-    operations: PAR_NAMES.map((name) => op(name, name === "adr.list" ? "Decisions" : undefined)),
+    operations: PAR_NAMES.map((name) => op(name, name === decisions.name ? "Decisions" : undefined)),
     invoke: (name) => {
       started.push(name);
       if (started.length === PAR_NAMES.length) allStarted();
-      if (name !== "events.list" && name !== "workspace.current") return Promise.resolve({ items: [] });
-      return new Promise((resolve) => {
+      if (name !== events.name && name !== workspace.name) return Promise.resolve({ items: [] });
+      return new Promise<GraphRow>((resolve) => {
         pending[name] = resolve;
       });
     },

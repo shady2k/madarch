@@ -1,18 +1,20 @@
 import { graph, type Scope } from "@madarch/contract-graph";
-import type { OperationContext, OperationProvider } from "@madarch/contract-operations";
-import type { Plugin, ServiceToken } from "@madarch/plugin-api";
+import type { OperationContext } from "@madarch/contract-operations";
+import type { Plugin } from "@madarch/plugin-api";
 import { buildProvider } from "./ops.ts";
 import { ADR_FIELD_KEYS, ADR_MATCH_RULES, ADR_STATUSES, ADR_TYPE_RULE } from "./spec.ts";
 export { ADR_FIELD_KEYS, ADR_MATCH_RULES, ADR_STATUSES, ADR_TYPE_RULE };
 export const adrKind = ADR_TYPE_RULE.kind;
 export const decidesRelation = "decides" satisfies (typeof ADR_TYPE_RULE.relations.out)[number];
 import type { EntityRuntime } from "./store.ts";
-export const entityAdr: ServiceToken<OperationProvider> = { name: "entity.adr", version: "1.0.0" };
+import { declareEntityToken, type IdPrefixOverrides } from "@madarch/entity-runtime";
+export const entityAdr = declareEntityToken(ADR_TYPE_RULE);
 interface EntityPluginOptions {
   readonly resolveScope: (context: OperationContext) => Scope;
   readonly maxPages?: number;
   readonly pageSize?: number;
   readonly now?: () => string;
+  readonly idPrefixes?: IdPrefixOverrides;
 }
 export function createEntityAdr(options: EntityPluginOptions): Plugin {
   const maxPages = options.maxPages ?? 200;
@@ -46,6 +48,7 @@ export function createEntityAdr(options: EntityPluginOptions): Plugin {
         maxPages,
         pageSize,
         now,
+        ...(options.idPrefixes ? { idPrefixes: options.idPrefixes } : {}),
       };
       ctx.provide(entityAdr, buildProvider(rt));
     },

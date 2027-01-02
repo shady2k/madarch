@@ -10,21 +10,15 @@ import {
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
-const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
+const str = (value: string | undefined): string | undefined =>
+  typeof value === "string" && value.trim() ? value : undefined;
 
 function fieldLabel(context: UiComponentContext, item: UiRecordSummaryItem, hasFieldHeading: boolean): ReactNode {
   if (!hasFieldHeading) return item.label;
   const Heading = context.component<UiFieldHeadingProps>("ui.field-heading");
   const fieldKey = item.fieldKey ?? item.field;
   const copyValue = item.copyValue ?? item.keyValue;
-  return (
-    <Heading
-      label={item.label}
-      {...(fieldKey ? { fieldKey } : {})}
-      {...(item.type ? { type: item.type } : {})}
-      {...(copyValue ? { copyValue } : {})}
-    />
-  );
+  return <Heading label={item.label} {...(fieldKey ? { fieldKey } : {})} {...(copyValue ? { copyValue } : {})} />;
 }
 
 function definitionItems(
@@ -35,7 +29,7 @@ function definitionItems(
   return items.map((item) => ({
     id: item.id,
     label: fieldLabel(context, item, hasFieldHeading),
-    value: item.value as ReactNode,
+    value: item.value,
     ...(item.mono ? { mono: true } : {}),
   }));
 }

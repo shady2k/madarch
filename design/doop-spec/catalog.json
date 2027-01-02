@@ -1,0 +1,1252 @@
+{
+  "screenId": "catalog",
+  "canvasId": "2Mw4H2grE_",
+  "fixtures": [
+    {
+      "id": "catalog",
+      "route": "/#catalog",
+      "ready": "[data-testid='catalog-area-menu']:visible, [data-testid='catalog-area-toggle']:visible",
+      "frameIds": ["ibQ-YzOuDi", "Zwzg5RRMo3"],
+      "geometry": [
+        {
+          "kind": "no-overflow",
+          "label": "document-no-overflow"
+        }
+      ],
+      "state": "catalog",
+      "htmlFixtures": [
+        {
+          "frameId": "ibQ-YzOuDi",
+          "viewport": {
+            "width": 1440,
+            "height": 900
+          },
+          "route": "/#catalog",
+          "state": "catalog",
+          "status": "approved",
+          "path": "design/doop-fixtures/ibQ-YzOuDi.html"
+        },
+        {
+          "frameId": "Zwzg5RRMo3",
+          "viewport": {
+            "width": 390,
+            "height": 844
+          },
+          "route": "/#catalog",
+          "state": "catalog",
+          "status": "approved",
+          "path": "design/doop-fixtures/Zwzg5RRMo3.html"
+        }
+      ]
+    },
+    {
+      "id": "schema",
+      "route": "/#catalog?view=schema&area=code",
+      "frameIds": ["VE3ic1JAHY", "BpDXQkx1GB"],
+      "ready": "[data-testid='catalog-dependency-diagram'][data-state='ready'] .dg-zoom-box svg"
+    }
+  ],
+  "frames": [
+    {
+      "frameId": "ibQ-YzOuDi",
+      "revision": "2026-12-27T13:21:13.579Z",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "instances": [
+        {
+          "componentId": "c3bzlyr5bn",
+          "slot": "root",
+          "props": {
+            "label-3": "Всё",
+            "label-4": "Главная",
+            "shell-action-label": "Заполнить…",
+            "shell-product-name": "madarch",
+            "shell-product-revision": ""
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 1440,
+            "h": 900
+          },
+          "children": [
+            {
+              "componentId": "cz9hcoj2e0",
+              "slot": "page",
+              "props": {},
+              "bbox": {
+                "x": 319,
+                "y": 111,
+                "w": 1062,
+                "h": 1296
+              },
+              "children": [
+                {
+                  "componentId": "czr74zo9u3",
+                  "slot": "content",
+                  "props": {
+                    "align": "stretch",
+                    "gap": "4",
+                    "justify": "start",
+                    "row": "false"
+                  },
+                  "bbox": null,
+                  "children": [
+                    {
+                      "componentId": "cw1ttiqt68",
+                      "slot": "content",
+                      "props": {
+                        "children": "Каталог сущностей",
+                        "href": "#catalog"
+                      },
+                      "bbox": null,
+                      "children": []
+                    },
+                    {
+                      "componentId": "cfs3czuu7e",
+                      "slot": "content",
+                      "props": {
+                        "description": "Описание типа"
+                      },
+                      "bbox": null,
+                      "children": [
+                        {
+                          "componentId": "csz6hzizrf",
+                          "slot": "action",
+                          "props": {
+                            "children": "Открыть записи",
+                            "size": "sm",
+                            "variant": "outline"
+                          },
+                          "bbox": null,
+                          "children": []
+                        },
+                        {
+                          "componentId": "cjafcb7flm",
+                          "slot": "relations",
+                          "props": {
+                            "children": "Связи"
+                          },
+                          "bbox": null,
+                          "children": []
+                        },
+                        {
+                          "componentId": "cjafcb7flm",
+                          "slot": "properties",
+                          "props": {
+                            "children": "Поля"
+                          },
+                          "bbox": null,
+                          "children": []
+                        },
+                        {
+                          "componentId": "cr9dmm0wgd",
+                          "slot": "heading",
+                          "props": {
+                            "children": "О типе"
+                          },
+                          "bbox": null,
+                          "children": []
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "componentId": "cbokeshr45",
+                  "slot": "content",
+                  "props": {
+                    "chrome": "directory",
+                    "mode": "catalog",
+                    "preview": "default"
+                  },
+                  "bbox": {
+                    "x": 319,
+                    "y": 111,
+                    "w": 1062,
+                    "h": 1296
+                  },
+                  "children": [
+                    {
+                      "componentId": "cxjkhwh6ck",
+                      "slot": "glossary-term",
+                      "props": {
+                        "target": "navigate:vbtx5jK4Dy"
+                      },
+                      "bbox": null,
+                      "children": [
+                        {
+                          "componentId": "csz6hzizrf",
+                          "slot": "content",
+                          "props": {
+                            "children": "Открыть глоссарий",
+                            "size": "sm",
+                            "variant": "default"
+                          },
+                          "bbox": null,
+                          "children": []
+                        }
+                      ]
+                    },
+                    {
+                      "componentId": "cxjkhwh6ck",
+                      "slot": "task",
+                      "props": {
+                        "target": "navigate:JXTR25Y8WN"
+                      },
+                      "bbox": null,
+                      "children": [
+                        {
+                          "componentId": "csz6hzizrf",
+                          "slot": "content",
+                          "props": {
+                            "children": "Открыть записи",
+                            "size": "sm",
+                            "variant": "default"
+                          },
+                          "bbox": null,
+                          "children": []
+                        }
+                      ]
+                    },
+                    {
+                      "componentId": "cxjkhwh6ck",
+                      "slot": "milestone",
+                      "props": {
+                        "target": "navigate:q9VCXfcwsi"
+                      },
+                      "bbox": null,
+                      "children": [
+                        {
+                          "componentId": "csz6hzizrf",
+                          "slot": "content",
+                          "props": {
+                            "children": "Открыть веху",
+                            "size": "sm",
+                            "variant": "default"
+                          },
+                          "bbox": null,
+                          "children": []
+                        }
+                      ]
+                    },
+                    {
+                      "componentId": "cxjkhwh6ck",
+                      "slot": "related",
+                      "props": {
+                        "target": "navigate:odsXZ-fUQa"
+                      },
+                      "bbox": {
+                        "x": 1309,
+                        "y": 113,
+                        "w": 72,
+                        "h": 28
+                      },
+                      "children": [
+                        {
+                          "componentId": "csz6hzizrf",
+                          "slot": "content",
+                          "props": {
+                            "children": "Плагины",
+                            "size": "sm",
+                            "variant": "outline"
+                          },
+                          "bbox": {
+                            "x": 1309,
+                            "y": 113,
+                            "w": 72,
+                            "h": 28
+                          },
+                          "children": []
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "componentId": "cjzby88vii",
+              "slot": "page-tabs",
+              "props": {},
+              "bbox": {
+                "x": 260,
+                "y": 56,
+                "w": 1180,
+                "h": 38
+              },
+              "children": [
+                {
+                  "componentId": "c19z8dvock",
+                  "slot": "tabs",
+                  "props": {
+                    "children": "Каталог сущностей"
+                  },
+                  "bbox": {
+                    "x": 287,
+                    "y": 62,
+                    "w": 145,
+                    "h": 31
+                  },
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "cxjkhwh6ck",
+              "slot": "nav-footer",
+              "props": {
+                "target": "navigate:BQC2KGlNLX"
+              },
+              "bbox": {
+                "x": 18,
+                "y": 855,
+                "w": 224,
+                "h": 36
+              },
+              "children": [
+                {
+                  "componentId": "c7of08xccl",
+                  "slot": "content",
+                  "props": {
+                    "active": "false",
+                    "children": "Настройки",
+                    "href": "#settings",
+                    "icon": "settings"
+                  },
+                  "bbox": {
+                    "x": 18,
+                    "y": 855,
+                    "w": 224,
+                    "h": 36
+                  },
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "cvzu705pzu",
+              "slot": "navigation",
+              "props": {
+                "to-catalog": "navigate:ibQ-YzOuDi",
+                "to-glossary": "navigate:vbtx5jK4Dy",
+                "to-home": "navigate:aXGsEjb0bV",
+                "to-milestones": "navigate:q9VCXfcwsi"
+              },
+              "bbox": {
+                "x": 18,
+                "y": 56,
+                "w": 224,
+                "h": 715
+              },
+              "children": []
+            },
+            {
+              "componentId": "crc253xm5c",
+              "slot": "search",
+              "props": {
+                "label": "Поиск по вики",
+                "placeholder": "Поиск по страницам и сущностям",
+                "shell-search": "true",
+                "type": "search"
+              },
+              "bbox": {
+                "x": 470,
+                "y": 11,
+                "w": 500,
+                "h": 34
+              },
+              "children": []
+            },
+            {
+              "componentId": "c3wufejpvs",
+              "slot": "search",
+              "props": {},
+              "bbox": null,
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "frameId": "Zwzg5RRMo3",
+      "revision": "2026-12-27T13:21:13.618Z",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "instances": [
+        {
+          "componentId": "c3bzlyr5bn",
+          "slot": "root",
+          "props": {
+            "label-3": "Всё",
+            "label-4": "Главная",
+            "shell-action-label": "Заполнить…",
+            "shell-product-name": "madarch",
+            "shell-product-revision": "",
+            "to-automations": "navigate:WBNzJCIRHs",
+            "to-events": "navigate:42M1K16rPt"
+          },
+          "bbox": {
+            "x": 0,
+            "y": 0,
+            "w": 390,
+            "h": 844
+          },
+          "children": [
+            {
+              "componentId": "cz9hcoj2e0",
+              "slot": "page",
+              "props": {},
+              "bbox": {
+                "x": 27,
+                "y": 111,
+                "w": 336,
+                "h": 2778
+              },
+              "children": [
+                {
+                  "componentId": "cbokeshr45",
+                  "slot": "content",
+                  "props": {
+                    "chrome": "directory",
+                    "mode": "catalog",
+                    "preview": "default"
+                  },
+                  "bbox": {
+                    "x": 27,
+                    "y": 111,
+                    "w": 336,
+                    "h": 2778
+                  },
+                  "children": [
+                    {
+                      "componentId": "cxjkhwh6ck",
+                      "slot": "glossary-term",
+                      "props": {
+                        "target": "navigate:G72xeJyqbH"
+                      },
+                      "bbox": null,
+                      "children": [
+                        {
+                          "componentId": "csz6hzizrf",
+                          "slot": "content",
+                          "props": {
+                            "children": "Открыть глоссарий",
+                            "size": "sm",
+                            "variant": "default"
+                          },
+                          "bbox": null,
+                          "children": []
+                        }
+                      ]
+                    },
+                    {
+                      "componentId": "cxjkhwh6ck",
+                      "slot": "task",
+                      "props": {
+                        "target": "navigate:U_VZSDmP5r"
+                      },
+                      "bbox": null,
+                      "children": [
+                        {
+                          "componentId": "csz6hzizrf",
+                          "slot": "content",
+                          "props": {
+                            "children": "Открыть записи",
+                            "size": "sm",
+                            "variant": "default"
+                          },
+                          "bbox": null,
+                          "children": []
+                        }
+                      ]
+                    },
+                    {
+                      "componentId": "cxjkhwh6ck",
+                      "slot": "milestone",
+                      "props": {
+                        "target": "navigate:5JsEYRc0yw"
+                      },
+                      "bbox": null,
+                      "children": [
+                        {
+                          "componentId": "csz6hzizrf",
+                          "slot": "content",
+                          "props": {
+                            "children": "Открыть веху",
+                            "size": "sm",
+                            "variant": "default"
+                          },
+                          "bbox": null,
+                          "children": []
+                        }
+                      ]
+                    },
+                    {
+                      "componentId": "cxjkhwh6ck",
+                      "slot": "related",
+                      "props": {
+                        "target": "navigate:mB2mwELSfC"
+                      },
+                      "bbox": {
+                        "x": 291,
+                        "y": 111,
+                        "w": 72,
+                        "h": 44
+                      },
+                      "children": [
+                        {
+                          "componentId": "csz6hzizrf",
+                          "slot": "content",
+                          "props": {
+                            "children": "Плагины",
+                            "size": "sm",
+                            "variant": "outline"
+                          },
+                          "bbox": {
+                            "x": 291,
+                            "y": 111,
+                            "w": 72,
+                            "h": 44
+                          },
+                          "children": []
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "componentId": "cjzby88vii",
+              "slot": "page-tabs",
+              "props": {},
+              "bbox": {
+                "x": 0,
+                "y": 56,
+                "w": 390,
+                "h": 38
+              },
+              "children": [
+                {
+                  "componentId": "c19z8dvock",
+                  "slot": "tabs",
+                  "props": {
+                    "children": "Каталог сущностей"
+                  },
+                  "bbox": {
+                    "x": 12,
+                    "y": 62,
+                    "w": 145,
+                    "h": 31
+                  },
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "cxjkhwh6ck",
+              "slot": "nav-footer",
+              "props": {
+                "target": "navigate:c6DIM4MSNN"
+              },
+              "bbox": null,
+              "children": [
+                {
+                  "componentId": "c7of08xccl",
+                  "slot": "content",
+                  "props": {
+                    "active": "false",
+                    "children": "Настройки",
+                    "href": "#settings",
+                    "icon": "settings"
+                  },
+                  "bbox": null,
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "cvzu705pzu",
+              "slot": "navigation",
+              "props": {
+                "to-catalog": "navigate:Zwzg5RRMo3",
+                "to-glossary": "navigate:G72xeJyqbH",
+                "to-home": "navigate:NLOTSYSF1f",
+                "to-milestones": "navigate:5JsEYRc0yw"
+              },
+              "bbox": null,
+              "children": []
+            },
+            {
+              "componentId": "crc253xm5c",
+              "slot": "search",
+              "props": {
+                "label": "Поиск по вики",
+                "placeholder": "Поиск по страницам и сущностям",
+                "shell-search": "true",
+                "type": "search"
+              },
+              "bbox": null,
+              "children": []
+            },
+            {
+              "componentId": "c3wufejpvs",
+              "slot": "search",
+              "props": {},
+              "bbox": {
+                "x": 190,
+                "y": 14,
+                "w": 28,
+                "h": 28
+              },
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "frameId": "VE3ic1JAHY",
+      "revision": "2026-12-29T18:15:13.291Z",
+      "viewport": {
+        "width": 1440,
+        "height": 900
+      },
+      "instances": [
+        {
+          "componentId": "c3bzlyr5bn",
+          "slot": "root",
+          "props": {
+            "label-3": "Всё",
+            "label-4": "Главная",
+            "shell-action-label": "Заполнить…",
+            "shell-product-name": "madarch",
+            "shell-product-revision": ""
+          },
+          "bbox": null,
+          "children": [
+            {
+              "componentId": "cz9hcoj2e0",
+              "slot": "page",
+              "props": {},
+              "bbox": null,
+              "children": [
+                {
+                  "componentId": "czr74zo9u3",
+                  "slot": "content",
+                  "props": {
+                    "align": "stretch",
+                    "gap": "4",
+                    "justify": "start",
+                    "row": "false"
+                  },
+                  "bbox": null,
+                  "children": [
+                    {
+                      "componentId": "cw1ttiqt68",
+                      "slot": "content",
+                      "props": {
+                        "children": "Каталог сущностей",
+                        "href": "#catalog"
+                      },
+                      "bbox": null,
+                      "children": []
+                    },
+                    {
+                      "componentId": "cfs3czuu7e",
+                      "slot": "content",
+                      "props": {
+                        "description": "Описание типа"
+                      },
+                      "bbox": null,
+                      "children": [
+                        {
+                          "componentId": "csz6hzizrf",
+                          "slot": "action",
+                          "props": {
+                            "children": "Открыть записи",
+                            "size": "sm",
+                            "variant": "outline"
+                          },
+                          "bbox": null,
+                          "children": []
+                        },
+                        {
+                          "componentId": "cjafcb7flm",
+                          "slot": "relations",
+                          "props": {
+                            "children": "Связи"
+                          },
+                          "bbox": null,
+                          "children": []
+                        },
+                        {
+                          "componentId": "cjafcb7flm",
+                          "slot": "properties",
+                          "props": {
+                            "children": "Поля"
+                          },
+                          "bbox": null,
+                          "children": []
+                        },
+                        {
+                          "componentId": "cr9dmm0wgd",
+                          "slot": "heading",
+                          "props": {
+                            "children": "О типе"
+                          },
+                          "bbox": null,
+                          "children": []
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "componentId": "cbokeshr45",
+                  "slot": "content",
+                  "props": {
+                    "chrome": "directory",
+                    "mode": "catalog",
+                    "preview": "code-dependencies"
+                  },
+                  "bbox": null,
+                  "children": [
+                    {
+                      "componentId": "czr74zo9u3",
+                      "slot": "dependencies",
+                      "props": {
+                        "align": "stretch",
+                        "gap": "2",
+                        "row": "false"
+                      },
+                      "bbox": null,
+                      "children": [
+                        {
+                          "componentId": "c1c1kz6bst",
+                          "slot": "content",
+                          "props": {
+                            "engine": "likec4",
+                            "engines": "all",
+                            "state": "diagram"
+                          },
+                          "bbox": null,
+                          "children": [
+                            {
+                              "componentId": "c97yvnnz1j",
+                              "slot": "notice",
+                              "props": {
+                                "message": "Выберите другой движок или откройте код.",
+                                "title": "Не удалось построить схему в LikeC4"
+                              },
+                              "bbox": null,
+                              "children": []
+                            },
+                            {
+                              "componentId": "csz6hzizrf",
+                              "slot": "open",
+                              "props": {
+                                "children": "Открыть код",
+                                "size": "sm",
+                                "variant": "outline"
+                              },
+                              "bbox": null,
+                              "children": []
+                            },
+                            {
+                              "componentId": "csz6hzizrf",
+                              "slot": "fallback",
+                              "props": {
+                                "children": "Переключить на Mermaid",
+                                "size": "sm"
+                              },
+                              "bbox": null,
+                              "children": []
+                            },
+                            {
+                              "componentId": "ce9lw3soz8",
+                              "slot": "canvas",
+                              "props": {},
+                              "bbox": null,
+                              "children": []
+                            },
+                            {
+                              "componentId": "csz6hzizrf",
+                              "slot": "code",
+                              "props": {
+                                "children": "Код",
+                                "size": "sm",
+                                "variant": "ghost"
+                              },
+                              "bbox": null,
+                              "children": []
+                            },
+                            {
+                              "componentId": "csz6hzizrf",
+                              "slot": "diagram",
+                              "props": {
+                                "children": "Схема",
+                                "size": "sm",
+                                "variant": "ghost"
+                              },
+                              "bbox": null,
+                              "children": []
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "componentId": "cxjkhwh6ck",
+                      "slot": "glossary-term",
+                      "props": {
+                        "target": "navigate:vbtx5jK4Dy"
+                      },
+                      "bbox": null,
+                      "children": [
+                        {
+                          "componentId": "csz6hzizrf",
+                          "slot": "content",
+                          "props": {
+                            "children": "Открыть глоссарий",
+                            "size": "sm",
+                            "variant": "default"
+                          },
+                          "bbox": null,
+                          "children": []
+                        }
+                      ]
+                    },
+                    {
+                      "componentId": "cxjkhwh6ck",
+                      "slot": "task",
+                      "props": {
+                        "target": "navigate:JXTR25Y8WN"
+                      },
+                      "bbox": null,
+                      "children": [
+                        {
+                          "componentId": "csz6hzizrf",
+                          "slot": "content",
+                          "props": {
+                            "children": "Открыть записи",
+                            "size": "sm",
+                            "variant": "default"
+                          },
+                          "bbox": null,
+                          "children": []
+                        }
+                      ]
+                    },
+                    {
+                      "componentId": "cxjkhwh6ck",
+                      "slot": "milestone",
+                      "props": {
+                        "target": "navigate:q9VCXfcwsi"
+                      },
+                      "bbox": null,
+                      "children": [
+                        {
+                          "componentId": "csz6hzizrf",
+                          "slot": "content",
+                          "props": {
+                            "children": "Открыть веху",
+                            "size": "sm",
+                            "variant": "default"
+                          },
+                          "bbox": null,
+                          "children": []
+                        }
+                      ]
+                    },
+                    {
+                      "componentId": "cxjkhwh6ck",
+                      "slot": "related",
+                      "props": {
+                        "target": "navigate:odsXZ-fUQa"
+                      },
+                      "bbox": null,
+                      "children": [
+                        {
+                          "componentId": "csz6hzizrf",
+                          "slot": "content",
+                          "props": {
+                            "children": "Плагины",
+                            "size": "sm",
+                            "variant": "outline"
+                          },
+                          "bbox": null,
+                          "children": []
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "componentId": "cjzby88vii",
+              "slot": "page-tabs",
+              "props": {},
+              "bbox": null,
+              "children": [
+                {
+                  "componentId": "c19z8dvock",
+                  "slot": "tabs",
+                  "props": {
+                    "children": "Каталог сущностей"
+                  },
+                  "bbox": null,
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "cxjkhwh6ck",
+              "slot": "nav-footer",
+              "props": {
+                "target": "navigate:BQC2KGlNLX"
+              },
+              "bbox": null,
+              "children": [
+                {
+                  "componentId": "c7of08xccl",
+                  "slot": "content",
+                  "props": {
+                    "active": "false",
+                    "children": "Настройки",
+                    "href": "#settings",
+                    "icon": "settings"
+                  },
+                  "bbox": null,
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "cvzu705pzu",
+              "slot": "navigation",
+              "props": {
+                "to-catalog": "navigate:ibQ-YzOuDi",
+                "to-glossary": "navigate:vbtx5jK4Dy",
+                "to-home": "navigate:aXGsEjb0bV",
+                "to-milestones": "navigate:q9VCXfcwsi"
+              },
+              "bbox": null,
+              "children": []
+            },
+            {
+              "componentId": "crc253xm5c",
+              "slot": "search",
+              "props": {
+                "label": "Поиск по вики",
+                "placeholder": "Поиск по страницам и сущностям",
+                "shell-search": "true",
+                "type": "search"
+              },
+              "bbox": null,
+              "children": []
+            },
+            {
+              "componentId": "c3wufejpvs",
+              "slot": "search",
+              "props": {},
+              "bbox": null,
+              "children": []
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "frameId": "BpDXQkx1GB",
+      "revision": "2026-12-29T18:15:18.179Z",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "instances": [
+        {
+          "componentId": "c3bzlyr5bn",
+          "slot": "root",
+          "props": {
+            "label-3": "Всё",
+            "label-4": "Главная",
+            "shell-action-label": "Заполнить…",
+            "shell-product-name": "madarch",
+            "shell-product-revision": "",
+            "to-automations": "navigate:WBNzJCIRHs",
+            "to-events": "navigate:42M1K16rPt"
+          },
+          "bbox": null,
+          "children": [
+            {
+              "componentId": "cz9hcoj2e0",
+              "slot": "page",
+              "props": {},
+              "bbox": null,
+              "children": [
+                {
+                  "componentId": "cbokeshr45",
+                  "slot": "content",
+                  "props": {
+                    "chrome": "directory",
+                    "mode": "catalog",
+                    "preview": "code-dependencies"
+                  },
+                  "bbox": null,
+                  "children": [
+                    {
+                      "componentId": "czr74zo9u3",
+                      "slot": "dependencies",
+                      "props": {
+                        "align": "stretch",
+                        "gap": "2",
+                        "row": "false"
+                      },
+                      "bbox": null,
+                      "children": [
+                        {
+                          "componentId": "c1c1kz6bst",
+                          "slot": "content",
+                          "props": {
+                            "engine": "likec4",
+                            "engines": "all",
+                            "state": "diagram"
+                          },
+                          "bbox": null,
+                          "children": [
+                            {
+                              "componentId": "c97yvnnz1j",
+                              "slot": "notice",
+                              "props": {
+                                "message": "Выберите другой движок или откройте код.",
+                                "title": "Не удалось построить схему в LikeC4"
+                              },
+                              "bbox": null,
+                              "children": []
+                            },
+                            {
+                              "componentId": "csz6hzizrf",
+                              "slot": "open",
+                              "props": {
+                                "children": "Открыть код",
+                                "size": "sm",
+                                "variant": "outline"
+                              },
+                              "bbox": null,
+                              "children": []
+                            },
+                            {
+                              "componentId": "csz6hzizrf",
+                              "slot": "fallback",
+                              "props": {
+                                "children": "Переключить на Mermaid",
+                                "size": "sm"
+                              },
+                              "bbox": null,
+                              "children": []
+                            },
+                            {
+                              "componentId": "ce9lw3soz8",
+                              "slot": "canvas",
+                              "props": {},
+                              "bbox": null,
+                              "children": []
+                            },
+                            {
+                              "componentId": "csz6hzizrf",
+                              "slot": "code",
+                              "props": {
+                                "children": "Код",
+                                "size": "sm",
+                                "variant": "ghost"
+                              },
+                              "bbox": null,
+                              "children": []
+                            },
+                            {
+                              "componentId": "csz6hzizrf",
+                              "slot": "diagram",
+                              "props": {
+                                "children": "Схема",
+                                "size": "sm",
+                                "variant": "ghost"
+                              },
+                              "bbox": null,
+                              "children": []
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "componentId": "cxjkhwh6ck",
+                      "slot": "glossary-term",
+                      "props": {
+                        "target": "navigate:G72xeJyqbH"
+                      },
+                      "bbox": null,
+                      "children": [
+                        {
+                          "componentId": "csz6hzizrf",
+                          "slot": "content",
+                          "props": {
+                            "children": "Открыть глоссарий",
+                            "size": "sm",
+                            "variant": "default"
+                          },
+                          "bbox": null,
+                          "children": []
+                        }
+                      ]
+                    },
+                    {
+                      "componentId": "cxjkhwh6ck",
+                      "slot": "task",
+                      "props": {
+                        "target": "navigate:U_VZSDmP5r"
+                      },
+                      "bbox": null,
+                      "children": [
+                        {
+                          "componentId": "csz6hzizrf",
+                          "slot": "content",
+                          "props": {
+                            "children": "Открыть записи",
+                            "size": "sm",
+                            "variant": "default"
+                          },
+                          "bbox": null,
+                          "children": []
+                        }
+                      ]
+                    },
+                    {
+                      "componentId": "cxjkhwh6ck",
+                      "slot": "milestone",
+                      "props": {
+                        "target": "navigate:5JsEYRc0yw"
+                      },
+                      "bbox": null,
+                      "children": [
+                        {
+                          "componentId": "csz6hzizrf",
+                          "slot": "content",
+                          "props": {
+                            "children": "Открыть веху",
+                            "size": "sm",
+                            "variant": "default"
+                          },
+                          "bbox": null,
+                          "children": []
+                        }
+                      ]
+                    },
+                    {
+                      "componentId": "cxjkhwh6ck",
+                      "slot": "related",
+                      "props": {
+                        "target": "navigate:mB2mwELSfC"
+                      },
+                      "bbox": null,
+                      "children": [
+                        {
+                          "componentId": "csz6hzizrf",
+                          "slot": "content",
+                          "props": {
+                            "children": "Плагины",
+                            "size": "sm",
+                            "variant": "outline"
+                          },
+                          "bbox": null,
+                          "children": []
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "componentId": "cjzby88vii",
+              "slot": "page-tabs",
+              "props": {},
+              "bbox": null,
+              "children": [
+                {
+                  "componentId": "c19z8dvock",
+                  "slot": "tabs",
+                  "props": {
+                    "children": "Каталог сущностей"
+                  },
+                  "bbox": null,
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "cxjkhwh6ck",
+              "slot": "nav-footer",
+              "props": {
+                "target": "navigate:c6DIM4MSNN"
+              },
+              "bbox": null,
+              "children": [
+                {
+                  "componentId": "c7of08xccl",
+                  "slot": "content",
+                  "props": {
+                    "active": "false",
+                    "children": "Настройки",
+                    "href": "#settings",
+                    "icon": "settings"
+                  },
+                  "bbox": null,
+                  "children": []
+                }
+              ]
+            },
+            {
+              "componentId": "cvzu705pzu",
+              "slot": "navigation",
+              "props": {
+                "to-catalog": "navigate:Zwzg5RRMo3",
+                "to-glossary": "navigate:G72xeJyqbH",
+                "to-home": "navigate:NLOTSYSF1f",
+                "to-milestones": "navigate:5JsEYRc0yw"
+              },
+              "bbox": null,
+              "children": []
+            },
+            {
+              "componentId": "crc253xm5c",
+              "slot": "search",
+              "props": {
+                "label": "Поиск по вики",
+                "placeholder": "Поиск по страницам и сущностям",
+                "shell-search": "true",
+                "type": "search"
+              },
+              "bbox": null,
+              "children": []
+            },
+            {
+              "componentId": "c3wufejpvs",
+              "slot": "search",
+              "props": {},
+              "bbox": null,
+              "children": []
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

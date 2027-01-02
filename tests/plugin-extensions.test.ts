@@ -1,3 +1,4 @@
+import { entityRegressionOps } from "../test-support/entity-regression-operations.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
@@ -9,8 +10,8 @@ import { createHome } from "../plugins/page/home/src/index.ts";
 import { readBuiltinCatalog } from "../plugins/platform/marketplace/src/catalog.ts";
 import { createMarketplaceStorage } from "../plugins/storage/marketplace/src/index.ts";
 import { workspaceUiPlugins } from "../apps/madarch/src/web-plugins.ts";
-import type { MarketplaceFiles } from "../packages/contracts/marketplace-files/src/index.ts";
-import type { Operations } from "../packages/contracts/operations/src/index.ts";
+import type { MarketplaceFiles, MarketplacePackage } from "../packages/contracts/marketplace-files/src/index.ts";
+import type { Operations, OperationProvider } from "../packages/contracts/operations/src/index.ts";
 import type { ExtensionResolver, Plugin, ServiceToken } from "../packages/plugin-api/src/index.ts";
 
 const uiInspector: ExtensionResolver = ({ name }) =>
@@ -18,9 +19,7 @@ const uiInspector: ExtensionResolver = ({ name }) =>
     ? (value) => uiExtensions(value as UiModule | readonly UiModule[])
     : undefined;
 const cardMod: UiModule = { slot: "component", version: "1.0.0", componentId: "ui.card", entry: "./card.tsx" };
-const fakeFiles = (
-  packages: readonly { category: string; dirName: string; manifest: unknown }[],
-): MarketplaceFiles => ({
+const fakeFiles = (packages: readonly MarketplacePackage[]): MarketplaceFiles => ({
   readPackages: () => packages,
   readLocalIndex: () => ({}),
   readSources: () => [],
@@ -53,6 +52,22 @@ void test("page.home declares both component and page slots before startup", () 
     { slot: "component", id: "page.home" },
     { slot: "page", id: "home" },
   ]);
+});
+
+void test("workspace sidebar and customized object page declare live graph counts", () => {
+  const { plugins } = workspaceUiPlugins();
+  for (const id of ["ui.sidebar", "page.object"]) {
+    const plugin = plugins.find(({ manifest }) => manifest.id === id);
+    assert.ok(plugin, id);
+    assert.ok(
+      plugin.manifest.optional?.some(
+        ({ name, extensions }) =>
+          name === "events" &&
+          extensions?.some((ext) => "countProjection" in ext && ext.countProjection === "graph.counts.live"),
+      ),
+      id,
+    );
+  }
 });
 
 void test("uiPlugin derives explicit slot from module, never from token or id prefix", () => {
@@ -108,8 +123,47 @@ void test("defineEntity declares entity slot and entityExtensions inspects actua
   const provided = plugin.manifest.provides[0];
   assert.ok(provided && typeof provided !== "string");
   assert.deepEqual(provided.extensions, [{ slot: "entity", id: "Widget" }]);
-  assert.deepEqual(entityExtensions({ operations: [{ entityKind: "Other" }] }), [{ slot: "entity", id: "Other" }]);
   assert.throws(() => entityExtensions({ operations: null }), /Invalid entity provider/);
+});
+
+void test("entityExtensions extracts sorted, unique nonblank kinds from provider operations", () => {
+  const operations = [null, 0, {}, { entityKind: 1 }, { entityKind: " " }, { entityKind: "Z" }, { entityKind: " A " }];
+  operations.push({ entityKind: "A" });
+  assert.deepEqual(entityExtensions({ operations }), [
+    { slot: "entity", id: "A" },
+    { slot: "entity", id: "Z" },
+  ]);
+});
+
+void test("entityExtensions does not read extension metadata from arrays", () => {
+  const malformedOperation = Object.assign([], { entityKind: "Malformed" });
+  const operations = [malformedOperation, { entityKind: "Widget" }];
+  assert.deepEqual(entityExtensions({ operations }), [{ slot: "entity", id: "Widget" }]);
+  assert.throws(() => entityExtensions(Object.assign([], { operations })), /Invalid entity provider/);
+});
+
+void test("kernel rejects undeclared entity kinds from provider operations", async () => {
+  const token: ServiceToken<{ operations: readonly { entityKind: string }[] }> = {
+    name: "entity.widget",
+    version: "1.0.0",
+  };
+  const plugin: Plugin = {
+    manifest: {
+      id: "system.entity.widget",
+      version: "0.1.0",
+      requires: [],
+      provides: [{ ...token, extensions: [{ slot: "entity", id: "Widget" }] }],
+    },
+    setup: (ctx) => void ctx.provide(token, { operations: [{ entityKind: "Widget" }, { entityKind: " Extra " }] }),
+  };
+  const kernel = createKernel({
+    plugins: [plugin],
+    grants: { [plugin.manifest.id]: { provide: plugin.manifest.provides } },
+    inspectExtensions: ({ name }) => (name === token.name ? entityExtensions : undefined),
+  });
+  await assert.rejects(kernel.start(), /Undeclared extension: entity:Extra/);
+  assert.equal(kernel.health().ready, false);
+  await kernel.stop();
 });
 
 void test("host inspector ignores forged token descriptor and rejects undeclared slot", async () => {
@@ -153,7 +207,7 @@ void test("bidirectional check rejects missing declared extension before readine
 });
 
 void test("UI component plugin cannot register an entity type", async () => {
-  const entityToken: ServiceToken<unknown> = { name: "entity.rogue", version: "1.0.0" };
+  const entityToken: ServiceToken<OperationProvider> = { name: "entity.rogue", version: "1.0.0" };
   const roguePlugin: Plugin = {
     manifest: {
       version: "0.1.0",
@@ -185,7 +239,8 @@ void test("UI component plugin may invoke an allowed operation on an existing ty
     },
     async setup(ctx) {
       ctx.provide(uiToken, cardMod);
-      await ctx.get(opsToken)?.invoke("widget.list", {});
+      const ops = ctx.get(opsToken);
+      if (ops) await entityRegressionOps.discard("widget.list").call(ops, {});
     },
   };
   const okKernel = createKernel({
@@ -225,7 +280,10 @@ void test("grants without extensions fail closed and default webGrants restrict 
 });
 
 void test("declared extensions without host inspector fail closed", async () => {
-  const bare: ServiceToken<unknown> = { name: "ui.strict", version: "1.0.0" };
+  const bare: ServiceToken<Pick<Extract<UiModule, { slot: "component" }>, "slot" | "componentId">> = {
+    name: "ui.strict",
+    version: "1.0.0",
+  };
   const plugin: Plugin = {
     manifest: {
       version: "0.1.0",

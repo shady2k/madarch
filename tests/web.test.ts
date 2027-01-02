@@ -1,3 +1,4 @@
+import { graphRow, type GraphRow } from "../packages/contracts/graph/src/index.ts";
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
 import { createWebFixture, sample } from "./web-fixture.ts";
@@ -65,7 +66,6 @@ void test("makes collection metadata available from a newly configured provider 
         principal: { id: "reader" },
         workspaceId: "space",
         revision: "1",
-        opaque: undefined,
         signal: new AbortController().signal,
       },
     ),
@@ -75,11 +75,11 @@ void test("makes collection metadata available from a newly configured provider 
 void test("loads all available operation descriptors in one request", async () => {
   await enableCollection();
   const names = ["sample.list", "sample.show"];
-  const expected: unknown[] = [];
+  const expected: GraphRow[] = [];
   for (const name of names) {
     const response = await request(`/api/operations/describe?name=${name}`);
     assert.equal(response.status, 200);
-    expected.push(await response.json());
+    expected.push(graphRow.parse(await response.json()));
   }
 
   const realFetch = globalThis.fetch;

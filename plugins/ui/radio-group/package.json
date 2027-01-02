@@ -18,6 +18,16 @@
         "name": "ui.radio-group",
         "version": "1.0.0"
       }
-    ]
+    ],
+    "locales": {
+      "ru": {
+        "title": "Группа одиночного выбора",
+        "description": "Компонент интерфейса «Группа одиночного выбора»."
+      },
+      "en": {
+        "title": "Radio group",
+        "description": "Interface component for radio group."
+      }
+    }
   }
 }

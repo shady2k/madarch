@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import type { UiSlots } from "../packages/contracts/ui/src/index.ts";
+import { workspaceModule } from "../plugins/interface/web/src/shell.ts";
 import { loadSlots } from "../plugins/interface/web/src/slots.ts";
 import { uiAssets } from "../plugins/interface/web/src/ui-assets.ts";
 import { workspaceLoaderScript } from "../plugins/interface/web/src/workspace-loader.ts";
@@ -32,8 +33,8 @@ function mountHost(tag = "div"): HTMLElement {
 void test("workspaceLoaderScript defers renderer imports and cache-busts retries", () => {
   const script = workspaceLoaderScript(
     [
-      { slot: "component", componentId: "ui.shell", url: "/ui/0.js" },
-      { slot: "renderer", formats: ["mermaid", "mermaid-sequence"], url: "/ui/38.js" },
+      { slot: "component", componentId: "ui.shell", url: "/ui/0.js", version: "1.0.0" },
+      { slot: "renderer", formats: ["mermaid", "mermaid-sequence"], url: "/ui/38.js", version: "1.0.0" },
     ],
     "ui.shell",
   );
@@ -186,6 +187,7 @@ function startRetryServer(requests: string[]) {
     "/web.js": () =>
       new Response(
         `window.EventSource = class extends EventTarget { constructor() { super(); window.__events = this; } };
+        export function deferReactComponent(_id, load) { return load; }
         export function boot(items) { window.__items = items; return { applyUpdate(items) { window.__updates = items; } }; }`,
         js,
       ),
@@ -234,3 +236,107 @@ void test("browser renderer retries a failed import and keeps hot reload lazy", 
     await server.stop(true);
   }
 });
+
+function deferredComponentItems() {
+  return Array.from({ length: 129 }, (_, index) => {
+    const componentId = index === 0 ? "root" : `component-${String(index)}`;
+    return {
+      slot: "component",
+      componentId,
+      framework: "react",
+      version: "1.0.0",
+      url: `/ui/${componentId}.js`,
+    } as const;
+  });
+}
+
+function startDeferredComponentServer(requests: string[]) {
+  const items = deferredComponentItems();
+  const js = { headers: { "content-type": "text/javascript; charset=utf-8" } };
+  const server = Bun.serve({
+    port: 0,
+    fetch(request) {
+      const { pathname: path, search } = new URL(request.url);
+      if (path === "/")
+        return new Response('<script type="module" src="/workspace.js"></script>', {
+          headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      if (path === "/workspace.js")
+        return workspaceModule(
+          () => Promise.resolve(items),
+          { rootComponentId: "root" },
+          () => false,
+          {},
+          search,
+        );
+      if (path === "/web.js")
+        return new Response(
+          `
+        export function deferReactComponent(_id, load) { let result; return () => result ??= load(); }
+        window.EventSource = class extends EventTarget { constructor() { super(); window.events = this; } };
+        export function boot(items) {
+          window.items = items;
+          return { applyUpdate(changed) { window.changed = changed; } };
+        }
+      `,
+          js,
+        );
+      if (!path.startsWith("/ui/")) return new Response(null, { status: 404 });
+      requests.push(path + search);
+      if (search === "?v=invalid") return new Response("export default 42;", js);
+      return new Response(`export default () => ${JSON.stringify(search || "loaded")};`, js);
+    },
+  });
+  return { server, items };
+}
+
+async function sendComponentUpdate(page: Awaited<ReturnType<typeof launchCdpPage>>, url: string) {
+  const changed = [{ ...deferredComponentItems()[1], url }];
+  await page.evalJs(`{
+    console.error = () => { window.invalidRejected = true; };
+    window.events.dispatchEvent(new MessageEvent("ui-update", { data: ${JSON.stringify(JSON.stringify({ changed }))} }));
+  }`);
+}
+
+void test(
+  "source workspace keeps 128 React components lazy at boot, on SSE ready and on file update",
+  { timeout: 60_000 },
+  async () => {
+    const requests: string[] = [];
+    const { server, items } = startDeferredComponentServer(requests);
+    let page: Awaited<ReturnType<typeof launchCdpPage>> | undefined;
+    try {
+      page = await launchCdpPage();
+      await page.navigate(server.url.href);
+      const script = await fetch(new URL("/workspace.js", server.url)).then((response) => response.text());
+      await page.waitFor("window.items?.length === 129 && window.events");
+      assert.deepEqual(requests, ["/ui/root.js"]);
+      assert.match(script, /import \{ boot, deferReactComponent \}/);
+      await page.evalJs(`window.events.dispatchEvent(new MessageEvent("ready", {
+        data: ${JSON.stringify(JSON.stringify({ changed: items }))}
+      }))`);
+      assert.equal(await page.evalJs("window.items[1].render().then((render) => render())"), "loaded");
+      assert.deepEqual(requests, ["/ui/root.js", "/ui/component-1.js"]);
+      assert.equal(await page.evalJs("window.changed"), undefined);
+
+      await sendComponentUpdate(page, "/ui/component-1.js?v=invalid");
+      await page.waitFor("window.invalidRejected || window.changed");
+      assert.equal(await page.evalJs("window.changed"), undefined);
+      assert.equal(await page.evalJs("window.items[1].render().then((render) => render())"), "loaded");
+
+      const changed = { ...items[1], url: "/ui/component-1.js?v=edited" };
+      await sendComponentUpdate(page, changed.url);
+      await page.waitFor("window.changed?.[0]?.url.endsWith('?v=edited')");
+      assert.equal(await page.evalJs("window.changed[0].render().then((render) => render())"), "?v=edited");
+      assert.deepEqual(requests, [
+        "/ui/root.js",
+        "/ui/component-1.js",
+        "/ui/component-1.js?v=invalid",
+        "/ui/component-1.js?v=edited",
+      ]);
+    } finally {
+      await page?.close();
+      await server.stop(true);
+    }
+  },
+);

@@ -149,7 +149,6 @@ function buildOpsPlugin(providerToken: { readonly name: string; readonly version
         revision: "1",
         permissions: ["read"],
         signal: new AbortController().signal,
-        opaque: undefined,
       }),
       subscribe: () => () => {},
     },

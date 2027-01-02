@@ -1,3 +1,5 @@
+import type { JsonValue } from "@madarch/contract-ui";
+import { screenAttributes, screenComponent } from "./screen-inspection.tsx";
 import { subscribeEvent } from "./event-client.ts";
 import { t } from "./messages.ts";
 import type { OperationDescriptor } from "@madarch/contract-operations";
@@ -94,9 +96,7 @@ const EXTRA_KEYS = [
   "scroll",
 ] as const;
 function envExtras(env: ComposeEnv): Partial<UiComponentContext> {
-  const out: Record<string, unknown> = {};
-  for (const key of EXTRA_KEYS) if (env[key] !== undefined) out[key] = env[key];
-  return out as Partial<UiComponentContext>;
+  return Object.fromEntries(EXTRA_KEYS.flatMap((key) => (env[key] === undefined ? [] : [[key, env[key]]])));
 }
 function buildContext(
   node: UiComponentNode,
@@ -104,7 +104,7 @@ function buildContext(
   signal: AbortSignal,
   depth: number,
   active: ReadonlySet<string>,
-  resolved: { readonly data?: unknown; readonly children?: readonly HTMLElement[] },
+  resolved: { readonly data?: JsonValue; readonly children?: readonly HTMLElement[] },
 ): UiComponentContext {
   const next = new Set(active);
   next.add(node.instanceId);
@@ -132,6 +132,11 @@ async function invokeComponent(entry: ComponentEntry, node: UiComponentNode, ctx
       entry.framework === "react"
         ? mountReactComponent(entry.render as UiReactComponent, ctx)
         : await (entry.render as UiComponentRender)(ctx);
+    if (screenComponent(node.componentId)) {
+      for (const [key, value] of Object.entries(screenAttributes(node.componentId, node.props ?? {}))) {
+        el.setAttribute(key, value);
+      }
+    }
     return tagInstance(el, node);
   } catch {
     return wrapAlert(node, `Component failed: ${node.componentId}`);
@@ -143,7 +148,7 @@ async function prepareResolved(
   signal: AbortSignal,
   depth: number,
   active: ReadonlySet<string>,
-): Promise<{ readonly data?: unknown; readonly children?: readonly HTMLElement[]; readonly error?: string }> {
+): Promise<{ readonly data?: JsonValue; readonly children?: readonly HTMLElement[]; readonly error?: string }> {
   const bound = node.binding ? await resolveBinding(node.binding, env.operations, env.invoke, signal) : {};
   if (bound.error) return { error: bound.error };
   const children = await renderNodeChildren(node, env, signal, depth, active);
@@ -152,6 +157,25 @@ async function prepareResolved(
     ...(children !== undefined ? { children } : {}),
   };
 }
+function nodeCancelled(signal: AbortSignal): boolean {
+  return signal.aborted;
+}
+
+async function renderAvailableNode(
+  entry: ComponentEntry,
+  node: UiComponentNode,
+  env: ComposeEnv,
+  signal: AbortSignal,
+  depth: number,
+  active: ReadonlySet<string>,
+): Promise<HTMLElement> {
+  if (nodeCancelled(signal)) return element("div");
+  const resolved = await prepareResolved(node, env, signal, depth, active);
+  if (nodeCancelled(signal)) return element("div");
+  if (resolved.error) return wrapAlert(node, resolved.error);
+  return invokeComponent(entry, node, buildContext(node, env, signal, depth, active, resolved));
+}
+
 export async function renderNode(
   node: UiComponentNode,
   env: ComposeEnv,
@@ -162,9 +186,7 @@ export async function renderNode(
   if (depth > MAX_COMPOSE_DEPTH || active.has(node.instanceId)) return wrapAlert(node, t("nesting-limit"));
   const entry = env.components.get(node.componentId);
   if (!entry) return wrapAlert(node, `Component unavailable: ${node.componentId}`);
-  const resolved = await prepareResolved(node, env, signal, depth, active);
-  if (resolved.error) return wrapAlert(node, resolved.error);
-  return invokeComponent(entry, node, buildContext(node, env, signal, depth, active, resolved));
+  return renderAvailableNode(entry, node, env, signal, depth, active);
 }
 type DomPageRender = (
   p: UiPageDefinition,

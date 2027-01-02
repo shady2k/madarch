@@ -1,3 +1,5 @@
+import { z } from "zod";
+import { defineOperation } from "@madarch/contract-operations";
 import type { ServiceToken } from "@madarch/plugin-api";
 
 export interface SourceFile {
@@ -6,6 +8,7 @@ export interface SourceFile {
   readonly digest: string;
   readonly bytes: number;
   readonly binary: boolean;
+  readonly tooLarge?: boolean;
 }
 export interface SourceCommit {
   readonly sha: string;
@@ -31,6 +34,8 @@ export interface SourceSelection {
   readonly revision?: string;
   readonly include?: readonly string[];
   readonly exclude?: readonly string[];
+  readonly cachedOnly?: boolean;
+  readonly includeTooLarge?: boolean;
 }
 export interface SourceProvider {
   snapshot(selection: SourceSelection, signal: AbortSignal): Promise<SourceSnapshot>;
@@ -41,6 +46,7 @@ export interface SourceType {
   readonly help?: Readonly<Record<string, string>>;
 }
 export interface SourceInspection {
+  readonly repositoryName?: string;
   readonly title: string;
   readonly branch?: string | null;
   readonly commit?: string;
@@ -53,11 +59,35 @@ export interface SourceConnection {
   readonly type: string;
   readonly location: string;
   readonly inspection: SourceInspection;
+  readonly branch?: string;
 }
+const storedConnectionShape = z.object({
+  id: z.string(),
+  type: z.string(),
+  location: z.string(),
+  branch: z.string().optional(),
+  inspection: z.object({
+    repositoryName: z.string().optional(),
+    title: z.string(),
+    branch: z.string().nullable().optional(),
+    commit: z.string().optional(),
+    url: z.string().nullable().optional(),
+    redirectType: z.string().optional(),
+    alternatives: z.array(z.string()).optional(),
+  }),
+});
+/** Validate persisted records without stripping fields owned by the connector. */
+export const storedSourceConnection = z.custom<SourceConnection>(
+  (value) => storedConnectionShape.safeParse(value).success,
+);
+export const storedSourceConnectionId = storedConnectionShape.pick({ id: true });
+export const storedSourceConnectionKey = storedConnectionShape.pick({ id: true, type: true });
 export interface SourceConnector extends SourceProvider {
   readonly type: SourceType;
   readonly supportsRevision?: boolean;
-  inspect(location: string, cache: string, signal: AbortSignal): Promise<SourceInspection>;
+  readonly supportsRemote?: boolean;
+  previewLocal?(location: string, signal: AbortSignal): Promise<SourceInspection>;
+  inspect(location: string, cache: string, signal: AbortSignal, branch?: string): Promise<SourceInspection>;
   snapshotAt(location: string, cache: string, selection: SourceSelection, signal: AbortSignal): Promise<SourceSnapshot>;
   remove(cache: string): Promise<void>;
 }
@@ -81,33 +111,59 @@ export function includesSourcePath(path: string, selection: SourceSelection): bo
   return !selection.include?.length || selection.include.some((pattern) => matches(path, pattern));
 }
 
-function sourceKind(data: Record<string, unknown>, root: string | undefined) {
-  const kind = data.kind ?? "git-repo";
+function sourceKind(data: object, root: string | undefined) {
+  const kind = ("kind" in data ? data.kind : undefined) ?? "git-repo";
   if (kind !== "git-repo" && kind !== "directory") throw new Error("Invalid source.kind");
   if (root && (kind !== "git-repo" || ["path", "commitSha", "repository"].some((key) => key in data)))
     throw new Error("Invalid source: expected Git revision and optional include/exclude filters");
   return kind;
 }
+function sourceString(raw: object, field: "revision" | "commitSha" | "repository" | "path") {
+  const fields = {
+    revision: () => ("revision" in raw ? raw.revision : undefined),
+    commitSha: () => ("commitSha" in raw ? raw.commitSha : undefined),
+    repository: () => ("repository" in raw ? raw.repository : undefined),
+    path: () => ("path" in raw ? raw.path : undefined),
+  };
+  const value = fields[field]();
+  if (value === undefined) return undefined;
+  if (typeof value !== "string" || !value.trim()) throw new Error(`Invalid ${field}`);
+  return value.trim();
+}
+function sourceList(raw: object, field: "include" | "exclude") {
+  const value =
+    field === "include" ? ("include" in raw ? raw.include : undefined) : "exclude" in raw ? raw.exclude : undefined;
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new Error(`Invalid ${field}`);
+  return value.map((item) => {
+    if (typeof item !== "string" || !item.trim()) throw new Error(`Invalid ${field}`);
+    return item.trim();
+  });
+}
 export function sourceInput(
   raw: unknown,
   root: string | undefined,
-  stringValue: (value: unknown, field: string) => string,
-  listValue: (value: unknown, field: string) => string[],
 ): SourceSelection & { kind: "git-repo" | "directory"; path: string; commitSha?: string; repository?: string } {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Error("Invalid source");
-  const data = raw as Record<string, unknown>;
-  const kind = sourceKind(data, root);
-  const strings = Object.fromEntries(
-    ["revision", "commitSha", "repository"].flatMap((field) =>
-      data[field] === undefined ? [] : [[field, stringValue(data[field], field)]],
-    ),
-  );
-  const lists = Object.fromEntries(
-    ["include", "exclude"].flatMap((field) =>
-      data[field] === undefined ? [] : [[field, listValue(data[field], field)]],
-    ),
-  );
-  return { kind, path: root ?? stringValue(data.path, "path"), ...strings, ...lists };
+  const kind = sourceKind(raw, root);
+  return { kind, ...sourceSelection(raw, root) };
+}
+function sourceSelection(raw: object, root: string | undefined) {
+  const revision = sourceString(raw, "revision");
+  const commitSha = sourceString(raw, "commitSha");
+  const repository = sourceString(raw, "repository");
+  const include = sourceList(raw, "include");
+  const exclude = sourceList(raw, "exclude");
+  const path = root ?? sourceString(raw, "path");
+  if (path === undefined) throw new Error("Invalid path");
+  return {
+    path,
+    ...(revision === undefined ? {} : { revision }),
+    ...(commitSha === undefined ? {} : { commitSha }),
+    ...(repository === undefined ? {} : { repository }),
+    ...(include === undefined ? {} : { include }),
+    ...(exclude === undefined ? {} : { exclude }),
+  };
 }
 
 export function sourcePathForConsumer(path: string, consumer: string): boolean {
@@ -120,15 +176,22 @@ export function sourcePathForConsumer(path: string, consumer: string): boolean {
   );
 }
 
-export function sourceLineRange(start: unknown, end: unknown): number[] | undefined {
-  if (typeof start !== "number" || typeof end !== "number") return undefined;
+export function sourceLineRange(start: number | undefined, end: number | undefined): number[] | undefined {
+  if (start === undefined || end === undefined) return undefined;
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 1 || end < start || end - start >= 200)
     return undefined;
   return Array.from({ length: end - start + 1 }, (_, i) => start + i);
 }
-export function evidenceLines(note: unknown, start: unknown, end: unknown): number[] | undefined {
+export function evidenceLines(
+  note: string | undefined,
+  start: number | undefined,
+  end: number | undefined,
+): number[] | undefined {
   if (typeof note !== "string" || !/^\d+(?:[-–]\d+)?(?:,\s*\d+(?:[-–]\d+)?)*$/.test(note))
-    return sourceLineRange(start, end);
+    return sourceLineRange(typeof start === "number" ? start : undefined, typeof end === "number" ? end : undefined);
+  return sparseEvidenceLines(note);
+}
+function sparseEvidenceLines(note: string): number[] | undefined {
   const lines = new Set<number>();
   for (const part of note.split(",")) {
     const [first, last = first] = part.split(/[-–]/).map(Number);
@@ -139,3 +202,45 @@ export function evidenceLines(note: unknown, start: unknown, end: unknown): numb
   }
   return [...lines].sort((a, b) => a - b);
 }
+
+export interface SourceExcerptInput {
+  readonly path: string;
+  readonly commitSha: string;
+  readonly sourceId: string;
+  readonly statementId: string;
+  readonly lines?: readonly number[];
+}
+
+export const sourceExcerptOperation = defineOperation<SourceExcerptInput, string>("source.excerpt", (raw) =>
+  raw !== null && typeof raw === "object" && "content" in raw && typeof raw.content === "string" ? raw.content : "",
+);
+
+export interface FileSourceReadInput {
+  readonly id: string;
+  readonly lineStart: number;
+  readonly lineEnd?: number;
+  readonly columnStart?: number;
+}
+
+const fileSourceReply = z.object({
+  status: z.enum(["found", "missing", "binary", "too_large"]),
+  id: z.string().optional(),
+  path: z.string().optional(),
+  language: z.string().nullable().optional(),
+  bytes: z.number().optional(),
+  limitBytes: z.number().optional(),
+  commitSha: z.string().optional(),
+  digest: z.string().optional(),
+  reason: z.string().optional(),
+  lineStart: z.number().optional(),
+  lineEnd: z.number().nullable().optional(),
+  totalLines: z.number().optional(),
+  text: z.string().optional(),
+  truncated: z.boolean().optional(),
+  continuation: z.object({ lineStart: z.number(), columnStart: z.number().optional() }).optional(),
+});
+export type FileSourceResponse = z.infer<typeof fileSourceReply>;
+export const fileSourceReadOperation = defineOperation<FileSourceReadInput, FileSourceResponse>(
+  "file-source.read",
+  (raw) => fileSourceReply.safeParse(raw).data ?? { status: "missing" },
+);

@@ -1,8 +1,25 @@
+import { z } from "zod";
+import { type JsonValue } from "@madarch/contract-object";
+import { createHash } from "node:crypto";
+import { archifyBridgeScript } from "./activation-bridge.ts";
 import type { Plugin } from "@madarch/plugin-api";
 import { archifyRenderer } from "@madarch/contract-renderer";
 import type { RenderInput, RenderOutput, Renderer, RendererMetadata } from "@madarch/contract-renderer";
 import { buildArchitectureDocument, buildErdDocument } from "./document.ts";
-import { renderArchifyDocument } from "./engine.ts";
+import { isArchifyJsonObject, renderArchifyDocument } from "./engine.ts";
+import { uiPlugin, type UiToken } from "@madarch/contract-ui";
+
+export const archifyBridgeHash = createHash("sha256").update(archifyBridgeScript).digest("base64");
+
+export const archifyUi: UiToken = { name: "ui.renderer.archify", version: "1.0.0" };
+export function createArchifyUi() {
+  return uiPlugin(archifyUi, {
+    slot: "renderer",
+    version: "1.0.0",
+    entry: new URL("./browser.ts", import.meta.url).pathname,
+    formats: ["archify", "archify-erd"],
+  });
+}
 
 const METADATA: RendererMetadata = Object.freeze({
   id: "archify",
@@ -21,15 +38,24 @@ function errorOutput(surface: "card" | "markdown", source: string, code: string,
   });
 }
 
-function parseJsonDocument(raw: string): Record<string, unknown> {
-  const parsed: unknown = JSON.parse(raw);
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+const jsonDocumentObject = z.custom<object>(
+  (value) => typeof value === "object" && value !== null && !Array.isArray(value),
+);
+
+function parseJsonDocument(raw: string): Readonly<Record<string, JsonValue>> {
+  const result = jsonDocumentObject.safeParse(JSON.parse(raw));
+  if (!result.success) {
     throw new Error("Archify JSON source must be an object");
   }
-  return parsed as Record<string, unknown>;
+  const parsed = result.data;
+  if (!isArchifyJsonObject(parsed)) throw new Error("Archify document must be a JSON object");
+  return parsed;
 }
 
-function resolveDocument(input: RenderInput): { readonly document: Record<string, unknown>; readonly source: string } {
+function resolveDocument(input: RenderInput): {
+  readonly document: Readonly<Record<string, JsonValue>>;
+  readonly source: string;
+} {
   if (typeof input.source === "string") return { document: parseJsonDocument(input.source), source: input.source };
   if (input.erd) {
     const doc = buildErdDocument(input.erd, input.language);

@@ -1,5 +1,5 @@
 import type { ReactElement } from "react";
-import type { UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
+import type { JsonValue, UiComponentContext, UiReactComponentProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 import { normalizeKind, parseRows, resolveMax, strProp } from "./parse.ts";
 import { ChartBody } from "./rows.tsx";
@@ -25,11 +25,11 @@ export default function ChartsComponent({ context, props }: UiReactComponentProp
   const special = SPECIAL[kind];
   if (special) return special(context, input);
   const title = strProp(input, "title", t("chart"));
-  const rows = parseRows(input.rows ?? input.items ?? context.data);
+  const rows = parseRows((input.rows ?? input.items ?? context.data) as JsonValue | undefined);
   return (
     <ChartShell>
       {rows.length ? (
-        <ChartBody kind={kind} title={title} rows={rows} max={resolveMax(input.max, rows)} />
+        <ChartBody kind={kind} title={title} rows={rows} max={resolveMax(input.max as JsonValue | undefined, rows)} />
       ) : (
         <ChartEmpty title={title} note={t("no-chart-data-available")} />
       )}

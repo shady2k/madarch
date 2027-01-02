@@ -1,8 +1,13 @@
-import { PublicOperationError } from "@madarch/contract-operations";
+import {
+  attachCallerValidationIssues,
+  PublicOperationError,
+  readCallerValidationIssues,
+  readOperationValidationIssues,
+} from "@madarch/contract-operations";
 import type { Actor, Via } from "@madarch/contract-audit";
 import { awaitWithSignal } from "@madarch/operation-scope";
-import type { OperationScope, Operations, Principal } from "@madarch/contract-operations";
-import type { OperationTable } from "./registry.ts";
+import type { OperationScope, OperationSpec, Operations, Principal } from "@madarch/contract-operations";
+import type { CompiledOperation, OperationTable } from "./registry.ts";
 export interface HostAccess {
   readonly principal: Principal;
   readonly workspaceId: string;
@@ -12,7 +17,7 @@ export interface HostAccess {
   readonly actor?: Actor | undefined;
   readonly via?: Via | undefined;
   readonly issuedBy?: string | undefined;
-  readonly opaque: unknown;
+
   readonly signal: AbortSignal;
 }
 type AccessChange = { readonly workspaceId?: string; readonly principalId?: string };
@@ -72,17 +77,25 @@ export const watchScope = (watcher: { signal: AbortSignal }, scope?: { onRevoked
   else watcher.signal.addEventListener("abort", scope.onRevoked, { once: true });
 };
 export async function parseInput(
-  parse: (i: unknown) => unknown,
-  input: unknown,
+  parse: CompiledOperation["parse"],
+  input: Parameters<OperationSpec["handler"]>[0],
   sig: AbortSignal,
   check: () => void,
-  assertInput?: (input: unknown) => void,
+  assertInput?: (input: Parameters<CompiledOperation["parse"]>[0]) => void,
 ) {
   try {
     assertInput?.(input);
     return await awaitWithSignal(parse(input), sig);
-  } catch {
+  } catch (error) {
     check();
+    const issues = readOperationValidationIssues(error);
+    if (issues) {
+      const summary = [...new Set(issues.map((issue) => issue.message))].join("; ");
+      const publicError = new PublicOperationError("validation", `Invalid input: ${summary}`, issues);
+      const callerIssues = readCallerValidationIssues(error);
+      if (callerIssues) attachCallerValidationIssues(publicError, callerIssues);
+      throw publicError;
+    }
     throw new PublicOperationError("validation", ERR_INVALID_INPUT);
   }
 }

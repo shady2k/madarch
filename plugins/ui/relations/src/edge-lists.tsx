@@ -17,7 +17,7 @@ interface EdgeListsProps {
   readonly canUnlink?: boolean;
   readonly onUnlink?: (edge: EdgeRecord) => void;
   readonly unlinkLabel?: string;
-  readonly presentation?: unknown;
+  readonly presentation?: object;
   readonly bindings?: RelationsBindings;
 }
 

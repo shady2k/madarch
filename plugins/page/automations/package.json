@@ -7,12 +7,25 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
+    "@madarch/contract-fill": "workspace:*",
+    "@madarch/contract-graph": "workspace:*",
     "@madarch/contract-i18n": "workspace:*",
-    "@madarch/plugin-api": "workspace:*",
     "@madarch/contract-ui": "workspace:*",
+    "@madarch/contract-workspace-state": "workspace:*",
+    "@madarch/plugin-api": "workspace:*",
     "react": "19.3.0"
   },
   "madarch": {
-    "id": "page.automations"
+    "id": "page.automations",
+    "locales": {
+      "ru": {
+        "title": "Автоматизации",
+        "description": "Страница приложения «Автоматизации»."
+      },
+      "en": {
+        "title": "Automations",
+        "description": "Application page for automations."
+      }
+    }
   }
 }

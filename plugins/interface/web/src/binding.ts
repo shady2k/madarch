@@ -1,15 +1,16 @@
+import { z } from "zod";
 import { t } from "./messages.ts";
 import type { OperationDescriptor } from "@madarch/contract-operations";
-import { record, type UiComponentContext, type UiDataBinding } from "@madarch/contract-ui";
+import { jsonObject, type JsonValue, type UiComponentContext, type UiDataBinding } from "@madarch/contract-ui";
 
 const UNSAFE_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
-export function selectPath(value: unknown, path?: string): unknown {
+export function selectPath(value: JsonValue | undefined, path?: string): JsonValue | undefined {
   if (!path) return value;
-  let current: unknown = value;
+  let current = value;
   for (const part of path.split(".")) {
     if (!part || UNSAFE_KEYS.has(part)) return undefined;
-    const obj = record(current);
+    const obj = jsonObject(current);
     if (!obj || !Object.hasOwn(obj, part)) return undefined;
     current = obj[part];
   }
@@ -21,13 +22,15 @@ export async function resolveBinding(
   operations: readonly OperationDescriptor[],
   invoke: UiComponentContext["invoke"],
   signal: AbortSignal,
-): Promise<{ readonly data?: unknown; readonly error?: string }> {
+): Promise<{ readonly data?: JsonValue; readonly error?: string }> {
   if (!operations.some((op) => op.name === binding.operation)) {
     return { error: t("component-data-unavailable") };
   }
   try {
     const raw = await invoke(binding.operation, binding.input ?? {}, signal);
-    return { data: selectPath(raw, binding.select) };
+    const parsed = z.json().safeParse(raw);
+    const data = parsed.success ? selectPath(parsed.data, binding.select) : undefined;
+    return data === undefined ? {} : { data };
   } catch {
     return { error: t("component-data-unavailable") };
   }

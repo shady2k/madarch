@@ -1,3 +1,6 @@
+import type { GraphRow } from "../packages/contracts/graph/src/index.ts";
+import { captureFixtureUi } from "../test-support/ui-fixture-component.ts";
+import PageLoadingPlugin from "../plugins/ui/page-loading/src/browser.tsx";
 import "./dom.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -22,21 +25,23 @@ import PageHeaderPlugin from "../plugins/ui/page-header/src/browser.tsx";
 import SheetPlugin from "../plugins/ui/sheet/src/browser.tsx";
 import DropdownMenuPlugin from "../plugins/ui/dropdown-menu/src/browser.tsx";
 import TooltipPlugin from "../plugins/ui/tooltip/src/browser.tsx";
-import SkeletonPlugin from "../plugins/ui/skeleton/src/browser.tsx";
 import TextareaPlugin from "../plugins/ui/textarea/src/browser.tsx";
 import glossaryEn from "../plugins/entity/glossary-term/locales/en.json";
 import glossaryRu from "../plugins/entity/glossary-term/locales/ru.json";
 import taskEn from "../plugins/entity/task/locales/en.json";
 import taskRu from "../plugins/entity/task/locales/ru.json";
 import CatalogView from "../plugins/page/catalog/src/browser.tsx";
-import { createCatalog } from "../plugins/page/catalog/src/index.ts";
-import { createSettings } from "../plugins/page/settings/src/index.ts";
+import CollectionPagePlugin from "../plugins/ui/collection-page/src/browser.tsx";
+import CollectionTools from "../plugins/ui/collection-tools/src/browser.tsx";
+import CollectionActions from "../plugins/ui/collection-actions/src/browser.tsx";
+import CollectionMessage from "../plugins/ui/collection-message/src/browser.tsx";
+import TypeCatalogPlugin from "../plugins/ui/type-catalog/src/browser.tsx";
+import { createCatalog, catalogUi } from "../plugins/page/catalog/src/index.ts";
+import { createSettings, settingsUi } from "../plugins/page/settings/src/index.ts";
 import { SharedReact } from "./ui-platform-widgets.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const { createRoot } = __modules["react-dom/client"] as {
-  readonly createRoot: (el: Element) => { render(node: unknown): void; unmount(): void };
-};
+const { createRoot } = __modules["react-dom/client"] as typeof import("react-dom/client");
 const LOCALES = { task: { en: taskEn, ru: taskRu }, "glossary-term": { en: glossaryEn, ru: glossaryRu } } as const;
 const col = (space: string, label: string, owner: keyof typeof LOCALES) => ({
   space,
@@ -75,14 +80,19 @@ const WIDGETS = Object.entries({
   "ui.dropdown-menu": DropdownMenuPlugin,
   "ui.tooltip": TooltipPlugin,
   "ui.page-header": PageHeaderPlugin,
-  "ui.skeleton": SkeletonPlugin,
+  "ui.page-loading": PageLoadingPlugin,
   "ui.form": FormPlugin,
   "ui.field-label": FormPlugin,
   "ui.textarea": TextareaPlugin,
   "ui.alert": AlertPlugin,
+  "ui.collection-page": CollectionPagePlugin,
+  "ui.collection-tools": CollectionTools,
+  "ui.collection-actions": CollectionActions,
+  "ui.collection-message": CollectionMessage,
+  "ui.type-catalog": TypeCatalogPlugin,
   "page.catalog": CatalogView,
 });
-const REPLIES: Readonly<Record<string, unknown>> = {
+const REPLIES: Readonly<Record<string, GraphRow>> = {
   "graph.counts": { "task.list": 18, "glossary-term.list": 5 },
   "glossary-term.schema": {
     fields: ["identifier", "name", "definition", "status"],
@@ -129,15 +139,11 @@ function makeI18n(initial: "ru" | "en"): Localization {
 }
 
 function collectPages(): readonly UiPageDefinition[] {
-  return [createCatalog(), createSettings()].flatMap((plugin) => {
-    let rows: readonly { slot: string; page?: UiPageDefinition }[] = [];
-    void plugin.setup({
-      provide: (_t: unknown, v: unknown) => {
-        rows = v as typeof rows;
-      },
-    } as never);
-    return rows.flatMap((item) => (item.slot === "page" && item.page ? [item.page] : []));
-  });
+  const modules = [
+    ...captureFixtureUi(createCatalog(), catalogUi.name),
+    ...captureFixtureUi(createSettings(), settingsUi.name),
+  ];
+  return modules.flatMap((item) => (item.slot === "page" ? [item.page] : []));
 }
 
 function makeSlots() {

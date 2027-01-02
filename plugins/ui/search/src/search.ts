@@ -1,5 +1,13 @@
 import { messages } from "@madarch/contract-i18n";
-import { hashHref, record, text, type UiComponentContext, type UiSearchProps } from "@madarch/contract-ui";
+import {
+  hashHref,
+  jsonObject,
+  text,
+  type UiComponentContext,
+  type UiSearchProps,
+  type JsonObject,
+  type JsonValue,
+} from "@madarch/contract-ui";
 import { label as tKey } from "./messages.ts";
 
 type CollectionMeta = NonNullable<UiComponentContext["operations"][number]["collection"]>;
@@ -20,12 +28,36 @@ export interface SearchHit {
 const ENTITY_GROUP: HitGroupMeta = { kind: "entity", groupKey: "entities", labelKey: "entities" };
 const GLOSSARY_GROUP: HitGroupMeta = { kind: "glossary", groupKey: "glossary", labelKey: "glossary" };
 
-function asArray(value: unknown): unknown[] {
-  const items: unknown = record(value)?.items ?? value;
-  return Array.isArray(items) ? items : [];
+function normalizeJson(value: unknown): JsonValue | undefined {
+  if (value === null || typeof value === "string" || typeof value === "number" || typeof value === "boolean")
+    return value;
+  if (Array.isArray(value)) return normalizeArray(value);
+  return typeof value === "object" ? normalizeObject(value) : undefined;
+}
+function normalizeArray(value: readonly unknown[]): JsonValue[] {
+  const values: JsonValue[] = [];
+  for (const item of value) {
+    const normalized = normalizeJson(item);
+    if (normalized !== undefined) values.push(normalized);
+  }
+  return values;
+}
+function normalizeObject(value: object): JsonObject {
+  const out: Record<string, JsonValue> = {};
+  for (const [key, item] of Object.entries(value)) {
+    const normalized = normalizeJson(item);
+    if (normalized !== undefined) out[key] = normalized;
+  }
+  return out;
 }
 
-function pickStr(item: Record<string, unknown>, keys: readonly string[]): string {
+function asArray(value: unknown): JsonValue[] {
+  const normalized = normalizeJson(value);
+  const items = normalized === undefined ? undefined : (jsonObject(normalized)?.items ?? normalized);
+  return Array.isArray(items) ? normalizeArray(items) : [];
+}
+
+function pickStr(item: JsonObject, keys: readonly string[]): string {
   for (const key of keys) {
     const val = item[key];
     if (typeof val === "string" && val.trim()) return val.trim();
@@ -37,7 +69,7 @@ const uniqueKeys = (keys: readonly (string | undefined)[]): string[] => [
   ...new Set(keys.filter((key): key is string => Boolean(key))),
 ];
 
-function pickHitId(row: Record<string, unknown>, idField?: string): string | undefined {
+function pickHitId(row: JsonObject, idField?: string): string | undefined {
   if (idField && typeof row[idField] === "string") return row[idField];
   return typeof row.id === "string" ? row.id : undefined;
 }
@@ -74,9 +106,14 @@ function hitMeta(meta?: CollectionMeta) {
   };
 }
 
-function toHit(raw: unknown, group: HitGroupMeta, operation: string | undefined, meta?: CollectionMeta): SearchHit {
+function toHit(
+  raw: JsonValue | undefined,
+  group: HitGroupMeta,
+  operation: string | undefined,
+  meta?: CollectionMeta,
+): SearchHit {
   const opProp = operation ? { operation } : {};
-  const row = record(raw);
+  const row = jsonObject(raw);
   if (!row) {
     const label = text(raw);
     return { ...group, title: label, snippet: "", haystack: label.toLowerCase(), ...opProp };
@@ -111,7 +148,8 @@ export function hitsFromData(
 ): SearchHit[] {
   const op = glossaryOp ? operations?.find((item) => item.name === glossaryOp) : undefined;
   const gGroup = glossaryGroupFor(glossaryOp, collections);
-  const obj = record(data);
+  const normalized = normalizeJson(data);
+  const obj = normalized === undefined ? undefined : jsonObject(normalized);
   if (obj && (Array.isArray(obj.entities) || Array.isArray(obj.glossary))) {
     return [
       ...asArray(obj.entities).map((item) => toHit(item, ENTITY_GROUP, undefined)),
@@ -131,6 +169,24 @@ function targetOperations(ctx: UiComponentContext): UiComponentContext["operatio
   return ctx.operations.filter((op) => Boolean(op.collection));
 }
 
+function typeHit(ctx: UiComponentContext, op: UiComponentContext["operations"][number]): SearchHit[] {
+  if (!op.collection) return [];
+  const typeKey = op.entityType ?? op.name.replace(/\.list$/, "");
+  const title = groupLabel({ labelKey: "menu", operation: op.name }, ctx.operations);
+  const label = title === "menu" ? op.collection.label : title;
+  return [
+    {
+      ...ENTITY_GROUP,
+      groupKey: "entity-types",
+      labelKey: "entity-types",
+      title: label,
+      snippet: "",
+      haystack: `${label} ${op.name}`.toLowerCase(),
+      href: `${hashHref("catalog")}?${new URLSearchParams({ q: typeKey })}`,
+    },
+  ];
+}
+
 export async function loadHitsFromOperations(
   ctx: UiComponentContext,
   signal: AbortSignal,
@@ -140,7 +196,9 @@ export async function loadHitsFromOperations(
   const results = await Promise.all(
     ops.map(async (op) => {
       try {
-        const res = await ctx.invoke(op.name, {}, signal);
+        const res = op.entityType
+          ? await ctx.invoke("graph.search", { type: op.entityType, offset: 0 }, signal)
+          : await ctx.invoke(op.name, {}, signal);
         const group = resolveGroup(op.name, raw);
         return asArray(res).map((item) => toHit(item, group, op.name, op.collection));
       } catch {
@@ -148,25 +206,7 @@ export async function loadHitsFromOperations(
       }
     }),
   );
-  const types =
-    raw.shellSearch === false
-      ? []
-      : ops.flatMap((op): SearchHit[] => {
-          if (!op.collection || !op.name.endsWith(".list")) return [];
-          const title = groupLabel({ labelKey: "menu", operation: op.name }, ctx.operations);
-          const label = title === "menu" ? op.collection.label : title;
-          return [
-            {
-              ...ENTITY_GROUP,
-              groupKey: "entity-types",
-              labelKey: "entity-types",
-              title: label,
-              snippet: "",
-              haystack: `${label} ${op.name}`.toLowerCase(),
-              href: `${hashHref("catalog")}?${new URLSearchParams({ q: op.name.slice(0, -5) })}`,
-            },
-          ];
-        });
+  const types = raw.shellSearch === false ? [] : ops.flatMap((op) => typeHit(ctx, op));
   return [...types, ...results.flat()];
 }
 

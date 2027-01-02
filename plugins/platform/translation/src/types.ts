@@ -1,3 +1,4 @@
+import type { GraphRow } from "@madarch/contract-graph";
 import type { ServiceToken } from "@madarch/plugin-api";
 import type { RunPrincipal } from "@madarch/contract-ai";
 import type { GraphCallContext, OperationCatalog } from "./call.ts";
@@ -115,7 +116,7 @@ export interface ResolvedRecord {
   readonly targetLang: LocaleTag;
   readonly sourceVersion: number;
   readonly status?: "fresh" | "stale" | "source";
-  readonly fields: Readonly<Record<string, unknown>>;
+  readonly fields: GraphRow;
   readonly translations: Readonly<Record<string, FieldTranslation>>;
   readonly staleFields: readonly string[];
 }

@@ -18,6 +18,7 @@ const provider: Plugin = {
       operations: names.map<OperationSpec>((name) => ({
         name,
         description: name,
+        locales: { en: { title: `Operation ${name}` }, ru: { title: `Операция ${name}` } },
         scope: "workspace",
         permission: "demo.read",
         mode: "read",
@@ -34,7 +35,6 @@ const access = {
   workspaceId: "workspace",
   revision: "1",
   permissions: ["demo.read"],
-  opaque: undefined,
   signal: new AbortController().signal,
 };
 

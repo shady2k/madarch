@@ -9,7 +9,8 @@ import {
 } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
-const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
+const str = (value: string | undefined): string | undefined =>
+  typeof value === "string" && value.trim() ? value : undefined;
 
 function commandOf(raw: UiActionBindingProps): string | undefined {
   return str(raw.command) ?? str(raw.operation);
@@ -22,7 +23,7 @@ function isAvailable(context: UiComponentContext, raw: UiActionBindingProps): bo
   return context.operations.some((operation) => operation.name === command);
 }
 
-function boundClick(context: UiComponentContext, raw: UiActionBindingProps): ((event: unknown) => void) | undefined {
+function boundClick(context: UiComponentContext, raw: UiActionBindingProps): UiActionBindingProps["onClick"] {
   const command = commandOf(raw);
   if (!command && !raw.onClick) return undefined;
   return (event) => {
@@ -77,7 +78,7 @@ function buttonProps(raw: UiActionBindingProps) {
 }
 
 function actionContent(raw: UiActionBindingProps): ReactNode {
-  return (raw.children ?? raw.label) as ReactNode;
+  return raw.children ?? raw.label;
 }
 
 function BoundAction({

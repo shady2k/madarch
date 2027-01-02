@@ -1,46 +1,49 @@
 import type { ReactElement } from "react";
 import {
   cn,
+  record,
   type UiBreadcrumbItem,
   type UiBreadcrumbProps,
   type UiReactComponentProps,
   type UiRecordTrailProps,
 } from "@madarch/contract-ui";
 
-const str = (value: unknown): string | undefined => (typeof value === "string" && value.trim() ? value : undefined);
+const str = (value: string | undefined): string | undefined =>
+  typeof value === "string" && value.trim() ? value : undefined;
 
-function stringArray(value: unknown): readonly string[] {
-  if (!Array.isArray(value)) return [];
-  return (value as readonly unknown[]).filter((part): part is string => typeof part === "string");
+function objectItem(item: object): UiBreadcrumbItem | undefined {
+  const label = "label" in item && typeof item.label === "string" ? str(item.label) : undefined;
+  if (!label) return undefined;
+  return { label, ...itemTarget(item) };
 }
 
-function objectItem(raw: object): UiBreadcrumbItem | undefined {
-  const item = raw as Partial<Record<keyof UiBreadcrumbItem, unknown>>;
-  const label = str(item.label);
-  if (!label) return undefined;
-  const href = str(item.href);
-  const path = stringArray(item.path);
-  const onSelect = typeof item.onSelect === "function" ? (item.onSelect as () => void) : undefined;
+function itemPath(item: object): readonly string[] {
+  return "path" in item && Array.isArray(item.path) ? item.path.filter((part) => typeof part === "string") : [];
+}
+
+function itemTarget(item: object): Omit<UiBreadcrumbItem, "label"> {
+  const href = "href" in item && typeof item.href === "string" ? str(item.href) : undefined;
+  const path = itemPath(item);
+  const onSelect =
+    "onSelect" in item && typeof item.onSelect === "function" ? (item.onSelect as () => void) : undefined;
   return {
-    label,
     ...(href ? { href } : {}),
     ...(path.length ? { path } : {}),
     ...(onSelect ? { onSelect } : {}),
   };
 }
 
-function parseItem(raw: unknown): UiBreadcrumbItem | undefined {
-  if (typeof raw === "string") {
-    const label = str(raw);
-    return label ? { label } : undefined;
-  }
-  return raw && typeof raw === "object" ? objectItem(raw) : undefined;
-}
-
 function trailItems(raw: UiRecordTrailProps): readonly UiBreadcrumbItem[] {
   const source = raw.items ?? raw.crumbs ?? raw.trail ?? [];
   return Array.isArray(source)
-    ? source.map(parseItem).filter((item): item is UiBreadcrumbItem => item !== undefined)
+    ? source.flatMap((item) => {
+        if (typeof item === "string") {
+          const label = str(item);
+          return label ? [{ label }] : [];
+        }
+        const row = record(item);
+        return row ? (objectItem(row) ?? []) : [];
+      })
     : [];
 }
 

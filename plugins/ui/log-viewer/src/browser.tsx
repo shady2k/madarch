@@ -30,22 +30,24 @@ const levels = (): readonly UiChoiceMenuOption[] => [
   { value: "error", label: t("error") },
 ];
 
-const LEVEL_SET = new Set<string>(["debug", "info", "warn", "error"]);
-const strOr = (v: unknown, fb: string): string => (typeof v === "string" ? v : fb);
-
-function parseLevel(raw: unknown): LogLevel {
-  return typeof raw === "string" && LEVEL_SET.has(raw) ? (raw as LogLevel) : "info";
+function stringField(row: object, key: "detail" | "id" | "at" | "source" | "level", fallback: string): string {
+  const value = record(row)?.[key];
+  return typeof value === "string" ? value : fallback;
 }
 
-function parseEntry(raw: unknown, idx: number): LogEntry | undefined {
+function parseLevel(level: string): LogLevel {
+  return level === "debug" || level === "warn" || level === "error" ? level : "info";
+}
+
+function parseEntry(raw: object, idx: number): LogEntry | undefined {
   const row = record(raw);
   if (!row || typeof row.message !== "string") return undefined;
-  const detail = strOr(row.detail, "");
+  const detail = stringField(row, "detail", "");
   return {
-    id: strOr(row.id, String(idx)),
-    at: strOr(row.at, ""),
-    level: parseLevel(row.level),
-    source: strOr(row.source, "log"),
+    id: stringField(row, "id", String(idx)),
+    at: stringField(row, "at", ""),
+    level: parseLevel(stringField(row, "level", "info")),
+    source: stringField(row, "source", "log"),
     message: row.message,
     ...(detail ? { detail } : {}),
   };
@@ -53,7 +55,7 @@ function parseEntry(raw: unknown, idx: number): LogEntry | undefined {
 
 function readEntries(context: UiReactComponentProps["context"]): readonly LogEntry[] {
   const data = record(context.data);
-  const raw: unknown = context.props?.entries ?? data?.entries ?? data?.items ?? context.data;
+  const raw = context.props?.entries ?? data?.entries ?? data?.items ?? context.data;
   return Array.isArray(raw) ? raw.map(parseEntry).filter((entry): entry is LogEntry => entry !== undefined) : [];
 }
 

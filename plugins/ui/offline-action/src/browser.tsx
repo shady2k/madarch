@@ -1,11 +1,5 @@
-import { createElement, Fragment, type ReactElement, type ReactNode } from "react";
-import {
-  cn,
-  type UiHtmlProps,
-  type UiOfflineActionProps,
-  type UiReactComponentProps,
-  type UiTooltipProps,
-} from "@madarch/contract-ui";
+import { createElement, Fragment, type ReactElement } from "react";
+import { cn, type UiOfflineActionProps, type UiReactComponentProps, type UiTooltipProps } from "@madarch/contract-ui";
 import { t } from "./messages.ts";
 
 function hintFor(raw: UiOfflineActionProps): string {
@@ -30,7 +24,7 @@ function triggerProps(raw: UiOfflineActionProps, hint: string, fallback: boolean
     "data-offline": "true",
     ...(testId ? { "data-testid": testId } : {}),
     ...(fallback ? { title: raw.title ?? hint } : {}),
-  } as UiHtmlProps & Record<string, unknown>;
+  };
 }
 
 export default function OfflineActionPlugin({
@@ -38,10 +32,10 @@ export default function OfflineActionPlugin({
   props,
 }: UiReactComponentProps<UiOfflineActionProps>): ReactElement {
   const raw = (props ?? context.props ?? {}) as UiOfflineActionProps;
-  if (!raw.offline) return createElement(Fragment, null, raw.children as ReactNode);
+  if (!raw.offline) return createElement(Fragment, null, raw.children);
   const hint = hintFor(raw);
   const Tooltip = tooltipFor(context);
-  if (!Tooltip) return createElement("span", triggerProps(raw, hint, true), raw.children as ReactNode);
-  const trigger = createElement("span", triggerProps(raw, hint, false), raw.children as ReactNode);
+  if (!Tooltip) return createElement("span", triggerProps(raw, hint, true), raw.children);
+  const trigger = createElement("span", triggerProps(raw, hint, false), raw.children);
   return createElement(Tooltip, { content: hint }, trigger);
 }

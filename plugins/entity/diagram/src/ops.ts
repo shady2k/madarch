@@ -1,7 +1,18 @@
-import { unpackCreate, withPage } from "@madarch/entity-runtime";
+import type { GraphRow } from "@madarch/contract-graph";
+import { buildNodeListQuery, readNodePage, readOrderedList, unpackCreate, withPage } from "@madarch/entity-runtime";
 import { locales, t } from "./messages.ts";
-import { createRelationOps, filterRelations } from "@madarch/entity-runtime";
-import type { OperationContext, OperationProvider, OperationSpec } from "@madarch/contract-operations";
+import {
+  createRelationOps,
+  describeCatalogSources,
+  describeSchemaRelations,
+  filterRelations,
+} from "@madarch/entity-runtime";
+import {
+  operationActor,
+  type OperationContext,
+  type OperationProvider,
+  type OperationSpec,
+} from "@madarch/contract-operations";
 import {
   createSchema,
   emptySchema,
@@ -14,22 +25,30 @@ import {
   DIAGRAM_TYPE_RULE,
   buildDiagramSummary,
   createDiagram,
-  filterDiagrams,
+  matchesDiagram,
   patchDiagram,
+  projectDiagram,
   searchDiagrams,
   type DiagramEntity,
   type DiagramListInput,
 } from "./spec.ts";
-import { checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
+import { isEntity, checkedScope, loadByIds, loadSnapshot, safeApply, settle, type EntityRuntime } from "./store.ts";
+const entitySchema = () => ({
+  ...DIAGRAM_TYPE_RULE,
+  directedRelations: describeSchemaRelations(DIAGRAM_TYPE_RULE),
+  catalogSources: describeCatalogSources(DIAGRAM_TYPE_RULE.sources),
+});
 function schemaOp(): OperationSpec {
   return {
     name: "diagram.schema",
+    entityType: "diagram",
     description: "Return diagram entity type descriptor, allowed fields, enums, and relation rules",
     locales: { en: { title: "Diagram schema" }, ru: { title: "Схема диаграммы" } },
     permission: "diagram.read",
     inputSchema: emptySchema,
     mode: "read",
-    handler: () => Promise.resolve(DIAGRAM_TYPE_RULE),
+    entitySchema,
+    handler: () => Promise.resolve(entitySchema()),
   };
 }
 function getOp(rt: EntityRuntime): OperationSpec {
@@ -46,12 +65,36 @@ function getOp(rt: EntityRuntime): OperationSpec {
       if (!entity) return null;
       const { snapshot } = await loadSnapshot<DiagramEntity>(rt, ctx, "diagram", { edgeEndpointId: id });
       return {
-        entity,
+        entity: projectDiagram(entity),
         outgoing: filterRelations(snapshot, { entityId: id, direction: "out", includeInactive: false }),
         incoming: filterRelations(snapshot, { entityId: id, direction: "in", includeInactive: false }),
       };
     },
   };
+}
+async function listEntities(rt: EntityRuntime, raw: Partial<DiagramListInput>, ctx: OperationContext) {
+  const input = withPage(raw);
+  const access = checkedScope(rt, ctx);
+  const types = ctx.principal.types;
+  if (types && !types.includes("*") && !types.includes("diagram")) return { items: [], total: 0 };
+  if (rt.backend.queryNodes && input.tag === undefined) {
+    const extraFilter =
+      input.format !== undefined ? { op: "eq" as const, field: "format", value: input.format } : undefined;
+    const query = buildNodeListQuery("diagram", input, extraFilter);
+    const result = await readNodePage<DiagramEntity>(rt.backend, access, query);
+    rt.assertActive();
+    return result;
+  }
+  const result = await readOrderedList(
+    rt.backend,
+    access,
+    { nodeType: "diagram", limit: rt.pageSize },
+    rt.maxPages,
+    input,
+    (node) => (isEntity<DiagramEntity>(node, "diagram") && matchesDiagram(node, input) ? node : undefined),
+  );
+  rt.assertActive();
+  return result;
 }
 function listOp(rt: EntityRuntime): OperationSpec {
   return {
@@ -65,7 +108,6 @@ function listOp(rt: EntityRuntime): OperationSpec {
       enumFields: ["format"],
       schemaOperation: "diagram.schema",
       titleField: "title",
-      idPrefix: DIAGRAM_TYPE_RULE.createIdPrefix,
       summaryField: "summary",
       locales,
       space: t("space"),
@@ -82,11 +124,7 @@ function listOp(rt: EntityRuntime): OperationSpec {
       },
       fields: { description: "markdown", content: "mermaid" },
     },
-    handler: async (raw, ctx) =>
-      filterDiagrams(
-        (await loadSnapshot<DiagramEntity>(rt, ctx, "diagram", true)).snapshot,
-        withPage(raw as Partial<DiagramListInput>),
-      ),
+    handler: (raw, ctx) => listEntities(rt, raw as Partial<DiagramListInput>, ctx),
   };
 }
 function searchOp(rt: EntityRuntime): OperationSpec {
@@ -125,7 +163,7 @@ function createOp(rt: EntityRuntime): OperationSpec {
     handler: async (raw, ctx) => {
       const input = unpackCreate(raw);
       checkedScope(rt, ctx);
-      const entity = createDiagram(input.data, input.id, ctx.principal.id, rt.now());
+      const entity = createDiagram(input.data, input.id, operationActor(ctx), rt.now());
       const { scope, signal, snapshot } = await loadByIds<DiagramEntity>(rt, ctx, "diagram", [`node:${entity.id}`]);
       if (snapshot.nodeIds.has(entity.id)) throw new Error(`Entity already exists: ${entity.id}`);
       const res = await safeApply(rt.backend, scope, input.requestId, [{ kind: "node", value: entity }], signal);
@@ -146,7 +184,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
         requestId: string;
         id: string;
         expectedVersion?: number;
-        patch: Readonly<Record<string, unknown>>;
+        patch: GraphRow;
       };
       const { scope, signal, snapshot } = await loadByIds<DiagramEntity>(rt, ctx, "diagram", [`node:${input.id}`]);
       const existing = snapshot.entities.get(input.id);
@@ -156,7 +194,7 @@ function updateOp(rt: EntityRuntime): OperationSpec {
       if (condition?.observedVersion !== expectedVersion)
         return safeApply(rt.backend, scope, requestId, [], signal, condition);
       if (!existing) throw new Error(`Diagram not found: ${id}`);
-      const entity = patchDiagram(existing, patch, ctx.principal.id, rt.now());
+      const entity = patchDiagram(existing, patch, operationActor(ctx), rt.now());
       const res = await safeApply(rt.backend, scope, requestId, [{ kind: "node", value: entity }], signal, condition);
       return condition ? res : settle(res.outcome, { entity });
     },
@@ -182,7 +220,11 @@ export function buildProvider(rt: EntityRuntime): OperationProvider {
     summaryOp(rt),
     createOp(rt),
     updateOp(rt),
-    ...createRelationOps(runtime, DIAGRAM_TYPE_RULE, { edgeId: (r, f, t) => `${r}:${f}:${t}`, deletable: true }),
+    ...createRelationOps(runtime, DIAGRAM_TYPE_RULE, {
+      locales,
+      edgeId: (r, f, t) => `${r}:${f}:${t}`,
+      deletable: true,
+    }),
   ];
   return Object.freeze({
     owner: "diagram",

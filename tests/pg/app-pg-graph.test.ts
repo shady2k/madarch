@@ -1,3 +1,4 @@
+import { type GraphValue } from "../../packages/contracts/graph/src/index.ts";
 import { spawnSync } from "node:child_process";
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -30,7 +31,7 @@ void test(
         async ({ post }) => {
           const res = await post("graph.read", {});
           assert.equal(res.status, 200);
-          const data = (await res.json()) as { value: { items: { id: string; fact: unknown }[] } };
+          const data = (await res.json()) as { value: { items: { id: string; fact: GraphValue }[] } };
           assert.deepEqual(
             data.value.items.map(({ id, fact }) => ({ id, fact })),
             [{ id: "saved", fact: { ok: true } }],

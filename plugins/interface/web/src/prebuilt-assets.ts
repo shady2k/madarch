@@ -42,6 +42,8 @@ export function nativeEntryPath(entry: string): string {
     return entry;
   }
 }
+export const EMPTY_PAGE_SOURCE = "export default undefined;\n";
+export const EMPTY_PAGE_HASH = contentHash(EMPTY_PAGE_SOURCE);
 export const jsBlob = (code: string): Blob => new Blob([code], { type: "text/javascript; charset=utf-8" });
 export function uiModuleId(mod: UiModule): string {
   if (mod.slot === "object-extension") return mod.extensionId;
@@ -78,7 +80,7 @@ export function flattenSlotEntries(
   assertUniqueComponents(out.map((item) => item.module));
   return uniqueExtensions(out);
 }
-type Hasher = { update(data: string): unknown };
+type Hasher = { update(data: string): void };
 function hashThemeParts(hasher: Hasher, mod: Extract<UiModule, { readonly slot: "theme" }>): void {
   hasher.update(mod.css ?? "");
   for (const [k, v] of Object.entries(mod.stylesheets ?? {}).sort(([a], [b]) => a.localeCompare(b)))

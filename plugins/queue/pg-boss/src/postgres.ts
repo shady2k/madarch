@@ -1,7 +1,7 @@
 import { PgBoss, type Db } from "pg-boss";
 import { storage, type OutboxEntry, type StorageTransaction } from "@madarch/contract-storage";
 import { queue, type Delivery, type DeliveryChannel } from "@madarch/contract-queue";
-import { validateDelivery } from "./delivery.ts";
+import { ephemeralCoalesceKey, isEphemeralDelivery, validateDelivery } from "./delivery.ts";
 import type { Plugin, PluginContext } from "@madarch/plugin-api";
 
 export const channels = ["events", "automation"] as const;
@@ -13,8 +13,32 @@ export const postgresManifest: Plugin["manifest"] = {
   provides: [queue],
 };
 
+type SqlValue = NonNullable<Parameters<StorageTransaction["query"]>[1]>[number];
+
+function isSqlValue(value: unknown): value is SqlValue {
+  if (value == null || typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+    return true;
+  }
+  if (isSqlSpecialValue(value)) return true;
+  if (Array.isArray(value)) return value.every(isSqlValue);
+  return isSqlRecord(value);
+}
+
+function isSqlSpecialValue(value: unknown): value is bigint | Date | Uint8Array {
+  return typeof value === "bigint" || value instanceof Date || value instanceof Uint8Array;
+}
+
+function isSqlRecord(value: unknown): value is Readonly<Record<string, SqlValue>> {
+  if (typeof value !== "object" || value === null) return false;
+  const prototype: object | null = Reflect.getPrototypeOf(value);
+  return (prototype === null || prototype === Object.prototype) && Object.values(value).every(isSqlValue);
+}
+
 const database = (execute: StorageTransaction["query"]): Db => ({
-  executeSql: async (statement, params) => ({ rows: [...(await execute(statement, params)).rows] }),
+  executeSql: async (statement, params) => {
+    if (params && !params.every(isSqlValue)) throw new TypeError("Unsupported pg-boss SQL parameter");
+    return { rows: [...(await execute(statement, params)).rows] };
+  },
 });
 
 export function connectBroker(ctx: PluginContext) {
@@ -47,11 +71,26 @@ export function connectBroker(ctx: PluginContext) {
   };
 }
 
+function collapseEphemeral(deliveries: readonly Delivery[]): Delivery[] {
+  const seen = new Set<string>();
+  const collapsed: Delivery[] = [];
+  for (const delivery of deliveries) {
+    if (isEphemeralDelivery(delivery)) {
+      const key = ephemeralCoalesceKey(delivery);
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
+    collapsed.push(delivery);
+  }
+  return collapsed;
+}
+
 async function forwardBatch(boss: PgBoss, db: Db, payloads: readonly string[]): Promise<void> {
   const deliveries = payloads.map((payload) => JSON.parse(payload) as Delivery);
   deliveries.forEach(validateDelivery);
+  const batched = collapseEphemeral(deliveries);
   for (const channel of channels) {
-    const jobs = deliveries
+    const jobs = batched
       .filter((delivery) => delivery.channel === channel)
       .map((delivery) => ({
         data: delivery,

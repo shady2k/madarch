@@ -1,4 +1,11 @@
+import { z } from "zod";
+import { graphValue } from "../packages/contracts/graph/src/index.ts";
+import { graphOperationsClient } from "../packages/contracts/graph/src/operations.ts";
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { createKernel } from "../packages/kernel/src/bootstrap.ts";
 import type { Plugin } from "../packages/plugin-api/src/index.ts";
@@ -12,8 +19,15 @@ import {
 import { createGraph } from "../plugins/data/graph/src/index.ts";
 import { createGraphOperations, graphOperations } from "../plugins/data/graph-operations/src/index.ts";
 import { createMemoryGraphStorage } from "../plugins/storage/graph-memory/src/index.ts";
+import { createContractValidator } from "../plugins/platform/contract-validator/src/index.ts";
 import { createOperations } from "../plugins/platform/operations/src/index.ts";
 import { createArchify } from "../plugins/renderer/archify/src/index.ts";
+import {
+  ARCHIFY_ERD_RENDERER,
+  ARCHIFY_RENDERER,
+  packArchifyVendor,
+  unpackArchifyVendor,
+} from "../plugins/renderer/archify/src/vendor.ts";
 import { createLikeC4 } from "../plugins/renderer/likec4/src/index.ts";
 import { createMermaid } from "../plugins/renderer/mermaid/src/index.ts";
 import { createRendererRegistryPlugin } from "../plugins/renderer/registry/src/index.ts";
@@ -56,7 +70,6 @@ function makeHost() {
     principal: { id: "u1" },
     workspaceId: "w1",
     revision: "r1",
-    opaque: {},
     permissions: ["graph.read", "graph.apply"],
     signal: new AbortController().signal,
   };
@@ -100,7 +113,9 @@ void test("likec4 plugin layouts raw DSL, graph nodes with self-edge warning, an
     const reg = await getRegistry(kernel);
     const raw = await reg.render({ format: "likec4", surface: "card", source: C4_SOURCE });
     assert.equal(raw.status, "ok");
-    assert.ok((raw.model as { views?: Record<string, unknown> }).views?.["index"]);
+    assert.ok(raw.model && typeof raw.model === "object" && "views" in raw.model);
+    const views = raw.model.views;
+    assert.ok(views && typeof views === "object" && "index" in views && views.index);
     const fromGraph = await reg.render({
       format: "likec4",
       surface: "markdown",
@@ -157,6 +172,7 @@ function makeGraphRendererKernel() {
     }),
     createOperations({
       host: makeHost(),
+      validator: createContractValidator(),
       providers: [{ token: graphOperations, owner: "graph-operations", prefix: "graph" }],
     }),
     createArchify(),
@@ -172,10 +188,12 @@ async function seedGraph(kernel: ReturnType<typeof makeGraphRendererKernel>): Pr
     { kind: "edge", value: { id: "api-db", fromId: "api", toId: "db", relationType: "reads" } },
   ];
   const changes = facts.map((fact) => ({
-    kind: "support",
+    kind: "support" as const,
     value: { id: fact.value.id, fact, validFrom: "2026-01-01T00:00:00Z" },
   }));
-  const outcome = await kernel.use(operations, (ops) => ops.invoke("graph.apply", { requestId: "seed", changes }));
+  const outcome = await kernel.use(operations, (ops) =>
+    graphOperationsClient(ops).apply({ requestId: "seed", changes }),
+  );
   assert.deepEqual(outcome, { outcome: "committed" });
 }
 
@@ -185,14 +203,11 @@ void test("renders persisted graph nodes and relations returned by the scoped gr
   try {
     await seedGraph(kernel);
     const result = await kernel.use(operations, (ops) =>
-      ops.invoke("graph.show", { id: "api", depth: 1, include: [] }),
+      graphOperationsClient(ops).show({ id: "api", depth: 1, include: [] }),
     );
-    const { traversal } = result as {
-      traversal: {
-        nodes: { id: string; type: string; title: string }[];
-        edges: { fromId: string; toId: string; relationType: string }[];
-      };
-    };
+    assert.equal(result.status, "found");
+    const { traversal } = result;
+    assert.ok(traversal);
     const nodes = traversal.nodes.map(({ id, type, title }) => ({ id, kind: type, label: title }));
     const edges = traversal.edges.map(({ fromId, toId, relationType }) => ({
       from: fromId,
@@ -233,3 +248,108 @@ void test("disabling one renderer keeps remaining renderers working and preserve
     await kernel.stop();
   }
 });
+
+void test("archify resolves relative MADARCH_ARCHIFY_VENDOR before switching child cwd", async () => {
+  const previous = process.env["MADARCH_ARCHIFY_VENDOR"];
+  process.env["MADARCH_ARCHIFY_VENDOR"] = "vendor/archify";
+  const kernel = makeRendererKernel([createArchify()]);
+  await kernel.start();
+  try {
+    const reg = await getRegistry(kernel);
+    const arch = await reg.render({ format: "archify", nodes: NODES, edges: EDGES, title: "Relative" });
+    assert.equal(arch.status, "ok", JSON.stringify(arch.diagnostics));
+    assert.ok(arch.svg?.includes("<svg"));
+  } finally {
+    await kernel.stop();
+    if (previous === undefined) {
+      delete process.env["MADARCH_ARCHIFY_VENDOR"];
+    } else {
+      process.env["MADARCH_ARCHIFY_VENDOR"] = previous;
+    }
+  }
+});
+
+void test("archify vendor pack/unpack round-trips and rejects unsafe paths", () => {
+  const folder = mkdtempSync(join(tmpdir(), "madarch-archify-pack-"));
+  try {
+    const packed = packArchifyVendor();
+    const out = join(folder, "unpacked");
+    unpackArchifyVendor(packed, out);
+    assert.ok(existsSync(join(out, ...ARCHIFY_RENDERER)));
+    assert.ok(existsSync(join(out, ...ARCHIFY_ERD_RENDERER)));
+    assert.ok(readFileSync(join(out, "assets", "template.html"), "utf8").length > 0);
+    assert.throws(() => {
+      unpackArchifyVendor(JSON.stringify({ "../escape.txt": Buffer.from("x").toString("base64") }), out);
+    }, /Invalid embedded archify path/);
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});
+
+function compiledArchifyProbeSource(cwd: string): string {
+  const indexPath = JSON.stringify(join(cwd, "plugins/renderer/archify/src/index.ts"));
+  const kernelPath = JSON.stringify(join(cwd, "packages/kernel/src/bootstrap.ts"));
+  const regPath = JSON.stringify(join(cwd, "plugins/renderer/registry/src/index.ts"));
+  const contractPath = JSON.stringify(join(cwd, "packages/contracts/renderer/src/index.ts"));
+  return `
+    import { createKernel } from ${kernelPath};
+    import { renderer } from ${contractPath};
+    import { createArchify } from ${indexPath};
+    import { createRendererRegistryPlugin } from ${regPath};
+    const plugins = [createArchify(), createRendererRegistryPlugin()];
+    const grants = Object.fromEntries(plugins.map((p) => [p.manifest.id, { read: [...p.manifest.requires, ...(p.manifest.optional ?? [])], provide: [...p.manifest.provides] }]));
+    const kernel = createKernel({ plugins, grants });
+    await kernel.start();
+    try {
+      const reg = await kernel.use(renderer, (r) => r);
+      const [arch, erd] = await Promise.all([
+        reg.render({ format: "archify", nodes: ${JSON.stringify(NODES)}, edges: ${JSON.stringify(EDGES)}, title: "Compiled" }),
+        reg.render({ format: "archify", erd: ${JSON.stringify(ERD)} }),
+      ]);
+      console.log(JSON.stringify({ archStatus: arch.status, archSvg: Boolean(arch.svg?.includes("<svg")), erdStatus: erd.status, erdSvg: Boolean(erd.svg?.includes("<svg")), archDiag: arch.diagnostics, erdDiag: erd.diagnostics }));
+    } finally {
+      await kernel.stop();
+    }
+  `;
+}
+
+const compiledArchifyProbeResult = z.object({
+  archStatus: z.string(),
+  archSvg: z.boolean(),
+  erdStatus: z.string(),
+  erdSvg: z.boolean(),
+  archDiag: graphValue.array(),
+  erdDiag: graphValue.array(),
+});
+
+void test(
+  "archify renders architecture and ERD from a compiled binary without vendor dir on disk",
+  {
+    timeout: 60_000,
+  },
+  () => {
+    const folder = mkdtempSync(join(tmpdir(), "madarch-archify-bin-"));
+    try {
+      const entry = join(folder, "probe.ts");
+      const binary = join(folder, "probe-bin");
+      writeFileSync(entry, compiledArchifyProbeSource(process.cwd()));
+      execFileSync(process.execPath, ["build", "--compile", entry, "--outfile", binary], {
+        cwd: process.cwd(),
+        stdio: "pipe",
+      });
+      const out = execFileSync(binary, [], {
+        cwd: folder,
+        env: { PATH: process.env["PATH"] ?? "", HOME: process.env["HOME"] ?? folder },
+        encoding: "utf8",
+        timeout: 60_000,
+      });
+      const result = compiledArchifyProbeResult.parse(JSON.parse(out.trim()));
+      assert.equal(result.archStatus, "ok", JSON.stringify(result.archDiag));
+      assert.equal(result.archSvg, true);
+      assert.equal(result.erdStatus, "ok", JSON.stringify(result.erdDiag));
+      assert.equal(result.erdSvg, true);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  },
+);

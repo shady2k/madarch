@@ -27,7 +27,7 @@ const lookup = createComponentLookup(
   ]),
 );
 
-function makeCtx(props?: Record<string, unknown>, extra?: Partial<UiComponentContext>): UiComponentContext {
+function makeCtx(props?: UiComponentContext["props"], extra?: Partial<UiComponentContext>): UiComponentContext {
   return {
     instanceId: "kit-contract",
     componentId: "test",
@@ -44,7 +44,7 @@ function makeCtx(props?: Record<string, unknown>, extra?: Partial<UiComponentCon
 
 function mount(
   comp: UiReactComponent,
-  props: Record<string, unknown>,
+  props: NonNullable<UiComponentContext["props"]>,
   extra?: Partial<UiComponentContext>,
 ): HTMLElement {
   let host: HTMLElement | undefined;
@@ -127,7 +127,7 @@ void test("ui.card soft and ruled variants own surface and divider styling", () 
 });
 
 void test("ui.button nav variant and active ghost preserve active surface on hover", () => {
-  const mountBtn = (p: UiButtonProps) => mount(ButtonPlugin as UiReactComponent, p as Record<string, unknown>);
+  const mountBtn = (p: UiButtonProps) => mount(ButtonPlugin, { ...p });
   const activeNav = mountBtn({ variant: "nav", size: "sm", href: "#home", "aria-current": "page", children: "Home" });
   const aActive = activeNav.querySelector("a");
   assert.ok(aActive);

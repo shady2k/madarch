@@ -1,6 +1,6 @@
 import { UI_HOST_RELOAD_MODULE } from "./live-reload-script.ts";
 import type { UiContribution } from "@madarch/contract-ui";
-import type { DomainSubscribe } from "./domain-events.ts";
+import type { DomainFrame, DomainSubscribe } from "./domain-events.ts";
 import type { UiUpdateEvent } from "./build-prebuilt.ts";
 
 export type UiEventsSource = {
@@ -29,7 +29,12 @@ function enqueue(c: ReadableStreamDefaultController<Uint8Array>, frame: Uint8Arr
   }
 }
 
-function sendSse(c: ReadableStreamDefaultController<Uint8Array>, enc: TextEncoder, ev: string, data: unknown): boolean {
+function sendSse(
+  c: ReadableStreamDefaultController<Uint8Array>,
+  enc: TextEncoder,
+  ev: string,
+  data: UiUpdateEvent | DomainFrame,
+): boolean {
   return enqueue(c, enc.encode(`event: ${ev}\ndata: ${JSON.stringify(data)}\n\n`));
 }
 

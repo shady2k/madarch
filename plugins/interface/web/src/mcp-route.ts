@@ -1,4 +1,5 @@
 import type { Auth, AuthGrant } from "@madarch/contract-auth";
+import { auditUnauthorized, type AuthAudit } from "./auth-audit.ts";
 import type { Operations } from "@madarch/contract-operations";
 
 type AuthLike = Pick<Auth, "authenticate">;
@@ -9,13 +10,14 @@ type McpServices = Readonly<{
   readonly auth: () => AuthLike | undefined;
   readonly mcp: () => McpService | undefined;
 }>;
-type Scope = Readonly<{ workspaceId: string; revision: string }>;
+type Scope = Readonly<{ workspaceId: string; revision: string; ownerId?: string }>;
 export type McpRoute = Readonly<{
   readonly ops: Operations;
   readonly services: McpServices;
   readonly scope?: () => Scope | undefined;
   readonly resource: string;
   readonly metadataUrl: string;
+  readonly audit?: AuthAudit;
 }>;
 const json = (message: string, status: number, extra: Record<string, string> = {}) =>
   Response.json({ error: message }, { status, headers: { "cache-control": "no-store", ...extra } });
@@ -61,21 +63,26 @@ function mcpTarget(route: McpRoute): McpTarget | undefined {
 const clientGrant = (grant: AuthGrant & { readonly workspaceId: string }, scope: Scope, signal: AbortSignal) => {
   const expiry = Date.parse(grant.expiresAt);
   return {
-    grantId: grant.grantId,
+    grantId: text(grant.agentId) ? grant.agentId : grant.grantId,
     via: "mcp",
-    principalId: grant.principalId,
+    principalId: text(scope.ownerId) ? scope.ownerId : grant.principalId,
+    issuedBy: grant.principalId,
     workspaceId: grant.workspaceId,
     revision: scope.revision,
     actions: grant.actions,
     types: grant.types,
+    ...(grant.name ? { name: grant.name } : {}),
     live: () => !signal.aborted && expiry > Date.now(),
   };
 };
-async function postMcp(request: Request, route: McpRoute): Promise<Response> {
+async function postMcp(request: Request, route: McpRoute, remoteAddress?: string): Promise<Response> {
   const auth = route.services.auth();
   if (!auth) return unauthorized(route.metadataUrl);
   const grant = await verifiedGrant(request, auth);
-  if (!grant) return unauthorized(route.metadataUrl);
+  if (!grant) {
+    await auditUnauthorized(request, bearer(request), route.audit, remoteAddress);
+    return unauthorized(route.metadataUrl);
+  }
   if (!resourceAllowed(grant, route.resource)) return unauthorized(route.metadataUrl);
   const target = mcpTarget(route);
   if (!target) return json("Not found", 404);
@@ -91,9 +98,10 @@ export async function handleMcpRequest(
   request: Request,
   url: URL,
   route: McpRoute | undefined,
+  remoteAddress?: string,
 ): Promise<Response | undefined> {
   if (url.pathname !== "/mcp") return undefined;
   if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
   if (!route) return json("Not found", 404);
-  return postMcp(request, route);
+  return postMcp(request, route, remoteAddress);
 }

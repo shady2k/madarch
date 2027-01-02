@@ -1,4 +1,4 @@
-import type { UiContribution, UiObjectExtension } from "@madarch/contract-ui";
+import type { UiContribution } from "@madarch/contract-ui";
 import type { ComponentRegistry } from "./react-registry.tsx";
 import type { BrowserContribution } from "./browser-contribution.ts";
 
@@ -14,32 +14,38 @@ interface Slots {
   readonly registry: ComponentRegistry;
 }
 const text = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
-const rank = (value: unknown): boolean => value === undefined || Number.isInteger(value);
+const rank = (value: unknown): value is number | undefined => value === undefined || Number.isInteger(value);
+const isObject = (value: unknown): value is object => value !== null && typeof value === "object";
 
-function validNode(value: unknown): boolean {
-  if (!value || typeof value !== "object") return false;
-  const node = Object(value) as Record<string, unknown>;
-  return text(node.componentId) && text(node.instanceId);
+function validNode(value: object): boolean {
+  return "componentId" in value && text(value.componentId) && "instanceId" in value && text(value.instanceId);
 }
 
-function validDeclaration(value: unknown): boolean {
-  if (!value || typeof value !== "object") return false;
-  const e = Object(value) as Partial<Record<keyof UiObjectExtension, unknown>>;
+function validDeclaration(value: object): boolean {
+  return hasIdentity(value) && validKind(value) && hasRequirements(value);
+}
+
+function hasIdentity(value: object): boolean {
+  return "entityKind" in value && text(value.entityKind) && "label" in value && text(value.label);
+}
+
+function hasRequirements(value: object): boolean {
   return (
-    text(e.entityKind) &&
-    text(e.label) &&
-    validKind(e) &&
-    validNode(e.node) &&
-    Array.isArray(e.requiresAll) &&
-    e.requiresAll.every(text)
+    "node" in value &&
+    isObject(value.node) &&
+    validNode(value.node) &&
+    "requiresAll" in value &&
+    Array.isArray(value.requiresAll) &&
+    value.requiresAll.every(text)
   );
 }
 
-function validKind(e: Record<string, unknown>): boolean {
+function validKind(e: object): boolean {
   return (
+    "kind" in e &&
     ["tab", "action", "block"].includes(String(e.kind)) &&
-    rank(e.order) &&
-    (e.kind !== "tab" || rank(e.defaultPriority))
+    (!("order" in e) || rank(e.order)) &&
+    (e.kind !== "tab" || !("defaultPriority" in e) || rank(e.defaultPriority))
   );
 }
 
@@ -48,6 +54,7 @@ export function validExtension(item: BrowserContribution): item is Extension {
     item.slot === "object-extension" &&
     text(item.extensionId) &&
     item.extensionId.includes(":") &&
+    isObject(item.extension) &&
     validDeclaration(item.extension)
   );
 }

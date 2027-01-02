@@ -10,8 +10,9 @@
   "rel-code.ci-workflow-repository:inverse": "Contains CI workflow",
   "rel-defines:forward": "Defines",
   "rel-defines:inverse": "Defined by",
-  "rel-hasPart:forward": "Has part",
-  "rel-hasPart:inverse": "Part of",
   "space": "Entities",
-  "title": "CI workflow"
+  "title": "CI workflow",
+  "field-name-purpose": "Name of the CI workflow.",
+  "field-on-purpose": "Trigger events that start the workflow.",
+  "field-path-purpose": "Repository path to the workflow definition file."
 }

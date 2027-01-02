@@ -21,7 +21,7 @@ export function logDelivery(
   job: OutboundWebhookJob,
   sub: WebhookSubscription,
   status: DeliveryResult["status"],
-  extra: Readonly<Record<string, unknown>>,
+  extra: Readonly<Partial<FailureMeta> & { reclaimed?: boolean }>,
 ): void {
   log.log("webhook.outbound", {
     eventId: job.eventId,
