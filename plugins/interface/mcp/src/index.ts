@@ -5,8 +5,7 @@ import { McpServer, WebStandardStreamableHTTPServerTransport } from "@modelconte
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import { invokeTool, listTools } from "./tools.ts";
 
-function failureText(error: unknown): string {
-  const issues = readCallerValidationIssues(error);
+function failureText(issues: ReturnType<typeof readCallerValidationIssues>): string {
   if (!issues?.length) return "Operation unavailable. Check the input and pairing.";
   const summaries = [...new Set(issues.map((issue) => issue.message))].join("; ");
   const details = issues.map((issue) => `${issue.path} (${issue.code}): ${issue.message}; ${issue.fix}`);
@@ -20,17 +19,14 @@ function createServer(ops: Parameters<typeof listTools>[0], withSpan?: PluginCon
     try {
       const run = () => invokeTool(ops, params.name, params.arguments ?? {}, signal);
       const output = await (withSpan ? withSpan("request.mcp", run, { requestId: crypto.randomUUID() }) : run());
-      const structuredContent =
-        output && typeof output === "object" && !Array.isArray(output)
-          ? (output as Record<string, unknown>)
-          : undefined;
+      const structuredContent = output && typeof output === "object" && !Array.isArray(output) ? output : undefined;
       return {
         content: [{ type: "text", text: JSON.stringify(output ?? null) }],
         ...(structuredContent ? { structuredContent } : {}),
       };
     } catch (error) {
       return {
-        content: [{ type: "text", text: failureText(error) }],
+        content: [{ type: "text", text: failureText(readCallerValidationIssues(error)) }],
         isError: true,
       };
     }

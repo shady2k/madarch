@@ -1,4 +1,4 @@
-import { graphRow, graphValue, type GraphValue } from "@madarch/contract-graph";
+import { graphRow, graphValue, type GraphRow, type GraphValue } from "@madarch/contract-graph";
 import { graphOperation } from "@madarch/contract-graph/operations";
 import { Command, CommanderError } from "commander";
 import {
@@ -48,10 +48,8 @@ const SAFE_ERRORS = new Set([
 function validationError(issues: readonly OperationValidationIssue[] | undefined): string | undefined {
   return issues?.length ? `Invalid input: ${[...new Set(issues.map((issue) => issue.message))].join("; ")}` : undefined;
 }
-function safeError(err: unknown, issues?: readonly OperationValidationIssue[]): string {
-  return (
-    validationError(issues) ?? (err instanceof Error && SAFE_ERRORS.has(err.message) ? err.message : "Operation failed")
-  );
+function safeError(err: Error | undefined, issues?: readonly OperationValidationIssue[]): string {
+  return validationError(issues) ?? (err && SAFE_ERRORS.has(err.message) ? err.message : "Operation failed");
 }
 const safeCommand = (program: Command, arg = "status") =>
   program.commands.some((command) => command.name() === arg) ? arg : "unknown";
@@ -93,8 +91,8 @@ function handleStatus(runtime: CliRuntime, useJson: boolean): CliResult {
         useJson,
       );
 }
-function writeProblemFrom(raw: unknown) {
-  const item = raw as Record<string, unknown>;
+function writeProblemFrom(raw: GraphValue) {
+  const item = graphRow.safeParse(raw).data ?? {};
   const path = typeof item.path === "string" ? item.path : "/";
   return {
     code: typeof item.code === "string" ? item.code : "write_rejected",
@@ -105,8 +103,7 @@ function writeProblemFrom(raw: unknown) {
     ...(typeof item.expected === "string" ? { expected: item.expected } : {}),
   };
 }
-function writeFailureBody(output: unknown) {
-  const row = output as Record<string, unknown>;
+function writeFailureBody(row: GraphRow) {
   const isUnknown = row.outcome === "unknown";
   const problems = Array.isArray(row.problems) ? row.problems.map(writeProblemFrom) : undefined;
   return makeErrorBody(
@@ -117,12 +114,13 @@ function writeFailureBody(output: unknown) {
         ? "Check current graph state before retrying the write."
         : "Fix the reported problems and retry the write.",
       ...(problems?.length ? { problems } : {}),
-      details: output,
+      details: row,
     },
   );
 }
 function graphFailureBody(name: string, output: unknown) {
-  if (name === graphOperation.write.name && isRolledBackOrUnknown(output)) return writeFailureBody(output);
+  if (name === graphOperation.write.name && isRolledBackOrUnknown(output))
+    return writeFailureBody(graphRow.parse(output));
   if (name === graphOperation.types.name && isUnavailableTypes(output)) {
     return makeErrorBody("type_unavailable", "Type is not registered, enabled, or visible to this caller.", {
       nextAction: "Run madarch types to list visible enabled types.",
@@ -389,7 +387,7 @@ function commandFailure(
   const publicFailure = publicOperationFailure(error, runtime.locale);
   const issues = readOperationValidationIssues(error);
   const callerIssues = readCallerValidationIssues(error) ?? issues;
-  const message = publicFailure?.error ?? safeError(error, issues);
+  const message = publicFailure?.error ?? safeError(error instanceof Error ? error : undefined, issues);
   if (runtime.observability) logEvent(runtime.observability, "cli.error", { command, error: message });
   return cliError(failureEnvelope(publicFailure, message, callerIssues), useJson);
 }
