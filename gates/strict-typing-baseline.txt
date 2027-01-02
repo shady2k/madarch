@@ -461,10 +461,6 @@ plugins/ui/form/src/form-parts.tsx	strict-typing/unknown	fea3d49aab0c8ca137eae4f
 plugins/ui/inline-content/src/browser.tsx	strict-typing/unknown	866887f220ffd2a5f3373f2e
 plugins/ui/inline-content/src/browser.tsx	strict-typing/unknown	d368a47ecdd9b9e608cedb94
 plugins/ui/inline-content/src/browser.tsx	strict-typing/unknown	d368a47ecdd9b9e608cedb94
-plugins/ui/log-viewer/src/browser.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/ui/log-viewer/src/browser.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/ui/log-viewer/src/browser.tsx	strict-typing/unknown	6e22299ee28c9f5f04ec22a7
-plugins/ui/log-viewer/src/browser.tsx	strict-typing/unknown	8790aeef31a5bbcfa2fe78e6
 plugins/ui/metadata-line/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/offline-action/src/browser.tsx	strict-typing/unknown	0344e80feb180c7afd6850e2
 plugins/ui/page-header/src/browser.tsx	strict-typing/unknown	f8e5e5dc0efe5ad492ea4499
