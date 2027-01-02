@@ -140,8 +140,8 @@ function oauthMetadataUrlOf(origin: string): string | undefined {
   }
 }
 
-function resourceEndpointOf(data: unknown): string | undefined {
-  const resource = textValue(record(data)?.resource);
+function resourceEndpointOf(data: object | undefined): string | undefined {
+  const resource = textValue(data, "resource");
   if (!resource) return undefined;
   try {
     const url = new URL(resource);
@@ -155,7 +155,7 @@ const PAIRING_METADATA_OPERATION = "pairing.oauth-protected-resource";
 
 async function probeRemoteMcp(invoke: UiComponentContext["invoke"], signal: AbortSignal): Promise<RemoteMcpState> {
   try {
-    const endpoint = resourceEndpointOf(await invoke(PAIRING_METADATA_OPERATION, {}, signal));
+    const endpoint = resourceEndpointOf(record(await invoke(PAIRING_METADATA_OPERATION, {}, signal)));
     return endpoint ? { status: "available", endpoint } : { status: "unavailable" };
   } catch {
     return { status: "unavailable" };
@@ -483,7 +483,8 @@ export function PairingCodeForm({
   );
 }
 
-function textValue(value: unknown): string | undefined {
+function textValue(input: object | undefined, key: string): string | undefined {
+  const value = record(input)?.[key];
   if (typeof value !== "string") return undefined;
   const text = value.trim();
   return text ? text : undefined;
@@ -497,7 +498,7 @@ async function workspaceLabel(
   try {
     const raw = await context.invoke("workspace.current", {}, context.signal);
     const workspace = record(record(raw)?.workspace);
-    return textValue(workspace?.name) ?? textValue(workspace?.id) ?? fallback;
+    return textValue(workspace, "name") ?? textValue(workspace, "id") ?? fallback;
   } catch {
     return fallback;
   }
