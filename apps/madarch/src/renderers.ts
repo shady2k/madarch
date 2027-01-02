@@ -10,6 +10,7 @@ import {
 import type { Plugin } from "@madarch/plugin-api";
 import {
   archifyPreviewOperation,
+  likec4PreviewOperation,
   archifyRenderer,
   likec4Renderer,
   mermaidRenderer,
@@ -179,7 +180,7 @@ function likec4Preview(): Plugin {
           ...binding,
           operations: [
             {
-              name: "likec4.preview",
+              name: likec4PreviewOperation.name,
               description: "Render an LikeC4 diagram preview",
               locales: { en: { title: "LikeC4 diagram preview" }, ru: { title: "Предпросмотр диаграммы LikeC4" } },
               permission: "diagram.read",

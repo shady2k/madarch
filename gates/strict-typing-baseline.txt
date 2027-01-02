@@ -228,7 +228,6 @@ plugins/page/catalog/src/dependency-section.tsx	strict-typing/string-invoke	b215
 plugins/page/catalog/src/dependency-section.tsx	strict-typing/unknown	c2212d71df27515076a6fae1
 plugins/page/catalog/src/schema-diagram.ts	strict-typing/unknown	377c77f98b0d1e41e5cb882d
 plugins/page/object/src/browser.tsx	strict-typing/string-operation-filter	e603df6d7873047b2a7983e9
-plugins/page/object/src/embed-view-data.ts	strict-typing/unknown	06ab534c79d5d54a16df2bbf
 plugins/page/object/src/format-value.tsx	strict-typing/unknown	d1319d62bba6b7647002073a
 plugins/page/object/src/fragment-inspector.tsx	strict-typing/string-invoke	cae2a6c31536a656ec6cffe8
 plugins/page/object/src/fragment-inspector.tsx	strict-typing/string-operation-filter	50e9ec303edc181a25c877ba
@@ -242,9 +241,6 @@ plugins/page/object/src/model.ts	strict-typing/unknown	f76537f997a2e9db6fd4ac0f
 plugins/page/object/src/regions.tsx	strict-typing/unknown	6a703a2432f0b57128c302b4
 plugins/page/object/src/regions.tsx	strict-typing/unknown	c45d1dcf1f6469b00a56614b
 plugins/page/object/src/regions.tsx	strict-typing/unknown	d84340ea5b96ad7dec5712f2
-plugins/page/object/src/relations-editor.tsx	strict-typing/unknown	06ab534c79d5d54a16df2bbf
-plugins/page/object/src/relations-editor.tsx	strict-typing/unknown	0bdeb883ed81aa034b69994f
-plugins/page/object/src/relations-editor.tsx	strict-typing/unknown	984ec420adfae8f955acbcc0
 plugins/page/object/src/translation-write.ts	strict-typing/string-invoke	22ff3c7c2d33686d78ab54ab
 plugins/page/object/src/translation.ts	strict-typing/string-operation-filter	0c952e695c973d8ae70a6df5
 plugins/page/object/src/translation.ts	strict-typing/string-operation-filter	49c6edc093a5ca85ab430c5a
@@ -277,10 +273,6 @@ plugins/platform/operations/src/audit.ts	strict-typing/string-operation-filter	d
 plugins/platform/translation/src/owner-record.ts	strict-typing/string-invoke	f033934755d24acd0ab32b6c
 plugins/queue/pg-boss/src/delivery.ts	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/renderer/archify/src/index.ts	strict-typing/unknown	62475b815eeb7c179e526899
-plugins/renderer/likec4/src/browser.ts	strict-typing/string-invoke	7ddb33aa3ea44fb802736225
-plugins/renderer/likec4/src/browser.ts	strict-typing/unknown	7b8cf4d8fb179461ac603656
-plugins/renderer/likec4/src/browser.ts	strict-typing/unknown	a9168972526280ccbd6593e9
-plugins/renderer/likec4/src/browser.ts	strict-typing/unknown	c5e26e54e04b8951643a0e2f
 plugins/renderer/likec4/src/xyflow-react.d.ts	strict-typing/unknown	170fb1f57b4d90d92715b647
 plugins/renderer/likec4/src/xyflow-react.d.ts	strict-typing/unknown	1e178dbc37946bda1bb7a4dc
 plugins/storage/graph-memory/src/index.ts	strict-typing/string-operation-filter	e02509f4b28bcd33d2faf364
@@ -323,10 +315,6 @@ plugins/ui/filter-bar/src/browser.tsx	strict-typing/unknown	5f7294fb615a0e29813a
 plugins/ui/filter-bar/src/browser.tsx	strict-typing/unknown	5f7294fb615a0e29813ae099
 plugins/ui/filter-bar/src/toolbar.tsx	strict-typing/unknown	0568b2b423082fc5479def55
 plugins/ui/filter-bar/src/toolbar.tsx	strict-typing/unknown	0568b2b423082fc5479def55
-plugins/ui/form/src/form-parts.tsx	strict-typing/unknown	b120675b952d56646e87a509
-plugins/ui/form/src/form-parts.tsx	strict-typing/unknown	bd2bae41ef1858a85b655fbe
-plugins/ui/form/src/form-parts.tsx	strict-typing/unknown	ca943e00bd8ac33169c26e2c
-plugins/ui/form/src/form-parts.tsx	strict-typing/unknown	fea3d49aab0c8ca137eae4f9
 plugins/ui/metadata-line/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/offline-action/src/browser.tsx	strict-typing/unknown	0344e80feb180c7afd6850e2
 plugins/ui/page-header/src/browser.tsx	strict-typing/unknown	f8e5e5dc0efe5ad492ea4499
@@ -343,8 +331,6 @@ plugins/ui/record-inspector/src/browser.tsx	strict-typing/unknown	7ccf7da4783181
 plugins/ui/record-summary/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/record-summary/src/summary-list.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/relations/src/edge-lists.tsx	strict-typing/unknown	05f7777ff5cf0f94ce1f6f33
-plugins/ui/schema-view/src/browser.tsx	strict-typing/unknown	5467f15e8b491b258b22c78f
-plugins/ui/schema-view/src/browser.tsx	strict-typing/unknown	b4cf14681df70b29fdc2be38
 plugins/ui/sequence-view/src/data.ts	strict-typing/unknown	6a703a2432f0b57128c302b4
 plugins/ui/shell/src/body.tsx	strict-typing/unknown	d07b3c85e5ce3c60ff2f9306
 plugins/ui/shell/src/body.tsx	strict-typing/unknown	f78e65f99caf8d1ce94d1e08

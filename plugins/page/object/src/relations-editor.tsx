@@ -1,7 +1,9 @@
 import { supportsCollectionAction } from "@madarch/contract-ui";
 import { useMemo, useState, type ReactElement } from "react";
 import {
-  record,
+  jsonObject,
+  type JsonObject,
+  type JsonValue,
   targetHref,
   type UiRelation,
   type UiAlertProps,
@@ -25,11 +27,10 @@ interface EdgeRow {
   readonly targetTitle?: string;
 }
 
-const strOf = (obj: Readonly<Record<string, unknown>> | undefined, key: string): string =>
-  typeof obj?.[key] === "string" ? obj[key] : "";
+const strOf = (obj: JsonObject | undefined, key: string): string => (typeof obj?.[key] === "string" ? obj[key] : "");
 
-function parseEdge(item: unknown, targetKey: "fromId" | "toId"): EdgeRow | undefined {
-  const obj = record(item);
+function parseEdge(item: JsonValue, targetKey: "fromId" | "toId"): EdgeRow | undefined {
+  const obj = jsonObject(item);
   const [id, relationType, fromId, toId] = [
     strOf(obj, "id"),
     strOf(obj, "relationType"),
@@ -42,8 +43,14 @@ function parseEdge(item: unknown, targetKey: "fromId" | "toId"): EdgeRow | undef
   return { id, relationType, targetId, fromId, toId, ...(note ? { note } : {}) };
 }
 
-function parseEdges(raw: unknown, targetKey: "fromId" | "toId", relations: readonly UiRelation[]): readonly EdgeRow[] {
-  if (!Array.isArray(raw)) return [];
+const isEdgeArray = (raw: JsonValue | undefined): raw is readonly JsonValue[] => Array.isArray(raw);
+
+function parseEdges(
+  raw: JsonValue | undefined,
+  targetKey: "fromId" | "toId",
+  relations: readonly UiRelation[],
+): readonly EdgeRow[] {
+  if (!isEdgeArray(raw)) return [];
   const direction = targetKey === "toId" ? "out" : "in";
   const targets = new Map(relations.filter((rel) => rel.direction === direction).map((rel) => [rel.target.id, rel]));
   return raw.flatMap((item) => {

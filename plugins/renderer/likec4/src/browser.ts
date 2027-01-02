@@ -1,3 +1,4 @@
+import { likec4PreviewOperation } from "@madarch/contract-renderer";
 import { UI_DIAGRAM_VIEWPORT_EVENT, type UiDiagramViewportCommand, type UiSlots } from "@madarch/contract-ui";
 import { LikeC4Model } from "@likec4/core/model";
 import { LikeC4ModelProvider, ReactLikeC4, type LikeC4DiagramProps, type OnInitialized } from "likec4/react";
@@ -19,13 +20,16 @@ const canvasStyles = `
   .likec4-shadow-root .react-flow__attribution { display: none; }
 `;
 
-function modelOf(result: unknown) {
-  const reply = result as { status?: unknown; model?: { views?: Record<string, unknown> } } | null;
-  if (reply?.status !== "ok" || !reply.model?.views) return undefined;
-  const views = reply.model.views;
-  const view = Object.hasOwn(views, "index") ? views["index"] : Object.values(views)[0];
+function modelOf(model: object | undefined) {
+  if (!model || !("views" in model) || !model.views || typeof model.views !== "object") return undefined;
+  const views = model.views;
+  const view = Object.hasOwn(views, "index")
+    ? "index" in views
+      ? views.index
+      : undefined
+    : Object.values<object>({ ...views })[0];
   return isView(view)
-    ? { model: LikeC4Model.create(reply.model as Parameters<typeof LikeC4Model.create>[0]), viewId: view.id }
+    ? { model: LikeC4Model.create(model as Parameters<typeof LikeC4Model.create>[0]), viewId: view.id }
     : undefined;
 }
 
@@ -129,7 +133,8 @@ export default ((_, source, _dispatch, options) => {
   host.append(fallback);
   if (!options?.invoke || !options.signal) return host;
   const { invoke, signal } = options;
-  void invoke("likec4.preview", { source }, signal)
+  void likec4PreviewOperation
+    .call({ invoke: (name, input) => invoke(name, input, signal) }, { source })
     .then((result) => {
       const layout = modelOf(result);
       if (!layout || signal.aborted || !host.isConnected) return;
